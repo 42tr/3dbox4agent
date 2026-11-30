@@ -9,11 +9,42 @@ from box_agent import AgentClient, SandboxError
 from box_agent.client import CONTROL_HTTP_ORIGIN
 
 
+PARK_EQUIPMENT_TASKS = {stage + suffix for stage in ('deliver', 'repair', 'verify')
+                        for suffix in ('', '-aux')}
+
+
+def submit_equipment_step(client, task_id, request_id, lead_ticks):
+    view = client.equipment_commands()
+    job = next((j for j in view['assignments'] if j['taskId'] == task_id), None)
+    if not job:
+        return
+    tick = view['tick'] + lead_ticks
+    if job['readiness'] == 'out_of_reach':
+        point = job.get('approachPoint', job.get('waypoint'))
+        if point is None:
+            return
+        result = client.move_to(request_id, *point, tick, tick + 40)
+        kind = '移动'
+    elif job['readiness'] == 'ready':
+        offer = next((c for c in view['available'] if c['taskId'] == task_id
+                      and c['assignmentId'] == job['assignmentId']), None)
+        if not offer:
+            return
+        result = client.execute_equipment(request_id, offer['objectId'], offer['stage'],
+                                          offer['assignmentId'], tick, tick + 40,
+                                          work_operation=offer.get('workOperation'))
+        kind = '工单 ' + offer.get('workOperation', offer['stage'])
+    else:
+        return
+    print(f"T+{view['tick']} 提交{kind} {task_id} 派工 #{job['assignmentId']}：{result['action']['status']}", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--grpc-target', help='use a local gRPC adapter host:port for observations and actions')
     parser.add_argument('--grpc-observe-stream', action='store_true', help='use scoped gRPC observation stream')
     parser.add_argument('--observe-stream', action='store_true', help='use optional scoped WebSocket observations')
+    parser.add_argument('--equipment-commands', action='store_true', help='execute industrial park maintenance assignments through scoped HTTP equipment commands')
     parser.add_argument('--poll', type=float, default=.1)
     parser.add_argument('--lead-ticks', type=int, default=10)
     parser.add_argument('--auto-rescue', action='store_true', help='approach locally observed faulted devices and perform configured mechanical resets')
@@ -25,6 +56,8 @@ def main():
     parser.add_argument('--charge-threshold', type=float, default=5)
     parser.add_argument('--charge-reserve', type=float, default=3, help='extra energy above estimated return cost')
     args = parser.parse_args()
+    if args.equipment_commands and args.grpc_target:
+        parser.error('--equipment-commands requires HTTP agent requests')
     if args.rescue_search and not args.auto_rescue:
         parser.error('--rescue-search requires --auto-rescue')
     if args.grpc_observe_stream and (not args.grpc_target or args.observe_stream):
@@ -122,11 +155,21 @@ def main():
                     print(f"T+{observation['tick']} 提交自主补能：{result['action']['status']}", flush=True)
                     time.sleep(args.poll)
                     continue
-            if observation['self']['status'] == 'assigned' and tasks:
+            if self_state['status'] == 'assigned' and tasks and not pending:
                 task = tasks[0]
-                pending = any(a['status'] in ('pending','accepted') for a in observation['actions'])
                 attempt = (task['id'], observation['tick'], task.get('phase'))
-                if not pending and attempt != last_attempt:
+                if args.equipment_commands and task['id'] in PARK_EQUIPMENT_TASKS:
+                    sequence += 1
+                    try:
+                        submit_equipment_step(client, task['id'], f'{prefix}-{sequence}', args.lead_ticks)
+                    except SandboxError as error:
+                        if error.status != 409 or error.code not in (
+                            'invalid_schedule', 'world_finished', 'task_not_assigned', 'assignment_changed',
+                            'operation_out_of_order', 'task_execution_busy', 'out_of_reach',
+                            'agent_unavailable', 'part_unavailable', 'anomaly_unconfirmed',
+                        ):
+                            raise
+                elif attempt != last_attempt:
                     sequence += 1
                     last_attempt = attempt
                     tick = observation['tick'] + args.lead_ticks

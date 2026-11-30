@@ -20,7 +20,7 @@ use std::{
     collections::BTreeMap,
     env,
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{Arc, LazyLock, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use subtle::ConstantTimeEq;
@@ -30,6 +30,57 @@ use uuid::Uuid;
 const MAX_ARCHIVE_BYTES: usize = 50 * 1024 * 1024;
 const MAX_ARCHIVE_FRAMES: usize = 5000;
 const MAX_RUN_EVENTS: u64 = 50000;
+
+static TRANSPORT_EXPERIMENT: LazyLock<Value> = LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../world/experiments/transport-interruption-v1.json"
+    ))
+    .expect("embedded transport experiment")
+});
+
+fn transport_score(snapshot: &Value) -> Result<Value> {
+    let preset = &*TRANSPORT_EXPERIMENT;
+    ensure!(
+        snapshot["experimentId"] == preset["id"],
+        "world_experiment_unavailable"
+    );
+    let world = &snapshot["world"];
+    let events = world["events"]
+        .as_array()
+        .context("invalid_world_response")?;
+    let fault = events.iter().find(|e| {
+        e["kind"] == "device_fault"
+            && e["targeted"] == true
+            && e["tick"] == preset["fault_tick"]
+            && e["agentId"] == preset["agent_id"]
+    });
+    let recovery = snapshot["metrics"]["faultRecovery"]["records"]
+        .as_array()
+        .and_then(|rows| {
+            rows.iter().find(|r| {
+                r["taskId"] == preset["task_id"]
+                    && r["faultTick"] == preset["fault_tick"]
+                    && r["failedAgentId"] == preset["agent_id"]
+            })
+        });
+    let assigned = recovery.and_then(|r| {
+        events.iter().find(|e| {
+            e["kind"] == "task_assigned"
+                && e["taskId"] == preset["task_id"]
+                && e["tick"] == r["assignedTick"]
+                && e["agentId"] == r["replacementAgentId"]
+                && e["seq"].as_u64() > fault.and_then(|f| f["seq"].as_u64())
+        })
+    });
+    let mark = |event: &Value| json!({"seq":event["seq"],"tick":event["tick"],"agent_id":event["agentId"]});
+    Ok(json!({
+        "completed": world["done"] == true && world["failed"] != true,
+        "total_ticks": world["tick"],
+        "interrupted": fault.is_some_and(|e| e["taskId"] == preset["task_id"]),
+        "fault": fault.map(mark), "reassignment": assigned.map(mark),
+        "reassignment_delay": recovery.map(|r| &r["assignmentDelay"])
+    }))
+}
 
 pub fn now() -> u64 {
     SystemTime::now()
@@ -67,9 +118,16 @@ pub fn tool_definitions() -> Vec<Value> {
     serde_json::from_str(include_str!("../../control/schemas/task-tools.v1.json"))
         .expect("embedded tool schema")
 }
-fn scene() -> Value {
-    serde_json::from_str(include_str!("../../world/scenes/industrial-park-v2.json"))
-        .expect("embedded scene")
+const PARK_SCENE: &str = "industrial-park-v2";
+const CONTENTION_SCENE: &str = "industrial-park-contention-v1";
+
+fn scene(id: &str) -> Result<Value> {
+    let source = match id {
+        PARK_SCENE => include_str!("../../world/scenes/industrial-park-v2.json"),
+        CONTENTION_SCENE => include_str!("../../world/scenes/industrial-park-contention-v1.json"),
+        _ => bail!("scene_not_supported"),
+    };
+    Ok(serde_json::from_str(source)?)
 }
 
 // The same bounded schema validation is used for MCP, HTTP and stdio.
@@ -254,8 +312,14 @@ impl RunService {
             "credentials",
             "scene",
             "last_world_event",
+            "require_maintenance_evidence",
         ] {
             o.remove(key);
+        }
+        if !terminal(r) && r["status"] != "stopping" {
+            o.remove("experiment_score");
+            o.remove("maintenance_order");
+            o.remove("maintenance_contention");
         }
         out["console_url"] = json!(format!(
             "{}/#run={}",
@@ -267,6 +331,8 @@ impl RunService {
             json!(["box_get_events"])
         } else if r["phase"] == "paused" {
             json!(["box_resume_run"])
+        } else if r["executor_kind"] == "builtin_nearest" {
+            json!(["box_advance"])
         } else {
             json!([
                 "box_observe",
@@ -283,7 +349,10 @@ impl RunService {
         )
     }
     pub fn capabilities(&self, p: &Principal) -> Value {
-        json!({"version":1,"scenes":[scene()],"execution_modes":["agent","primitive"],"dispatch_modes":["external"],"objectives":["all_tasks_done","scene_completed"],"limits":{"max_ticks_per_call":100,"max_wall_ms_per_call":2000,"max_ticks":10000},"permissions":p.scopes,"tools":tool_definitions(),"workflow":"create_run → observe(coordinator) → assign_task → submit_action → advance → repeat until get_run.status is terminal. Agent thinking does not advance simulation."})
+        let scenes = [PARK_SCENE, CONTENTION_SCENE].into_iter()
+            .filter(|id| p.operator || p.scopes["scenes"].as_array().is_some_and(|ids| ids.iter().any(|allowed| allowed == *id)))
+            .map(|id| scene(id).expect("embedded park scene")).collect::<Vec<_>>();
+        json!({"version":1,"scenes":scenes,"experiments":[&*TRANSPORT_EXPERIMENT],"execution_modes":["agent","primitive"],"dispatch_modes":["external"],"objectives":["all_tasks_done","scene_completed"],"limits":{"max_ticks_per_call":100,"max_wall_ms_per_call":2000,"max_ticks":10000},"permissions":p.scopes,"tools":tool_definitions(),"workflow":"create_run → observe(coordinator) → assign_task → submit_action → advance → repeat until get_run.status is terminal. Agent thinking does not advance simulation."})
     }
     async fn world(
         &self,
@@ -363,6 +432,17 @@ impl RunService {
         let events = world["events"].as_array().cloned().unwrap_or_default();
         let from = old["last_world_event"].as_u64().unwrap_or(0) as usize;
         self.store.edit(id,|r|{r["world_revision"]=snapshot["revision"].clone();r["tick"]=world["tick"].clone();r["last_world_event"]=json!(events.len());
+            if r["require_maintenance_evidence"] == true {
+                ensure!(snapshot["maintenanceOrder"]["version"] == 1, "world_maintenance_evidence_unavailable");
+            }
+            if let Some(order) = snapshot.get("maintenanceOrder") { r["maintenance_order"] = order.clone(); }
+            if r["scene_id"] == CONTENTION_SCENE {
+                ensure!(snapshot["maintenanceContention"]["version"] == 1
+                    && snapshot["maintenanceContention"]["orders"].as_array().is_some_and(|rows| rows.len() == 2),
+                    "world_maintenance_evidence_unavailable");
+                r["maintenance_contention"] = snapshot["maintenanceContention"].clone();
+            }
+            if r["config"]["experiment"].is_object() { r["experiment_score"] = transport_score(snapshot)?; }
             let ids=r["objective"]["task_ids"].as_array().cloned().unwrap_or_default();let tasks=world["tasks"].as_array().context("invalid_world_response")?;
             r["conditions"]=json!(ids.iter().map(|id|json!({"task_id":id,"done":tasks.iter().any(|t|t["id"]==*id&&t["status"]=="done")})).collect::<Vec<_>>());Ok(())},"world.updated",json!({"events":events.iter().skip(from).collect::<Vec<_>>()}))
     }
@@ -379,11 +459,35 @@ impl RunService {
         } else {
             all
         };
-        let failed = snapshot["world"]["failed"] == true
+        let exhausted = run["scene_id"] == CONTENTION_SCENE && run["maintenance_contention"]["stockExhausted"] == true;
+        let satisfied_subset = run["objective"]["type"] == "all_tasks_done" && all && exhausted;
+        let world_failed = (snapshot["world"]["failed"] == true && !satisfied_subset)
             || snapshot.get("simulationError").is_some()
             || snapshot.get("sessionError").is_some();
+        let required_tasks = run["objective"]["task_ids"].as_array().context("objective_unsupported")?;
+        let missing_review = run["maintenance_contention"]["orders"].as_array().is_some_and(|orders|
+            orders.iter().any(|order| required_tasks.contains(&order["verificationTaskId"]) && order["status"] != "accepted")
+        );
+        let missing_evidence = done && (missing_review || (run["require_maintenance_evidence"] == true
+            && run["objective"]["type"] == "scene_completed" && run["maintenance_order"]["status"] != "accepted"));
+        let failed = world_failed || missing_evidence;
         if done || failed {
-            self.store.edit(id,|r|{if r["status"]=="running"{r["status"]=json!("stopping");r["outcome"]=json!(if failed{"failed"}else{"completed"});r["phase"]=json!("archiving");r["control_epoch"]=json!(r["control_epoch"].as_u64().unwrap()+1);r["result"]=json!({"success":!failed,"conditions":r["conditions"],"tick":snapshot["world"]["tick"],"world_revision":snapshot["revision"],"objective_hash":r["objective_hash"],"reason":if failed{"world_failed"}else{"objective_satisfied"}})}Ok(())},"objective.evaluated",json!({"success":!failed}))?;
+            let reason = if world_failed && exhausted && snapshot.get("simulationError").is_none() && snapshot.get("sessionError").is_none() {
+                "spare_part_exhausted"
+            } else if world_failed { "world_failed" } else if missing_evidence {
+                "maintenance_evidence_incomplete"
+            } else { "objective_satisfied" };
+            self.store.edit(id, |r| {
+                if r["status"] == "running" {
+                    r["status"] = json!("stopping");
+                    r["outcome"] = json!(if failed { "failed" } else { "completed" });
+                    r["phase"] = json!("archiving");
+                    r["control_epoch"] = json!(r["control_epoch"].as_u64().unwrap() + 1);
+                    r["result"] = json!({"success":!failed,"conditions":r["conditions"],"tick":snapshot["world"]["tick"],
+                        "world_revision":snapshot["revision"],"objective_hash":r["objective_hash"],"reason":reason});
+                }
+                Ok(())
+            }, "objective.evaluated", json!({"success":!failed,"reason":reason}))?;
             return Ok(true);
         };
         Ok(false)
@@ -405,10 +509,14 @@ impl RunService {
             .context("unknown_tool")?;
         validate(&input, &schema["inputSchema"])?;
         if name == "box_get_capabilities" {
+            let mut result = self.capabilities(p);
             if let Some(id) = input["scene_id"].as_str() {
-                ensure!(id == "industrial-park-v2", "scene_not_supported")
-            };
-            return Ok(self.capabilities(p));
+                let scenes = result["scenes"].as_array_mut().unwrap();
+                scenes.retain(|entry| entry["id"] == id);
+                ensure!(!scenes.is_empty(), "scene_not_supported");
+                result["experiments"].as_array_mut().unwrap().retain(|entry| entry["scene_id"] == id);
+            }
+            return Ok(result);
         }
         if name == "box_create_run" {
             return self.create(p, input).await;
@@ -480,10 +588,15 @@ impl RunService {
         let result: Result<Value> = async {
             ensure!(!terminal(&r), "run_not_writable");
             let include = if input["include_device"] == true { "?include=device" } else { "" };
-            let (agent, path) = if input["view"] == "agent" {
+            let (agent, path) = if input["view"] == "agent" || input["view"] == "equipment" {
                 let agent = field(input, "agent_id")?;
                 self.check_agent(p, &r, agent)?;
-                (Some(agent), format!("/observations/{agent}{include}"))
+                let path = if input["view"] == "equipment" {
+                    format!("/agents/{agent}/equipment-commands")
+                } else {
+                    format!("/observations/{agent}{include}")
+                };
+                (Some(agent), path)
             } else {
                 ensure!(p.operator || p.scopes["coordinator"] == true, "forbidden");
                 (None, format!("/coordinator/observation{include}"))
@@ -566,8 +679,7 @@ impl RunService {
         ensure!(!p.operator, "integration_token_required");
         let _creation = self.create_lock.lock().await;
         ensure!(
-            input["scene_id"] == "industrial-park-v2"
-                && p.scopes["scenes"]
+            p.scopes["scenes"]
                     .as_array()
                     .is_some_and(|a| a.contains(&input["scene_id"])),
             "scene_not_supported"
@@ -578,12 +690,39 @@ impl RunService {
                 config[k] = v.clone()
             }
         }
+        let mut executor = "external_mcp";
+        if let Some(experiment) = input["config"].get("experiment") {
+            let preset = &*TRANSPORT_EXPERIMENT;
+            ensure!(
+                experiment["id"] == preset["id"]
+                    && input["scene_id"] == preset["scene_id"]
+                    && config["seed"] == preset["seed"]
+                    && config["physics_mode"] == preset["physics_mode"]
+                    && config["execution_mode"] == "agent"
+                    && input["objective"]["type"] == "scene_completed"
+                    && input["config"]
+                        .get("max_ticks")
+                        .is_none_or(|v| *v == preset["max_ticks"]),
+                "invalid_experiment_config"
+            );
+            config["max_ticks"] = preset["max_ticks"].clone();
+            if experiment["controller"] == "nearest" {
+                ensure!(
+                    input["config"].get("dispatch_mode").is_none()
+                        && input["config"].get("execution_mode").is_none(),
+                    "invalid_experiment_config"
+                );
+                config["execution_mode"] = json!("auto");
+                config["dispatch_mode"] = json!("rule");
+                executor = "builtin_nearest";
+            }
+        }
         ensure!(
             config["max_wall_seconds"].as_u64() <= p.scopes["max_wall_seconds"].as_u64(),
             "budget_exhausted"
         );
         let mut objective = input["objective"].clone();
-        let sc = scene();
+        let sc = scene(field(&input, "scene_id")?)?;
         let tasks = sc["tasks"].as_array().unwrap();
         if objective["type"] == "scene_completed" {
             ensure!(objective.get("task_ids").is_none(), "objective_unsupported");
@@ -601,7 +740,7 @@ impl RunService {
         let created_at = now();
         let deadline = created_at + config["max_wall_seconds"].as_u64().unwrap();
         let creation_expires_at = deadline.min(created_at + 30 * 60) * 1000;
-        let run = json!({"run_id":Uuid::new_v4().to_string(),"owner_id":p.id,"owner_label":p.scopes["label"],"request_id":request,"executor_kind":"external_mcp","scene_id":input["scene_id"],"objective_hash":hash(&objective.to_string()),"objective":objective,"config":config,"status":"starting","phase":"creating_world","control_epoch":1,"created_at":created_at,"last_active":created_at,"deadline":deadline,"event_cursor":0,"world_revision":0,"tick":0,"last_world_event":0,"creation_key":secret(),"creation_expires_at":creation_expires_at,"credentials":{},"archive_status":"pending"});
+        let run = json!({"run_id":Uuid::new_v4().to_string(),"owner_id":p.id,"owner_label":p.scopes["label"],"request_id":request,"executor_kind":executor,"require_maintenance_evidence":input["scene_id"] == PARK_SCENE,"scene_id":input["scene_id"],"objective_hash":hash(&objective.to_string()),"objective":objective,"config":config,"status":"starting","phase":"creating_world","control_epoch":1,"created_at":created_at,"last_active":created_at,"deadline":deadline,"event_cursor":0,"world_revision":0,"tick":0,"last_world_event":0,"creation_key":secret(),"creation_expires_at":creation_expires_at,"credentials":{},"archive_status":"pending"});
         let (r, _) = self.store.create(
             run,
             &p.id,
@@ -627,7 +766,10 @@ impl RunService {
         let r = self.store.run(id)?;
         if r["session"].is_null() {
             let c = &r["config"];
-            let mut creation = json!({"creationKey":r["creation_key"],"sceneId":r["scene_id"],"seed":c["seed"],"physicsMode":c["physics_mode"],"executionMode":c["execution_mode"],"dispatchMode":"external"});
+            let mut creation = json!({"creationKey":r["creation_key"],"sceneId":r["scene_id"],"seed":c["seed"],"physicsMode":c["physics_mode"],"executionMode":c["execution_mode"],"dispatchMode":c["dispatch_mode"]});
+            if let Some(experiment) = c.get("experiment") {
+                creation["experimentId"] = experiment["id"].clone();
+            }
             // Rows written by older Controls must retry with their original payload.
             if let Some(expires_at) = r["creation_expires_at"].as_u64() {
                 creation["creationExpiresAt"] = json!(expires_at);
@@ -733,6 +875,14 @@ impl RunService {
         cmd["actor_id"] = json!(p.id);
         cmd["call_id"] = json!(Uuid::new_v4().to_string());
         let r = self.authorized(p, id)?;
+        if r["executor_kind"] == "builtin_nearest"
+            && matches!(
+                name,
+                "box_assign_task" | "box_submit_action" | "box_execute_equipment" | "box_cancel_action"
+            )
+        {
+            bail!("experiment_controller_locked");
+        }
         let mut event = json!({"tool":name,"request_id":request,"command_id":cmd["command_id"],"call_id":cmd["call_id"],"actor_id":p.id});
         if let Some(agent) = input["agent_id"].as_str() {
             event["agent_id"] = json!(agent);
@@ -950,12 +1100,22 @@ impl RunService {
                 );
                 Ok(json!({"run_id":id,"world_revision":s["revision"],"decision":v["decision"]}))
             }
-            "box_submit_action" | "box_cancel_action" => {
+            "box_submit_action" | "box_execute_equipment" | "box_cancel_action" => {
                 let a = field(input, "agent_id")?;
                 self.check_agent(p, &r, a)?;
                 let token = self.credential(id, Some(a)).await?;
                 let (path, body) = if name == "box_submit_action" {
                     (format!("/agents/{a}/actions"), input["action"].clone())
+                } else if name == "box_execute_equipment" {
+                    let mut params = json!({"stage": input["stage"]});
+                    if let Some(operation) = input.get("work_operation") {
+                        params["workOperation"] = operation.clone();
+                    }
+                    (format!("/agents/{a}/equipment-commands"), json!({
+                        "objectId": input["object_id"], "operation": "execute",
+                        "params": params, "assignmentId": input["assignment_id"],
+                        "requestId": input["request_id"], "targetTick": input["target_tick"], "expiresTick": input["expires_tick"]
+                    }))
                 } else {
                     (
                         format!("/agents/{a}/actions/cancel"),
@@ -967,7 +1127,11 @@ impl RunService {
                     .await?;
                 let s = self.snapshot(&r).await?;
                 self.record_snapshot(id, &s)?;
-                Ok(json!({"run_id":id,"world_revision":s["revision"],"action":v["action"]}))
+                let mut result = json!({"run_id":id,"world_revision":s["revision"],"action":v["action"]});
+                if name == "box_execute_equipment" {
+                    result["command"] = v["command"].clone();
+                }
+                Ok(result)
             }
             "box_advance" => self.advance(p, input, cmd).await,
             _ => bail!("unknown_tool"),
@@ -1217,11 +1381,37 @@ impl RunService {
         let world = &snapshot["world"];
         let mut report = json!({
             "format":"3dbox-prototype-v1", "source":"server", "recordingContext":run["recording_context"],
-            "config":{"seed":run["config"]["seed"],"policy":world["policy"],"sceneId":run["scene_id"],"scene":scene()},
+            "config":{"seed":run["config"]["seed"],"policy":world["policy"],"sceneId":run["scene_id"],"scene":scene(field(run, "scene_id")?)?},
             "metrics":snapshot["metrics"], "events":world["events"],
             "coverage":{"start":"partial", "end":if world["done"] == true {"finished"} else {"unfinished"},"revisionRange":[through,through]},
             "frames":[]
         });
+        if let Some(contention) = snapshot.get("maintenanceContention") {
+            report["maintenance_contention"] = contention.clone();
+        }
+        if let Some(order) = snapshot.get("maintenanceOrder") {
+            report["maintenance_order"] = order.clone();
+        }
+        if let Some(experiment) = run["config"].get("experiment") {
+            report["config"]["experiment"] = experiment.clone();
+            report["experiment_score"] = transport_score(&snapshot)?;
+        }
+        let result_fields = ["maintenance_order", "maintenance_contention", "experiment_score"];
+        if result_fields.iter().any(|key| report[*key] != run[*key]) {
+            self.store.edit(
+                id,
+                |r| {
+                    for key in result_fields {
+                        if let Some(value) = report.get(key) {
+                            r[key] = value.clone();
+                        }
+                    }
+                    Ok(())
+                },
+                "",
+                Value::Null,
+            )?;
+        }
         let byte_limit = MAX_ARCHIVE_BYTES.saturating_sub(serde_json::to_vec(&report)?.len());
         let persisted = snapshot["journal"]["snapshots"] == true
             && snapshot["journal"]["healthy"] == true
@@ -1510,7 +1700,7 @@ impl RunService {
         );
         let id = Uuid::new_v4().to_string();
         let token = secret();
-        let b = json!({"id":id,"label":label,"scenes":["industrial-park-v2"],"roles":["drone","vehicle","robot"],"coordinator":true,"max_concurrency":max,"max_wall_seconds":wall,"expires_at":now()+30*86400,"revoked":false});
+        let b = json!({"id":id,"label":label,"scenes":[PARK_SCENE,CONTENTION_SCENE],"roles":["drone","vehicle","robot"],"coordinator":true,"max_concurrency":max,"max_wall_seconds":wall,"expires_at":now()+30*86400,"revoked":false});
         self.store.put_integration(&id, &hash(&token), &b)?;
         Ok(json!({"integration":b,"token":token,"mcp_url":"/control/mcp/control"}))
     }

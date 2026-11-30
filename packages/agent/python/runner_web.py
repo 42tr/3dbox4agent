@@ -14,13 +14,13 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 
 from box_agent.client import CONTROL_HTTP_ORIGIN
-from multi_agent_demo import run_managed
-from planner_demo import SCENES
+from multi_agent_demo import DEMO_SCENES, EQUIPMENT_COMMAND_SCENES, run_managed
 from runner_client import RunClient, RunnerControl, lease_rejected
 
 
 CAPABILITIES = {
-    'scenes': list(SCENES),
+    'scenes': list(DEMO_SCENES),
+    'equipmentCommandScenes': list(EQUIPMENT_COMMAND_SCENES),
     'physics': ['kinematic', 'rapier'],
     'faults': ['none', 'transport', 'recoverable', 'resident'],
     'strategies': ['planner'],

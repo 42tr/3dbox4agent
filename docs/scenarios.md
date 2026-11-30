@@ -7,6 +7,8 @@
 | 想验证的行为 | 场景或配置 |
 | --- | --- |
 | 北侧巡检、西侧领取备件、东侧维修 | `industrial-park-v2`（Console 与内置 Runner 默认，224 × 224） |
+| 两张维修工单同时争用一辆运输车和最后一件备件 | [园区双工单争用](industrial-park-domain.md#双工单争用) · `industrial-park-contention-v1` |
+| 从缺件记录补入一件备件，比较两张工单的等待和验收 | [缺件后补货续跑](industrial-park-domain.md#缺件后补货续跑) · 同一场景的补货分支 |
 | 旧园区及并行任务 | `industrial-park-v1`、`industrial-park-parallel-v1` |
 | 月面设施协作与采样复勘 | `lunar-outpost-v1`、`lunar-sampling-v1` |
 | 建设、耗材、热控、运行耗电和中继 | [月面场景配置](../packages/world/scenes)，例如 [设施建设](../packages/world/scenes/lunar-construction.json)、[基础耗电](../packages/world/scenes/lunar-power.json) |

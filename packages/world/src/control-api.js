@@ -20,6 +20,9 @@ function createControlApi({runtime} = {}) {
       const envelope = validateActionEnvelope(input);
       return envelope.ok ? runtime.submitAction(world, agentId, input) : envelope;
     },
+    submitEquipmentCommand(world, agentId, input) {
+      return runtime.call('submitEquipmentCommand', world, agentId, input);
+    },
     cancelAction(world, agentId, requestId) {
       return runtime.cancelAction(world, agentId, requestId);
     },

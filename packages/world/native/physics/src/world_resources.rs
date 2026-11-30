@@ -138,6 +138,8 @@ struct TaskState {
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Initial {
+    #[serde(default, rename="sceneId")]
+    scene_id: Option<String>,
     tick: u64,
     state: State,
     warehouse: [f64; 2],
@@ -156,6 +158,7 @@ struct Command {
 #[napi]
 #[derive(Clone)]
 pub struct WorldResources {
+    shared_maintenance_kit: bool,
     checkpoint_id: u64,
     state: State,
     tasks: HashMap<String, TaskState>,
@@ -165,6 +168,11 @@ pub struct WorldResources {
     closed: bool,
 }
 impl WorldResources {
+    pub(crate) fn repair_self_test(&self) -> bool {
+        self.state.asset.diagnosis == Diagnosis::Confirmed
+            && self.state.asset.condition == Condition::Repaired
+            && self.state.part.location == Location::Consumed
+    }
     pub(crate) fn construction_site(&self,id:&str)->Result<crate::construction::Site>{self.active()?;self.state.construction.as_ref().and_then(|v|v.sites.iter().find(|s|s.id==id)).cloned().ok_or_else(invalid)}
     fn construction_valid(state:&State,tasks:&[Task],tick:u64)->bool{
         let Some(c)=&state.construction else{return tasks.iter().all(|t|t.behavior!=Kind::Build&&t.build_site.is_none())};if !c.valid(){return false}
@@ -217,7 +225,13 @@ impl WorldResources {
         serde_json::from_str(&self.command(command.to_string(),now as f64)?).map_err(|_|invalid())
     }
     pub(crate) fn stationary_site(&self,agent:&str)->Result<(u64,[f64;2],bool)>{
-        if self.closed||!self.agents.contains_key(agent){return Err(invalid())}Ok((self.checkpoint_id,self.state.part.site,self.state.asset.condition==Condition::Fault))
+        if self.closed || !self.agents.contains_key(agent) { return Err(invalid()); }
+        let main_fault = if self.shared_maintenance_kit {
+            let completed = |id: &str| self.tasks.get(id).and_then(|task| task.run.as_ref())
+                .is_some_and(|run| run.stage == Stage::Completed);
+            !completed("verify") && (self.state.asset.condition == Condition::Fault || !completed("deliver"))
+        } else { self.state.asset.condition == Condition::Fault };
+        Ok((self.checkpoint_id, self.state.part.site, main_fault))
     }
 
     fn active(&self) -> Result<()> {
@@ -339,7 +353,8 @@ impl WorldResources {
                 },
             );
         }
-        let w = Self { checkpoint_id: crate::world_checkpoint::identity(),
+        let w = Self { shared_maintenance_kit: i.scene_id.as_deref() == Some("industrial-park-contention-v1"),
+            checkpoint_id: crate::world_checkpoint::identity(),
             state: i.state,
             tasks,
             agents,

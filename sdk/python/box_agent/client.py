@@ -164,6 +164,21 @@ class AgentClient:
             'targetTick': target_tick, 'expiresTick': expires_tick,
         })
 
+    def equipment_commands(self):
+        """Read active maintenance assignments, handover and waypoint details, executable offers and own receipts."""
+        return self._request(f'/sessions/{self._session}/agents/{self._agent}/equipment-commands')
+
+    def execute_equipment(self, request_id, object_id, stage, assignment_id, target_tick, expires_tick, *, work_operation=None):
+        """Queue an offered maintenance stage or its current primitive work operation."""
+        params = {'stage': stage}
+        if work_operation is not None:
+            params['workOperation'] = work_operation
+        return self._request(f'/sessions/{self._session}/agents/{self._agent}/equipment-commands', {
+            'objectId': object_id, 'operation': 'execute', 'params': params,
+            'requestId': request_id, 'assignmentId': assignment_id,
+            'targetTick': target_tick, 'expiresTick': expires_tick,
+        })
+
     def work_task(self, request_id, task_id, target_tick, expires_tick, *, operation=None):
         """Perform an assigned task phase or select an explicit work operation."""
         payload = {

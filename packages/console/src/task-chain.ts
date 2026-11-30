@@ -1,3 +1,4 @@
+import {maintenanceOrder,maintenanceContention,type MaintenanceOrder,type MaintenanceContention} from '@42tr/3dbox4agent-world/maintenance-order';
 import {projectMaterials} from './material-view';
 import {projectEchelons,type EchelonView} from './echelon-view';
 import {layout} from '@42tr/3dbox4agent-world/task-graph';
@@ -5,7 +6,7 @@ import {taskAttempts} from './task-execution';
 export type TaskReadiness='done'|'active'|'assigned'|'queued'|'ready'|'waiting'|'ended'|'unknown';
 export type TaskDependency={id:string;name:string;status:string;known:boolean};
 export type TaskNode={materials?:{kind:'cost'|'reserved';items:{id:string;name:string;amount:number}[]};id:string;name:string;status:string;readiness:TaskReadiness;level:number|null;dependencies:TaskDependency[]|null;successors:{id:string;name:string}[]|null;target:[number,number]|null;assignee:{id:string;name:string}|null;queue:{id:number;agentId:string;dueTick:number;expiresTick:number}|null;role?:string;capability?:string;behavior?:string;phase?:string|null;duration?:number;priority?:number;deadline?:number;deadlineResult?:'met'|'missed'|'overdue'|'pending'|'unknown';assignmentId?:number;waypoint?:[number,number]|null;approachPoint?:[number,number]|null;withinReach?:boolean;attempt:null|{status:string;assignedTick:number|null;startedTick:number|null;endedTick:number|null;elapsed:number|null};recordedAttempts:number;events:{tick:number;message:string}[]};
-export type TaskChainView={tick:number;scope:string|null;kind:'graph'|'list'|'scoped'|'unavailable';nodes:TaskNode[];done:boolean;echelons?:EchelonView};
+export type TaskChainView={tick:number;scope:string|null;kind:'graph'|'list'|'scoped'|'unavailable';nodes:TaskNode[];done:boolean;maintenanceOrder?:MaintenanceOrder;maintenanceContention?:MaintenanceContention;echelons?:EchelonView};
 const point=(v:any):[number,number]|null=>Array.isArray(v)&&v.length===2&&v.every(Number.isFinite)?[v[0],v[1]]:null;
 const list=(v:any):any[]=>Array.isArray(v)?v:[];
 const time=(v:any)=>Number.isSafeInteger(v)&&v>=0;
@@ -31,7 +32,9 @@ export function projectTaskChain(world:any,observation:any,selected='global',sce
   return node;
  });
  const echelons=!scope&&base.kind==='graph'?projectEchelons(scene,world,nodes):undefined;
- return {...base,done,nodes,...(echelons?{echelons}:{})};
+ const order=scope?null:maintenanceOrder(world);
+ const contention=scope?null:maintenanceContention(world);
+ return {...base,done,nodes,...(order?{maintenanceOrder:order}:{}),...(contention?{maintenanceContention:contention}:{}),...(echelons?{echelons}:{})};
 }
 export type TaskFilter='all'|'ready'|'active'|'pending'|'done';
 export function taskMatches(node:TaskNode,query:string,status:TaskFilter){const q=query.trim().toLocaleLowerCase(),matchesStatus=status==='all'||(status==='ready'?node.readiness==='ready':node.status===status);return matchesStatus&&(!q||[node.id,node.name,node.assignee?.id,node.assignee?.name].some(s=>s?.toLocaleLowerCase().includes(q)))}

@@ -27,14 +27,17 @@ use uuid::Uuid;
 
 use crate::{bearer_token, http_error};
 
+mod restock_comparison;
+
 const VERSION: u8 = 1;
 const LEASE_SECONDS: u64 = 15;
 const MAX_ARCHIVE_FAILURES: u8 = 12;
 const RUNNER_ONLINE_SECONDS: u64 = 12;
 const RECENT_RUNS: usize = 128;
 const MAX_RUNNERS: usize = 32;
-const SCENES: [&str; 13] = [
+const SCENES: [&str; 14] = [
     "industrial-park-v2",
+    "industrial-park-contention-v1",
     "industrial-park-v1",
     "industrial-park-parallel-v1",
     "lunar-base-v1",
@@ -123,11 +126,17 @@ struct Config {
     max_ticks: u32,
     timeout_seconds: u32,
     strategy: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    equipment_commands: bool,
 }
 
 impl Config {
     fn validate(&self, capabilities: &Capabilities) -> Result<()> {
         if !capabilities.scenes.contains(&self.scene_id)
+            || (self.equipment_commands
+                && !capabilities
+                    .equipment_command_scenes
+                    .contains(&self.scene_id))
             || !capabilities.physics.contains(&self.physics)
             || !capabilities.faults.contains(&self.fault)
             || !capabilities.strategies.contains(&self.strategy)
@@ -145,6 +154,8 @@ impl Config {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Capabilities {
     scenes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    equipment_command_scenes: Vec<String>,
     physics: Vec<String>,
     faults: Vec<String>,
     strategies: Vec<String>,
@@ -157,6 +168,18 @@ impl Capabilities {
         if self.scenes.is_empty()
             || self.scenes.len() > SCENES.len()
             || self.scenes.iter().any(|v| !SCENES.contains(&v.as_str()))
+            || self.equipment_command_scenes.len() > 2
+            || self
+                .equipment_command_scenes
+                .iter()
+                .enumerate()
+                .any(|(i, scene)| {
+                    !matches!(
+                        scene.as_str(),
+                        "industrial-park-v2" | "industrial-park-contention-v1"
+                    ) || !self.scenes.contains(scene)
+                        || self.equipment_command_scenes[..i].contains(scene)
+                })
             || self.physics.is_empty()
             || self.physics.len() > 2
             || self
@@ -216,6 +239,15 @@ struct WorldSession {
     id: Uuid,
     admin_token: String,
     observer_token: Option<String>,
+    #[serde(default)]
+    start_tick: u64,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct RestockCheckpoint {
+    session_id: Uuid,
+    admin_token: String,
+    revision: u64,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -239,6 +271,10 @@ struct Run {
     lease_hash: Option<String>,
     lease_until: u64,
     session: Option<WorldSession>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    restock_checkpoint: Option<RestockCheckpoint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    restock_from: Option<Uuid>,
     outcome: Option<Status>,
     progress: Option<Progress>,
     report_id: Option<String>,
@@ -253,8 +289,12 @@ struct Run {
 }
 
 impl Run {
+    fn can_restock(&self) -> bool {
+        self.status == Status::Failed && self.archived && self.restock_checkpoint.is_some()
+    }
+
     fn summary(&self) -> Value {
-        json!({
+        let mut summary = json!({
             "runId": self.id,
             "runnerId": self.runner_id,
             "config": self.config,
@@ -266,7 +306,14 @@ impl Run {
                 self.session.as_ref().is_some_and(|session| session.observer_token.is_some()),
             "hasReplay": self.archived,
             "replayError": self.replay_error,
-        })
+        });
+        if self.can_restock() {
+            summary["canRestock"] = json!(true);
+        }
+        if let Some(parent) = self.restock_from {
+            summary["restockFromRunId"] = json!(parent);
+        }
+        summary
     }
 
     fn stop(&mut self, outcome: Status, reason: Option<String>) {
@@ -458,6 +505,11 @@ pub(crate) fn router<S: Clone + Send + Sync + 'static>(
         .route("/runners/v1/runs", get(list_runs).post(create_run))
         .route("/runners/v1/runs/{run_id}", get(get_run))
         .route("/runners/v1/runs/{run_id}/cancel", post(cancel))
+        .route("/runners/v1/runs/{run_id}/restock", post(restock))
+        .route(
+            "/runners/v1/runs/{run_id}/restock-comparison",
+            get(restock_comparison::get),
+        )
         .route("/runners/v1/runs/{run_id}/observer", post(observer))
         .route("/runners/v1/runs/{run_id}/report", get(report))
         .route("/runners/v1/runs/{run_id}/heartbeat", post(heartbeat))
@@ -684,63 +736,107 @@ async fn create_run(
     Json(input): Json<CreateRun>,
 ) -> Result<(StatusCode, Json<Value>)> {
     broker.operator(&headers)?;
+    broker
+        .store
+        .lock()
+        .await
+        .update(|db| enqueue_run(db, input, None))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RestockRun {
+    request_id: Uuid,
+}
+
+async fn restock(
+    State(broker): State<Broker>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(input): Json<RestockRun>,
+) -> Result<(StatusCode, Json<Value>)> {
+    broker.operator(&headers)?;
     broker.store.lock().await.update(|db| {
-        if let Some(run) = db
-            .runs
-            .values()
-            .find(|run| run.request_id == input.request_id)
-        {
-            if run.runner_id != input.runner_id || run.config != input.config {
-                return Err(conflict("runner_request_id_conflict"));
-            }
-            return Ok((StatusCode::OK, Json(run.summary())));
-        }
-        let runner = db
-            .runners
-            .get(&input.runner_id)
-            .filter(|runner| runner.last_seen.saturating_add(RUNNER_ONLINE_SECONDS) > now())
-            .ok_or_else(|| conflict("runner_offline"))?;
-        input.config.validate(
-            runner
-                .capabilities
-                .as_ref()
-                .ok_or_else(|| conflict("runner_offline"))?,
-        )?;
-        if db
-            .runs
-            .values()
-            .filter(|run| !run.status.terminal())
-            .count()
-            >= 16
-        {
-            return Err(conflict("runner_queue_full"));
-        }
-        let id = Uuid::new_v4();
-        let run = Run {
-            id,
+        let source = find_run(db, id)?;
+        let mut config = source.config.clone();
+        config.fault = "none".into();
+        let draft = CreateRun {
             request_id: input.request_id,
-            runner_id: input.runner_id,
-            config: input.config,
-            status: Status::Queued,
-            reason: None,
-            created_at: now(),
-            deadline: 0,
-            lease_hash: None,
-            lease_until: 0,
-            session: None,
-            outcome: None,
-            progress: None,
-            report_id: None,
-            archived: false,
-            archive_failures: 0,
-            archive_retry_after: 0,
-            replay_error: None,
-            credentials: BTreeMap::new(),
+            runner_id: source.runner_id.clone(),
+            config,
         };
-        let result = run.summary();
-        db.runs.insert(id, run);
-        Ok((StatusCode::ACCEPTED, Json(result)))
+        enqueue_run(db, draft, Some(id))
     })
+}
+
+fn enqueue_run(
+    db: &mut Database,
+    input: CreateRun,
+    restock_from: Option<Uuid>,
+) -> Result<(StatusCode, Json<Value>)> {
+    if let Some(run) = db
+        .runs
+        .values()
+        .find(|run| run.request_id == input.request_id)
+    {
+        if run.runner_id != input.runner_id
+            || run.config != input.config
+            || run.restock_from != restock_from
+        {
+            return Err(conflict("runner_request_id_conflict"));
+        }
+        return Ok((StatusCode::OK, Json(run.summary())));
+    }
+    if restock_from.is_some_and(|id| !db.runs.get(&id).is_some_and(Run::can_restock)) {
+        return Err(conflict("runner_restock_unavailable"));
+    }
+    let runner = db
+        .runners
+        .get(&input.runner_id)
+        .filter(|runner| runner.last_seen.saturating_add(RUNNER_ONLINE_SECONDS) > now())
+        .ok_or_else(|| conflict("runner_offline"))?;
+    input.config.validate(
+        runner
+            .capabilities
+            .as_ref()
+            .ok_or_else(|| conflict("runner_offline"))?,
+    )?;
+    if db
+        .runs
+        .values()
+        .filter(|run| !run.status.terminal())
+        .count()
+        >= 16
+    {
+        return Err(conflict("runner_queue_full"));
+    }
+    let id = Uuid::new_v4();
+    let run = Run {
+        id,
+        request_id: input.request_id,
+        runner_id: input.runner_id,
+        config: input.config,
+        status: Status::Queued,
+        reason: None,
+        created_at: now(),
+        deadline: 0,
+        lease_hash: None,
+        lease_until: 0,
+        session: None,
+        restock_checkpoint: None,
+        restock_from,
+        outcome: None,
+        progress: None,
+        report_id: None,
+        archived: false,
+        archive_failures: 0,
+        archive_retry_after: 0,
+        replay_error: None,
+        credentials: BTreeMap::new(),
+    };
+    let result = run.summary();
+    db.runs.insert(id, run);
+    Ok((StatusCode::ACCEPTED, Json(result)))
 }
 
 async fn claim(
@@ -960,10 +1056,22 @@ async fn create_session(broker: Broker, id: Uuid, headers: HeaderMap) -> Result<
     let existing = {
         let store = broker.store.lock().await;
         let run = leased(&store.db, id, &headers)?;
-        (run.session.clone(), run.config.clone())
+        let checkpoint = if let (None, Some(parent)) = (&run.session, run.restock_from) {
+            Some(
+                store
+                    .db
+                    .runs
+                    .get(&parent)
+                    .and_then(|r| r.restock_checkpoint.clone())
+                    .ok_or_else(|| conflict("runner_restock_unavailable"))?,
+            )
+        } else {
+            None
+        };
+        (run.session.clone(), run.config.clone(), checkpoint)
     };
     let (session, scene) = match existing {
-        (Some(session), _) if session.observer_token.is_some() => {
+        (Some(session), _, _) if session.observer_token.is_some() => {
             let response = broker
                 .world(
                     Method::GET,
@@ -974,12 +1082,42 @@ async fn create_session(broker: Broker, id: Uuid, headers: HeaderMap) -> Result<
                 .await?;
             return relay(response);
         }
-        (Some(session), _) => (session, Value::Null),
-        (None, config) => {
-            let response = broker.world(Method::POST, "/sessions", None, Some(json!({
-                "sceneId": config.scene_id, "seed": config.seed, "physicsMode": config.physics,
-                "executionMode": "primitive", "dispatchMode": "external",
-            }))).await?;
+        (Some(session), _, _) => (session, Value::Null),
+        (None, config, checkpoint) => {
+            let response = if let Some(point) = checkpoint {
+                let fork = broker
+                    .world(
+                        Method::POST,
+                        &format!("/event-journals/{}/fork", point.session_id),
+                        Some(&point.admin_token),
+                        Some(json!({"revision":point.revision, "intervention":"restock_maintenance_kit"})),
+                    )
+                    .await?;
+                // A missing source journal is a run failure, distinct from an expired child lease.
+                if fork.status() == StatusCode::NOT_FOUND {
+                    let error: Value = fork.json().await.map_err(world_response_error)?;
+                    if error["error"] == "journal_not_found" {
+                        broker.store.lock().await.update(|db| {
+                            if let Some(parent) = db.runs[&id].restock_from {
+                                db.runs.get_mut(&parent).unwrap().restock_checkpoint = None;
+                            }
+                            Ok(())
+                        })?;
+                    }
+                    return Err(conflict("runner_restock_unavailable"));
+                }
+                fork
+            } else {
+                broker
+                    .world(
+                        Method::POST, "/sessions", None,
+                        Some(json!({
+                            "sceneId": config.scene_id, "seed": config.seed, "physicsMode": config.physics,
+                            "executionMode": "primitive", "dispatchMode": "external",
+                        })),
+                    )
+                    .await?
+            };
             if !response.status().is_success() {
                 return relay(response);
             }
@@ -997,6 +1135,9 @@ async fn create_session(broker: Broker, id: Uuid, headers: HeaderMap) -> Result<
                 id: session_id,
                 admin_token,
                 observer_token: None,
+                start_tick: created["world"]["tick"]
+                    .as_u64()
+                    .ok_or_else(invalid_world_response)?,
             };
             let saved = broker.store.lock().await.update(|db| {
                 let run = db.runs.get_mut(&id).unwrap();
@@ -1128,6 +1269,7 @@ fn world_route<'a>(method: &Method, parts: &[&'a str]) -> Result<WorldRoute<'a>>
             field: "coordinatorToken",
         },
         (&Method::GET, ["sessions", _, "observations", agent])
+        | (&Method::GET | &Method::POST, ["sessions", _, "agents", agent, "equipment-commands"])
         | (
             &Method::POST,
             ["sessions", _, "agents", agent, "actions" | "messages" | "lidar" | "sample-reports"],
@@ -1213,7 +1355,7 @@ async fn forward_world(
         };
         (
             token,
-            u64::from(run.config.max_ticks),
+            session.start_tick + u64::from(run.config.max_ticks),
             run.progress.map_or(0, |value| value.tick),
         )
     };
@@ -1406,6 +1548,19 @@ impl Broker {
                                 let run = db.runs.get_mut(&id).unwrap();
                                 run.report_id = Some(report_id.clone());
                                 run.progress = progress(&state);
+                                if outcome == Status::Failed
+                                    && state["maintenanceContention"]["stockExhausted"] == true
+                                    && state["journal"]["healthy"] == true
+                                    && state["journal"]["snapshots"] == true
+                                {
+                                    run.restock_checkpoint = Some(RestockCheckpoint {
+                                        session_id: session.id,
+                                        admin_token: session.admin_token.clone(),
+                                        revision: state["revision"]
+                                            .as_u64()
+                                            .ok_or_else(invalid_world_response)?,
+                                    });
+                                }
                                 run.outcome = Some(outcome);
                                 run.reason = reason.clone();
                                 Ok(())

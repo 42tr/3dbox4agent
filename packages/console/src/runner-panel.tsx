@@ -1,9 +1,12 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {consoleFetch,useConsoleSession} from './console-session';
 import {DEFAULT_SCENE_ID} from './world-settings';
+import {equipmentName, orderStatus} from './maintenance-labels';
+import type {MaintenanceContention} from '@42tr/3dbox4agent-world/maintenance-order';
 
 type Capabilities = {
   scenes: string[];
+  equipmentCommandScenes?: string[];
   physics: string[];
   faults: string[];
   strategies: string[];
@@ -20,6 +23,7 @@ type Runner = {
 
 type RunConfig = {
   sceneId: string;
+  equipmentCommands?: boolean;
   seed: number;
   physics: string;
   coordinators: number;
@@ -38,6 +42,8 @@ type Run = {
   progress: {tick: number; completedTasks: number; totalTasks: number} | null;
   canObserve: boolean;
   hasReplay: boolean;
+  canRestock?: boolean;
+  restockFromRunId?: string;
   replayError: string | null;
 };
 
@@ -53,6 +59,7 @@ const statuses: Record<string, string> = {
 
 const optionLabels: Record<string, string> = {
   'industrial-park-v2': '现代工业园区',
+  'industrial-park-contention-v1': '园区双工单争用',
   'industrial-park-v1': '经典工业园区',
   'industrial-park-parallel-v1': '工业园区并行巡检',
   'industrial-park-fixed-sensor-v1': '工业园区固定传感器',
@@ -75,6 +82,7 @@ const errors: Record<string, string> = {
   runner_lease_expired: 'Runner 已断开，运行已回收。',
   runner_registration_revoked: '外部 Runner 的接入权限已撤销。',
   runner_replay_unavailable: '回放尚不可用。',
+  runner_run_not_found: '找不到这条运行记录。',
   runner_archive_failed: '回放归档失败。',
   world_worker_limit: 'World 并发已满，请释放一个会话后再试。',
   runner_queue_full: '运行队列已满，请稍后再试。',
@@ -84,6 +92,12 @@ const errors: Record<string, string> = {
   wall_timeout: '已达到运行时间上限。',
   runner_timeout: '已达到运行时间上限。',
   fault_not_injected: '场景结束前未触发指定故障。',
+  part_unavailable: '备件已用尽，仍有工单等待补货。',
+  runner_restock_unavailable: '缺件时的日志快照不可用，无法从该记录续跑。',
+  runner_comparison_invalid: '两份回放未通过完整性或来源校验，无法对照。',
+  runner_not_restock_branch: '这条运行记录没有补货来源。',
+  runner_storage_failed: '无法读取运行记录，请重试。',
+  fork_runtime_mismatch: '当前 World 版本或后端与缺件快照不一致。',
 };
 
 function message(error: unknown) {
@@ -92,9 +106,11 @@ function message(error: unknown) {
 }
 
 function matchingConfig(config: RunConfig, caps: Capabilities): RunConfig {
+  const {equipmentCommands, ...rest} = config;
+  const sceneId = caps.scenes.includes(config.sceneId) ? config.sceneId : caps.scenes[0];
   return {
-    ...config,
-    sceneId: caps.scenes.includes(config.sceneId) ? config.sceneId : caps.scenes[0],
+    ...rest, sceneId,
+    ...(equipmentCommands && caps.equipmentCommandScenes?.includes(sceneId) ? {equipmentCommands: true} : {}),
     physics: caps.physics.includes(config.physics) ? config.physics : caps.physics[0],
     fault: caps.faults.includes(config.fault) ? config.fault : caps.faults[0],
     strategy: caps.strategies.includes(config.strategy) ? config.strategy : caps.strategies[0],
@@ -102,14 +118,142 @@ function matchingConfig(config: RunConfig, caps: Capabilities): RunConfig {
   };
 }
 
+async function request<T>(route: string, options: RequestInit = {}): Promise<T> {
+  if (location.protocol === 'file:') throw Error('请通过在线 Console 使用 Runner。');
+  const response = await consoleFetch('/runners/v1' + route, {
+    ...options, cache: 'no-store',
+  });
+  if (!response.ok) {
+    const info = await response.json().catch(() => ({}));
+    if (response.status === 404 && route === '/runners') throw Error('当前 Control 未启用 Runner。');
+    throw Error(info.error || 'Runner 请求失败（' + response.status + '）');
+  }
+  return response.json();
+}
+
 type ObserverAccess = {format: string; sessionId: string; observerToken: string};
+const loadReport = (id: string, signal?: AbortSignal) => request<unknown>('/runs/' + id + '/report', {signal});
+const replayHash = /^#runner-replay=([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})&event=(\d{1,16})$/;
+
+export function RunnerReplayLink({hash, open}: {
+  hash: string; open: (load: () => Promise<unknown>, signal: AbortSignal, seq: number) => Promise<void>;
+}) {
+  const target = replayHash.exec(hash);
+  const id = target?.[1], seq = Number(target?.[2]);
+  const session = useConsoleSession(!!id);
+  const [problem, setProblem] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!id || !Number.isSafeInteger(seq) || !session.authenticated) return;
+    const controller = new AbortController();
+    const {signal} = controller;
+    setProblem('');
+    open(() => loadReport(id, signal), signal, seq).then(() => {
+      if (!signal.aborted && location.hash === hash) {
+        history.replaceState(history.state, '', location.pathname + location.search);
+        window.dispatchEvent(new Event('hashchange'));
+      }
+    }).catch(error => { if (!signal.aborted) setProblem(message(error)); });
+    return () => controller.abort();
+  }, [hash, id, seq, open, session.authenticated, attempt]);
+  if (!id) return <p role="alert">回放链接无效。</p>;
+  if (!Number.isSafeInteger(seq)) return <p role="alert">回放事件序号无效。</p>;
+  if (!session.loading && !session.authenticated && !session.configured) return <p role="alert">{session.error || '请通过已配置登录的 Console 打开回放。'}</p>;
+  return problem ? <p className="mc-agent-empty" role="alert">{problem} <button type="button" className="mc-pill"
+    onClick={() => setAttempt(n => n + 1)}>重试</button></p> : <p className="mc-agent-empty" role="status">正在打开事件快照…</p>;
+}
+
+type OrderSnapshot = {
+  status: keyof typeof orderStatus;
+  consumedQuantity: number;
+  evidenceCount: number;
+  commandCount: number;
+  verification: {tick: number; agentName: string; seq?: number} | null;
+};
+type RestockReport = {
+  sourceRunId: string;
+  replenishment: NonNullable<MaintenanceContention['replenishment']>;
+  orders: {
+    id: string; equipmentId: string; partId: string;
+    before: OrderSnapshot; after: OrderSnapshot; evidenceMatches: boolean; commandsMatch: boolean;
+  }[];
+};
+
+function OrderCell({value, verificationLink, inherited = false}: {
+  value: OrderSnapshot; verificationLink: React.ReactNode; inherited?: boolean;
+}) {
+  return <td>
+    <strong>{orderStatus[value.status] || value.status}</strong> · 消耗 {value.consumedQuantity} 件
+    <small>{value.evidenceCount} 条证据 · {value.commandCount} 条命令回执</small>
+    <small>{value.verification
+      ? `T+${value.verification.tick} · ${value.verification.agentName} 独立复核`
+      : '尚无独立复核记录'}</small>
+    {inherited ? <small>沿用缺件时的复核</small> : verificationLink}
+  </td>;
+}
+
+function RestockComparison({runId, busy, separateTab, openEvent}: {
+  runId: string; busy: boolean; separateTab: boolean;
+  openEvent: (id: string, seq: number, onError: (message: string) => void) => Promise<void>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState<RestockReport>();
+  const [problem, setProblem] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [eventError, setEventError] = useState('');
+  function eventLink(id: string, seq: number | undefined, label: string) {
+    if (seq === undefined) return null;
+    if (separateTab) return <a className="mc-pill" href={'/#runner-replay=' + id + '&event=' + seq}
+      target="_blank" rel="noopener" aria-label={label + '（新标签页）'}>{label}</a>;
+    return <button type="button" className="mc-pill" disabled={busy} onClick={() => {
+      setEventError(''); void openEvent(id, seq, setEventError);
+    }}>{label}</button>;
+  }
+  useEffect(() => {
+    if (!open || data) return;
+    const controller = new AbortController();
+    request<RestockReport>('/runs/' + runId + '/restock-comparison', {signal: controller.signal})
+      .then(report => { if (!controller.signal.aborted) setData(report); })
+      .catch(error => { if (!controller.signal.aborted) setProblem(message(error)); });
+    return () => controller.abort();
+  }, [open, data, runId, attempt]);
+  const receipt = data?.replenishment;
+  const target = data?.orders.find(order => order.id === receipt?.orderId);
+  return <details className="mc-restock-comparison" onToggle={event => {
+    setOpen(event.currentTarget.open);
+    setProblem('');
+  }}>
+    <summary>补货前后对照</summary>
+    {open && (data && receipt && target ? <>
+      <p>T+{receipt.tick} 为{equipmentName(target.equipmentId)}补入 {receipt.quantity} 件备件 <code>{target.partId}</code>
+        <small>批次 <code>{receipt.batchId}</code> · {eventLink(data.sourceRunId, receipt.stockoutSeq, '缺件事件 #' + receipt.stockoutSeq)}</small>
+      </p>
+      {data.orders.map(order => <table key={order.id}>
+        <caption>{equipmentName(order.equipmentId)}维修工单 <code>{order.id}</code></caption>
+        <thead><tr><th scope="col">缺件时</th><th scope="col">续跑归档时</th></tr></thead>
+        <tbody><tr>
+          <OrderCell value={order.before} verificationLink={eventLink(data.sourceRunId, order.before.verification?.seq, '查看复核快照')}/>
+          <OrderCell value={order.after} verificationLink={eventLink(runId, order.after.verification?.seq, '查看复核快照')}
+            inherited={!!order.before.verification && order.evidenceMatches}/>
+        </tr></tbody>
+        {order.before.status === 'accepted' && <tfoot><tr><td colSpan={2}>
+          验收证据{order.evidenceMatches ? '一致' : '有变化'} · 命令回执{order.commandsMatch ? '一致' : '有变化'}
+        </td></tr></tfoot>}
+      </table>)}
+      {eventError && <p role="alert">{eventError}</p>}
+    </> : problem ? <div role="alert">{problem} <button type="button" className="mc-pill" onClick={() => {
+      setProblem(''); setAttempt(n => n + 1);
+    }}>重试</button></div> : <p role="status">正在读取两份归档…</p>)}
+  </details>;
+}
 
 export function RunnerPanel({
-  active, canObserve, openReplay, openObserver,
+  active, canObserve, separateTab, openReplay, openObserver,
 }: {
   active: boolean;
   canObserve: boolean;
-  openReplay: (load: () => Promise<unknown>) => Promise<void>;
+  separateTab: boolean;
+  openReplay: (load: () => Promise<unknown>, eventSeq?: number) => Promise<void>;
   openObserver: (access: ObserverAccess) => Promise<void>;
 }) {
   const [runners, setRunners] = useState<Runner[]>([]);
@@ -127,22 +271,6 @@ export function RunnerPanel({
   const pendingStart = useRef<{signature: string; requestId: string} | null>(null);
   const runner = runners.find(item => item.runnerId === runnerId);
   const caps = runner?.capabilities;
-
-  async function request<T>(route: string, options: RequestInit = {}): Promise<T> {
-    if (location.protocol === 'file:') throw Error('请通过在线 Console 使用 Runner。');
-    const response = await consoleFetch('/runners/v1' + route, {
-      ...options, cache: 'no-store',
-      headers: {
-        ...(options.body ? {'Content-Type': 'application/json'} : {}),
-      },
-    });
-    if (!response.ok) {
-      const info = await response.json().catch(() => ({}));
-      if (response.status === 404 && route === '/runners') throw Error('当前 Control 未启用 Runner。');
-      throw Error(info.error || 'Runner 请求失败（' + response.status + '）');
-    }
-    return response.json();
-  }
 
   useEffect(() => {
     if (!active || !authenticated) return;
@@ -173,13 +301,13 @@ export function RunnerPanel({
     };
   }, [active, authenticated]);
 
-  async function perform(task: () => Promise<void>) {
+  async function perform(task: () => Promise<void>, onError: (error: string) => void = setActionProblem) {
     setBusy(true);
     setActionProblem('');
     try {
       await task();
     } catch (error) {
-      setActionProblem(message(error));
+      onError(message(error));
     } finally {
       setBusy(false);
     }
@@ -192,8 +320,11 @@ export function RunnerPanel({
   async function start(event: React.FormEvent) {
     event.preventDefault();
     if (!caps || !runner?.online || busy) return;
-    const draft = {runnerId, config: matchingConfig(config, caps)};
-    const signature = JSON.stringify(draft);
+    await submitRun('/runs', {runnerId, config: matchingConfig(config, caps)});
+  }
+
+  async function submitRun(route: string, draft: {runnerId?: string; config?: RunConfig}) {
+    const signature = JSON.stringify([route, draft]);
     if (pendingStart.current?.signature !== signature) {
       const requestId = globalThis.crypto.randomUUID?.()
         ?? Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
@@ -201,7 +332,7 @@ export function RunnerPanel({
     }
     const requestId = pendingStart.current.requestId;
     await perform(async () => {
-      const result = await request<Run>('/runs', {
+      const result = await request<Run>(route, {
         method: 'POST', body: JSON.stringify({...draft, requestId}),
       });
       pendingStart.current = null;
@@ -215,7 +346,7 @@ export function RunnerPanel({
 
   function replay(run: Run, download: boolean) {
     return perform(async () => {
-      const load = () => request<unknown>('/runs/' + run.runId + '/report');
+      const load = () => loadReport(run.runId);
       if (!download) {
         await openReplay(load);
         return;
@@ -262,6 +393,13 @@ export function RunnerPanel({
             {choices.map(choice => <option value={choice} key={choice}>{optionLabels[choice] || choice}</option>)}
           </select>
         </label>)}
+        {caps.equipmentCommandScenes?.includes(shown.sceneId) && <label>设备执行方式
+          <select value={shown.equipmentCommands ? 'equipment' : 'task'}
+            onChange={event => setConfig({...shown, equipmentCommands: event.target.value === 'equipment'})}>
+            <option value="task">通用任务动作</option>
+            <option value="equipment">设备工单</option>
+          </select>
+        </label>}
         {([
           ['种子', 'seed', 0, 4294967295], ['协调器数量', 'coordinators', 1, caps.maxCoordinators],
           ['最大步数', 'maxTicks', 1, 10000], ['时间上限（秒）', 'timeoutSeconds', 2, 300],
@@ -278,7 +416,8 @@ export function RunnerPanel({
     {runs.length === 0 && <p>暂无运行记录。</p>}
     <ul className="mc-runner-runs">{runs.map(run => <li key={run.runId}>
       <div><strong>{optionLabels[run.config.sceneId] || run.config.sceneId}</strong>
-        <small>{runners.find(item => item.runnerId === run.runnerId)?.label || run.runnerId} · {run.runId.slice(0, 8)}</small>
+        <small>{runners.find(item => item.runnerId === run.runnerId)?.label || run.runnerId} · {run.runId.slice(0, 8)}{run.config.equipmentCommands && ' · 设备工单'}</small>
+        {run.restockFromRunId && <small>从 {run.restockFromRunId.slice(0, 8)} 补货续跑</small>}
       </div>
       <div><span>{statuses[run.status] || run.status}</span>
         {run.progress && <small>第 {run.progress.tick} 步 · 任务 {run.progress.completedTasks}/{run.progress.totalTasks}</small>}
@@ -290,11 +429,15 @@ export function RunnerPanel({
           <button type="button" className="mc-pill" disabled={busy} onClick={() => void stop(run)}>停止</button>}
         {run.canObserve && <button type="button" className="mc-pill" disabled={busy || !canObserve}
           onClick={() => void observe(run)}>查看实时仿真</button>}
+        {run.canRestock && <button type="button" className="mc-pill" disabled={busy || !runners.some(r => r.runnerId === run.runnerId && r.online)}
+          onClick={() => void submitRun('/runs/' + run.runId + '/restock', {})}>补货续跑</button>}
         {run.hasReplay && <>
           <button type="button" className="mc-pill" disabled={busy} onClick={() => void replay(run, false)}>打开回放</button>
           <button type="button" className="mc-pill" disabled={busy} onClick={() => void replay(run, true)}>下载回放</button>
         </>}
       </div>
+      {run.hasReplay && run.restockFromRunId && <RestockComparison runId={run.runId} busy={busy} separateTab={separateTab}
+        openEvent={(id, seq, onError) => perform(() => openReplay(() => loadReport(id), seq), onError)}/>}
     </li>)}</ul>
     <details>
       <summary>外部 Runner 接入</summary>

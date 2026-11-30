@@ -21,6 +21,8 @@
 .mc-legacy-mount .grid{grid-template-columns:minmax(0,1fr)}
 .mc-legacy-mount .grid>.side{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:14px}
 .mc-legacy-mount .grid>.side>.card{min-width:0}
+.mc-journal-field{display:inline-flex;align-items:center;gap:6px}
+@media(max-width:640px){.mc-legacy-mount .mc-journal-card{grid-column:1/-1}}
 .mc-legacy-mount button,.mc-legacy-mount input,.mc-legacy-mount select{color-scheme:light}
 .mc-legacy-mount .btn,.mc-legacy-mount select{color:#173039}
 .mc-legacy-mount .btn.primary{color:white}
@@ -337,6 +339,18 @@
 .mc-runner-runs small { display: block; color: #b8c5c0; }
 .mc-runner-actions { display: flex; flex-wrap: wrap; gap: 5px; }
 .mc-runner-panel details summary { cursor: pointer; padding: 7px 0; }
+.mc-restock-comparison { flex: 0 0 100%; min-width: 0; overflow-wrap: anywhere; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.mc-restock-comparison small { font-size: 0.75rem; }
+.mc-restock-comparison a.mc-pill { min-height: 32px; box-sizing: border-box; text-underline-offset: 2px; }
+.mc-restock-comparison summary { width: fit-content; font-weight: 600; }
+.mc-restock-comparison summary:focus-visible { outline: 2px solid #bba6e5; outline-offset: 3px; }
+.mc-restock-comparison p { margin: 6px 0 12px; line-height: 1.6; }
+.mc-restock-comparison table { width: min(100%, 46rem); table-layout: fixed; border-collapse: collapse; margin: 0 0 14px; text-align: left; }
+.mc-restock-comparison caption { text-align: left; font-weight: 600; padding: 8px 0 4px; }
+.mc-restock-comparison caption code { color: #b8c5c0; font-weight: 400; }
+.mc-restock-comparison th, .mc-restock-comparison td { padding: 5px 8px; vertical-align: top; line-height: 1.5; }
+.mc-restock-comparison th { background: #29312f; color: #d6dedb; }
+.mc-restock-comparison tfoot td { border-top: 1px solid #404946; color: #b8c5c0; }
 .mc-runner-panel [role="alert"] { color: #ffc19d; }
 .mc-standard-tools { display: contents; }
 .mc-standard-tools[hidden], .mc-runner-tools[hidden] { display: none; }
@@ -377,6 +391,25 @@
 .mc-agent-run-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .mc-agent-run-heading > b { flex: 1; overflow-wrap: anywhere; }
 .mc-agent-run-heading > span, .mc-agent-meta { font-size: 12px; color: #b8c5c0; }
+.mc-maintenance-record { margin: 10px 0; padding: 7px 0; border-block: 1px solid #39433f; font-size: 12px; }
+.mc-maintenance-record summary { cursor: pointer; color: #d7dfe5; font-weight: 600; }
+.mc-contention { margin: 12px 0; }
+.mc-contention > p, .mc-contention summary small { font-size: 12px; color: #b8c5c0; }
+.mc-contention summary small { margin-inline-start: 10px; font-weight: normal; white-space: nowrap; }
+.mc-maintenance-record p { overflow-wrap: anywhere; margin: 6px 0; }
+.mc-maintenance-record ol { list-style: none; padding: 0; margin: 6px 0; }
+.mc-maintenance-record li { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 3px 0; }
+.mc-maintenance-record .mc-pill { min-width: 48px; min-height: 28px; font-size: 12px; font-variant-numeric: tabular-nums; justify-content: center; }
+@media (pointer: coarse) { .mc-maintenance-record .mc-pill { min-height: 44px; } }
+.mc-maintenance-record time { font-variant-numeric: tabular-nums; }
+.mc-equipment-commands li span { min-width: 0; overflow-wrap: anywhere; }
+.mc-equipment-commands time { white-space: nowrap; }
+.mc-transport-results { margin: 14px 0; }
+.mc-transport-results h3 { margin: 0 0 6px; font-size: 13px; }
+.mc-transport-results table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.mc-transport-results th, .mc-transport-results td { padding: 5px 4px; text-align: left; }
+.mc-transport-results thead { color: #b8c5c0; border-bottom: 1px solid #39433f; }
+.mc-transport-results a { display: inline-block; margin: 0 12px 4px 0; color: #c8c4ff; text-underline-offset: 3px; }
 .mc-agent-success { color: #a3ddb5; }
 .mc-agent-advance { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin: 8px 0; font-size: 12px; }
 .mc-agent-advance progress { flex: 1 1 100px; height: 8px; accent-color: var(--accent); }

@@ -1,10 +1,13 @@
 'use strict';
 
 // Domain catalogue and command surface for the modern industrial-park scene.
-// This layer deliberately stays separate from the deterministic physics world:
-// it gives clients a stable object/task API without changing replay snapshots.
+// The standalone catalogue models domain objects. A session binding executes
+// supported equipment commands against the authoritative World action ledger.
+
+const {order: maintenanceOrder,orderDefinitions,equipmentCommandView} = require('./maintenance-order');
 
 const DEFAULT_SCENE_ID = 'industrial-park-v2';
+const SCENE_IDS = Object.freeze([DEFAULT_SCENE_ID,'industrial-park-contention-v1']);
 
 const OBJECT_TYPES = Object.freeze({
   SCENE: 'scene',
@@ -151,7 +154,9 @@ function zoneForObstacle(id) {
 
 function createObjects(scene) {
   assertObject(scene, 'industrial-park scene must be an object');
-  if (scene.id !== DEFAULT_SCENE_ID) throw Error('industrial-park domain requires scene ' + DEFAULT_SCENE_ID);
+  if (!SCENE_IDS.includes(scene.id)) throw Error('industrial-park scene not found: ' + scene.id);
+  const shared = scene.id === 'industrial-park-contention-v1';
+  const quantity = shared ? 1 : 100;
   const objects = [];
   addObject(objects, {
     id: 'park-1', type: OBJECT_TYPES.SCENE, name: scene.name || '现代工业园区',
@@ -180,8 +185,8 @@ function createObjects(scene) {
   addObject(objects, {id: 'dock-west', type: OBJECT_TYPES.DOCK, subtype: 'receiving', name: '西侧收货月台', zoneId: 'zone-logistics', location: {x: 62, y: 101}, state: 'open'});
   addObject(objects, {id: 'dock-east', type: OBJECT_TYPES.DOCK, subtype: 'maintenance', name: '东侧维修月台', zoneId: 'zone-production', location: {x: 164, y: 120}, state: 'open'});
   addObject(objects, {id: 'line-assembly-1', type: OBJECT_TYPES.PRODUCTION_LINE, subtype: 'assembly', name: '总装生产线 1', zoneId: 'zone-production', location: {x: 164, y: 77}, capabilities: ['produce'], state: 'idle'});
-  addObject(objects, {id: 'equipment-main', type: OBJECT_TYPES.EQUIPMENT, subtype: 'repair_target', name: '维修场主设备', zoneId: 'zone-production', location: {x: 164, y: 120}, capabilities: ['diagnose', 'repair'], state: 'fault', properties: {diagnosis: 'unknown'}});
-  addObject(objects, {id: 'stock-maintenance-parts', type: OBJECT_TYPES.MATERIAL, subtype: 'spare_parts', name: '维修备件库存', zoneId: 'zone-logistics', location: {x: 62, y: 101}, capabilities: ['reserve', 'move', 'consume'], properties: {quantity: 100, unit: 'kit'}});
+  addObject(objects, {id: maintenanceOrder.equipmentId, type: OBJECT_TYPES.EQUIPMENT, subtype: 'repair_target', name: '维修场主设备', zoneId: 'zone-production', location: {x: 164, y: 120}, capabilities: ['diagnose', 'repair'], state: 'fault', properties: {diagnosis: 'unknown'}});
+  addObject(objects, {id: 'stock-maintenance-parts', type: OBJECT_TYPES.MATERIAL, subtype: 'spare_parts', name: '维修备件库存', zoneId: 'zone-logistics', location: {x: 62, y: 101}, capabilities: ['reserve', 'move', 'consume'], properties: {quantity, unit: 'kit'}});
   addObject(objects, {id: 'power-grid-main', type: OBJECT_TYPES.UTILITY, subtype: 'power_grid', name: '园区主电网', zoneId: 'zone-utilities', capabilities: ['optimize_energy'], state: 'online'});
   addObject(objects, {id: 'resource-warehouse-capacity', type: OBJECT_TYPES.RESOURCE, subtype: 'warehouse_capacity', name: '仓储容量资源', zoneId: 'zone-logistics', capabilities: ['reserve'], state: 'available', properties: {capacity: 1000, used: 0, unit: 'pallet'}});
   addObject(objects, {id: 'workstation-maintenance-01', type: OBJECT_TYPES.WORKSTATION, subtype: 'maintenance', name: '维修工位 01', zoneId: 'zone-production', location: {x: 164, y: 120}, capabilities: ['repair'], state: 'idle'});
@@ -192,7 +197,20 @@ function createObjects(scene) {
   addObject(objects, {id: 'person-supervisor-1', type: OBJECT_TYPES.PERSON, subtype: 'supervisor', name: '生产主管 1', zoneId: 'zone-admin', capabilities: ['authorize', 'configure'], state: 'onsite'});
   addObject(objects, {id: 'team-maintenance', type: OBJECT_TYPES.ORGANIZATION, subtype: 'maintenance_team', name: '设备维修班组', zoneId: 'zone-production', capabilities: ['repair'], state: 'available'});
   addObject(objects, {id: 'order-production-001', type: OBJECT_TYPES.ORDER, subtype: 'production', name: '生产订单 001', zoneId: 'zone-production', capabilities: ['produce'], state: 'released', properties: {quantity: 100, product: 'industrial-module'}});
-  addObject(objects, {id: 'batch-maintenance-parts-001', type: OBJECT_TYPES.BATCH, subtype: 'spare_parts', name: '维修备件批次 001', parentId: 'stock-maintenance-parts', zoneId: 'zone-logistics', state: 'available', properties: {quantity: 100, unit: 'kit'}});
+  addObject(objects, {id: maintenanceOrder.batchId, type: OBJECT_TYPES.BATCH, subtype: 'spare_parts', name: '维修备件批次 001', parentId: 'stock-maintenance-parts', zoneId: 'zone-logistics', state: 'available', properties: {quantity, unit: 'kit'}});
+  addObject(objects, {id: maintenanceOrder.partId, type: OBJECT_TYPES.MATERIAL, subtype: 'issued_kit', name: '工单维修备件', parentId: maintenanceOrder.batchId, zoneId: 'zone-logistics', properties: {quantity: 1, unit: 'kit', ...(shared ? {} : {orderId: maintenanceOrder.id})}});
+  for (const spec of orderDefinitions(scene.id)) {
+    const auxiliary = spec.equipmentId !== maintenanceOrder.equipmentId;
+    const name = auxiliary ? '辅助设备' : '主设备';
+    const delivery = scene.tasks.find(task => task.id === spec.tasks.deliver);
+    if (auxiliary) {
+      const [x,y] = delivery.target;
+      addObject(objects, {id:spec.equipmentId, type:OBJECT_TYPES.EQUIPMENT, subtype:'repair_target', name:'维修场'+name,
+        zoneId:'zone-production', location:{x,y}, capabilities:['diagnose','repair'], state:'fault', properties:{diagnosis:'unknown'}});
+    }
+    addObject(objects, {id:spec.id, type:OBJECT_TYPES.ORDER, subtype:'maintenance', name:name+'维修工单', parentId:spec.equipmentId,
+      zoneId:'zone-production', properties:{partId:spec.partId, taskIds:Object.values(spec.tasks), ...(shared?{priority:delivery.priority}:{})}});
+  }
   addObject(objects, {id: 'rule-access-default', type: OBJECT_TYPES.RULE, subtype: 'access_control', name: '默认区域门禁规则', zoneId: 'zone-admin', state: 'active', properties: {allowedRoles: ['operator', 'maintainer', 'admin']}});
 
   for (const spec of scene.agents ?? []) {
@@ -225,6 +243,7 @@ function taskTemplatesForScene(scene) {
     name: task.name,
     requiredCapability: task.capability,
     role: task.role,
+    ...(task.priority !== undefined ? {priority:task.priority} : {}),
     target: clone(task.target),
     duration: task.duration,
     dependsOn: clone(task.dependsOn ?? []),
@@ -240,6 +259,8 @@ function createCatalog(scene) {
     objectTypes: clone(OBJECT_TYPES),
     taskTypes: clone(TASK_TYPES),
     operationCatalog: clone(OPERATION_CATALOG),
+    sessionCommands: orderDefinitions(scene.id).map(spec => ({objectId:spec.equipmentId, orderId:spec.id,
+      operation:'execute', executionMode:'agent', executionModes:['agent','primitive'], stages:spec.tasks})),
     objects,
     taskTemplates: {
       generic: Object.entries(TASK_TEMPLATES).map(([type, template]) => ({type, ...clone(template)})),
@@ -548,6 +569,7 @@ function loadIndustrialParkScene() {
 function resolveScene(scene) {
   if (scene === undefined || scene === null) return loadIndustrialParkScene();
   if (typeof scene === 'string') {
+    if (scene === 'industrial-park-contention-v1') return require('../scenes/industrial-park-contention-v1.json');
     if (scene !== DEFAULT_SCENE_ID) throw Error('industrial-park scene not found: ' + scene);
     return loadIndustrialParkScene();
   }
@@ -562,8 +584,21 @@ function industrialParkCatalog(scene) {
   return createCatalog(resolveScene(scene));
 }
 
+function bindSessionWorld(world, control = require('./world-core')) {
+  if (!SCENE_IDS.includes(world.sceneId)) throw Error('industrial_park_scene_not_found');
+  return {
+    commandsForAgent(actorId) {
+      const observation = world.executionMode === 'primitive' ? control.observe(world,actorId) : undefined;
+      return equipmentCommandView(world,actorId,observation?.assignedTasks,observation?.nearby);
+    },
+    execute(objectId, operation, params, {actorId, requestId, assignmentId, targetTick, expiresTick} = {}) {
+      return control.submitEquipmentCommand(world,actorId,{objectId,operation,params,requestId,assignmentId,targetTick,expiresTick});
+    },
+  };
+}
+
 module.exports = {
-  DEFAULT_SCENE_ID,
+  DEFAULT_SCENE_ID, SCENE_IDS,
   OBJECT_TYPES,
   TASK_TYPES,
   OPERATION_CATALOG,
@@ -572,4 +607,5 @@ module.exports = {
   createCatalog: industrialParkCatalog,
   IndustrialParkDomain,
   createIndustrialParkDomain,
+  bindSessionWorld,
 };

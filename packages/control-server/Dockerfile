@@ -8,6 +8,8 @@ COPY packages/control-server/Cargo.toml packages/control-server/Cargo.lock ./con
 COPY packages/control-server/src ./control-server/src
 COPY packages/control/schemas ./control/schemas
 COPY packages/world/scenes/industrial-park-v2.json ./world/scenes/industrial-park-v2.json
+COPY packages/world/scenes/industrial-park-contention-v1.json ./world/scenes/industrial-park-contention-v1.json
+COPY packages/world/experiments ./world/experiments
 COPY scripts/collect-native-licenses.sh ./collect-native-licenses.sh
 RUN --mount=type=cache,id=3dbox-control-cargo-registry,target=/var/cache/box-cargo,sharing=locked \
     --mount=type=cache,id=3dbox-control-cargo-target-${TARGETARCH},target=/build/control-server/target,sharing=locked \

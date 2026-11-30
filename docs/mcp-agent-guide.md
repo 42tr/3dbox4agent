@@ -2,7 +2,7 @@
 
 Control 提供任务级 MCP：外部 Agent 创建运行、观察、分配任务、提交设备动作并分段推进；Console 显示同一运行的三维状态、执行记录、目标验收和回放。
 
-任务工具支持 `industrial-park-v2` 场景、`external` 指挥，以及 `agent` 和 `primitive` 两种执行模式。可运行完整场景目标或指定任务集合。OAuth、多个控制者同时操作和自定义目标表达式尚未开放。
+任务工具支持标准园区 `industrial-park-v2` 和双工单争用场景 `industrial-park-contention-v1`、`external` 指挥，以及 `agent` 和 `primitive` 两种执行模式。调用 `box_get_capabilities` 可以查看当前令牌可用的场景。可运行完整场景目标或指定任务集合。OAuth、多个控制者同时操作和自定义目标表达式尚未开放。
 
 ## 启动与签发凭据
 
@@ -88,6 +88,12 @@ box_get_capabilities
   → 继续观察与执行，直到运行进入终态
 ```
 
+在标准园区与双工单场景中，已派工的设备可用 `box_observe(view="equipment", agent_id=...)` 查询自己的工单。选取 `observation.available` 中的一项，调用 `box_execute_equipment`，分别传入其 `objectId`、`stage`、`assignmentId` 作为 `object_id`、`stage`、`assignment_id`，并提供 `run_id`、`control_epoch`、`agent_id`、`request_id`、`target_tick` 和 `expires_tick`。目标步通常取观察步加一。
+
+`agent` 模式下，每条命令执行一个阶段。`primitive` 模式下，同一 `equipment` 视图的 `observation.assignments` 会给出本机当前派工和下一道 `workOperation`。若 `readiness` 为 `out_of_reach`，地面配送和维修设备可将 `approachPoint` 的两个坐标传给 `move.target.x` 和 `move.target.y`。无人机按复核点 `waypoint` 移动。`busy` 表示需先推进已有动作，`blocked` 且原因为 `no_approach_point` 表示当前没找到停靠点。到场后从 `available` 读取命令，将 `workOperation` 原样传入 `work_operation`。每道新工序单独使用一个请求 ID。换班时可从 `handover` 读取上一轮派工的中断原因和时刻，用当前 `assignmentId` 接续工作。
+
+通过 `box_advance` 推进后，重新观察设备可查看最新回执。MCP 重试原工具调用会返回首次提交的响应。收尾后，`box_get_run` 和回放归档的对应工单包含 `commands`，可按请求 ID 对照配送、安装、自检和独立复核证据。运行 `scripts/compare-maintenance-orders.js` 可复现主设备优先与辅助设备优先的两组命令记录。
+
 创建完整场景运行的参数示例：
 
 ```json
@@ -109,6 +115,45 @@ box_get_capabilities
 `box_advance` 每次最多 100 tick，按固定步长推进；墙钟预算为两秒，在单步边界停止，因此单个上游请求较慢时可能超过两秒。它返回实际执行步数、最新 revision 和停止原因。推进下一段使用新的 request ID；重试未确认的同一段必须保留原 ID 和参数。达到事件停止条件或某段结束，不等于整个运行已完成。
 
 支持进度通知的任务级 MCP 客户端可在 `tools/call` 的 `_meta.progressToken` 中发送字符串或数字。HTTP 与 stdio 会在 `notifications/progress` 中带回该值，报告调用开始和成功或失败。`box_advance` 的结束通知还包含实际推进步数。打开 `console_url` 可查看推进期间的连续进度。
+
+## 运输中断评测
+
+预设 `transport-interruption-v1` 使用园区 v2、种子 42、运动学物理和 1000 步上限。第 50 步推进结束时，World 在同一个快照中使运输车 `vehicle-4` 退出。两种策略均从第 0 步开始，使用完整的五任务工单。用 `box_get_capabilities` 的 `experiments` 字段查看固定参数。
+
+配置已签发的 Agent 接入令牌后，可以从仓库根目录运行一组对照。脚本通过任务级 HTTP MCP 执行，先打印 Console 链接，归档完成后输出验收结果。默认端点为本机 Control，通过 `BOX_MCP_URL` 可指定部署的任务 MCP 地址。
+
+```sh
+# BOX_CONTROL_TOKEN 取 Console「Agent 接入配置」中签发的令牌
+node scripts/run-transport-experiment.js nearest
+node scripts/run-transport-experiment.js external
+```
+
+`nearest` 由 World 自动选取最近设备并执行任务，调用方只需用 `box_advance` 推进。`external` 是可重复运行的外部参考 Agent，它读取协调器给出的候选设备，选距离任务目标最近的一台，提交分配和动作，并在任务完成或故障后重新观察。要测自己的 Agent，运行一次内置基线，再让 Agent 用以下参数调用 `box_create_run`，按常规观察、分配、执行流程完成工单。
+
+```json
+{
+  "request_id": "transport-agent-001",
+  "scene_id": "industrial-park-v2",
+  "objective": {"type": "scene_completed", "instruction": "完成园区工单，并在运输中断后重新派车"},
+  "config": {"experiment": {"id": "transport-interruption-v1", "controller": "external"}}
+}
+```
+
+打开外部运行的 Console 链接，在 **Agent 过程 → 运输中断评测** 中可同时查看该次运行和最近一次相同 World 构建与运行环境的已完成基线。表中列出五任务工单是否完成、故障至重新派车的仿真步数，以及运行总步数。点击 **车辆退出** 或 **车辆接单** 可在新标签页打开首次记录该事件的回放快照，包括同一步内的不同版本。早期快照被截断时，页面会提示可用范围。
+
+收尾后，`box_get_run.experiment_score` 与归档中的同名字段提供相同指标。故障车当时正在执行 `deliver` 时，`interrupted` 为真。另一台车接单后，`reassignment_delay` 为接单步减去故障步，同一步接单可为 0。若故障车当时没有运输，或尚未重新派车，延迟为 `null`。总步数仅统计 World 的推进，Agent 思考和网络等待使用墙钟时间。
+
+要追查换车后由谁交付备件、谁完成安装、自检和独立复核，可在 Console 打开 **记录视图 → 任务链 → 主设备维修工单**，或读取收尾结果中的 `maintenance_order.evidence`。验收条件和历史回放兼容性见[园区主设备维修工单](industrial-park-domain.md#主设备维修工单)。
+
+## 双工单派车对照
+
+使用有 `industrial-park-contention-v1` 权限的 Agent 接入令牌，设置 `BOX_CONTROL_TOKEN` 后运行以下命令。旧令牌保留签发时的场景权限。与运输中断评测一样，通过 `BOX_MCP_URL` 可指定任务 MCP 地址。
+
+```sh
+node scripts/compare-maintenance-orders.js
+```
+
+脚本用相同种子和“主设备通过独立复核”目标运行两次，分别把唯一的车辆和备件先分给主设备、辅助设备。每行 JSON 包含一次运行的 Console 链接、目标结果和两张工单的记录。先修辅助设备时，辅助设备工单通过验收，主设备目标因缺件失败。字段口径和离线入口见[双工单争用场景](industrial-park-domain.md#双工单争用)。
 
 ## 设备参数与定向移动
 
@@ -160,7 +205,7 @@ JavaScript 运动学后端为飞行设备提供 `ascend`、`descend` 和 `move_t
 
 ## 运输和维修分步工序
 
-创建 MCP 运行时设置 `config.execution_mode: "primitive"`，或在 Console 的世界设置中选择「单体分步执行」。读取设备观察的 `taskOperationsAvailable` 判断能否提交细分工序。为 `true` 时，`assignedTasks[].workOperation` 会为支持细分工序的任务返回下一道工序、执行步数和当前阻塞原因。Rust 任务后端返回 `false`，此时到达作业范围后提交只带任务 ID 的通用 `work_task`。
+创建 MCP 运行时设置 `config.execution_mode: "primitive"`，或在 Console 的世界设置中选择「单体分步执行」。读取设备观察的 `taskOperationsAvailable` 判断底层 `work_task` 是否支持细分工序。为 `true` 时，`assignedTasks[].workOperation` 会返回下一道工序、执行步数和当前阻塞原因。Rust 任务后端返回 `false`，通用 `work_task` 只需任务 ID。在园区设备工单接口中，两种后端都会在设备到场后给出可提交的 `workOperation`。
 
 | 任务 | 工序顺序 |
 | --- | --- |

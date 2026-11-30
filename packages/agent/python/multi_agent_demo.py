@@ -18,12 +18,16 @@ from scene_input import load_scene_file
 from box_agent.recording import capture_recording_context
 
 
+EQUIPMENT_COMMAND_SCENES = ('industrial-park-v2', 'industrial-park-contention-v1')
+DEMO_SCENES = (*SCENES, 'industrial-park-contention-v1')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--url', help='World origin for optional WebSocket observations or explicit standalone World runs')
     parser.add_argument('--control-url', help='Control origin for orchestration and scoped Agent and Coordinator HTTP')
     scene_choice = parser.add_mutually_exclusive_group()
-    scene_choice.add_argument('--scene', choices=SCENES, default=SCENES[1])
+    scene_choice.add_argument('--scene', choices=DEMO_SCENES, default=SCENES[1])
     scene_choice.add_argument('--scene-file', type=Path, help='local scene JSON or YAML, at most 60 KB')
     parser.add_argument('--schedule-plan', type=Path, help='JSON disturbance plan for synchronized stepping')
     parser.add_argument('--coordinator-policy', type=Path, help='replace planner with a local Python policy (single coordinator)')
@@ -46,6 +50,7 @@ def main():
     parser.add_argument('--timeout', type=float, default=45)
     parser.add_argument('--coordinator-grpc-target', help='route coordinator process requests through a local gRPC adapter host:port')
     parser.add_argument('--agent-grpc-target', help='route agent requests through a local gRPC adapter host:port')
+    parser.add_argument('--equipment-commands', action='store_true', help='use scoped HTTP equipment commands for park maintenance assignments')
     parser.add_argument('--grpc-observe-stream', action='store_true', help='use gRPC observation streams for all workers')
     parser.add_argument('--observe-stream', action='store_true', help='use scoped WebSocket observations for agents and coordinators')
     parser.add_argument('--auto-charge', action='store_true', help='allow devices to request charging from their own return estimate')
@@ -61,6 +66,8 @@ def main():
     parser.add_argument('--speed', type=int, choices=(1,2,5), default=1, help='realtime world speed')
     parser.add_argument('--reconfigure-delay-ms', type=int, default=0, help='simulate orchestration delay during coordinator recovery')
     args = parser.parse_args()
+    if args.equipment_commands and args.agent_grpc_target:
+        parser.error('--equipment-commands requires HTTP agent requests')
     if args.preempt_for_charge and not args.auto_charge:
         parser.error('--preempt-for-charge requires --auto-charge')
     if args.rescue_search and not args.auto_rescue:
@@ -145,6 +152,10 @@ def main():
             scene_input, scene_file_hash = load_scene_file(args.scene_file)
         except (OSError, ValueError, UnicodeDecodeError) as error:
             parser.error(f'invalid scene file: {error}')
+    if args.equipment_commands:
+        scene_id = scene_input.get('id') if scene_input is not None else args.scene
+        if scene_id not in EQUIPMENT_COMMAND_SCENES:
+            parser.error('--equipment-commands requires industrial-park-v2 or industrial-park-contention-v1')
     if args.sample_followup:
         if args.coordinators != 1 or args.coordinator_fault_tick is not None:
             parser.error('--sample-followup requires one coordinator')
@@ -183,6 +194,7 @@ def run_managed(config, client):
         auction=False, sample_followup=False, auto_charge=False, preempt_for_charge=False,
         auto_rescue=False, rescue_search=False, auto_report_samples=False, observe_stream=False,
         grpc_observe_stream=False, agent_grpc_target=None, coordinator_grpc_target=None,
+        equipment_commands=config.get('equipmentCommands', False),
         reconfigure_delay_ms=0, trace_decisions=False, trace_model_output=False,
     )
     return execute(args, None, None, None, None, None, None, None,
@@ -196,6 +208,7 @@ def execute(args, schedule_plan, schedule_source, schedule_hash, policy, policy_
     session = managed.open_session() if managed else request('/sessions','POST',{'seed':args.seed,**({'scene':scene_input} if scene_input is not None else {'sceneId':args.scene}),'physicsMode':args.physics,'sensorMode':args.sensor_mode,
                                           'dispatchMode':args.dispatch,'executionMode':'primitive','linkProfile':args.link_profile, 'policy':schedule_plan['policy'] if schedule_plan else 'nearest'})
     args.scene = session['scene']['id']
+    tick_limit = session['world']['tick'] + args.max_ticks
     started = time.monotonic()
     root = '/sessions/'+session['sessionId']
     admin = managed.lease_token if managed else session['adminToken']
@@ -238,7 +251,7 @@ def execute(args, schedule_plan, schedule_source, schedule_hash, policy, policy_
             children.append((name,proc,log))
             live_workers.add(proc)
             return proc
-        agent_credentials = {a['id']:request(root+'/agents/'+a['id']+'/credentials','POST',{},admin)['agentToken'] for a in session['world']['agents']} if args.auction else {}
+        agent_credentials = {a['id']:request(root+'/agents/'+a['id']+'/credentials','POST',{},admin)['agentToken'] for a in session['world']['agents']}
         auctioneer = session['world']['agents'][0]['id'] if args.auction else None
         def start_coordinators(tokens):
             nonlocal coordinator_starts
@@ -258,10 +271,16 @@ def execute(args, schedule_plan, schedule_source, schedule_hash, policy, policy_
                 live_coordinators[name] = proc
                 coordinator_starts += 1
         start_coordinators(coord_tokens)
-        for agent in session['world']['agents']:
-            token = agent_credentials[agent['id']] if args.auction else request(root+'/agents/'+agent['id']+'/credentials','POST',{},admin)['agentToken']
-            launch(agent['id'],'task_agent.py',{'BOX_SESSION':session['sessionId'],
-                                               'BOX_AGENT':agent['id'],'BOX_TOKEN':token},['--poll','0.03','--lead-ticks',('10' if args.clock=='realtime' and args.sample_followup else '1')] + (['--auto-charge'] if args.auto_charge else []) + (['--preempt-for-charge'] if args.preempt_for_charge else []) + (['--auto-rescue'] if args.auto_rescue else []) + (['--rescue-search'] if args.rescue_search else []) + (['--auto-report-samples'] if args.auto_report_samples else []) + (['--observe-stream'] if args.observe_stream else [])+(['--grpc-observe-stream'] if args.grpc_observe_stream else []) + (['--grpc-target',args.agent_grpc_target] if args.agent_grpc_target else []))
+        agent_args = ['--poll','0.03','--lead-ticks','10' if args.clock=='realtime' and args.sample_followup else '1']
+        for option in ('auto_charge', 'preempt_for_charge', 'auto_rescue', 'rescue_search', 'auto_report_samples',
+                       'observe_stream', 'grpc_observe_stream', 'equipment_commands'):
+            if getattr(args, option):
+                agent_args.append('--' + option.replace('_', '-'))
+        if args.agent_grpc_target:
+            agent_args.extend(['--grpc-target', args.agent_grpc_target])
+        for agent_id, token in agent_credentials.items():
+            launch(agent_id,'task_agent.py',{'BOX_SESSION':session['sessionId'],
+                                             'BOX_AGENT':agent_id,'BOX_TOKEN':token},agent_args)
 
         if args.auction:
             for agent in session['world']['agents']:
@@ -294,7 +313,7 @@ def execute(args, schedule_plan, schedule_source, schedule_hash, policy, policy_
                     except (ValueError,AttributeError): details = 'invalid_request'
                     schedule_outcomes.append({'id':item['id'],'tick':item['tick'],'type':kind,'status':'rejected','reason':details,'httpStatus':error.code})
                 continue
-            if world['tick'] >= args.max_ticks:
+            if world['tick'] >= tick_limit:
                 reason = 'tick_limit'
                 break
             if time.monotonic() >= deadline:
@@ -431,7 +450,17 @@ def execute(args, schedule_plan, schedule_source, schedule_hash, policy, policy_
             if request(root,token=admin)['revision'] != state['revision']:
                 continue
             waiting_dispatch = any(t['candidates'] for t in ready)
-            waiting_action = any(a['status']=='assigned' and not any(x['agentId']==a['id'] and x['status'] in ('pending','accepted') for x in world['actions']) for a in world['agents'])
+            waiting_action = False
+            active_actors = {action['agentId'] for action in world['actions'] if action['status'] in ('pending','accepted')}
+            for agent in world['agents']:
+                if agent['status'] != 'assigned' or agent['id'] in active_actors:
+                    continue
+                if args.equipment_commands:
+                    jobs = request(root+'/agents/'+agent['id']+'/equipment-commands', token=agent_credentials[agent['id']])['assignments']
+                    if jobs and all(job['readiness'] == 'blocked' for job in jobs):
+                        continue  # The World must advance for conditions at the worksite to change.
+                waiting_action = True
+                break
             # In step mode let the sampled agent submit before advancing again; in realtime no such pause occurs.
             waiting_sample_report = False
             if args.auto_report_samples:
@@ -482,6 +511,9 @@ def execute(args, schedule_plan, schedule_source, schedule_hash, policy, policy_
                 reason = 'sample_report_not_delivered'
             elif not any(any(t['id'] == p['task']['id'] and t['status'] == 'done' for t in state['world']['tasks']) for p in linked):
                 reason = 'sample_followup_not_completed'
+        world = state['world']
+        if args.equipment_commands and world['failed'] and reason is None:
+            reason = next((e.get('reason') for e in reversed(world['events']) if e.get('kind') == 'run_failed'), None)
         if managed:
             return (
                 'failed' if state['world']['failed'] or (reason and reason.startswith('worker_exited:')) else
@@ -492,7 +524,6 @@ def execute(args, schedule_plan, schedule_source, schedule_hash, policy, policy_
             )
         if args.archive:
             history = request(root+'/history?after=-1',token=admin)
-        world = state['world']
         observation_transport_metrics = request(root+'/observation-transport',token=admin)
         if request(world_health_path)['runtime']['instanceId'] != runtime['instanceId']:
             raise RuntimeError('world server instance changed during experiment')
@@ -500,6 +531,8 @@ def execute(args, schedule_plan, schedule_source, schedule_hash, policy, policy_
         files = (('src/scheduled-plan.js','scripts/validate-scheduled-plan-stdin.js') if schedule_plan else ()) + ('src/scene-format.js','scripts/parse-scene-stdin.js','sdk/python/scene_input.py','package-lock.json','examples/scenes/shore-surface.json','examples/scenes/shore-sea-state.json','examples/scenes/shore-echelons.json','examples/scenes/shore-rescue.json','src/echelons.js','src/engine.js','src/surface-domain.js','src/navigation.js','src/sensors.js','server/world-server.js','sdk/python/multi_agent_demo.py','sdk/python/planner_coordinator.py','sdk/python/task_agent.py','sdk/python/policy_coordinator.py','sdk/python/evidence_policy.py','sdk/python/box_agent/client.py','sdk/python/box_agent/recording.py','sdk/python/box_agent/planner.py','sdk/python/box_agent/stream.py','sdk/python/box_agent/stream.desc','sdk/python/box_agent/observation_reader.py')
         if args.auto_rescue:
             files += ('sdk/python/box_agent/rescue_policy.py','src/rescue.js')
+        if args.equipment_commands:
+            files += ('packages/world/src/maintenance-order.js','packages/world/src/task-operations.js')
         if args.auction:
             files += ('sdk/python/auction_coordinator.py','sdk/python/auction_bidder.py')
         if args.agent_grpc_target or args.coordinator_grpc_target:
@@ -529,6 +562,14 @@ def execute(args, schedule_plan, schedule_source, schedule_hash, policy, policy_
                   'status':'failed' if world['failed'] or reason in ('coordinator_fault_not_injected','transport_fault_not_injected','resident_fault_not_injected','resident_fault_not_recovered','outage_not_injected','sample_report_not_delivered','sample_followup_not_completed','sample_evidence_stale','sample_survey_unavailable','scheduled_intervention_failed') or (reason and reason.startswith('worker_exited:')) else 'completed' if world['done'] else 'timeout',
                   'reason':reason,'finalRevision':state['revision'],'elapsedSeconds':round(time.monotonic()-started,3),'faultInjected':faulted,'outageInjected':outage_injected,'outageTarget':outage_target,'agentProcesses':len(session['world']['agents']),'coordinatorProcesses':args.coordinators,'coordinatorStarts':coordinator_starts,'coordinatorFaultInjected':coordinator_fault_injected,'controlEvents':control_events,
                   'observationTransportMetrics':observation_transport_metrics,'sampleFollowup':sample_followup,'sampleReports':world.get('sampleReports',[]),'proposals':world.get('proposals',[]),'metrics':state['metrics'],'decisions':world['decisions'],'actions':world['actions'],'events':world['events']}
+        order_summary = {}
+        if args.equipment_commands:
+            result['config']['equipmentCommands'] = True
+            if 'maintenanceOrder' in state:
+                order_summary['maintenance_order'] = state['maintenanceOrder']
+            if 'maintenanceContention' in state:
+                order_summary['maintenance_contention'] = state['maintenanceContention']
+            result.update(order_summary)
         if fault_target:
             reset = next((e for e in world['events'] if e.get('kind') == 'rescue_completed' and e.get('targetAgentId') == fault_target['agentId'] and e.get('faultSeq') == fault_target['faultSeq']), None)
             result['faultTarget'] = {**fault_target, 'restoredTick': reset['tick'] if reset else None, 'restoredBy': reset['agentId'] if reset else None}
@@ -557,7 +598,7 @@ def execute(args, schedule_plan, schedule_source, schedule_hash, policy, policy_
             coverage = {'start':'complete' if first==0 else 'partial','end':'finished' if entries[-1]['world']['done'] else 'unfinished','revisionRange':[first,last]}
             result['archive'] = {'format':'3dbox-prototype-v1','source':'server',**({'recordingContext':recording} if recording is not None else {}),'coverage':coverage,
                                  'config':{'seed':args.seed,'policy':world['policy'],'sceneId':args.scene,'scene':session['scene']},
-                                 'frames':[entry['world'] for entry in entries]}
+                                 'frames':[entry['world'] for entry in entries], **order_summary}
     finally:
         for _,proc,_ in children:
             if proc.poll() is None:

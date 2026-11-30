@@ -1,14 +1,16 @@
 import React, {useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {consoleFetch,useConsoleSession} from './console-session';
 
-type Run = {run_id:string; owner_label:string; status:string; phase:string; control_epoch:number; tick:number; world_revision:number; event_cursor?:number; objective:{instruction:string}; conditions?:{task_id:string;done:boolean}[]; archive_status:string; can_observe:boolean; result?:{success:boolean;reason:string}; reason?:string};
+type ExperimentMark = {seq:number; tick:number; agent_id:string};
+type ExperimentScore = {completed:boolean; total_ticks:number; interrupted:boolean; fault:ExperimentMark|null; reassignment:ExperimentMark|null; reassignment_delay:number|null};
+type Run = {config?:{experiment?:{id:string;controller:'nearest'|'external'}}; experiment_score?:ExperimentScore; recording_context?:{runtime?:Record<string,unknown>}; run_id:string; owner_label:string; status:string; phase:string; control_epoch:number; tick:number; world_revision:number; event_cursor?:number; objective:{instruction:string}; conditions?:{task_id:string;done:boolean}[]; archive_status:string; can_observe:boolean; result?:{success:boolean;reason:string}; reason?:string};
 type RunEvent = {seq:number;run_id:string;kind:string;tick:number;world_revision:number;occurred_at_ms:number;payload:Record<string,any>};
 type Integration = {id:string;label:string;expires_at:number;revoked:boolean};
 type Access = {format:string;sessionId:string;observerToken:string};
 type Advance = {callId:string;startTick:number;maxTicks:number};
 type EventStream = {runId:string;events:RunEvent[];cursor:number;tick:number;connection:string;operationAgentId:string;advance?:Advance};
 const emptyStream:EventStream={runId:'',events:[],cursor:0,tick:0,connection:'',operationAgentId:''};
-type View = {run:Run|null;stream:EventStream;caughtUp:boolean};
+type View = {run:Run|null;baseline?:Run;stream:EventStream;caughtUp:boolean};
 let view:View={run:null,stream:emptyStream,caughtUp:false};
 const listeners=new Set<()=>void>();
 function publish(next:View){view=next;listeners.forEach(fn=>fn())}
@@ -38,16 +40,19 @@ const toolErrors:Record<string,string>={
 const actionTypes:Record<string,string>={execute_task:'执行任务',work_task:'执行工序',move:'移动',scan:'扫描',charge:'充电'};
 const worldStatuses:Record<string,string>={pending:'等待 World 执行',accepted:'World 已接受',completed:'World 已完成',cancelled:'World 已取消',rejected:'World 已拒绝',failed:'World 执行失败'};
 const terminal=(r:Run)=>['completed','failed','cancelled','timeout'].includes(r.status);
-export function readRunLink(){return /^#run=([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.exec(location.hash)?.[1]||''}
+const runHash=()=>/^#run=([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(?:&event=([1-9][0-9]{0,8}))?$/.exec(location.hash);
+export function readRunLink(){return runHash()?.[1]||''}
+export function readRunEvent(){const seq=runHash()?.[2];return seq?Number(seq):undefined}
+
 
 async function request<T>(route:string,options:RequestInit={}):Promise<T>{
   const response=await consoleFetch('/runs/v1'+route,options);
   const data=await response.json();if(!response.ok)throw Error(data.code||data.error||'请求失败');return data;
 }
 
-type OpenRunLink = (kind:'observer'|'report',load:()=>Promise<unknown>,signal:AbortSignal,runId:string)=>Promise<void>;
+type OpenRunLink = (kind:'observer'|'report',load:()=>Promise<unknown>,signal:AbortSignal,runId:string,eventSeq?:number)=>Promise<void>;
 
-export function AgentRunLink({runId,open}:{runId:string;open:OpenRunLink}){
+export function AgentRunLink({runId,eventSeq,open}:{runId:string;eventSeq?:number;open:OpenRunLink}){
   const session=useConsoleSession(!!runId),{authenticated}=session;
   const [notice,setNotice]=useState(''),[error,setError]=useState(false);
   useEffect(()=>{
@@ -62,7 +67,7 @@ export function AgentRunLink({runId,open}:{runId:string;open:OpenRunLink}){
         const run=await request<Run>(route,{signal});
         if(signal.aborted)return;
         if(run.archive_status==='ready'){
-          await open('report',()=>request(route+'/report',{signal}),signal,runId);
+          await open('report',()=>request(route+'/report',{signal}),signal,runId,eventSeq);
         }else if(run.status==='starting'||run.status==='stopping'&&run.archive_status==='pending'){
           timer=setTimeout(connect,1000);
           return;
@@ -89,15 +94,15 @@ export function AgentRunLink({runId,open}:{runId:string;open:OpenRunLink}){
     }
     void connect();
     return()=>{abort.abort();clearTimeout(timer)};
-  },[authenticated,runId,open]);
+  },[authenticated,runId,eventSeq,open]);
   if(!runId||session.loading)return null;
   if(!authenticated&&!session.configured)return <p className="mc-agent-empty" role="alert">{session.error||'请通过已配置登录的 Console 打开观察链接。'}</p>;
   return notice?<p className="mc-agent-empty" role={error?'alert':'status'}>{notice}</p>:null;
 }
 
 export function AgentRunTimeline({focusAgent,showEmpty=true}:{focusAgent?:(id:string)=>void;showEmpty?:boolean}){
-  const {run,stream}=useSyncExternalStore(subscribe,()=>view);
-  return <RunTimeline run={run} stream={stream} focusAgent={focusAgent} showEmpty={showEmpty}/>;
+  const {run,stream,baseline}=useSyncExternalStore(subscribe,()=>view);
+  return <RunTimeline run={run} baseline={baseline} stream={stream} focusAgent={focusAgent} showEmpty={showEmpty}/>;
 }
 
 function eventSummary({kind,payload}:RunEvent){
@@ -112,7 +117,42 @@ function eventSummary({kind,payload}:RunEvent){
   return [...context,result].filter(Boolean).join(' · ');
 }
 
-function RunTimeline({run,stream,focusAgent,showEmpty=true}:{run:Run|null;stream:EventStream;focusAgent?:(id:string)=>void;showEmpty?:boolean}){
+function comparableBaseline(run:Run|undefined,runs:Run[]){
+  if(run?.config?.experiment?.controller!=='external')return;
+  function fingerprint(row:Run){
+    const runtime=row.recording_context?.runtime;
+    if(!runtime)return;
+    // Different sessions have unique instance IDs even on an identical World build.
+    const {instanceId,...build}=runtime;
+    return JSON.stringify(build);
+  }
+  const build=fingerprint(run);
+  return build&&runs.find(row=>row.status==='completed'&&row.config?.experiment?.id===run.config?.experiment?.id&&
+    row.config?.experiment?.controller==='nearest'&&row.experiment_score?.interrupted&&fingerprint(row)===build)||undefined;
+}
+
+function TransportResults({run,baseline}:{run:Run;baseline?:Run}){
+  if(!run.experiment_score)return null;
+  const rows=baseline?[baseline,run]:[run];
+  return <section className="mc-transport-results" aria-label="运输中断评测">
+    <h3>运输中断评测</h3>
+    <table><thead><tr><th scope="col">策略</th><th scope="col">工单</th><th scope="col">重新派车</th><th scope="col">总步数</th></tr></thead>
+      <tbody>{rows.map(row=>{
+        const score=row.experiment_score!;
+        const name=row.config?.experiment?.controller==='nearest'?'内置最近设备策略':'外部 Agent';
+        const delay=score.reassignment_delay;
+        const marks=[['车辆退出',score.fault],['车辆接单',score.reassignment]] as const;
+        return <React.Fragment key={row.run_id}><tr><th scope="row">{name}</th><td>{score.completed?'完成':'未完成'}</td>
+          <td>{delay!==null?delay+' 步':score.interrupted?'尚未接单':score.fault?'未中断运输':'未触发故障'}</td><td>{score.total_ticks}</td></tr>
+          {row.archive_status==='ready'&&score.fault&&<tr><td colSpan={4}>{marks.map(([label,mark])=>mark&&
+            <a key={label} href={'#run='+row.run_id+'&event='+mark.seq} target="_blank" rel="noopener"
+              aria-label={name+' '+label+' T+'+mark.tick+'（新标签页）'}>{label} T+{mark.tick}</a>)}</td></tr>}
+        </React.Fragment>;
+      })}</tbody></table>
+  </section>;
+}
+
+function RunTimeline({run,baseline,stream,focusAgent,showEmpty=true}:{run:Run|null;baseline?:Run;stream:EventStream;focusAgent?:(id:string)=>void;showEmpty?:boolean}){
   const {events,connection,advance}=stream;
   if(!run)return showEmpty?<div className="mc-agent-empty">从左侧“Agent 任务”选择运行并打开实时观察，即可查看工具调用和任务进展。</div>:null;
   const tick=Math.max(run.tick,stream.tick);
@@ -124,7 +164,8 @@ function RunTimeline({run,stream,focusAgent,showEmpty=true}:{run:Run|null;stream
   return <section className="mc-agent-timeline" aria-label="Agent 执行过程">
     <div className="mc-agent-run-heading"><b>{run.objective.instruction}</b><span>{status} · T+{tick}</span></div>
     <p className="mc-agent-meta">{run.owner_label} · {run.conditions?.filter(c=>c.done).length||0}/{run.conditions?.length||0} 个目标完成 · {connection}</p>
-    {run.result&&<p className={run.result.success?'mc-agent-success':''}>验收：{run.result.success?'World 已确认目标完成':run.result.reason}</p>}
+    {run.result&&<p className={run.result.success?'mc-agent-success':''}>验收：{run.result.success?'World 已确认目标完成':run.result.reason==='spare_part_exhausted'?'备件已耗尽，目标工单未全部完成':run.result.reason}</p>}
+    <TransportResults run={run} baseline={baseline}/>
     {advancing&&<label className="mc-agent-advance">
       <span>本次推进 {steps} / {advance.maxTicks} 步</span>
       <progress value={steps} max={advance.maxTicks}/>
@@ -233,8 +274,8 @@ export function AgentRunPanel({active,canObserve,observerRunId,openObserver,open
     // Opening an existing run should land on its current target without following earlier calls.
     const caughtUp=!!workspaceRun&&stream.runId===workspaceRun.run_id&&
       (stream.cursor>=(workspaceRun.event_cursor??0)||view.stream.runId===stream.runId&&view.caughtUp);
-    publish({run:workspaceRun||null,stream,caughtUp});
-  },[workspaceRun,stream]);
+    publish({run:workspaceRun||null,stream,caughtUp,baseline:comparableBaseline(workspaceRun,runs)});
+  },[workspaceRun,stream,runs]);
   const requests=useRef(new Map<string,string>());
   const endpoint=location.protocol==='file:'?'请从在线 Console 打开':location.origin+'/control/mcp/control';
   useEffect(()=>{const change=()=>{const id=readRunLink();if(id)setSelected(id)};window.addEventListener('hashchange',change);return()=>window.removeEventListener('hashchange',change)},[]);
@@ -259,7 +300,7 @@ export function AgentRunPanel({active,canObserve,observerRunId,openObserver,open
       <button className="mc-pill" disabled={busy||current.archive_status!=='ready'} onClick={()=>void perform(()=>openReplay(()=>request(`/runs/${selected}/report`)))}>打开回放</button>
       <button className="mc-pill" disabled={busy||terminal(current)||current.status==='stopping'} onClick={()=>void perform(()=>command(current.phase==='paused'?'resume_run':'pause_run'))}>{current.phase==='paused'?'恢复':'暂停'}</button>
       <button className="mc-pill" disabled={busy||terminal(current)||current.status==='stopping'} onClick={()=>void perform(()=>command('cancel_run'))}>停止运行</button>
-    </div><RunTimeline run={current} stream={selected===workspaceRunId?stream:detailStream}/></div>}
+    </div><RunTimeline run={current} baseline={comparableBaseline(current,runs)} stream={selected===workspaceRunId?stream:detailStream}/></div>}
     <details><summary>Agent 接入配置</summary><label>MCP 地址<input readOnly value={endpoint}/></label><p>支持 Streamable HTTP，认证头为 Authorization: Bearer &lt;接入令牌&gt;。外部 Agent 使用独立接入凭据。</p>
       <form className="mc-runner-form" onSubmit={e=>{e.preventDefault();void perform(async()=>{const value=await request<{token:string;integration:Integration}>('/integrations',{method:'POST',body:JSON.stringify({label})});setIssued(value);setIntegrations(rows=>[...rows,value.integration])})}}><label>Agent 名称<input value={label} maxLength={100} onChange={e=>setLabel(e.target.value)}/></label><button className="mc-pill violet" disabled={busy||!authenticated||!label.trim()}>签发接入凭据</button></form>
       {issued&&<div><p>令牌仅在本次签发后显示，请保存到 Agent 的凭据配置。</p><label>接入令牌<input readOnly type="password" value={issued.token}/></label><button className="mc-pill" onClick={()=>void perform(()=>navigator.clipboard.writeText(issued.token))}>复制令牌</button><details><summary>stdio 配置示例</summary><pre>{JSON.stringify({mcpServers:{'3dbox':{command:'/absolute/path/threebox-mcp-stdio',env:{BOX_CONTROL_URL:location.origin+'/control',BOX_CONTROL_TOKEN:'<接入令牌>'}}}},null,2)}</pre></details></div>}

@@ -1,4 +1,5 @@
 'use strict';
+const {isDeepStrictEqual}=require('node:util');
 // Optional local append-only journal. Hashes detect accidental corruption,
 // not a malicious writer with access to the journal directory.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),zlib=require('node:zlib');
@@ -67,7 +68,7 @@ function decodeFrame(record,previous){
  let raw,value;try{raw=zlib.inflateRawSync(Buffer.from(record.data,'base64'),{maxOutputLength:MAX_STATE_BYTES});if(raw.length!==record.rawBytes)throw Error();value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw));}catch{throw Error('journal_corrupt')}
  let world;try{world=record.encoding==='full'?value:Delta.apply(previous,value)}catch{throw Error('journal_corrupt')}
  if(!world||typeof world!=='object'||Array.isArray(world)||!Array.isArray(world.events)||worldDigest(world)!==record.worldHash)throw Error('journal_corrupt');
- const prior=previous?.events||[];if(world.events.length!==prior.length+record.events.length||JSON.stringify(world.events.slice(0,prior.length))!==JSON.stringify(prior)||JSON.stringify(world.events.slice(prior.length))!==JSON.stringify(record.events))throw Error('journal_corrupt');
+ const prior=previous?.events||[];if(world.events.length!==prior.length+record.events.length||!isDeepStrictEqual(world.events.slice(0,prior.length),prior)||!isDeepStrictEqual(world.events.slice(prior.length),record.events))throw Error('journal_corrupt');
  return world;
 }
 function replay(directory,id,tokenHash,after,limit,through){

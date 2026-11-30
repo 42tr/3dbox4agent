@@ -76,6 +76,30 @@
         "config": {
           "type": "object",
           "properties": {
+            "experiment": {
+              "type": "object",
+              "description": "Fixed transport interruption benchmark. nearest uses built-in dispatch and only needs advance. external chooses devices via task tools.",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "enum": [
+                    "transport-interruption-v1"
+                  ]
+                },
+                "controller": {
+                  "type": "string",
+                  "enum": [
+                    "nearest",
+                    "external"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "controller"
+              ],
+              "additionalProperties": false
+            },
             "seed": {
               "type": "integer",
               "minimum": 0,
@@ -170,7 +194,7 @@
   },
   {
     "name": "box_observe",
-    "description": "Read scoped coordinator or device observation. Coordinators see ready tasks and eligible devices. In primitive device observations, taskOperationsAvailable tells you whether work_task accepts a named operation. If false, submit work_task with the task ID and omit operation.",
+    "description": "Read scoped coordinator or device observation. Coordinators see ready tasks and eligible devices. In primitive device observations, taskOperationsAvailable tells you whether work_task accepts a named operation. If false, submit work_task with the task ID and omit operation. The equipment view lists the device's current assignments, prior interruption on reassignment, primitive waypoints and work operations, executable offers in available, and its own command receipts.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -184,7 +208,8 @@
           "type": "string",
           "enum": [
             "coordinator",
-            "agent"
+            "agent",
+            "equipment"
           ]
         },
         "agent_id": {
@@ -800,6 +825,89 @@
         "control_epoch",
         "agent_id",
         "action"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "box_execute_equipment",
+    "description": "Execute an assigned park maintenance stage. Copy the current offer from box_observe(view=equipment). In primitive mode, ground crews with readiness=out_of_reach can move to their assignment's approachPoint. When ready, pass the offered workOperation as work_operation. Advance and observe again for the next step.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "control_epoch": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "request_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "agent_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "object_id": {
+          "type": "string",
+          "enum": [
+            "equipment-main",
+            "equipment-aux"
+          ]
+        },
+        "stage": {
+          "type": "string",
+          "enum": [
+            "deliver",
+            "repair",
+            "verify"
+          ]
+        },
+        "work_operation": {
+          "type": "string",
+          "description": "Required in primitive mode. Use the operation in the latest equipment offer.",
+          "enum": ["dock_pickup", "load", "dock_delivery", "unload", "handoff", "diagnose", "remove", "install", "self_test", "repair", "verify"]
+        },
+        "assignment_id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "target_tick": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "expires_tick": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10100
+        }
+      },
+      "required": [
+        "run_id",
+        "control_epoch",
+        "request_id",
+        "agent_id",
+        "object_id",
+        "stage",
+        "assignment_id",
+        "target_tick",
+        "expires_tick"
       ],
       "additionalProperties": false
     },

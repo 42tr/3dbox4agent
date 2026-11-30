@@ -3,6 +3,8 @@
 const assert = require('node:assert/strict');
 const E = require('../packages/world/src/world-core');
 const Domain = require('../packages/world/src/industrial-park-domain');
+const {equipmentCommandView} = require('../packages/world/src/maintenance-order');
+const Nav = require('../packages/world/src/navigation');
 const {createServer} = require('../packages/world/server/world-server');
 
 const scene = E.getScene('industrial-park-v2');
@@ -16,6 +18,11 @@ assert(catalog.objects.some(object => object.id === 'equipment-main' && object.o
 assert(catalog.objects.some(object => object.id === 'vehicle-1' && object.operations.includes('dispatch')));
 assert(catalog.objects.some(object => object.type === 'person' && object.operations.includes('authenticate')));
 assert(catalog.objects.some(object => object.type === 'order' && object.operations.includes('release')));
+const workOrder = catalog.objects.find(o=>o.id==='order-maintenance-001');
+const kit = catalog.objects.find(o=>o.id===workOrder.properties.partId);
+assert.equal(workOrder.parentId,'equipment-main');
+assert.equal(kit.properties.quantity,1);
+assert.equal(kit.parentId,'batch-maintenance-parts-001');
 assert.equal(catalog.taskTemplates.scene.length, 5);
 const verification = catalog.taskTemplates.scene.find(task => task.id === 'verify');
 assert.equal(verification.requiredCapability, 'verify');
@@ -57,6 +64,36 @@ domain.execute(operationTask.id, 'assign', {actorId: 'drone-1'}, {requestId: 'ta
 domain.execute(operationTask.id, 'start', {}, {requestId: 'task-start-1'});
 assert.equal(domain.getTask(operationTask.id).status, 'active');
 
+// A scoped stop recommendation may use the static map and current contacts.
+{
+  const actor={id:'vehicle-1',role:'vehicle',status:'assigned',x:6,y:16};
+  const peer={id:'robot-1',role:'robot',x:30,y:30};
+  const w={sceneId:scene.id, executionMode:'primitive', tick:1, worldSize:36, agents:[actor,peer],
+    obstacles:[], events:[], actions:[], tasks:[{id:'deliver',behavior:'deliver',status:'active',assignee:actor.id,assignmentId:1}]};
+  const goal=[21,16], tasks=[{id:'deliver',phase:'to_pickup',withinReach:false,waypoint:goal}];
+  const read=(nearby=[])=>equipmentCommandView(w,actor.id,tasks,nearby);
+  const first=read().assignments[0].approachPoint;
+  [peer.x,peer.y]=first;
+  assert.deepEqual(read().assignments[0].approachPoint,first);
+  assert.deepEqual(read([{...peer,role:'drone',z:16}]).assignments[0].approachPoint,first);
+  const alternate=read([peer]).assignments[0].approachPoint;
+  assert(Math.hypot(alternate[0]-peer.x,alternate[1]-peer.y)>1.6);
+  assert(Math.hypot(alternate[0]-goal[0],alternate[1]-goal[1])<=4);
+  assert.deepEqual(read([{...peer,role:'drone',z:1.5}]).assignments[0].approachPoint,alternate);
+  w.obstacles=[{x:first[0]-.3,y:first[1]-.3,w:.6,h:.6}];
+  const detour=read().assignments[0].approachPoint;
+  assert(Nav.plan([actor.x,actor.y],detour,w.obstacles,[],'distance',null,w.worldSize));
+  assert(Nav.clearSegment(detour,goal,w.obstacles,0,w.worldSize));
+  // An impassable wall still leaves the area around the kit geometrically clear.
+  w.obstacles=[{x:12,y:0,w:1,h:w.worldSize}];
+  const blocked=read();
+  assert.deepEqual(blocked.available,[]);
+  assert.equal(blocked.assignments[0].readiness,'blocked');
+  assert.equal(blocked.assignments[0].reason,'no_approach_point');
+  assert.equal(blocked.assignments[0].approachPoint,null);
+  assert.deepEqual(blocked.assignments[0].waypoint,goal);
+}
+
 (async () => {
   const server = createServer({physicsBackend: 'wasm'});
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -70,6 +107,13 @@ assert.equal(domain.getTask(operationTask.id).status, 'active');
     const tasks = await fetch(origin + '/industrial-park/tasks');
     assert.equal(tasks.status, 200);
     assert.equal((await tasks.json()).templates.scene.length, 5);
+    const contest = await (await fetch(origin+'/industrial-park/catalog?sceneId=industrial-park-contention-v1')).json();
+    const object = id => contest.objects.find(row=>row.id===id);
+    assert.equal(object('batch-maintenance-parts-001').properties.quantity,1);
+    assert.equal(object('spare_part').properties.orderId,undefined);
+    assert.deepEqual(object('equipment-aux').location,{x:141,y:108});
+    assert.equal(object('order-maintenance-002').properties.priority,2);
+    assert.equal(contest.taskTemplates.scene.find(task=>task.id==='deliver').priority,10);
   } finally {
     await new Promise(resolve => server.close(resolve));
   }

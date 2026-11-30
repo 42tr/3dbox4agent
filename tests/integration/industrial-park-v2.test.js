@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const E = require('../../packages/world/src/world-core');
 const Nav = require('../../packages/world/src/navigation');
+const {maintenanceOrder,maintenanceContention} = require('../../packages/world/src/maintenance-order');
 const {unwrapArchive} = require('../../packages/world/src/replay');
 const {createServer} = require('../../packages/world/server/world-server');
 
@@ -16,6 +17,11 @@ function verifyMission(seed, frames) {
   assert.equal(frames[0].worldSize, 224);
   assert(frames.at(-1).done && !frames.at(-1).failed);
   assert.equal(frames.at(-1).tasks.filter(task => task.status === 'done').length, 5);
+  const tested = frames.find(frame => frame.asset.condition === 'repaired');
+  assert.equal(maintenanceOrder(tested).status, 'awaiting_verification');
+  const order = maintenanceOrder(frames.at(-1));
+  assert.equal(order.status, 'accepted');
+  assert.equal(order.consumedQuantity, 1);
   assert(frames[0].agents.filter(agent => agent.role === 'vehicle').every(agent => agent.x < 100));
   assert(frames.some(frame => frame.agents.some(agent => agent.role === 'vehicle' && agent.x > 100)));
   assert.equal(unwrapArchive(archive(seed, frames)).coverage.end, 'finished');
@@ -35,11 +41,36 @@ async function verifyServer(backend) {
     return result;
   }
   try {
+    const competition = await api('/sessions',{method:'POST',data:{sceneId:'industrial-park-contention-v1',seed:42},status:201});
+    const contestPath = '/sessions/'+competition.sessionId;
+    const completed = await api(contestPath+'/step',{method:'POST',data:{count:350},token:competition.adminToken});
+    assert.deepEqual(completed.maintenanceContention,maintenanceContention(completed.world));
+    assert(completed.maintenanceContention.stockExhausted);
+    assert.equal(completed.maintenanceContention.orders[0].status,'accepted');
+    assert.equal(completed.maintenanceContention.orders[1].consumedQuantity,0);
+    await api(contestPath,{method:'DELETE',token:competition.adminToken});
+
+    const auxiliaryFirst = E.getScene('industrial-park-contention-v1');
+    auxiliaryFirst.tasks.find(task => task.id==='deliver-aux').priority=11;
+    const secondary = await api('/sessions',{method:'POST',data:{scene:auxiliaryFirst,seed:42},status:201});
+    const auxPath='/sessions/'+secondary.sessionId;
+    const post=(suffix,data,token=secondary.adminToken,status=200)=>api(auxPath+suffix,{method:'POST',data,token,status});
+    const repaired=await post('/step',{count:117});
+    assert.equal(repaired.maintenanceContention.orders[1].status,'awaiting_verification');
+    await post('/dispatch-mode',{mode:'external'});
+    const drone=repaired.world.tasks.find(task=>task.id==='confirm').assignee;
+    const agentPath='/agents/'+drone;
+    const credentials=await post(agentPath+'/credentials',{},secondary.adminToken,201);
+    await post(agentPath+'/actions',{requestId:'check-main',type:'scan',targetTick:118,expiresTick:130},credentials.agentToken);
+    const scanned=await post('/step',{count:3});
+    assert.deepEqual(scanned.world.actions.at(-1).result,{kind:'anomaly',position:[164,120],observedTick:120});
+    await api(auxPath,{method:'DELETE',token:secondary.adminToken});
     for (const [seed, sensorMode] of [...seeds.map(seed => [seed, 'geometry']), ...(backend === 'rust' ? [[42, 'rapier']] : [])]) {
       const session = await api('/sessions', {method: 'POST', data: {sceneId, seed, sensorMode, physicsMode: 'rapier'}, status: 201});
       const path = '/sessions/' + session.sessionId;
       const token = session.adminToken;
-      await api(path + '/step', {method: 'POST', data: {count: 350}, token});
+      const final = await api(path + '/step', {method: 'POST', data: {count: 350}, token});
+      assert.deepEqual(final.maintenanceOrder, maintenanceOrder(final.world));
       const {frames} = await api(path + '/history?after=-1', {token});
       verifyMission(seed, frames.map(frame => frame.world));
       await api(path, {method: 'DELETE', token});

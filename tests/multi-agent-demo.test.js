@@ -12,7 +12,47 @@ async function run(options,args){
   assert(!output.includes('sentinel-secret-value'));assert(!output.includes('other-sentinel-secret'));if(!output)throw Error(error);return {exit,report:JSON.parse(output),error};
  }finally{server.close()}
 }
+async function verifyEquipmentHandover(rules) {
+ const native = rules === 'rust';
+ const options = {physicsBackend:native ? 'rust' : 'wasm', taskBackend:rules,
+                  communicationBackend:rules, navigationBackend:rules};
+ const {exit,report,error} = await run(options, ['--scene','industrial-park-v2','--equipment-commands','--fault','transport']);
+ assert.equal(exit,0,JSON.stringify({error,reason:report.reason,logs:report.processLogs}));
+ const order = report.maintenance_order;
+ assert.equal(report.status,'completed');
+ assert(report.config.equipmentCommands && report.faultInjected);
+ assert.equal(order.status,'accepted');
+ assert.equal(order.consumedQuantity,1);
+ assert.deepEqual(order.evidence.map(e=>e.stage),['loaded','dropped','loaded','handoff','installed','self_test','verified']);
+ const [loaded,dropped,reloaded,handoff] = order.evidence;
+ assert.equal(loaded.agentId,dropped.agentId);
+ assert.notEqual(loaded.agentId,reloaded.agentId);
+ assert.equal(handoff.agentId,reloaded.agentId);
+ const commands = order.commands;
+ assert.deepEqual(commands.map(c=>c.workOperation),native
+   ? ['load','load','handoff','repair','verify']
+   : ['dock_pickup','load','dock_pickup','load','dock_delivery','unload','handoff','diagnose','remove','install','self_test','verify']);
+ assert(commands.every(c=>c.status==='completed'));
+ const byRequest = new Map(commands.map(c=>[c.requestId,c]));
+ assert.equal(byRequest.size,commands.length);
+ assert.notEqual(byRequest.get(loaded.requestId).assignmentId,byRequest.get(reloaded.requestId).assignmentId);
+ for (const e of order.evidence.filter(e=>e.stage!=='dropped')) assert.equal(byRequest.get(e.requestId)?.agentId,e.agentId);
+ const work = report.actions.filter(a=>a.type==='work_task' && !['inspect','confirm'].includes(a.taskId));
+ assert.deepEqual(work.map(a=>a.requestId),commands.map(c=>c.requestId));
+ assert.deepEqual(Replay.unwrapArchive(report).archive.maintenance_order,order);
+ console.log(rules,'Python equipment worker recovered dropped kit;',commands.length,'completed commands');
+}
 (async()=>{
+ for (const rules of ['js','rust']) await verifyEquipmentHandover(rules);
+ const shortage = await run({},['--scene','industrial-park-contention-v1','--equipment-commands','--fault','none']);
+ assert.equal(shortage.exit,1,shortage.error);
+ const contention = shortage.report.maintenance_contention;
+ assert.equal(shortage.report.status,'failed');
+ assert.equal(shortage.report.reason,'part_unavailable');
+ assert(contention.stockExhausted);
+ assert.deepEqual(contention.orders.map(o=>o.status),['accepted','awaiting_stock']);
+ assert.equal(contention.consumedQuantity,1);
+ assert.deepEqual(Replay.unwrapArchive(shortage.report).archive.maintenance_contention,contention);
  const result=await run({},[]);assert.equal(result.exit,0,result.error);const r=result.report;
  assert.equal(r.status,'completed');assert(r.faultInjected);assert.equal(r.agentProcesses,15);assert.equal(r.coordinatorProcesses,1);assert.equal(r.processLogs.length,16);assert(!r.historyTruncated);assert(r.actions.some(a=>a.type==='move'&&a.status==='completed'));assert(r.actions.some(a=>a.type==='work_task'&&a.status==='completed'));assert(r.actions.some(a=>a.type==='move'&&a.status==='failed'&&a.reason==='agent_unavailable'));assert(r.decisions.every(d=>d.actor==='external'));assert(r.events.some(e=>e.kind==='part_dropped'));assert(r.events.some(e=>e.kind==='asset_verified'));assert(r.processLogs.filter(x=>x.output.includes('提交')).length>=4);
  let loaded;try{loaded=Replay.unwrapArchive(r)}catch(error){const i=r.archive.frames.findIndex(frame=>{try{Replay.validateArchive({...r.archive,frames:[frame]});return false}catch{return true}});console.error('invalid frame',i,JSON.stringify(r.archive.frames[i]?.tasks));throw error}assert(loaded.multiprocess);assert(!loaded.truncated);assert.equal(loaded.archive.frames.at(-1).asset.condition,'operational');

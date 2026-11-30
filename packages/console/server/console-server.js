@@ -81,7 +81,7 @@ function createConsoleServer({
       const target = req.url.slice('/console-api'.length);
       // Only browser management routes may borrow the operator identity.
       const taskRoute = /^\/runs\/v1\/(?:integrations(?:\/[a-zA-Z0-9-]+)?|runs(?:\/[a-zA-Z0-9-]+(?:\/(?:report|observer|events(?:\/stream)?|commands\/(?:pause_run|resume_run|cancel_run)))?)?)$/;
-      const runnerRoute = /^\/runners\/v1\/(?:runners(?:\/[a-zA-Z0-9-]+)?|runs(?:\/[a-zA-Z0-9-]+(?:\/(?:report|observer|cancel))?)?)$/;
+      const runnerRoute = /^\/runners\/v1\/(?:runners(?:\/[a-zA-Z0-9-]+)?|runs(?:\/[a-zA-Z0-9-]+(?:\/(?:report|observer|cancel|restock|restock-comparison))?)?)$/;
       const route = target.split('?', 1)[0];
       if (!taskRoute.test(route) && !runnerRoute.test(route)) return json(res, 404, {error: 'not_found'});
       if (!['GET', 'HEAD'].includes(req.method) && !browserWriteAllowed(req)) return json(res, 403, {error: 'invalid_origin'});

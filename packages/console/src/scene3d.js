@@ -23,6 +23,7 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
   let graphicsLost=false;
   canvas.addEventListener('webglcontextlost',()=>{graphicsLost=true;onUnavailable?.({code:'WEBGL_CONTEXT_LOST'})});
   let qualityName='high',nextRenderAt=-Infinity,lastRenderAt=-Infinity;
+  let sceneRevision=0;
   renderer.setPixelRatio(quality.pixelRatio(qualityName,window.devicePixelRatio));
   renderer.setClearColor(0xdce9e4);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -112,7 +113,7 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
     updateCameraFocus();
   }
   const ambient=new THREE.HemisphereLight(0xc9d5e7,0x766148,2.0);scene.add(ambient);
-  const sun=new THREE.DirectionalLight(0xfff2df,3.6);sun.position.set(-50,60,-40);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-110,right:110,top:110,bottom:-110,near:1,far:250});sun.shadow.bias=-.0004;sun.shadow.normalBias=.12;scene.add(sun);const lunarEnvironment=createLunarEnvironment(scene,renderer);
+  const sun=new THREE.DirectionalLight(0xfff2df,3.6);sun.position.set(-50,60,-40);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-110,right:110,top:110,bottom:-110,near:1,far:250});sun.shadow.bias=-.0004;sun.shadow.normalBias=.12;scene.add(sun);const lunarEnvironment=createLunarEnvironment(scene,renderer,refreshAssets);
   const mat=(color,options={})=>new THREE.MeshStandardMaterial({color,roughness:.82,...options});
   const ground=mat(0xc7dbd1),road=mat(0x9db5aa),building=mat(0xf4f7f3),roof=mat(0xb1c9bf),dark=mat(0x587d70),windowMat=mat(0x86afa4),accent=mat(0x098b83),orange=mat(0xd8904d),violet=mat(0x7585ad),red=mat(0xcf6650);
   const agentMetal=mat(0xc2c8c5,{roughness:.48,metalness:.18});
@@ -292,6 +293,7 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
   }
   function focusTerrainEffects(state,selected){return state.agents.some(a=>a.id===selected)?[]:state.terrainEffects||[]}
   function update(state,selected,showLinks=true,options={}){
+    sceneRevision++;
     const previousDisplay=lastState;
     const selectionChanged=selected!==lastSelected;
     const movingLive=options.running||(options.liveObserver&&!!trackedAgentId);
@@ -301,9 +303,9 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
     lastSelected=selected;
     const lunar=['lunar-base-v1','lunar-terrain-v1','lunar-sampling-v1','lunar-outpost-v1','lunar-heightfield-v1','lunar-thermal-v1','lunar-materials-v1','lunar-relay-v1','lunar-construction-v1','lunar-rescue-v1','lunar-power-v1'].includes(state.sceneId),shore=state.sceneId==='shore-coordination-v1'||!!state.surfaceDomain;const cameraLayout=lunar?(['lunar-outpost-v1','lunar-heightfield-v1','lunar-thermal-v1','lunar-materials-v1','lunar-relay-v1','lunar-construction-v1','lunar-rescue-v1','lunar-power-v1'].includes(state.sceneId)?'outpost':'lunar'):false;const sceneChanged=previousDisplay?.sceneId!==state.sceneId||previousDisplay?.worldSize!==state.worldSize||lunarCamera!==cameraLayout;
     lunarCamera=cameraLayout;
-    industrial=isIndustrialPark(state.sceneId)&&!state.heightfield&&!shore&&((state.worldSize??100)===100||state.sceneId==='industrial-park-v2'&&state.worldSize===224);
+    modern=['industrial-park-v2','industrial-park-contention-v1'].includes(state.sceneId)&&state.worldSize===224;
+    industrial=isIndustrialPark(state.sceneId)&&!state.heightfield&&!shore&&((state.worldSize??100)===100||modern);
     if(sceneChanged)overviewCamera=null;
-    modern=state.sceneId==='industrial-park-v2'&&state.worldSize===224;
     if(sceneChanged){camera.far=modern?1100:500;camera.updateProjectionMatrix()}
     center=(state.worldSize??100)/2;
     park=modern?modernPark:legacyPark;
@@ -393,7 +395,11 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
   let draggingCamera=false,lastCameraInputAt=-Infinity;
   controls.addEventListener('start',()=>{draggingCamera=true;lastCameraInputAt=performance.now()});
   controls.addEventListener('end',()=>{draggingCamera=false;lastCameraInputAt=performance.now()});
-  function refreshThumbnails(){thumbnailGeneration++;lastThumbnailAt=-Infinity}
+  function refreshThumbnails(){sceneRevision++;thumbnailGeneration++;lastThumbnailAt=-Infinity}
+  document.addEventListener('visibilitychange',()=>{
+    if(!document.hidden)refreshThumbnails();
+  });
+  window.addEventListener('pageshow',event=>{if(event.persisted)refreshThumbnails()});
   function refreshAssets(){refreshThumbnails();renderer.shadowMap.needsUpdate=true}
   lunarEnvironment.ready.then(refreshAssets);
   surfacePresentation.ready.then(refreshAssets);
@@ -422,11 +428,17 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
     const width=quality.cameraWidth(qualityName,visibleWidth,window.devicePixelRatio),height=width*9/16;
     const views=[...destinations.values()];
     for(const view of views)view.key=JSON.stringify([thumbnailGeneration,width,view.key]);
-    // Paint newly visible cameras and changed angles before the steady refresh cycle.
-    let next=views.find(view=>view.targets.some(target=>paintedThumbnails.get(target)!==view.key));
+    // Prioritize newly visible views, then share updates fairly across stale thumbnails.
+    let next=views.find(view=>view.targets.some(target=>paintedThumbnails.get(target)?.key!==view.key));
     if(!next){
       if(elapsed<375)return;
-      next=views[thumbnailIndex%views.length];
+      for(let offset=0;offset<views.length;offset++){
+        const index=(thumbnailIndex+offset)%views.length;
+        if(views[index].targets.some(target=>paintedThumbnails.get(target)?.revision!==sceneRevision)){
+          next=views[index];thumbnailIndex=index;break;
+        }
+      }
+      if(!next)return;
       thumbnailIndex=(thumbnailIndex+1)%views.length;
     }
     lastThumbnailAt=now;
@@ -465,7 +477,7 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
       pixels=new Uint8Array(width*height*4);
       thumbnailImage=new ImageData(width,height);
     }
-    const generation=thumbnailGeneration,tick=lastState.tick;
+    const generation=thumbnailGeneration,revision=sceneRevision,tick=lastState.tick;
     thumbnailPending=true;
     try{
       renderer.setRenderTarget(thumbnailSource);renderer.render(scene,thumbnailCamera);
@@ -484,7 +496,7 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
           target.getContext('2d').putImageData(thumbnailImage,0,0);
           target.dataset.ready='true';
           target.dataset.renderedTick=String(tick);
-          paintedThumbnails.set(target,key);
+          paintedThumbnails.set(target,{key,revision});
         }
       }).catch(error=>{if(!graphicsLost)console.warn('Device preview readback failed:',error)})
         .finally(()=>{thumbnailPending=false});
@@ -531,7 +543,8 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
     }
     agentLabel.style.visibility=visible?'visible':'hidden';
   }
-  let renderWidth=0,renderHeight=0;
+  let renderWidth=0,renderHeight=0,renderedRevision=-1;
+  const renderedCamera=new THREE.Matrix4(),renderedProjection=new THREE.Matrix4();
   const viewPosition=new THREE.Vector3(),enlargedDevices=[];
   function placeTruckCargo(truck,scale=1){
     const [width,height,depth]=truckCargo.size;
@@ -565,11 +578,13 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
   function animate(now){
     if(graphicsLost)return;
     requestAnimationFrame(animate);
+    if(document.hidden)return;
     if(now+1<nextRenderAt)return;
     const interval=1000/quality.profile(qualityName).frameRate;
     nextRenderAt=(now>=nextRenderAt+interval?now:nextRenderAt)+interval;
     const elapsed=now-lastRenderAt;
     lastRenderAt=now;
+    if(transitions.size)sceneRevision++;
     for(const [id,transition] of transitions){
       const agent=agents.get(id);
       if(!agent){transitions.delete(id);continue}
@@ -593,9 +608,19 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
     if(w&&h&&(w!==renderWidth||h!==renderHeight)){
       renderWidth=w;renderHeight=h;
       renderer.setSize(w,h,false);setViewportProjection(w/h);
+      renderedRevision=-1;
     }
     updateViewCamera(elapsed);
-    if(w&&h)renderViewport(h,loadedTruck);
+    viewCamera.updateMatrixWorld();
+    // Keep the last composite while a replay is paused. Camera damping and
+    // tracking can still move the rendered view between World snapshots.
+    if(w&&h&&(renderedRevision!==sceneRevision||!renderedCamera.equals(viewCamera.matrixWorld)||
+        !renderedProjection.equals(viewCamera.projectionMatrix))){
+      renderViewport(h,loadedTruck);
+      renderedRevision=sceneRevision;
+      renderedCamera.copy(viewCamera.matrixWorld);
+      renderedProjection.copy(viewCamera.projectionMatrix);
+    }
     positionAgentLabel(w,h);
     thumbnails(now);
   }

@@ -9,7 +9,9 @@ const path = require('node:path');
 const {createInterface} = require('node:readline');
 const {createSupervisor} = require('../../packages/world/server/world-supervisor');
 const {createConsoleServer} = require('../../packages/console/server/console-server');
-const {unwrapArchive} = require('../../packages/world/src/replay');
+const {runTransportExperiment,mcpClient} = require('../../scripts/run-transport-experiment');
+const {runMaintenanceContention} = require('../../scripts/compare-maintenance-orders');
+const {unwrapArchive,locateEvent} = require('../../packages/world/src/replay');
 const root = path.resolve(__dirname, '../..');
 const target = process.env.CARGO_TARGET_DIR || path.join(root, 'packages/control-server/target');
 const operator = 'task-run-test-operator';
@@ -267,6 +269,7 @@ function assertProgress(progress, token) {
     assert.equal(run.status, 'stopping', JSON.stringify(run));
     for (let i = 0; i < 20 && run.status === 'stopping'; i++) { await delay(250); run = await legacy.call('get_run', {run_id: id}); }
     assert.equal(run.status, 'completed'); assert.equal(run.result.success, true); assert.equal(run.conditions.filter(c => c.done).length, 5);
+    assert.equal(run.maintenance_order.status,'accepted');
     assert.equal(run.archive_status, 'ready', JSON.stringify(run));
     await http(base, `/runs/v1/runs/${id}/report`, token, undefined, 403);
     const report = await http(base, `/runs/v1/runs/${id}/report`, operator);
@@ -293,6 +296,115 @@ function assertProgress(progress, token) {
     const cursor = events.next_cursor; const rest = await legacy.call('get_events', {run_id: id, after_seq: cursor, limit: 200}); assert(rest.events.every(e => e.seq > cursor));
     assert(!JSON.stringify(events).includes(token)); assert(!JSON.stringify(run).includes(access.observerToken));
 
+    const preset = (await legacy.call('get_capabilities', {})).experiments[0];
+    const experiment = {id:preset.id, controller:'nearest'};
+    await legacy.call('create_run', {...input, request_id:'wrong-seed', config:{experiment,seed:43}}, 'invalid_experiment_config');
+    const benchmarkClient = mcpClient(base+'/mcp/control', token);
+    for (const controller of ['nearest','external']) {
+      const scored = await runTransportExperiment(benchmarkClient, controller, async initial => {
+        assert.equal(initial.experiment_score, undefined);
+        if (controller === 'nearest') {
+          assert.deepEqual(initial.next_actions,['box_advance']);
+          await legacy.call('assign_task', {run_id:initial.run_id,control_epoch:1,request_id:'override',
+            expected_revision:0,task_id:'inspect',agent_id:'drone-1'}, 'experiment_controller_locked');
+        }
+      });
+      assert.equal(scored.status, 'completed', JSON.stringify(scored.experiment_score));
+      assert.equal(scored.archive_status, 'ready', scored.archive_error);
+      assert.equal(scored.experiment_score.interrupted, true);
+      assert.equal(scored.experiment_score.completed, true);
+      assert.equal(scored.experiment_score.fault.tick, 50);
+      assert.equal(scored.experiment_score.fault.agent_id, 'vehicle-4');
+      assert.notEqual(scored.experiment_score.reassignment.agent_id, 'vehicle-4');
+      assert.equal(scored.experiment_score.reassignment_delay, scored.experiment_score.reassignment.tick-50);
+      const saved = await http(base, '/runs/v1/runs/'+scored.run_id+'/report', operator);
+      assert.deepEqual(saved.experiment_score, scored.experiment_score);
+      assert.deepEqual(saved.maintenance_order,scored.maintenance_order);
+      assert.equal(saved.maintenance_order.status,'accepted');
+      assert.equal(saved.maintenance_order.consumedQuantity,1);
+      assert.deepEqual(saved.maintenance_order.evidence.map(e=>e.stage),
+        ['loaded','dropped','loaded','handoff','installed','self_test','verified']);
+      assert.equal(saved.maintenance_order.evidence[1].agentId,'vehicle-4');
+      assert.equal(saved.maintenance_order.evidence[3].agentId,scored.experiment_score.reassignment.agent_id);
+      const {archive} = unwrapArchive(saved);
+      const history = archive.frames.at(-1).events;
+      for (const mark of [saved.experiment_score.fault,saved.experiment_score.reassignment]) {
+        const event = history.findIndex(e=>e.seq===mark.seq);
+        assert.equal(archive.frames[locateEvent(archive.frames,event).index].tick, mark.tick);
+      }
+      assert.equal(history.filter(e=>e.kind==='device_fault').length, 1);
+      if (controller==='nearest') assert.equal(scored.experiment_score.total_ticks,149);
+      console.log('Transport experiment',controller,JSON.stringify(scored.experiment_score));
+    }
+
+    // A repair-only objective can finish while the work order still awaits a drone.
+    const repairOnly = await runTransportExperiment((method,args) => benchmarkClient(method,method==='create_run'
+      ? {...args,config:{speed:5},objective:{type:'all_tasks_done',task_ids:['repair'],instruction:'维修后等待独立复核'}}
+      : args),'external');
+    assert.equal(repairOnly.status,'completed');
+    assert.equal(repairOnly.result.success,true);
+    assert.equal(repairOnly.maintenance_order.status,'awaiting_verification');
+    assert(!repairOnly.maintenance_order.evidence.some(mark=>mark.stage==='verified'));
+    const repairReport = await http(base,'/runs/v1/runs/'+repairOnly.run_id+'/report',operator);
+    assert.deepEqual(unwrapArchive(repairReport).archive.maintenance_order,repairOnly.maintenance_order);
+
+    const contentionCaps=await modern.call('get_capabilities',{scene_id:'industrial-park-contention-v1'});
+    assert.deepEqual(contentionCaps.scenes.map(scene=>scene.id),['industrial-park-contention-v1']);
+    for(const first of ['main','aux']){
+      const compared=await runMaintenanceContention(benchmarkClient,first);
+      assert.equal(compared.archive_status,'ready',compared.archive_error);
+      assert.equal(compared.result.success,first==='main');
+      assert.equal(compared.result.reason,first==='main'?'objective_satisfied':'spare_part_exhausted');
+      const report=await http(base,'/runs/v1/runs/'+compared.run_id+'/report',operator);
+      assert.deepEqual(unwrapArchive(report).archive.maintenance_contention,compared.maintenance_contention);
+      const [main,aux]=compared.maintenance_contention.orders;
+      assert.equal((first==='main'?main:aux).status,'accepted');
+      assert.deepEqual((first==='main'?main:aux).commands.map(c=>[c.stage,c.status]),
+        [['deliver','completed'],['repair','completed'],['verify','completed']]);
+      assert.deepEqual((first==='main'?aux:main).blockedBy,['spare_part']);
+      assert.equal(compared.maintenance_contention.consumedQuantity,1);
+    }
+    const entirePark=await runMaintenanceContention(async (method,args)=>{
+      if(method!=='create_run') return benchmarkClient(method,args);
+      const active=await benchmarkClient(method,{...args,objective:{type:'scene_completed',instruction:'验收两台设备'}});
+      assert.equal(active.maintenance_contention,undefined);
+      return active;
+    },'main');
+    assert.equal(entirePark.status,'failed');
+    assert.equal(entirePark.result.reason,'spare_part_exhausted');
+    assert.equal(entirePark.maintenance_contention.orders[0].status,'accepted');
+    assert.equal(entirePark.maintenance_contention.orders[1].status,'awaiting_stock');
+
+    // Leave the delivery unassigned. A lost T+50 response must replay the same fault,
+    // and a vehicle leaving without a delivery must never score as zero-step recovery.
+    let idle = await modern.call('create_run',{...input,request_id:'idle-transport',
+      config:{experiment:{...experiment,controller:'external'}}});
+    const idleArgs = {run_id:idle.run_id,control_epoch:idle.control_epoch};
+    while (idle.tick < 49) {
+      const step = await modern.call('advance',{...idleArgs,request_id:'idle-'+idle.world_revision,
+        expected_revision:idle.world_revision,max_ticks:49-idle.tick,until:[]});
+      idle = step.run;
+    }
+    const interruptedStep = {...idleArgs,request_id:'idle-fault',expected_revision:idle.world_revision,max_ticks:1,until:[]};
+    dropNextStep = true;
+    await modern.call('advance',interruptedStep,'outcome_unknown');
+    const reconciled = await modern.call('advance',interruptedStep);
+    assert.equal(reconciled.run.tick,50);
+    assert.equal(reconciled.run.experiment_score,undefined);
+    assert.equal(reconciled.run.maintenance_order,undefined);
+    assert.deepEqual(await modern.call('advance',interruptedStep),reconciled);
+    await modern.call('cancel_run',{...idleArgs,request_id:'idle-stop'});
+    for(let i=0;i<40;i++){
+      idle=await modern.call('get_run',{run_id:idle.run_id});
+      if(idle.status==='cancelled')break;
+      await delay(250);
+    }
+    assert.equal(idle.status,'cancelled');
+    assert.deepEqual(idle.experiment_score,{completed:false,total_ticks:50,interrupted:false,
+      fault:{tick:50,seq:idle.experiment_score.fault.seq,agent_id:'vehicle-4'},reassignment:null,reassignment_delay:null});
+    const idleArchive = await http(base,'/runs/v1/runs/'+idle.run_id+'/report',operator);
+    assert.equal(idleArchive.events.filter(e=>e.kind==='device_fault').length,1);
+
     // Exercise explicit ground operations through the same task tools and World ledger.
     const primitiveRun = await modern.call('create_run', {...input, request_id: 'primitive-operations',
       config: {...input.config, execution_mode: 'primitive'}});
@@ -307,9 +419,19 @@ function assertProgress(progress, token) {
     async function primitiveAction(agentId, action, ticks) {
       const current = await primitiveObservation(agentId);
       const key = 'primitive-' + (++workSerial);
-      const queued = await modern.call('submit_action', {...primitiveArgs, agent_id: agentId, action: {
-        ...action, requestId: key, targetTick: current.tick + 1, expiresTick: current.tick + 40,
-      }});
+      let queued;
+      if (action.type === 'work_task' && ['deliver','repair','verify'].includes(action.taskId)) {
+        const {observation} = await modern.call('observe', {run_id:primitiveRun.run_id, view:'equipment', agent_id:agentId});
+        const [offer] = observation.available;
+        assert.equal(offer?.workOperation, action.operation ?? 'verify');
+        queued = await modern.call('execute_equipment', {...primitiveArgs, agent_id:agentId, request_id:key,
+          object_id:offer.objectId, stage:offer.stage, assignment_id:offer.assignmentId, work_operation:offer.workOperation,
+          target_tick:current.tick+1, expires_tick:current.tick+40});
+      } else {
+        queued = await modern.call('submit_action', {...primitiveArgs, agent_id: agentId, action: {
+          ...action, requestId: key, targetTick: current.tick + 1, expiresTick: current.tick + 40,
+        }});
+      }
       const outcome = await modern.call('advance', {...primitiveArgs, request_id: 'step-' + key,
         expected_revision: queued.world_revision, max_ticks: ticks, until: []});
       if (outcome.run.status !== 'running') return outcome.run;
@@ -317,21 +439,30 @@ function assertProgress(progress, token) {
       assert.equal(receipt.status, 'completed', JSON.stringify(receipt));
       return receipt;
     }
-    for (const [taskId, agentId, offset, operations] of [
-      ['inspect','drone-1',[0,0],[null]], ['confirm','drone-1',[0,0],[null]],
-      ['deliver','vehicle-1',[-3,0],['dock_pickup','load','dock_delivery','unload','handoff']],
-      ['repair','robot-1',[0,3],['diagnose','remove','install','self_test']],
-      ['verify','drone-1',[0,0],[null]],
+    for (const [taskId, agentId, operations] of [
+      ['inspect','drone-1',[null]], ['confirm','drone-1',[null]],
+      ['deliver','vehicle-1',['dock_pickup','load','dock_delivery','unload','handoff']],
+      ['repair','robot-1',['diagnose','remove','install','self_test']],
+      ['verify','drone-1',[null]],
     ]) {
       const current = await modern.call('get_run', {run_id: primitiveRun.run_id});
       await modern.call('assign_task', {...primitiveArgs, request_id: 'primitive-assign-' + taskId,
         expected_revision: current.world_revision, task_id: taskId, agent_id: agentId});
       for (const operation of operations) {
-        const observed = (await primitiveObservation(agentId)).assignedTasks.find(t => t.id === taskId);
+        let observed;
+        if (['deliver','repair','verify'].includes(taskId)) {
+          const {observation} = await modern.call('observe', {run_id:primitiveRun.run_id, view:'equipment', agent_id:agentId});
+          [observed] = observation.assignments;
+          assert.equal(observed.taskId,taskId);
+          assert.equal(observed.workOperation,operation??'verify');
+          assert.equal(observed.readiness,observed.withinReach?'ready':'out_of_reach');
+          assert.equal(observation.available.length,observed.withinReach?1:0);
+        } else {
+          observed = (await primitiveObservation(agentId)).assignedTasks.find(t => t.id === taskId);
+        }
         if (!observed.withinReach) {
           const [x,y] = observed.approachPoint ?? observed.waypoint;
-          const site = taskId === 'deliver' && operation === 'dock_pickup' ? [0,0] : offset;
-          await primitiveAction(agentId, {type:'move', target:{x:x+site[0],y:y+site[1]}}, 75);
+          await primitiveAction(agentId, {type:'move', target:{x,y}}, 75);
         }
         if (operation) {
           const state = (await primitiveObservation(agentId)).device;
@@ -349,6 +480,18 @@ function assertProgress(progress, token) {
     }
     assert.equal(finishedPrimitive.status,'completed',JSON.stringify(finishedPrimitive));
     assert.equal(finishedPrimitive.result.success,true);
+    assert.equal(finishedPrimitive.maintenance_order.status,'accepted');
+    const install=finishedPrimitive.maintenance_order.evidence.find(e=>e.stage==='installed');
+    const test=finishedPrimitive.maintenance_order.evidence.find(e=>e.stage==='self_test');
+    assert(install.tick<test.tick && install.requestId!==test.requestId);
+    const {commands,consumedQuantity}=finishedPrimitive.maintenance_order;
+    assert.deepEqual(commands.map(c=>c.workOperation),['dock_pickup','load','dock_delivery','unload','handoff','diagnose','remove','install','self_test','verify']);
+    assert(commands.every(c=>c.status==='completed'));
+    assert.equal(commands.find(c=>c.workOperation==='install').requestId,install.requestId);
+    assert.equal(commands.find(c=>c.workOperation==='self_test').requestId,test.requestId);
+    assert.equal(consumedQuantity,1);
+    const primitiveReport=await http(base,'/runs/v1/runs/'+primitiveRun.run_id+'/report',operator);
+    assert.deepEqual(unwrapArchive(primitiveReport).archive.maintenance_order,finishedPrimitive.maintenance_order);
 
     // Pause fences old writes; cancellation doesn't wait for an advance lock.
     let cancelled = await legacy.call('create_run', {...input, request_id: 'cancel-001'});

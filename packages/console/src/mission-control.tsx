@@ -1,5 +1,5 @@
-import {RunnerPanel} from './runner-panel';
-import {AgentRunLink,AgentRunPanel,AgentRunTimeline,readRunLink,useRunOperationAgent} from './agent-run-panel';
+import {RunnerPanel,RunnerReplayLink} from './runner-panel';
+import {AgentRunLink,AgentRunPanel,AgentRunTimeline,readRunLink,readRunEvent,useRunOperationAgent} from './agent-run-panel';
 import {ConsoleAccount} from './console-session';
 import {createPlanReviewController,type PlanView} from './plan-review';
 import {PlanReviewControls} from './plan-review-panel';
@@ -92,7 +92,12 @@ const toolSections = new Map([
 const subscribe=(fn:()=>void)=>{subscribers.add(fn);return()=>{subscribers.delete(fn)}};
 const act=(id:string)=>actions.click?.(id);
 const select=(id:string,value:string)=>actions.select?.(id,value);
-async function openLinkedRun(kind:'observer'|'report',load:()=>Promise<unknown>,signal:AbortSignal,runId:string){
+const runnerReplayHash=()=>location.hash.startsWith('#runner-replay=')?location.hash:'';
+async function openRunnerEvidence(load:()=>Promise<unknown>,signal:AbortSignal,seq:number){
+ if(snapshot.remoteSession)throw Error('请在新标签页打开此回放链接。');
+ await actions.openRunnerReplay(load,signal,seq);
+}
+async function openLinkedRun(kind:'observer'|'report',load:()=>Promise<unknown>,signal:AbortSignal,runId:string,eventSeq?:number){
  if(snapshot.remoteSession&&!snapshot.observer)throw Error('请先断开当前世界会话，或在新标签页打开观察链接。');
  if(kind==='observer'){
   const access=await load();
@@ -104,6 +109,14 @@ async function openLinkedRun(kind:'observer'|'report',load:()=>Promise<unknown>,
  if(signal.aborted)return;
  if(snapshot.selected!=='global')select('view','global');
  if(snapshot.available3d&&!snapshot.is3d)act('viewmode');
+ if(kind==='report'&&eventSeq!==undefined){
+  const replay=snapshot.replay;
+  const event=replay?.events.find(row=>row.seq===eventSeq);
+  if(!replay||!event)throw Error('回放中找不到该事件。');
+  if(replay.firstTick>event.tick)throw Error(`事件发生于 T+${event.tick}，回放从 T+${replay.firstTick} 开始。`);
+  const located=await actions.navigateReplay({key:replay.key,base:replay.base,scope:replay.scope,kind:'event',id:event.id});
+  if(!located?.ok)throw Error('无法定位该事件的快照。');
+ }
 }
 const deviceTypeNames=new Map([
  ['rover','勘察车'],
@@ -241,7 +254,9 @@ function ExecutionCard({item,dispatchLabel,onSelect}:{item:TaskAttempt;dispatchL
  </article>
 }
 function App(){
+ const [runnerEvidence,setRunnerEvidence]=useState(runnerReplayHash);
  const [linkedRun,setLinkedRun]=useState(readRunLink);
+ const [linkedEvent,setLinkedEvent]=useState(readRunEvent);
  const s=useSyncExternalStore(subscribe,()=>snapshot);
  const [tab,setTab]=useState<DevicePane>('devices');
  const [trace,setTrace]=useState<TracePane>(linkedRun?'agent':'trace');
@@ -292,8 +307,9 @@ function App(){
  useLayoutEffect(()=>{
   const navigate=()=>{
    navigateTools();
+   setRunnerEvidence(runnerReplayHash());
    const run=readRunLink();
-   if(run){setLinkedRun(run);setTrace('agent')}
+   if(run){setLinkedRun(run);setLinkedEvent(readRunEvent());setTrace('agent')}
   };
   window.addEventListener('popstate',navigate);
   window.addEventListener('hashchange',navigate);
@@ -525,10 +541,11 @@ function App(){
       </div>
      </div>
      <div className="mc-feed" ref={feed}>
-      <AgentRunLink runId={linkedRun} open={openLinkedRun}/>
+      {runnerEvidence&&<RunnerReplayLink hash={runnerEvidence} open={openRunnerEvidence}/>}
+      <AgentRunLink runId={linkedRun} eventSeq={linkedEvent} open={openLinkedRun}/>
       {trace==='agent'?<AgentRunTimeline showEmpty={!linkedRun} focusAgent={id=>select('view',id)}/>
        :trace==='nodes'?<CommandNodesPanel view={s.commandNodes} manage={!s.observer&&!focused&&s.source!=='导入回放'&&s.frame===s.frames-1?()=>openTools('指挥节点'):undefined}/>
-       :trace==='tasks'?<TaskChainPanel key={inspectorWorld+':'+s.selected} view={s.chain} history={cameraHistory} source={s.source} assignment={s.manual} assign={openTaskAssignment} observe={id=>select('view',id)}/>
+       :trace==='tasks'?<TaskChainPanel key={inspectorWorld+':'+s.selected} view={s.chain} replay={s.replay} navigateReplay={request=>actions.navigateReplay?.(request)} history={cameraHistory} source={s.source} assignment={s.manual} assign={openTaskAssignment} observe={id=>select('view',id)}/>
        :trace==='replay'?<EventReplayPanel key={(s.replay?.key||s.sceneId)+':'+s.selected} view={s.replay} navigate={(request:ReplayRequest)=>actions.navigateReplay?.(request)} diagnostics={()=>openTools('实验报告与回放')} importFile={()=>actions.replayFile?.('import',s.replay?.key,s.replay?.base)} exportFile={()=>actions.replayFile?.('export',s.replay?.key,s.replay?.base)}/>
        :trace==='attempts'?(recentAttempts.length?recentAttempts.map(item=><ExecutionCard key={item.key} item={item} dispatchLabel={dispatchLabel} onSelect={id=>select('view',id)}/>):<p className="mc-workspace-empty">暂无任务执行记录。</p>)
        :recentEvents.length?<ul className="mc-trace-list">
@@ -628,7 +645,7 @@ function App(){
     </div>
    </div>
    {toolsOpen&&serviceFeedback}
-   <div className="mc-runner-tools" hidden={toolTitle!=='Runner 实验'}><RunnerPanel active={toolsOpen&&toolTitle==='Runner 实验'} canObserve={!s.remoteSession} openReplay={async load=>{await actions.openRunnerReplay(load);closeTools()}} openObserver={async access=>{await actions.openRunnerObserver(access);closeTools()}}/></div>
+   <div className="mc-runner-tools" hidden={toolTitle!=='Runner 实验'}><RunnerPanel active={toolsOpen&&toolTitle==='Runner 实验'} canObserve={!s.remoteSession} separateTab={!!s.remoteSession&&!s.observer} openReplay={async (load,seq)=>{await actions.openRunnerReplay(load,undefined,seq);closeTools()}} openObserver={async access=>{await actions.openRunnerObserver(access);closeTools()}}/></div>
    <div className="mc-agent-tools" hidden={toolTitle!=='Agent 任务'}><AgentRunPanel active={toolsOpen&&toolTitle==='Agent 任务'} canObserve={!s.remoteSession} observerRunId={s.observerRunId} openReplay={async load=>{await actions.openRunnerReplay(load);setTrace('agent');closeTools()}} openObserver={async (access,id)=>{await actions.openRunnerObserver(access,undefined,id);setTrace('agent');closeTools()}}/></div>
    <div className="mc-standard-tools" hidden={toolTitle==='Runner 实验'||toolTitle==='Agent 任务'}>
     {!worldSettingsOpen&&<div className="mc-tools-quickbar">

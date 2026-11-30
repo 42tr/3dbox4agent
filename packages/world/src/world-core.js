@@ -4,6 +4,7 @@
 const Nav=typeof module!=='undefined'?require('./navigation'):root.SandboxNavigation;
 const Device=typeof module!=='undefined'?require('./device-capabilities'):root.SandboxDeviceCapabilities;
 const Operations=typeof module!=='undefined'?require('./task-operations'):root.SandboxTaskOperations;
+const Maintenance=typeof module!=='undefined'?require('./maintenance-order'):root.SandboxMaintenanceOrder;
 const Survey=typeof module!=='undefined'?require('./rover-survey'):root.SandboxRoverSurvey;
 const Flight=typeof module!=='undefined'?require('./flight'):root.SandboxFlight;
 const Sensors=typeof module!=='undefined'?require('./sensors'):root.SandboxSensors;
@@ -261,7 +262,8 @@ const SHORE_SEA_STATE_SCENE=typeof module!=='undefined'?require('../scenes/shore
 const SHORE_ECHELONS_SCENE=typeof module!=='undefined'?require('../scenes/shore-echelons.json'):/* SHORE_ECHELONS_SCENE */ null;
 const SHORE_RESCUE_SCENE=typeof module!=='undefined'?require('../scenes/shore-rescue.json'):/* SHORE_RESCUE_SCENE */ null;
 const INDUSTRIAL_SCENE=typeof module!=='undefined'?require('../scenes/industrial-park-v2.json'):/* INDUSTRIAL_SCENE */ null;
-function getScene(id=SCENE.id){if(id===INDUSTRIAL_SCENE.id)return clone(INDUSTRIAL_SCENE);if(id===SHORE_RESCUE_SCENE.id)return clone(SHORE_RESCUE_SCENE);if(id===SHORE_ECHELONS_SCENE.id)return clone(SHORE_ECHELONS_SCENE);if(id===SHORE_SEA_STATE_SCENE.id)return clone(SHORE_SEA_STATE_SCENE);if(id===SHORE_SURFACE_SCENE.id)return clone(SHORE_SURFACE_SCENE);if(id===FIXED_SENSOR_SCENE.id)return clone(FIXED_SENSOR_SCENE);if(id===RISK_DETOUR_SCENE.id)return clone(RISK_DETOUR_SCENE);if(id===RISK_SCENE.id)return clone(RISK_SCENE);if(id===SCENE.id)return clone(SCENE);if(id===PARALLEL_SCENE.id)return clone(PARALLEL_SCENE);if(id===DEADLINE_SCENE.id)return clone(DEADLINE_SCENE);if(id===LUNAR_SCENE.id)return clone(LUNAR_SCENE);if(id===LUNAR_TERRAIN_SCENE.id)return clone(LUNAR_TERRAIN_SCENE);if(id===LUNAR_SAMPLING_SCENE.id)return clone(LUNAR_SAMPLING_SCENE);if(id===LUNAR_RELAY_SCENE.id)return clone(LUNAR_RELAY_SCENE);if(id===LUNAR_RESCUE_SCENE.id)return clone(LUNAR_RESCUE_SCENE);if(id===LUNAR_POWER_SCENE.id)return clone(LUNAR_POWER_SCENE);if(id===LUNAR_CONSTRUCTION_SCENE.id)return clone(LUNAR_CONSTRUCTION_SCENE);if(id===LUNAR_MATERIALS_SCENE.id)return clone(LUNAR_MATERIALS_SCENE);if(id===LUNAR_THERMAL_SCENE.id)return clone(LUNAR_THERMAL_SCENE);if(id===LUNAR_HEIGHTFIELD_SCENE.id)return clone(LUNAR_HEIGHTFIELD_SCENE);if(id===LUNAR_OUTPOST_SCENE.id)return clone(LUNAR_OUTPOST_SCENE);if(id===SHORE_SCENE.id)return clone(SHORE_SCENE);throw Error('unknown scene')}
+const CONTENTION_SCENE=typeof module!=='undefined'?require('../scenes/industrial-park-contention-v1.json'):/* CONTENTION_SCENE */ null;
+function getScene(id=SCENE.id){if(id===CONTENTION_SCENE.id)return clone(CONTENTION_SCENE);if(id===INDUSTRIAL_SCENE.id)return clone(INDUSTRIAL_SCENE);if(id===SHORE_RESCUE_SCENE.id)return clone(SHORE_RESCUE_SCENE);if(id===SHORE_ECHELONS_SCENE.id)return clone(SHORE_ECHELONS_SCENE);if(id===SHORE_SEA_STATE_SCENE.id)return clone(SHORE_SEA_STATE_SCENE);if(id===SHORE_SURFACE_SCENE.id)return clone(SHORE_SURFACE_SCENE);if(id===FIXED_SENSOR_SCENE.id)return clone(FIXED_SENSOR_SCENE);if(id===RISK_DETOUR_SCENE.id)return clone(RISK_DETOUR_SCENE);if(id===RISK_SCENE.id)return clone(RISK_SCENE);if(id===SCENE.id)return clone(SCENE);if(id===PARALLEL_SCENE.id)return clone(PARALLEL_SCENE);if(id===DEADLINE_SCENE.id)return clone(DEADLINE_SCENE);if(id===LUNAR_SCENE.id)return clone(LUNAR_SCENE);if(id===LUNAR_TERRAIN_SCENE.id)return clone(LUNAR_TERRAIN_SCENE);if(id===LUNAR_SAMPLING_SCENE.id)return clone(LUNAR_SAMPLING_SCENE);if(id===LUNAR_RELAY_SCENE.id)return clone(LUNAR_RELAY_SCENE);if(id===LUNAR_RESCUE_SCENE.id)return clone(LUNAR_RESCUE_SCENE);if(id===LUNAR_POWER_SCENE.id)return clone(LUNAR_POWER_SCENE);if(id===LUNAR_CONSTRUCTION_SCENE.id)return clone(LUNAR_CONSTRUCTION_SCENE);if(id===LUNAR_MATERIALS_SCENE.id)return clone(LUNAR_MATERIALS_SCENE);if(id===LUNAR_THERMAL_SCENE.id)return clone(LUNAR_THERMAL_SCENE);if(id===LUNAR_HEIGHTFIELD_SCENE.id)return clone(LUNAR_HEIGHTFIELD_SCENE);if(id===LUNAR_OUTPOST_SCENE.id)return clone(LUNAR_OUTPOST_SCENE);if(id===SHORE_SCENE.id)return clone(SHORE_SCENE);throw Error('unknown scene')}
 function validateScene(scene){
  const size=scene?.worldSize??100;
  if((scene?.worldSize!==undefined&&(!Number.isSafeInteger(scene.worldSize)||size<100||size>256))||(size!==100&&(scene?.heightfield!==undefined||scene?.surfaceDomain!==undefined)))throw Error('invalid world size');
@@ -741,6 +743,50 @@ function sameMove(action,input,control) {
  return !action.direction&&!action.flight?.control&&action.flight?.deltaM===undefined&&
   ['x','y','z'].every(axis=>action.target[axis]===input.target[axis]);
 }
+function submitEquipmentCommand(s,agentId,input){
+ if(typeof input?.objectId!=='string'||!input.objectId)return {ok:false,reason:'invalid_equipment_command'};
+ const spec=Maintenance.orderDefinitions(s.sceneId).find(order=>order.equipmentId===input.objectId);
+ if(!spec)return {ok:false,reason:'equipment_not_found'};
+ const {operation,params,requestId,assignmentId,targetTick,expiresTick}=input;
+ const primitive=s.executionMode==='primitive', workOperation=params?.workOperation;
+ if(operation!=='execute'||!params||typeof params!=='object'||Array.isArray(params)||
+    Object.keys(params).some(k=>!['stage','workOperation'].includes(k))||
+    (primitive?typeof workOperation!=='string'||!workOperation:workOperation!==undefined)||
+    typeof params.stage!=='string'||!Object.hasOwn(spec.tasks,params.stage)||!Number.isSafeInteger(assignmentId)||assignmentId<1||
+    typeof requestId!=='string'||!/^[A-Za-z0-9_-]{1,64}$/.test(requestId)||!Number.isSafeInteger(targetTick)||!Number.isSafeInteger(expiresTick))
+  return {ok:false,reason:'invalid_equipment_command'};
+ if(!primitive&&s.executionMode!=='agent')return {ok:false,reason:'agent_execution_required'};
+ const taskId=spec.tasks[params.stage],prior=s.actions.find(action=>action.agentId===agentId&&action.requestId===requestId);
+ let actionOperation=prior?.operation;
+ let receipt=s.events.find(e=>e.kind==='maintenance_command_submitted'&&e.agentId===agentId&&e.requestId===requestId);
+ if(prior){
+  if(!receipt||receipt.objectId!==spec.equipmentId||receipt.stage!==params.stage||receipt.assignmentId!==assignmentId||receipt.workOperation!==workOperation)
+   return {ok:false,reason:'request_id_conflict'};
+ }else{
+  if(s.done)return {ok:false,reason:'world_finished'};
+  const task=s.tasks.find(t=>t.id===taskId&&t.behavior===params.stage&&t.status==='active'&&t.assignee===agentId);
+  if(!task)return {ok:false,reason:'task_not_assigned'};
+  if(task.assignmentId!==assignmentId)return {ok:false,reason:'assignment_changed'};
+  const assignedTasks=primitive?observe(s,agentId)?.assignedTasks:undefined;
+  const observed=assignedTasks?.find(t=>t.id===taskId);
+  if(observed&&!observed.withinReach)return {ok:false,reason:'out_of_reach'};
+  if(observed?.workOperation?.reason)return {ok:false,reason:observed.workOperation.reason};
+  const offer=Maintenance.equipmentCommands(s,agentId,assignedTasks).find(c=>c.taskId===taskId);
+  if(!offer)return {ok:false,reason:'task_execution_busy'};
+  if(offer.workOperation!==workOperation)return {ok:false,reason:'operation_out_of_order'};
+  actionOperation=observed?.workOperation?.operation;
+ }
+ const result=submitAction(s,agentId,{requestId,type:primitive?'work_task':'execute_task',taskId,targetTick,expiresTick,
+  ...(actionOperation?{operation:actionOperation}:{})});
+ if(!result.ok)return result;
+ if(!result.duplicate){
+  log(s,'已提交设备工单命令','info',{kind:'maintenance_command_submitted',objectId:spec.equipmentId,
+   orderId:spec.id,stage:params.stage,taskId,assignmentId,agentId,requestId,...(primitive?{workOperation}:{})});
+  receipt=s.events.at(-1);
+ }
+ return {...result,command:Maintenance.commandReceipts(s,[receipt])[0]};
+}
+
 // Actions are submitted as intentions. The world validates them again when due.
 function submitAction(s,agentId,input){
  const a=s.agents.find(x=>x.id===agentId);if(!a)return {ok:false,reason:'unknown_agent'};
@@ -766,6 +812,9 @@ function submitAction(s,agentId,input){
  const existing=s.actions.find(x=>x.agentId===agentId&&x.requestId===input.requestId);
  if(existing){const same=existing.type===input.type&&existing.targetTick===input.targetTick&&existing.expiresTick===input.expiresTick&&(input.type==='rescue'&&existing.targetAgentId===input.targetAgentId&&existing.observedTick===input.observedTick&&existing.faultGeneration===input.faultGeneration||input.type==='charge'||input.type==='scan'&&JSON.stringify(existing.survey??null)===JSON.stringify(survey)||['execute_task','work_task'].includes(input.type)&&existing.taskId===input.taskId&&existing.operation===operation||input.type==='move'&&sameMove(existing,input,control));return same?{ok:true,duplicate:true,action:clone(existing)}:{ok:false,reason:'request_id_conflict'}}
  if(s.done)return {ok:false,reason:'world_finished'};if(input.targetTick<=s.tick||input.expiresTick<input.targetTick||input.expiresTick>s.tick+100)return {ok:false,reason:'invalid_schedule'};if(s.actions.length>=1000)return {ok:false,reason:'action_limit'};
+ // A second work intention must not advance the phase of a scheduled equipment command.
+ if(input.type==='work_task'&&s.actions.some(a=>a.agentId===agentId&&a.taskId===input.taskId&&['pending','accepted'].includes(a.status)&&
+   s.events.some(e=>e.kind==='maintenance_command_submitted'&&e.agentId===agentId&&e.requestId===a.requestId)))return {ok:false,reason:'task_execution_busy'};
  if(input.type==='rescue'&&!observe(s,agentId)?.memory.some(c=>c.kind==='agent'&&c.id===input.targetAgentId&&c.status==='fault'&&c.observedTick===input.observedTick&&c.faultGeneration===input.faultGeneration))return {ok:false,reason:'fault_not_observed'};
  const fault=input.type==='rescue'?Rescue.faultAt(s.events,input.targetAgentId,input.observedTick):null;if(input.type==='rescue'&&(!fault||!s.agents.some(a=>a.id===input.targetAgentId)))return {ok:false,reason:'fault_not_observed'};
  const assignment=operation===undefined?null:s.tasks.find(t=>t.id===input.taskId&&t.status==='active'&&t.assignee===agentId);
@@ -1121,7 +1170,13 @@ function finishScan(s,a,action){
   else ({result,reason}=Survey.mark(s,a,action.survey,traversable));
  }else{
   const [x,y]=s.part.site,visible=sensorVisible(s,Sensors.position(a,s.heightfield),{x,y,z:1+Elevation.height(s.heightfield,x,y)},a.sensorRange??s.sensorRange);
-  result=visible?{kind:s.asset.condition==='fault'?'anomaly':'normal',position:[x,y],observedTick:s.tick}:{kind:'not_detected',observedTick:s.tick};
+  // A normal scan samples the fixed main worksite, even when the shared kit repaired the auxiliary unit.
+  let mainFault=s.asset.condition==='fault';
+  if(s.sceneId==='industrial-park-contention-v1'){
+   const completed=id=>s.tasks.some(t=>t.id===id&&t.status==='done');
+   mainFault=!completed('verify')&&(mainFault||!completed('deliver'));
+  }
+  result=visible?{kind:mainFault?'anomaly':'normal',position:[x,y],observedTick:s.tick}:{kind:'not_detected',observedTick:s.tick};
  }
  setAgentExecution(s,a,{status:'idle'});
  if(result)setAction(s,action,{result});
@@ -1171,6 +1226,13 @@ function releaseTaskResource(s,t,a){const store=worldResources.get(s);if(store){
 }
 function settleTaskAction(s,t,a,status,reason){const action=s.actions.find(x=>['execute_task','work_task'].includes(x.type)&&x.taskId===t.id&&x.agentId===a.id&&x.status==='accepted');if(action)actionStatus(s,action,status,reason)}
 function completeTask(s,t,a,completion=null){settleTaskAction(s,t,a,'completed');const resources=worldResources.get(s);if(resources)resources.command('finish',t,a,s.tick);else{const built=t.behavior==='build'?Construction.finish(s.construction,t,a,s.tick):null,materials=t.materialCost?Materials.settle(s.materials,t,a.id,t.assignmentId,true):null;if(built)s.construction=built;if(materials)s.materials=materials}changeTask(s,t,'complete');setAgentExecution(s,a,t.behavior==='deploy'?{relayState:Relay.deploy(a,{...t,status:'active'},s.tick),status:'deployed',work:0}:{status:completion?completion.agentStatus:'idle',work:completion?completion.work:0});log(s,`「${t.name}」完成`,'success',{kind:'task_completed',taskId:t.id,agentId:a.id})}
+// Aggregate repair installs the kit and tests the resulting equipment state in the same tick.
+function logRepairCompletion(s,t,a){
+ const receipt=(s.sceneId==='industrial-park-v2'&&t.id==='repair')||
+  (s.sceneId==='industrial-park-contention-v1'&&['repair','repair-aux'].includes(t.id))
+  ?{selfTestPassed:s.asset.diagnosis==='confirmed'&&s.asset.condition==='repaired'&&s.part.location==='consumed'}:{};
+ log(s,'备件已使用，设备完成维修','success',{kind:'asset_repaired',agentId:a.id,taskId:t.id,...receipt});
+}
 function nativeWorkTask(s,t,a,rules){
  const result=rules.workTick(s,t,a),effects=['none','route_to_site','delivered','sample','detect','confirm','repair','verify','complete','deploy','build'];
  if(!result||result.taskId!==t.id||result.agentId!==a.id||typeof result.setPhase!=='boolean'||!(result.phase===null||['to_pickup','loading','to_site','unloading','repairing'].includes(result.phase))||!Number.isSafeInteger(result.work)||result.work!==a.work+1||!Number.isFinite(result.battery)||result.battery<0||result.battery>a.battery||!effects.includes(result.effect))throw Error('invalid native work result');
@@ -1183,7 +1245,7 @@ function nativeWorkTask(s,t,a,rules){
  else if(result.effect==='build'){const site=s.construction.sites.find(v=>v.id===t.buildSite);log(s,`设施「${site.name}」建设完成`,'success',{kind:'construction_completed',siteId:site.id,obstacleId:site.obstacleId,agentId:a.id,taskId:t.id,assignmentId:t.assignmentId})}
  else if(result.effect==='deploy')log(s,`${a.name} 已部署通信中继`,'success',{kind:'relay_deployed',agentId:a.id,taskId:t.id,assignmentId:t.assignmentId,position:[a.x,a.y]});
  else if(result.effect==='sample')log(s,`${a.name} 已完成采样`,'success',{kind:'sample_collected',agentId:a.id,taskId:t.id,position:t.target.slice()});
- else if(result.effect==='detect')applyTaskResource(s,t,a,'effect');else if(result.effect==='confirm')applyTaskResource(s,t,a,'effect');else if(result.effect==='repair'){applyTaskResource(s,t,a,'effect');log(s,'备件已使用，设备完成维修','success',{kind:'asset_repaired',agentId:a.id,taskId:t.id})}else if(result.effect==='verify'){applyTaskResource(s,t,a,'effect');log(s,'复核通过，设备恢复运行','success',{kind:'asset_verified',agentId:a.id,taskId:t.id})}
+ else if(result.effect==='detect')applyTaskResource(s,t,a,'effect');else if(result.effect==='confirm')applyTaskResource(s,t,a,'effect');else if(result.effect==='repair'){applyTaskResource(s,t,a,'effect');logRepairCompletion(s,t,a)}else if(result.effect==='verify'){applyTaskResource(s,t,a,'effect');log(s,'复核通过，设备恢复运行','success',{kind:'asset_verified',agentId:a.id,taskId:t.id})}
  completeTask(s,t,a,c);
 }
 function ownedWorkTask(s,t,a){
@@ -1208,7 +1270,7 @@ function ownedWorkTask(s,t,a){
  else if(result.effect==='build'){const site=s.construction.sites.find(v=>v.id===t.buildSite);log(s,`设施「${site.name}」建设完成`,'success',{kind:'construction_completed',siteId:site.id,obstacleId:site.obstacleId,agentId:a.id,taskId:t.id,assignmentId:t.assignmentId})}
  else if(result.effect==='deploy')log(s,`${a.name} 已部署通信中继`,'success',{kind:'relay_deployed',agentId:a.id,taskId:t.id,assignmentId:t.assignmentId,position:[a.x,a.y]});
  else if(result.effect==='sample')log(s,`${a.name} 已完成采样`,'success',{kind:'sample_collected',agentId:a.id,taskId:t.id,position:t.target.slice()});
- else if(result.effect==='repair')log(s,'备件已使用，设备完成维修','success',{kind:'asset_repaired',agentId:a.id,taskId:t.id});
+ else if(result.effect==='repair')logRepairCompletion(s,t,a);
  else if(result.effect==='verify')log(s,'复核通过，设备恢复运行','success',{kind:'asset_verified',agentId:a.id,taskId:t.id});
  if(terminalAction)logActionStatus(s,terminalAction,'completed');log(s,`「${t.name}」完成`,'success',{kind:'task_completed',taskId:t.id,agentId:a.id});return true;
 }
@@ -1287,7 +1349,7 @@ function workTask(s,t,a){
   if(t.phase==='unloading'){setAgentExecution(s,a,{work:a.work+1});thermalSpent(s,a,Math.min(a.battery,a.workEnergyPerTick??.08));setAgentMotion(s,a,{battery:Math.max(0,a.battery-(a.workEnergyPerTick??.08))});if(a.battery<=0)return;if(a.work>=5){applyTaskResource(s,t,a,'deliver');log(s,'备件已送至维修点','success',{kind:'part_delivered',agentId:a.id,taskId:t.id});completeTask(s,t,a)}return}
  }
  setAgentExecution(s,a,{work:a.work+1});thermalSpent(s,a,Math.min(a.battery,a.workEnergyPerTick??.08));setAgentMotion(s,a,{battery:Math.max(0,a.battery-(a.workEnergyPerTick??.08))});if(a.battery<=0)return;if(a.work<t.duration)return;
- if(t.behavior==='build'){const site=s.construction.sites.find(v=>v.id===t.buildSite);log(s,`设施「${site.name}」建设完成`,'success',{kind:'construction_completed',siteId:site.id,obstacleId:site.obstacleId,agentId:a.id,taskId:t.id,assignmentId:t.assignmentId})}else if(t.behavior==='deploy')log(s,`${a.name} 已部署通信中继`,'success',{kind:'relay_deployed',agentId:a.id,taskId:t.id,assignmentId:t.assignmentId,position:[a.x,a.y]});else if(t.behavior==='sample')log(s,`${a.name} 已完成采样`,'success',{kind:'sample_collected',agentId:a.id,taskId:t.id,position:t.target.slice()});else if(t.behavior==='detect')applyTaskResource(s,t,a,'effect');else if(t.behavior==='confirm')applyTaskResource(s,t,a,'effect');else if(t.behavior==='repair'){applyTaskResource(s,t,a,'effect');log(s,'备件已使用，设备完成维修','success',{kind:'asset_repaired',agentId:a.id,taskId:t.id})}else if(t.behavior==='verify'){applyTaskResource(s,t,a,'effect');log(s,'复核通过，设备恢复运行','success',{kind:'asset_verified',agentId:a.id,taskId:t.id})}completeTask(s,t,a);
+ if(t.behavior==='build'){const site=s.construction.sites.find(v=>v.id===t.buildSite);log(s,`设施「${site.name}」建设完成`,'success',{kind:'construction_completed',siteId:site.id,obstacleId:site.obstacleId,agentId:a.id,taskId:t.id,assignmentId:t.assignmentId})}else if(t.behavior==='deploy')log(s,`${a.name} 已部署通信中继`,'success',{kind:'relay_deployed',agentId:a.id,taskId:t.id,assignmentId:t.assignmentId,position:[a.x,a.y]});else if(t.behavior==='sample')log(s,`${a.name} 已完成采样`,'success',{kind:'sample_collected',agentId:a.id,taskId:t.id,position:t.target.slice()});else if(t.behavior==='detect')applyTaskResource(s,t,a,'effect');else if(t.behavior==='confirm')applyTaskResource(s,t,a,'effect');else if(t.behavior==='repair'){applyTaskResource(s,t,a,'effect');logRepairCompletion(s,t,a)}else if(t.behavior==='verify'){applyTaskResource(s,t,a,'effect');log(s,'复核通过，设备恢复运行','success',{kind:'asset_verified',agentId:a.id,taskId:t.id})}completeTask(s,t,a);
 }
 function ownedEnding(s){const control=worldControls.get(s),execution=worldExecutions.get(s),environment=worldEnvironments.get(s),tasks=worldTasks.get(s),actions=worldActions.get(s),resources=worldResources.get(s);if(typeof control?.settleTick!=='function'||!execution||!environment||!tasks||!actions||!resources)return false;const peer=worldPeers.get(s),reports=worldReports.get(s),dispatch=worldDispatches.get(s),finalized=control.finalizationVersion===1&&peer&&reports&&dispatch;const outcome=control.settleTick(execution.store,environment,tasks,actions.store,resources,s.tick,...(finalized?[peer,reports,dispatch]:[]));if(!['already_done','completed','continue','wait_charge','wait_roadblock','failed'].includes(outcome))throw Error('invalid native ending result');return finalized?'finalized':true}
 function step(s,physics=null){
@@ -1428,7 +1490,7 @@ function taskMilestones(s){
  return [...records.values()];
 }
 function metrics(s){const operating=Power.metrics(s),enabled=s.agents.filter(a=>a.thermal);return {...(operating?{operatingEnergy:operating}:{}),...(s.agents.some(a=>a.rescue)?{rescue:{configuredDevices:s.agents.filter(a=>a.rescue).length,attempts:s.actions.filter(a=>a.type==='rescue').length,active:s.actions.filter(a=>a.type==='rescue'&&['pending','accepted'].includes(a.status)).length,completed:s.events.filter(e=>e.kind==='rescue_completed').length,failures:s.actions.filter(a=>a.type==='rescue'&&['failed','rejected'].includes(a.status)).length,cancelled:s.actions.filter(a=>a.type==='rescue'&&a.status==='cancelled').length,workTicks:s.actions.filter(a=>a.type==='rescue').reduce((n,a)=>n+(a.progress||0),0)}}:{}),...(s.construction?{construction:{sites:s.construction.sites.length,built:s.construction.sites.filter(v=>v.status==='built').length,pending:s.construction.sites.filter(v=>v.status==='planned').length}}:{}),...(s.materials?{materials:Materials.metrics(s.materials)}:{}),...(enabled.length?{thermal:{devices:enabled.length,protected:enabled.filter(a=>a.thermalState.protected).length,trips:enabled.reduce((n,a)=>n+a.thermalState.trips,0),protectionTicks:enabled.reduce((n,a)=>n+a.thermalState.protectionTicks,0),peakC:Math.max(...enabled.map(a=>a.thermalState.peakC)),limitViolations:enabled.filter(a=>a.thermalState.peakC>a.thermal.limitC+1e-7).length}}:{}),taskMilestones:taskMilestones(s),samplesCollected:s.events.filter(e=>e.kind==='sample_collected').length,peerMessages:peerMessageMetrics(s),boundaryInterventions:s.boundaryMonitoringVersion===1?s.events.filter(e=>e.kind==='boundary_exit_prevented').length:null,footprintBoundaryExits:s.footprintMonitoringVersion===1?s.events.filter(e=>e.kind==='footprint_boundary_exit').length:null,riskZoneEntries:[1,2].includes(s.riskMonitoringVersion)?s.events.filter(e=>e.kind==='risk_zone_entered').length:null,roadblockWaitTicks:s.agents.every(a=>Number.isSafeInteger(a.roadblockWaitTicks))?s.agents.reduce((n,a)=>n+a.roadblockWaitTicks,0):null,faultRecovery:faultRecovery(s),activity:activityMetrics(s),deliveryTravel:deliveryTravelMetrics(s),completed:s.tasks.filter(t=>t.status==='done').length,total:s.tasks.length,deadlineTasks:s.tasks.filter(t=>t.deadline!==undefined).length,deadlineMissed:s.events.filter(e=>e.kind==='deadline_missed').length,ticks:s.tick,replans:s.replans,revokedTasks:(s.revocations||[]).filter(v=>v.status==='accepted').length,proposedTasks:(s.proposals||[]).filter(v=>v.status==='accepted').length,evidenceDelivered:(s.evidenceReports||[]).filter(v=>v.status==='delivered').length,evidenceFailed:(s.evidenceReports||[]).filter(v=>v.status==='failed').length,faults:s.faults,energyDepletions:s.events.filter(e=>e.kind==='energy_depleted').length,relayHops:s.events.filter(e=>e.kind==='message_relayed').length,dispatchSent:s.events.filter(e=>e.kind==='dispatch_sent').length,dispatchFailed:s.events.filter(e=>e.kind==='dispatch_failed').length,dispatchDelivered:s.events.filter(e=>e.kind==='dispatch_delivered').length,reportSent:s.communication.reporting?.sent||0,reportDelivered:s.communication.reporting?.delivered||0,reportFailed:s.communication.reporting?.failed||0,distance:Math.round(s.agents.reduce((n,a)=>n+a.distance,0)),terrainDistance:Math.round(s.agents.reduce((n,a)=>n+(a.terrainDistance||0),0)*100)/100,terrainReplans:s.events.filter(e=>e.kind==='terrain_route_replanned').length,terrainEffectDistance:Math.round(s.agents.reduce((n,a)=>n+(a.terrainEffectDistance||0),0)*100)/100,terrainEffectAgents:new Set(s.events.filter(e=>e.kind==='terrain_effect_exposure').map(e=>e.agentId)).size,energyUsed:Math.round((s.agents.reduce((n,a)=>n+a.initialBattery-a.battery,0)-s.events.filter(e=>e.kind==='low_energy_injected').reduce((n,e)=>n+e.amount,0)+s.actions.filter(a=>a.type==='charge').reduce((n,a)=>n+(a.energyAdded||0),0))*100)/100,energyCharged:Math.round(s.actions.filter(a=>a.type==='charge').reduce((n,a)=>n+(a.energyAdded||0),0)*100)/100,energyInjected:Math.round(s.events.filter(e=>e.kind==='low_energy_injected').reduce((n,e)=>n+e.amount,0)*100)/100,collisionContacts:s.collisionContacts}}
-const api={roverSurveySupported,taskOperationsSupported,describeTaskOperation,directionalMotionSupported,bindWorldAdvance,bindWorldActionAdvance,bindWorldTaskAdvance,bindWorldCoordinatorObservations,bindWorldAgentObservations,bindWorldTransaction,restoreHostState,bindWorldControl,bindWorldRequests,bindWorldEnvironment,bindWorldPerceptions,bindWorldResources,bindWorldDispatch,withCoordinator,bindWorldReports,bindWorldPeer,bindWorldActions,bindWorldExecution,bindWorldTasks,bindWorldMotion,bindWorldLedger,disposeWorld,bindNavigation,bindRaySensors,bindTaskRules,bindCommunicationRules,footprintCrossing,cancelAction,peerMessageMetrics,injectRoadblock,faultRecovery,scene:SCENE,getScene,validateScene,normalizeScene,withLinkProfile,create,step,setDispatchMode,revokeTask,normalizeSurveyTask,proposeSurvey,fault,injectFault,injectLowEnergy,snapshot,metrics,observe,assign,dispatchObservation,choose,refreshPerceptions,sendMessage,submitEvidence,submitSampleReport,interruptCommunication,injectTerrainEffect,submitAction,coordinatorObservation,submitDecision,submitExternalDecision};
-for(const key of ['step','setDispatchMode','revokeTask','proposeSurvey','fault','injectFault','injectLowEnergy','refreshPerceptions','assign','sendMessage','submitEvidence','submitSampleReport','interruptCommunication','injectRoadblock','injectTerrainEffect','submitAction','cancelAction','submitDecision','submitExternalDecision']){const operation=api[key];api[key]=(s,...args)=>{const driver=worldTransactions.get(s);return driver?driver.run(()=>operation(s,...args)):operation(s,...args)}}
+const api={submitEquipmentCommand,roverSurveySupported,taskOperationsSupported,describeTaskOperation,directionalMotionSupported,bindWorldAdvance,bindWorldActionAdvance,bindWorldTaskAdvance,bindWorldCoordinatorObservations,bindWorldAgentObservations,bindWorldTransaction,restoreHostState,bindWorldControl,bindWorldRequests,bindWorldEnvironment,bindWorldPerceptions,bindWorldResources,bindWorldDispatch,withCoordinator,bindWorldReports,bindWorldPeer,bindWorldActions,bindWorldExecution,bindWorldTasks,bindWorldMotion,bindWorldLedger,disposeWorld,bindNavigation,bindRaySensors,bindTaskRules,bindCommunicationRules,footprintCrossing,cancelAction,peerMessageMetrics,injectRoadblock,faultRecovery,scene:SCENE,getScene,validateScene,normalizeScene,withLinkProfile,create,step,setDispatchMode,revokeTask,normalizeSurveyTask,proposeSurvey,fault,injectFault,injectLowEnergy,snapshot,metrics,observe,assign,dispatchObservation,choose,refreshPerceptions,sendMessage,submitEvidence,submitSampleReport,interruptCommunication,injectTerrainEffect,submitAction,coordinatorObservation,submitDecision,submitExternalDecision};
+for(const key of ['step','submitEquipmentCommand','setDispatchMode','revokeTask','proposeSurvey','fault','injectFault','injectLowEnergy','refreshPerceptions','assign','sendMessage','submitEvidence','submitSampleReport','interruptCommunication','injectRoadblock','injectTerrainEffect','submitAction','cancelAction','submitDecision','submitExternalDecision']){const operation=api[key];api[key]=(s,...args)=>{const driver=worldTransactions.get(s);return driver?driver.run(()=>operation(s,...args)):operation(s,...args)}}
 if(typeof module!=='undefined')module.exports=api;else{root.SandboxWorldCore=api;root.SandboxEngine=api;}
 })(typeof globalThis!=='undefined'?globalThis:this);

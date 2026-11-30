@@ -11,6 +11,9 @@ const path = require('node:path');
 const {createInterface} = require('node:readline');
 const {createServer} = require('../../packages/world/server/world-server');
 const {createConsoleServer} = require('../../packages/console/server/console-server');
+const {runMaintenanceContention} = require('../../scripts/compare-maintenance-orders');
+const {runTransportExperiment,mcpClient} = require('../../scripts/run-transport-experiment');
+const {locateEvent} = require('../../packages/world/src/replay');
 const {hashPassword} = require('../../packages/console/server/console-auth');
 
 const root = path.resolve(__dirname, '../..');
@@ -65,6 +68,279 @@ async function verifyCompletedReplay(page) {
   await page.getByRole('button', {name: '返回实时', exact: true}).click();
   await replay.waitFor();
   assert.equal(Number(await timeline.inputValue()), finalFrame);
+}
+
+async function verifyIdleViewport(page) {
+  await page.evaluate(()=>{
+    const probe = window.idleDrawProbe = {count:0,last:0};
+    for (const name of ['drawArrays','drawElements','drawArraysInstanced','drawElementsInstanced']) {
+      const original = WebGL2RenderingContext.prototype[name];
+      WebGL2RenderingContext.prototype[name] = function(...args) {
+        if (this.canvas.id==='map3d') {
+          probe.count++;
+          probe.last=performance.now();
+        }
+        return original.apply(this,args);
+      };
+    }
+  });
+  await page.locator('#map3d').hover();
+  await page.mouse.wheel(0,-180);
+  await page.waitForFunction(()=>window.idleDrawProbe.count>0 &&
+    performance.now()-window.idleDrawProbe.last>1000,null,{timeout:15000});
+  const quietCount = await page.evaluate(()=>window.idleDrawProbe.count);
+  await page.mouse.wheel(0,180);
+  await page.waitForFunction(count=>window.idleDrawProbe.count>count,quietCount,{timeout:5000});
+}
+
+async function verifyRunnerEquipmentForm(context, url, base) {
+  const page = await context.newPage();
+  let worker;
+  try {
+    await page.goto(url);
+    const registry = base + '/runners/v1/runners';
+    const issued = await context.request.post(registry, {
+      headers: {Authorization:'Bearer '+operator}, data:{label:'工单测试 Runner'},
+    });
+    assert.equal(issued.status(),201);
+    const {runnerId,runnerToken} = await issued.json();
+    const register = () => context.request.post(registry+'/'+runnerId+'/register', {
+      headers: {Authorization:'Bearer '+runnerToken}, data:{protocolVersion:1,capabilities:{
+        scenes:['industrial-park-v2','lunar-base-v1'],equipmentCommandScenes:['industrial-park-v2'],
+        physics:['kinematic'],faults:['none'],strategies:['planner'],maxCoordinators:1,concurrency:1,
+      }},
+    });
+    assert((await register()).ok());
+    await page.locator('summary[aria-label="实验"]').click();
+    await page.getByRole('button',{name:'Runner 实验',exact:true}).click();
+    const panel = page.getByRole('region',{name:'Runner 实验',exact:true});
+    const mode = panel.getByRole('combobox',{name:/设备执行方式/});
+    const scene = panel.getByRole('combobox',{name:/场景/});
+    await mode.selectOption('equipment');
+    await scene.selectOption('lunar-base-v1');
+    assert.equal(await mode.count(),0);
+    await scene.selectOption('industrial-park-v2');
+    assert.equal(await mode.inputValue(),'task');
+    await mode.selectOption('equipment');
+    // This fixture has no worker refreshing its presence until after the form checks.
+    assert((await register()).ok());
+    const [response] = await Promise.all([
+      page.waitForResponse(r=>r.url().endsWith('/runners/v1/runs') && r.request().method()==='POST'),
+      panel.getByRole('button',{name:'启动实验'}).click(),
+    ]);
+    assert.equal(response.status(),202);
+    assert.equal((await response.json()).config.equipmentCommands,true);
+    await panel.getByRole('button',{name:'停止',exact:true}).click();
+    await panel.getByText('已停止',{exact:true}).waitFor();
+    worker = spawn('python3',['packages/agent/python/runner_web.py'],{cwd:root,stdio:'ignore',
+      env:{...process.env,BOX_CONTROL_URL:base,BOX_RUNNER_ID:runnerId,BOX_RUNNER_TOKEN:runnerToken,
+        BOX_RUNNER_TOKEN_FILE:'',BOX_RUNNER_PORT:'0'}});
+    await scene.selectOption('industrial-park-contention-v1');
+    await mode.selectOption('equipment');
+    await panel.getByLabel(/时间上限/).fill('90');
+    await panel.getByRole('button',{name:'启动实验'}).click();
+    const restock = panel.getByRole('button',{name:'补货续跑',exact:true});
+    await restock.waitFor({timeout:105000});
+    const submittedBranch = page.waitForResponse(r=>r.url().endsWith('/restock') && r.request().method()==='POST');
+    await restock.click();
+    const queued = await submittedBranch;
+    assert.equal(queued.status(),202);
+    const {restockFromRunId,runId} = await queued.json();
+    const row = panel.getByRole('listitem').filter({hasText:'从 '+restockFromRunId.slice(0,8)+' 补货续跑'});
+    await row.getByText('已完成',{exact:true}).waitFor({timeout:105000});
+    const comparison = row.locator('details').filter({has:page.getByText('补货前后对照',{exact:true})});
+    const toggle = comparison.locator('summary');
+    const route = '**/runs/'+runId+'/restock-comparison';
+    let requests = 0;
+    await page.route(route, async intercepted => {
+      requests++;
+      if (requests === 1) return intercepted.fulfill({status:503,contentType:'application/json',
+        body:JSON.stringify({error:'runner_storage_failed'})});
+      await intercepted.continue();
+    });
+    await toggle.focus();
+    await toggle.press('Enter');
+    await comparison.getByRole('alert').waitFor();
+    const loaded = page.waitForResponse(r=>r.url().endsWith('/restock-comparison') && r.ok());
+    await comparison.getByRole('button',{name:'重试'}).click();
+    const summary = await (await loaded).json();
+    const target = summary.orders.find(order=>order.id===summary.replenishment.orderId);
+    const targetTable = comparison.getByRole('table',{name:new RegExp(target.id)});
+    await targetTable.getByRole('cell',{name:/等待备件 · 消耗 0 件/}).waitFor();
+    await targetTable.getByRole('cell',{name:/已验收 · 消耗 1 件/}).waitFor();
+    await targetTable.getByText('T+'+target.after.verification.tick+' · '+target.after.verification.agentName+' 独立复核').waitFor();
+    await comparison.getByText(summary.replenishment.batchId,{exact:true}).waitFor();
+    await comparison.getByText('验收证据一致 · 命令回执一致').waitFor();
+    if (process.env.BOX_RESTOCK_SCREENSHOT) await comparison.screenshot({path:process.env.BOX_RESTOCK_SCREENSHOT});
+    const desktop = page.viewportSize();
+    await page.setViewportSize({width:390,height:844});
+    const box = await comparison.boundingBox();
+    assert(box.x>=0 && box.x+box.width<=391, JSON.stringify(box));
+    assert(await comparison.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    if (process.env.BOX_RESTOCK_SCREENSHOT) await comparison.screenshot({path:process.env.BOX_RESTOCK_SCREENSHOT.replace(/\.png$/,'-mobile.png')});
+    await toggle.press('Space');
+    await targetTable.waitFor({state:'hidden'});
+    await toggle.press('Enter');
+    await targetTable.waitFor();
+    assert.equal(requests,2);
+    await page.setViewportSize(desktop);
+    async function reopenComparison() {
+      await panel.waitFor({state:'hidden'});
+      await page.locator('summary[aria-label="实验"]').click();
+      await page.getByRole('button',{name:'Runner 实验',exact:true}).click();
+      await toggle.waitFor();
+      if (!await comparison.evaluate(el=>el.open)) await toggle.click();
+    }
+    async function verifyJump(button, id, seq, popup=false) {
+      const destination = popup ? context.waitForEvent('page') : Promise.resolve(page);
+      const report = context.waitForEvent('response',r=>r.url().endsWith('/runs/'+id+'/report') && r.ok());
+      await button.focus();
+      await button.press('Enter');
+      const opened = await destination;
+      const archived = await report;
+      assert.equal(archived.frame().page(),opened);
+      if (popup) assert(await opened.evaluate(()=>window.opener===null));
+      const {frames} = await archived.json();
+      const events = frames.at(-1).events;
+      const eventIndex = events.findIndex(event=>event.seq===seq);
+      const index = locateEvent(frames,eventIndex).index;
+      await opened.waitForFunction(({index,eventIndex,tick})=>
+        document.querySelector('.mc-source')?.textContent.includes('导入回放') &&
+        Number(document.querySelector('#timeline')?.value)===index &&
+        document.querySelector('#replayeventselect')?.value===String(eventIndex) &&
+        document.querySelector('.mc-tick')?.textContent==='T+'+String(tick).padStart(4,'0'),
+        {index,eventIndex,tick:events[eventIndex].tick},{timeout:45000});
+      return opened;
+    }
+    const original = summary.orders.find(order=>order.id!==target.id);
+    const originalTable = comparison.getByRole('table',{name:new RegExp(original.id)});
+    const jump = {name:'查看复核快照',exact:true};
+    await originalTable.getByText('沿用缺件时的复核').waitFor();
+    assert.equal(await originalTable.getByRole('button',jump).count(),1);
+    await verifyJump(originalTable.getByRole('button',jump),restockFromRunId,original.before.verification.seq);
+    await reopenComparison();
+    await verifyJump(targetTable.getByRole('button',jump),runId,target.after.verification.seq);
+    await reopenComparison();
+    await row.getByRole('button',{name:'打开回放'}).click();
+    await page.locator('.mc-source').filter({hasText:'导入回放'}).waitFor();
+    await page.locator('summary[aria-label="记录视图"]').click();
+    await page.getByRole('button',{name:'任务链',exact:true}).click();
+    const timeline = page.getByRole('slider',{name:'回放时间'});
+    await timeline.fill(await timeline.getAttribute('max'));
+    await page.locator('.mc-maintenance-record summary').filter({hasText:'主设备维修工单 · 已验收'}).waitFor();
+    await page.locator('.mc-maintenance-record summary').filter({hasText:'辅助设备维修工单 · 已验收'}).waitFor();
+    await page.getByRole('button',{name:'场景',exact:true}).click();
+    const settings = page.getByRole('dialog',{name:'场景与世界设置'});
+    await settings.getByRole('button',{name:'连接世界服务',exact:true}).click();
+    await page.getByRole('button',{name:'确认切换',exact:true}).click();
+    await settings.getByRole('button',{name:'切换浏览器预览',exact:true}).waitFor();
+    await settings.getByRole('button',{name:'关闭实验工具'}).click();
+    const liveSession = await page.evaluate(()=>remoteId);
+    assert(liveSession);
+    await reopenComparison();
+    const shortageSeq = summary.replenishment.stockoutSeq;
+    const evidence = comparison.getByRole('link',{name:'缺件事件 #'+shortageSeq+'（新标签页）'});
+    // Close one tab while its own archive request is still in flight.
+    const reportRoute = '**/runs/'+restockFromRunId+'/report';
+    const hold = () => {};
+    await context.route(reportRoute,hold,{times:1});
+    const [loadingTab, pendingReport] = await Promise.all([
+      context.waitForEvent('page'),
+      context.waitForEvent('request',req=>req.url().endsWith('/runs/'+restockFromRunId+'/report')),
+      evidence.click(),
+    ]);
+    assert.equal(pendingReport.frame().page(),loadingTab);
+    await loadingTab.close();
+    await context.unroute(reportRoute,hold);
+    await page.bringToFront();
+    const evidencePage = await verifyJump(evidence,restockFromRunId,shortageSeq,true);
+    await evidencePage.close();
+    await page.bringToFront();
+    await evidence.waitFor();
+    assert.equal(await page.evaluate(()=>remoteId),liveSession);
+    await page.getByRole('button',{name:'关闭实验工具'}).click();
+    await page.locator('.mc-source').filter({hasText:/^世界服务$/}).waitFor();
+    await page.getByRole('button',{name:'场景',exact:true}).click();
+    await settings.getByRole('button',{name:'切换浏览器预览',exact:true}).click();
+    await settings.getByRole('button',{name:'连接世界服务',exact:true}).waitFor();
+  } finally {
+    if (worker && worker.exitCode === null && worker.signalCode === null) {
+      const closed = once(worker,'close');
+      worker.kill();
+      await closed;
+    }
+    await page.close();
+  }
+}
+
+async function verifyTransportResults(resultsPage,url,base,token,api) {
+  const client = mcpClient(base+'/mcp/control', token);
+  const baseline = await runTransportExperiment(client, 'nearest');
+  const candidate = await runTransportExperiment(client, 'external');
+  const context = resultsPage.context();
+  await resultsPage.setViewportSize({width:1440,height:1000});
+  await resultsPage.goto(url+'/#run='+candidate.run_id);
+  const results = resultsPage.locator('.mc-feed').getByRole('region',{name:'运输中断评测'});
+  await results.getByRole('rowheader',{name:'内置最近设备策略'}).waitFor();
+  await results.getByRole('rowheader',{name:'外部 Agent'}).waitFor();
+  for (const [row, role, label, mark] of [
+    [baseline,'内置最近设备策略','车辆退出',baseline.experiment_score.fault],
+    [candidate,'外部 Agent','车辆接单',candidate.experiment_score.reassignment],
+  ]) {
+    const opened = context.waitForEvent('page');
+    await results.getByRole('link',{name:role+' '+label+' T+'+mark.tick+'（新标签页）'}).click();
+    const linked = await opened;
+    const expected = url+'/#run='+row.run_id+'&event='+mark.seq;
+    await linked.waitForURL(expected,{waitUntil:'commit'});
+    const {frames} = await api('/runs/'+row.run_id+'/report',operator);
+    const index = locateEvent(frames,frames.at(-1).events.findIndex(e=>e.seq===mark.seq)).index;
+    await linked.waitForFunction(({tick,index}) =>
+      document.querySelector('.mc-source')?.textContent.includes('导入回放') &&
+      Number(document.querySelector('#timeline')?.value) === index &&
+      document.querySelector('.mc-tick')?.textContent === 'T+'+String(tick).padStart(4,'0'),
+    {tick:mark.tick,index}, {timeout:45000,polling:100});
+    await linked.close();
+  }
+  await resultsPage.setViewportSize({width:390,height:844});
+  assert(await results.evaluate(el=>el.scrollWidth<=el.clientWidth));
+  if(process.env.BOX_TRANSPORT_SCREENSHOT)await results.screenshot({path:process.env.BOX_TRANSPORT_SCREENSHOT});
+  await resultsPage.locator('summary[aria-label="记录视图"]').click();
+  await resultsPage.getByRole('button',{name:'任务链',exact:true}).click();
+  const order=resultsPage.locator('.mc-maintenance-record');
+  const timeline=resultsPage.getByRole('slider',{name:'回放时间'});
+  await timeline.fill(await timeline.getAttribute('max'));
+  await order.getByText('主设备维修工单 · 已验收').click();
+  await order.getByText('备件交接 · 运输车 2').waitFor();
+  await order.getByText('独立复核通过 · 无人机 4').waitFor();
+  const test=candidate.maintenance_order.evidence.find(e=>e.stage==='self_test');
+  const testLink=order.getByRole('button',{name:'定位自检通过 T+'+test.tick});
+  assert(await testLink.evaluate(el=>el.offsetHeight>=(matchMedia('(pointer: coarse)').matches?44:28)));
+  await testLink.click();
+  await order.getByText('主设备维修工单 · 待独立复核').waitFor();
+  assert.equal(await order.getByText('独立复核通过 · 无人机 4').count(),0);
+  assert(await order.evaluate(el=>el.scrollWidth<=el.clientWidth));
+  if(process.env.BOX_MAINTENANCE_SCREENSHOT)await order.screenshot({path:process.env.BOX_MAINTENANCE_SCREENSHOT});
+}
+
+async function verifyContentionResults(page,url,base,token) {
+  const run=await runMaintenanceContention(mcpClient(base+'/mcp/control',token),'aux');
+  await page.goto(url+'/#run='+run.run_id);
+  await page.locator('.mc-feed').getByText('优先恢复主设备，并独立复核',{exact:true}).first().waitFor();
+  await page.locator('.mc-feed').getByText('验收：备件已耗尽，目标工单未全部完成').waitFor();
+  await page.locator('summary[aria-label="记录视图"]').click();
+  await page.getByRole('button',{name:'任务链',exact:true}).click();
+  const section=page.getByRole('region',{name:'两张工单的备件分配'});
+  await section.waitFor();
+  const timeline=page.getByRole('slider',{name:'回放时间'});
+  await timeline.fill(await timeline.getAttribute('max'));
+  await section.getByText('共享备件 · 可分配 0 件 · 已消耗 1 件').waitFor();
+  await section.locator('summary').filter({hasText:'主设备维修工单 · 等待备件'}).click();
+  await section.locator('summary').filter({hasText:'辅助设备维修工单 · 已验收'}).click();
+  assert(await section.evaluate(el=>el.scrollWidth<=el.clientWidth));
+  if(process.env.BOX_CONTENTION_SCREENSHOT)await section.screenshot({path:process.env.BOX_CONTENTION_SCREENSHOT});
+  const installed=run.maintenance_contention.orders[1].evidence.find(e=>e.stage==='installed');
+  await section.getByRole('button',{name:'定位安装备件 T+'+installed.tick}).click();
+  await section.locator('summary').filter({hasText:'辅助设备维修工单 · 待独立复核'}).waitFor();
 }
 
 (async () => {
@@ -344,6 +620,9 @@ async function verifyCompletedReplay(page) {
     await replayImage.waitFor();
     assert.match(await replayImage.getAttribute('src'), /^data:image\/svg\+xml/);
     await replayFallback.close();
+    await verifyTransportResults(replayPage,url,base,token,api);
+    await verifyContentionResults(replayPage,url,base,token);
+    await verifyRunnerEquipmentForm(context,url,base);
     const cookies=await page.context().cookies();
     const sessionCookie=cookies.find(cookie=>cookie.name==='threebox_console_session');
     assert(sessionCookie.httpOnly&&sessionCookie.sameSite==='Lax');
@@ -463,6 +742,7 @@ async function verifyCompletedReplay(page) {
     const local=await browser.newPage({viewport:{width:1440,height:1000}});
     local.on('pageerror',error=>errors.push(error.message));
     await local.goto(url+'/');
+    await verifyIdleViewport(local);
     const localDrone=local.getByRole('list',{name:'设备列表'}).getByRole('button',{name:/^无人机 1\b/});
     await local.getByRole('region',{name:'无人机 1 详情',exact:true}).waitFor();
     assert.equal(await localDrone.getAttribute('aria-pressed'),'true');

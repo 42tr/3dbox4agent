@@ -1,6 +1,10 @@
 node tests/integration/build-image.test.js
 node packages/console/tests/console-auth.test.js
 node tests/industrial-park-domain.test.js
+node tests/maintenance-contention.test.js
+node tests/integration/maintenance-restock.test.js
+node tests/integration/equipment-commands.test.js
+PYTHONPATH=sdk/python python3 tests/task_agent_equipment_test.py
 node tests/camera-server.test.js
 node tests/session-lifecycle.test.js
 node tests/scene-native-contract.test.js

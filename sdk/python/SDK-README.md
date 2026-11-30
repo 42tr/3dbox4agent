@@ -21,6 +21,12 @@ agent.scan("scan-1", target_tick=tick + 1, expires_tick=tick + 10)
 
 `AgentClient` and `CoordinatorClient` default to Control at `http://127.0.0.1:8789`. Pass `base_url` to select another HTTP or HTTPS origin. The agent client supports actions, messages, private memory and reports. The coordinator client provides authorized task observations, assignments, revocations and proposals. `SandboxError` exposes `status` and `code`, with status `0` for connection failures.
 
+In an industrial park session, `view = agent.equipment_commands()` returns the device's active maintenance jobs in `view["assignments"]`. After reassignment, a job's optional `handover` contains the previous assignment ID, interruption tick and reason. In primitive mode, a ground delivery or repair job with `readiness == "out_of_reach"` provides a stopping point within working distance of the kit or worksite. Pass its coordinates directly to `agent.move_to(request_id, *job["approachPoint"], target_tick, expires_tick)`. If the job is blocked with reason `no_approach_point`, check again after conditions change. Read the equipment view again after moving.
+
+Take a ready offer from `view["available"]`. Pass its object ID, stage and current assignment ID to `agent.execute_equipment(request_id, object_id, stage, assignment_id, target_tick, expires_tick)`. In primitive mode also pass the offer's `workOperation` as the keyword argument `work_operation`. Give each new step its own request ID. After advancing the World, check `equipment_commands()["commands"]` for its outcome.
+
+To run this policy on an assigned device, set `BOX_SESSION`, `BOX_AGENT`, `BOX_TOKEN` and `BOX_URL`, then run `python3 sdk/python/task_agent.py --equipment-commands` from the repository root. This flag uses HTTP for equipment requests and supports both `primitive` and `agent` execution. For a complete example with a coordinator, a transport fault and a replacement vehicle, see the [industrial park handover demo](../../docs/industrial-park-domain.md#中断后接班).
+
 Actions execute as World advances. After submitting an action, use `box_agent.watch.wait_for_action(agent, "scan-1", timeout=30)` to poll for its final record while another caller advances the world.
 
 ## Live observations

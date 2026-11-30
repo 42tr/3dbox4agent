@@ -17,7 +17,20 @@ function bind(w){const stores={};for(const [name,method]of [['environment','bind
 function scene(behavior){const s=E.getScene('lunar-outpost-v1');s.obstacles=[];s.terrain=[];const task=s.tasks.find(t=>t.behavior===behavior),actor=E.create(42,'nearest',s).agents.find(a=>a.role===task.role);s.tasks=[{...task,target:[actor.x,actor.y],duration:3,dependsOn:[]}];s.resource.warehouse=[actor.x,actor.y];s.resource.site=[actor.x,actor.y];return s}
 function resources(w,behavior){if(behavior==='repair'){w.asset.diagnosis='confirmed';Object.assign(w.part,{location:'site',position:w.tasks[0].target.slice()})}if(behavior==='verify'){Object.assign(w.asset,{condition:'repaired',diagnosis:'confirmed'});Object.assign(w.part,{location:'consumed',position:null})}}
 function pair(s,mode,prepare=()=>{}){const a=E.create(42,'nearest',s,{dispatchMode:'external',executionMode:mode});prepare(a);const b=E.snapshot(a),stores=bind(b);return {a,b,stores,close(){E.disposeWorld(b)}}}
-function equal(v){assert.deepEqual(E.snapshot(v.b),E.snapshot(v.a));for(const a of v.a.agents)assert.deepEqual(E.observe(v.b,a.id),E.observe(v.a,a.id));assert.deepEqual(E.coordinatorObservation(v.b),E.coordinatorObservation(v.a))}function both(v,fn){const r=fn(v.b);assert.deepEqual(r,fn(v.a));assert(r.ok,JSON.stringify(r));equal(v);return r}function step(v){E.step(v.a);E.step(v.b);equal(v);frames++}
+function equal(v){
+ assert.deepEqual(E.snapshot(v.b),E.snapshot(v.a));
+ for(const agent of v.a.agents){
+  const expected=E.observe(v.a,agent.id);
+  // This fixture exercises generic task work. Named operations are advertised
+  // only by a backend that accepts them, including installation and self-test.
+  if(!E.taskOperationsSupported(v.b)){
+   for(const task of expected.assignedTasks) delete task.workOperation;
+  }
+  assert.deepEqual(E.observe(v.b,agent.id),expected);
+ }
+ assert.deepEqual(E.coordinatorObservation(v.b),E.coordinatorObservation(v.a));
+}
+function both(v,fn){const r=fn(v.b);assert.deepEqual(r,fn(v.a));assert(r.ok,JSON.stringify(r));equal(v);return r}function step(v){E.step(v.a);E.step(v.b);equal(v);frames++}
 for(const behavior of ['survey','sample','detect','confirm','deliver','repair','verify'])for(const mode of ['auto','agent','primitive']){
  const v=pair(scene(behavior),mode,w=>resources(w,behavior));try{const task=v.a.tasks[0],actor=v.a.agents.find(a=>a.role===task.role);both(v,w=>E.assign(w,task.id,actor.id));for(let n=0;n<30&&!v.a.done;n++){if(v.a.agents.find(a=>a.id===actor.id).status==='assigned')both(v,w=>E.submitAction(w,actor.id,{requestId:'work-'+n,type:mode==='primitive'?'work_task':'execute_task',taskId:task.id,targetTick:w.tick+1,expiresTick:w.tick+100}));step(v)}assert(v.b.done&&!v.b.failed);assert.equal(v.b.tasks[0].status,'done')}finally{v.close()}
 }

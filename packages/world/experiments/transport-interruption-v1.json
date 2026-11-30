@@ -1,0 +1,10 @@
+{
+  "id": "transport-interruption-v1",
+  "scene_id": "industrial-park-v2",
+  "seed": 42,
+  "physics_mode": "kinematic",
+  "max_ticks": 1000,
+  "fault_tick": 50,
+  "agent_id": "vehicle-4",
+  "task_id": "deliver"
+}
