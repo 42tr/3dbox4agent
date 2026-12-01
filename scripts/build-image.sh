@@ -5,7 +5,7 @@ usage() {
   cat <<'HELP'
 用法：bash scripts/build-image.sh [选项]
 
-构建 World、Control、Console 和 Agent 镜像并导出部署包，自动传递终端代理变量。
+构建 World、Control、Console、Scene 和 Agent 镜像并导出部署包，自动传递终端代理变量。
 
   --arch amd64|arm64   目标 CPU 架构，默认 amd64
   --image NAME:TAG     自定义 World 镜像名，默认使用 Git 短号和时间生成
@@ -80,6 +80,7 @@ if [[ -z "$release_image" ]]; then release_image="${release_name}:world-rust"; f
 release_control_image="${release_name}:control"
 release_console_image="${release_name}:console"
 release_agent_image="${release_name}:agent"
+release_scene_image="${release_name}:scene"
 for package_source in "$build_root/deploy/compose.runtime.yaml" "$build_root/deploy/README.md"; do
   if [[ ! -f "$package_source" ]]; then
     printf '缺少部署模板：%s\n' "$package_source" >&2
@@ -154,6 +155,8 @@ build_release_image "$release_console_image" packages/console/Dockerfile
 release_console_id="$(release_image_id_for "$release_console_image")"
 build_release_image "$release_agent_image" packages/agent/Dockerfile
 release_agent_id="$(release_image_id_for "$release_agent_image")"
+build_release_image "$release_scene_image" packages/scene-service/Dockerfile
+release_scene_id="$(release_image_id_for "$release_scene_image")"
 
 mkdir -p "$build_root/.3dbox/releases"
 build_stage="$(mktemp -d "$build_root/.3dbox/releases/.package.XXXXXX")"
@@ -168,6 +171,7 @@ BOX_IMAGE=$release_image
 BOX_CONTROL_IMAGE=$release_control_image
 BOX_CONSOLE_IMAGE=$release_console_image
 BOX_AGENT_IMAGE=$release_agent_image
+BOX_SCENE_IMAGE=$release_scene_image
 BOX_PLATFORM=$release_platform
 BOX_HTTP_BIND=127.0.0.1
 BOX_HTTP_PORT=8787
@@ -187,10 +191,12 @@ console_image=$release_console_image
 console_image_id=$release_console_id
 agent_image=$release_agent_image
 agent_image_id=$release_agent_id
+scene_image=$release_scene_image
+scene_image_id=$release_scene_id
 RELEASE
 
 printf '\n正在导出镜像并生成部署压缩包……\n'
-docker image save "$release_image" "$release_control_image" "$release_console_image" "$release_agent_image" | gzip -1 > "$package_dir/image.tar.gz"
+docker image save "$release_image" "$release_control_image" "$release_console_image" "$release_agent_image" "$release_scene_image" | gzip -1 > "$package_dir/image.tar.gz"
 (
   cd "$package_dir"
   release_sha image.tar.gz compose.yaml .env README.md RELEASE.txt > SHA256SUMS
@@ -220,6 +226,7 @@ build_env_tmp="$(mktemp "$build_result_dir/.last-build.env.XXXXXX")"
   printf 'release_control_image=%q\n' "$release_control_image"
   printf 'release_console_image=%q\n' "$release_console_image"
   printf 'release_agent_image=%q\n' "$release_agent_image"
+  printf 'release_scene_image=%q\n' "$release_scene_image"
   printf 'release_dir=%q\n' "$release_dir"
   printf 'release_archive=%q\n' "$release_archive"
   printf 'release_checksum=%q\n' "$release_checksum"

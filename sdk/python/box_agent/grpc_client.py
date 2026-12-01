@@ -17,23 +17,39 @@ class _Connection:
         if not isinstance(session_id, str) or not session_id or not isinstance(token, str) or not token:
             raise ValueError('session_id and token are required')
         self.session_id, self.token, self.timeout = session_id, token, timeout
+        self.geometry_revision = None
         self.channel = grpc.insecure_channel(target, options=[('grpc.max_receive_message_length', 32 * 1024 * 1024)])
+
+    def accept_observation(self, observation):
+        revision = observation.get('geometryRevision')
+        if type(revision) is int and revision >= 0:
+            self.geometry_revision = revision
+
+    def metadata(self):
+        base = (('authorization', 'Bearer ' + self.token),)
+        return base if self.geometry_revision is None else base + (('x-3dbox-geometry-revision', str(self.geometry_revision)),)
 
     def call(self, method, **fields):
         request = message(METHODS[method])(session_id=self.session_id, **fields)
         rpc = self.channel.unary_unary('/' + SERVICE + '/' + method, request_serializer=request.SerializeToString, response_deserializer=message('JsonResult').FromString)
         try:
-            reply = rpc(request, timeout=self.timeout, metadata=(('authorization', 'Bearer ' + self.token),))
+            reply = rpc(request, timeout=self.timeout, metadata=self.metadata())
         except grpc.RpcError as error:
             raise SandboxError(_HTTP_STATUS.get(error.code(), 0), error.details() or 'connection_error') from None
-        return json.loads(reply.json_utf8)
+        result = json.loads(reply.json_utf8)
+        if method in ('ObserveAgent', 'ObserveCoordinator'):
+            self.accept_observation(result)
+        return result
 
     def call_typed(self, method, **fields):
         request_kind, response_kind = TYPED_METHODS[method]
         request = message(request_kind)(session_id=self.session_id, **fields)
         rpc = self.channel.unary_unary('/' + SERVICE + '/' + method, request_serializer=request.SerializeToString, response_deserializer=message(response_kind).FromString)
         try:
-            return rpc(request, timeout=self.timeout, metadata=(('authorization','Bearer '+self.token),))
+            reply = rpc(request, timeout=self.timeout, metadata=self.metadata())
+            from .typed_observation import decode
+            self.accept_observation(decode(response_kind, reply))
+            return reply
         except grpc.RpcError as error:
             raise SandboxError(_HTTP_STATUS.get(error.code(), 0), error.details() or 'connection_error') from None
 
@@ -44,6 +60,7 @@ class GrpcAgentClient:
         if not isinstance(agent_id, str) or not agent_id: raise ValueError('agent_id is required')
         self._agent = agent_id
         self._connection = _Connection(session_id, token, target, timeout)
+    def accept_observation(self, observation): self._connection.accept_observation(observation)
     def close(self): self._connection.close()
     def observe(self): return self._connection.call('ObserveAgent', agent_id=self._agent)
     def observe_typed(self): return self._connection.call_typed('ObserveAgentTyped', agent_id=self._agent)
@@ -73,6 +90,7 @@ class GrpcAgentClient:
 
 class GrpcCoordinatorClient:
     def __init__(self, session_id, token, target='127.0.0.1:8788', timeout=5): self._connection = _Connection(session_id, token, target, timeout)
+    def accept_observation(self, observation): self._connection.accept_observation(observation)
     def close(self): self._connection.close()
     def observe(self): return self._connection.call('ObserveCoordinator')
     def observe_typed(self): return self._connection.call_typed('ObserveCoordinatorTyped')
@@ -94,6 +112,7 @@ class GrpcEventHistoryClient:
     def __init__(self, session_id, token, target='127.0.0.1:8788', timeout=30):
         self._connection = _Connection(session_id, token, target, timeout)
 
+    def accept_observation(self, observation): self._connection.accept_observation(observation)
     def close(self): self._connection.close()
 
     def stream(self, after_seq=0):

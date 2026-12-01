@@ -11,6 +11,8 @@ function create(world,physics=null){
  let cache=freeze(JSON.parse(native.snapshot())),closed=false;
  function active(){if(closed)throw Error('closed')}
  return require('./native-components').expose({
+  geometryEditingVersion:typeof native.replaceObstacles==='function'?1:0,
+  replaceObstacles(obstacles){guarded(()=>{active();native.replaceObstacles(JSON.stringify(obstacles.map(block)))})},
   checkpoint(){return guarded(()=>native.checkpoint())},
   rollback(point){guarded(()=>{native.rollback(point);cache=freeze(JSON.parse(native.snapshot()))})},
   read(){return guarded(()=>{active();return cache})},

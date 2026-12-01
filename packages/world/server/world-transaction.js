@@ -5,7 +5,7 @@ const {isDeepStrictEqual}=require('node:util');
 function create(world,participants,snapshot,restoreHost){
  if(!participants.length||participants.some(p=>!p||['checkpoint','rollback'].some(k=>typeof p[k]!=='function')))throw Error('world transaction participant unavailable');
  let running=false;
- return Object.freeze({run(operation){
+ return Object.freeze({run(operation,beforeCommit){
   if(running)return operation();
   const before=snapshot(world),points=[];running=true;
   try{
@@ -13,6 +13,7 @@ function create(world,participants,snapshot,restoreHost){
    const result=operation();
    if(result&&typeof result.then==='function')throw Error('asynchronous world mutation');
    for(const participant of participants)participant.validateCommit?.();
+   if(beforeCommit)beforeCommit(result);
    return result;
   }catch(cause){
    const failures=[];

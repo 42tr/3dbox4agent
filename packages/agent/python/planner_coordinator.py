@@ -76,7 +76,7 @@ def main():
                 try:
                     result = client.assign(f'{prefix}-{sequence}', choice['taskId'], choice['agentId'], observation['tick'])
                 except SandboxError as error:
-                    if error.status == 409 and error.code in ('task_in_transit', 'world_finished'):
+                    if error.status == 409 and error.code in ('task_in_transit', 'world_finished', 'geometry_revision_changed'):
                         if args.once:
                             return 0
                         time.sleep(args.poll)

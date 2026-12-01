@@ -1,0 +1,19 @@
+{
+  "name": "@42tr/3dbox4agent-scene-core",
+  "version": "0.1.0",
+  "private": true,
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./bundle": "./src/bundle.js",
+    "./glb": "./src/glb.js",
+    "./glb-scene": "./src/glb-scene.js",
+    "./scene-import": "./src/scene-import.js",
+    "./templates": "./src/templates.js",
+    "./template-bundle": "./src/template-bundle.js",
+    "./runtime": "./src/runtime.js"
+  },
+  "dependencies": {
+    "fflate": "0.8.2"
+  }
+}

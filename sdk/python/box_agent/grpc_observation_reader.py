@@ -46,6 +46,8 @@ class GrpcObservationReader:
             cached = None if self._failed else self._latest
             if cached is not None and cached.get('tick', -1) >= self._last_tick:
                 self._last_tick = cached['tick']
+                if hasattr(self.client, 'accept_observation'):
+                    self.client.accept_observation(cached)
                 return cached
         value = self.client.observe()
         with self._condition:

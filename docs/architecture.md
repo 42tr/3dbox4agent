@@ -8,10 +8,12 @@
 | [packages/control-server](../packages/control-server) | Rust HTTP 与 MCP 服务，管理 Runner 注册、运行队列、租约和回放。转发仿真请求，由 World 校验并执行命令。可选 Python gRPC 网关位于 `gateways/grpc/`。 |
 | [packages/agent](../packages/agent) | JS Agent 运行时、LLM 适配器，以及独立运行的 Python 设备策略、协调器和实验 Runner Web 服务。 |
 | [packages/console](../packages/console) | React/Three.js 控制台、资源及同源入口。离线预览在浏览器里运行 World 的 JS 内核。 |
+| [packages/scene-service](../packages/scene-service) | GLB 资产处理、场景草稿、不可变版本、对象模板库和工程包；使用独立 SQLite 与文件目录。 |
+| [packages/scene-core](../packages/scene-core) | 浏览器与服务端共享的工程校验、确定性编译和工程包格式。 |
 | [packages/control](../packages/control) | [版本化 JSON 信封](../packages/control/schemas)、[Protobuf 定义](../packages/control/proto)及 JS 校验与传输适配。 |
 | [sdk/python](../sdk/python) | 可独立安装的 `box_agent` 客户端。 |
 
-这四个应用各有 Dockerfile。仓库根目录管理 npm 工作区、Compose 和跨项目测试。根目录的旧脚本与导入路径仍可用，新代码放在对应的项目内。
+World、Control、Agent、Console 和 Scene 各有 Dockerfile。仓库根目录管理 npm 工作区、Compose 和跨项目测试。根目录的旧脚本与导入路径仍可用，新代码放在对应的项目内。
 
 ## 请求和凭据
 

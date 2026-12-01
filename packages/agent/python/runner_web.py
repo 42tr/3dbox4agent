@@ -24,6 +24,8 @@ CAPABILITIES = {
     'physics': ['kinematic', 'rapier'],
     'faults': ['none', 'transport', 'recoverable', 'resident'],
     'strategies': ['planner'],
+    'sceneReleaseFormats': ['3dbox-scene-release-v1'],
+    'worldFeatures': ['explicit-agent-spawns'],
     'maxCoordinators': 4,
     'concurrency': 1,
 }
@@ -77,7 +79,7 @@ class Worker:
     def run(self, job):
         client = RunClient(self.control, job['runId'], job['leaseToken'])
         environment = {key: value for key, value in os.environ.items()
-                       if key not in ('BOX_RUNNER_TOKEN', 'BOX_RUNNER_TOKEN_FILE')}
+                       if key not in ('BOX_RUNNER_TOKEN', 'BOX_RUNNER_TOKEN_FILE', 'BOX_SCENE_TOKEN', 'BOX_RUNNER_OPERATOR_TOKEN')}
         environment['BOX_CONTROL_URL'] = self.control.base
         process = subprocess.Popen(
             [sys.executable, __file__, '--execute'], env=environment, stdin=subprocess.PIPE,

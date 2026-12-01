@@ -28,6 +28,7 @@ use uuid::Uuid;
 use crate::{bearer_token, http_error};
 
 mod restock_comparison;
+mod scene_release;
 
 const VERSION: u8 = 1;
 const LEASE_SECONDS: u64 = 15;
@@ -128,15 +129,28 @@ struct Config {
     strategy: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     equipment_commands: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    scene_release: Option<scene_release::Reference>,
 }
 
 impl Config {
     fn validate(&self, capabilities: &Capabilities) -> Result<()> {
-        if !capabilities.scenes.contains(&self.scene_id)
-            || (self.equipment_commands
-                && !capabilities
-                    .equipment_command_scenes
-                    .contains(&self.scene_id))
+        if (if let Some(reference) = &self.scene_release {
+            !reference.valid()
+                || reference.scene_id != self.scene_id
+                || !capabilities
+                    .scene_release_formats
+                    .iter()
+                    .any(|f| f == "3dbox-scene-release-v1")
+                || self.coordinators != 1
+                || self.fault != "none"
+                || self.equipment_commands
+        } else {
+            !capabilities.scenes.contains(&self.scene_id)
+        }) || (self.equipment_commands
+            && !capabilities
+                .equipment_command_scenes
+                .contains(&self.scene_id))
             || !capabilities.physics.contains(&self.physics)
             || !capabilities.faults.contains(&self.fault)
             || !capabilities.strategies.contains(&self.strategy)
@@ -161,11 +175,25 @@ struct Capabilities {
     strategies: Vec<String>,
     max_coordinators: u8,
     concurrency: u8,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    scene_release_formats: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    world_features: Vec<String>,
 }
 
 impl Capabilities {
     fn validate(&self) -> Result<()> {
-        if self.scenes.is_empty()
+        if self.scene_release_formats.len() > 1
+            || self
+                .scene_release_formats
+                .iter()
+                .any(|f| f != "3dbox-scene-release-v1")
+            || self.world_features.len() > 1
+            || self
+                .world_features
+                .iter()
+                .any(|f| f != "explicit-agent-spawns")
+            || self.scenes.is_empty()
             || self.scenes.len() > SCENES.len()
             || self.scenes.iter().any(|v| !SCENES.contains(&v.as_str()))
             || self.equipment_command_scenes.len() > 2
@@ -264,6 +292,10 @@ struct Run {
     request_id: Uuid,
     runner_id: String,
     config: Config,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    scene_release: Option<scene_release::Metadata>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    creation_key: Option<String>,
     status: Status,
     reason: Option<String>,
     created_at: u64,
@@ -307,6 +339,9 @@ impl Run {
             "hasReplay": self.archived,
             "replayError": self.replay_error,
         });
+        if let Some(release) = &self.scene_release {
+            summary["sceneRelease"] = json!(release);
+        }
         if self.can_restock() {
             summary["canRestock"] = json!(true);
         }
@@ -421,6 +456,8 @@ struct Broker {
     world: Arc<str>,
     client: Client,
     operator_hash: Option<Arc<str>>,
+    scene_source: Option<Arc<scene_release::Source>>,
+    create_lock: Arc<Mutex<()>>,
     operations: Arc<std::sync::Mutex<BTreeMap<Uuid, Arc<Mutex<()>>>>>,
 }
 
@@ -491,6 +528,8 @@ pub(crate) fn router<S: Clone + Send + Sync + 'static>(
         client,
         operator_hash,
         operations: Default::default(),
+        scene_source: scene_release::Source::configured()?,
+        create_lock: Default::default(),
     };
     let sweep = broker.clone();
     tokio::spawn(async move { sweep.sweep().await });
@@ -512,6 +551,7 @@ pub(crate) fn router<S: Clone + Send + Sync + 'static>(
         )
         .route("/runners/v1/runs/{run_id}/observer", post(observer))
         .route("/runners/v1/runs/{run_id}/report", get(report))
+        .route("/runners/v1/runs/{run_id}/scene", get(scene_release::get))
         .route("/runners/v1/runs/{run_id}/heartbeat", post(heartbeat))
         .route("/runners/v1/runs/{run_id}/finish", post(finish))
         .route("/runners/v1/runs/{run_id}/session", post(session))
@@ -544,6 +584,13 @@ impl Broker {
         token: Option<&str>,
         body: Option<Value>,
     ) -> Result<reqwest::Response> {
+        self.world_at_geometry(method, route, token, body, None).await
+    }
+
+    async fn world_at_geometry(
+        &self, method: Method, route: &str, token: Option<&str>, body: Option<Value>,
+        geometry_revision: Option<&axum::http::HeaderValue>,
+    ) -> Result<reqwest::Response> {
         let mut request = self
             .client
             .request(method, format!("{}{route}", self.world))
@@ -553,6 +600,9 @@ impl Broker {
         }
         if let Some(body) = body {
             request = request.json(&body);
+        }
+        if let Some(revision) = geometry_revision {
+            request = request.header("x-3dbox-geometry-revision", revision);
         }
         request
             .send()
@@ -722,7 +772,7 @@ async fn register(
     Ok(Json(json!({"protocolVersion": VERSION})))
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CreateRun {
     request_id: Uuid,
@@ -736,11 +786,60 @@ async fn create_run(
     Json(input): Json<CreateRun>,
 ) -> Result<(StatusCode, Json<Value>)> {
     broker.operator(&headers)?;
-    broker
+    let _creation = broker.create_lock.lock().await;
+    {
+        let store = broker.store.lock().await;
+        if let Some(run) = store
+            .db
+            .runs
+            .values()
+            .find(|r| r.request_id == input.request_id)
+        {
+            if run.runner_id != input.runner_id
+                || run.config != input.config
+                || run.restock_from.is_some()
+            {
+                return Err(conflict("runner_request_id_conflict"));
+            }
+            return Ok((StatusCode::OK, Json(run.summary())));
+        }
+        let mut trial = store.db.clone();
+        let _ = enqueue_run(&mut trial, input.clone(), None, None, Uuid::new_v4())?;
+    }
+    let resolved = if let Some(reference) = &input.config.scene_release {
+        Some(broker.resolve_release(reference).await?)
+    } else {
+        None
+    };
+    if let Some(metadata) = &resolved {
+        let store = broker.store.lock().await;
+        let caps = store.db.runners[&input.runner_id]
+            .capabilities
+            .as_ref()
+            .unwrap();
+        if metadata
+            .required_features
+            .iter()
+            .any(|f| !caps.world_features.contains(f))
+        {
+            return Err(invalid("runner_unsupported_config"));
+        }
+    }
+    let id = Uuid::new_v4();
+    if let Some(metadata) = &resolved {
+        broker.pin_release(metadata, id, Method::PUT).await?
+    }
+    let result = broker
         .store
         .lock()
         .await
-        .update(|db| enqueue_run(db, input, None))
+        .update(|db| enqueue_run(db, input, None, resolved.clone(), id));
+    if result.is_err() {
+        if let Some(metadata) = &resolved {
+            let _ = broker.pin_release(metadata, id, Method::DELETE).await;
+        }
+    }
+    result
 }
 
 #[derive(Deserialize)]
@@ -765,7 +864,7 @@ async fn restock(
             runner_id: source.runner_id.clone(),
             config,
         };
-        enqueue_run(db, draft, Some(id))
+        enqueue_run(db, draft, Some(id), None, Uuid::new_v4())
     })
 }
 
@@ -773,6 +872,8 @@ fn enqueue_run(
     db: &mut Database,
     input: CreateRun,
     restock_from: Option<Uuid>,
+    scene_release: Option<scene_release::Metadata>,
+    id: Uuid,
 ) -> Result<(StatusCode, Json<Value>)> {
     if let Some(run) = db
         .runs
@@ -810,12 +911,13 @@ fn enqueue_run(
     {
         return Err(conflict("runner_queue_full"));
     }
-    let id = Uuid::new_v4();
     let run = Run {
         id,
         request_id: input.request_id,
         runner_id: input.runner_id,
         config: input.config,
+        creation_key: scene_release.as_ref().map(|_|secret()),
+        scene_release,
         status: Status::Queued,
         reason: None,
         created_at: now(),
@@ -877,7 +979,7 @@ async fn claim(
         let runner = db.runners.get_mut(&id).unwrap();
         runner.last_seen = current;
         let run = db.runs.get_mut(&next.unwrap()).unwrap();
-        if run.config.validate(runner.capabilities.as_ref().unwrap()).is_err() {
+        if run.config.validate(runner.capabilities.as_ref().unwrap()).is_err() || run.scene_release.as_ref().is_some_and(|r|r.required_features.iter().any(|f|!runner.capabilities.as_ref().unwrap().world_features.contains(f))) {
             run.status = Status::Failed;
             run.reason = Some("runner_unsupported_config".into());
             return Ok(Json(json!({"job": null})));
@@ -1068,10 +1170,17 @@ async fn create_session(broker: Broker, id: Uuid, headers: HeaderMap) -> Result<
         } else {
             None
         };
-        (run.session.clone(), run.config.clone(), checkpoint)
+        (
+            run.session.clone(),
+            run.config.clone(),
+            checkpoint,
+            run.scene_release.clone(),
+            run.deadline,
+            run.creation_key.clone(),
+        )
     };
     let (session, scene) = match existing {
-        (Some(session), _, _) if session.observer_token.is_some() => {
+        (Some(session), _, _, _, _, _) if session.observer_token.is_some() => {
             let response = broker
                 .world(
                     Method::GET,
@@ -1082,8 +1191,8 @@ async fn create_session(broker: Broker, id: Uuid, headers: HeaderMap) -> Result<
                 .await?;
             return relay(response);
         }
-        (Some(session), _, _) => (session, Value::Null),
-        (None, config, checkpoint) => {
+        (Some(session), _, _, _, _, _) => (session, Value::Null),
+        (None, config, checkpoint, pinned, deadline, creation_key) => {
             let response = if let Some(point) = checkpoint {
                 let fork = broker
                     .world(
@@ -1108,14 +1217,36 @@ async fn create_session(broker: Broker, id: Uuid, headers: HeaderMap) -> Result<
                 }
                 fork
             } else {
+                let mut creation = json!({"sceneId":config.scene_id,"seed":config.seed,"physicsMode":config.physics,"executionMode":"primitive","dispatchMode":"external"});
+                if let Some(metadata) = pinned {
+                    let packet = broker.cached_release(&metadata).await?;
+                    let (_, world) = packet.verify(
+                        config
+                            .scene_release
+                            .as_ref()
+                            .ok_or_else(|| invalid("runner_scene_release_invalid"))?,
+                    )?;
+                    let health = broker
+                        .world(Method::GET, "/health", None, None)
+                        .await?
+                        .json::<Value>()
+                        .await
+                        .map_err(world_response_error)?;
+                    if metadata
+                        .required_features
+                        .iter()
+                        .any(|f| f == "explicit-agent-spawns")
+                        && health["features"]["explicitAgentSpawns"] != 1
+                    {
+                        return Err(invalid("runner_world_features_unsupported"));
+                    }
+                    creation.as_object_mut().unwrap().remove("sceneId");
+                    creation["scene"] = world;
+                    creation["creationKey"] = json!(creation_key.ok_or_else(||invalid("runner_scene_release_invalid"))?);
+                    creation["creationExpiresAt"] = json!(deadline * 1000);
+                }
                 broker
-                    .world(
-                        Method::POST, "/sessions", None,
-                        Some(json!({
-                            "sceneId": config.scene_id, "seed": config.seed, "physicsMode": config.physics,
-                            "executionMode": "primitive", "dispatchMode": "external",
-                        })),
-                    )
+                    .world(Method::POST, "/sessions", None, Some(creation))
                     .await?
             };
             if !response.status().is_success() {
@@ -1369,7 +1500,7 @@ async fn forward_world(
         }
     }
     let response = broker
-        .world(method, &format!("/{route}"), Some(&token), body)
+        .world_at_geometry(method, &format!("/{route}"), Some(&token), body, headers.get("x-3dbox-geometry-revision"))
         .await?;
     if !response.status().is_success() {
         return relay(response);
@@ -1588,6 +1719,15 @@ impl Broker {
                     }
                     if hex_digest(&bytes) != report_id {
                         return Err(invalid_world_response());
+                    }
+                    if let Some(metadata) = &run.scene_release {
+                        let packet = self.cached_release(metadata).await?;
+                        let original: Value =
+                            serde_json::from_slice(&bytes).map_err(|_| invalid_world_response())?;
+                        bytes=serde_json::to_vec(&json!({"format":"3dbox-scene-run-report-v1","sceneRelease":metadata,"sceneRuntime":packet,"report":original})).map_err(|_|invalid_world_response())?;
+                        if bytes.len() > 50 * 1024 * 1024 {
+                            return Err(invalid_world_response());
+                        }
                     }
                     tokio::task::spawn_blocking(move || atomic_write(&path, &bytes))
                         .await

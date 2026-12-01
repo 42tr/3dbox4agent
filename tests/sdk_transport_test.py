@@ -2,7 +2,7 @@ from io import BytesIO
 import unittest
 from unittest.mock import patch
 from urllib.request import HTTPRedirectHandler
-from box_agent import AgentClient, SandboxError
+from box_agent import AgentClient, CoordinatorClient, SandboxError
 
 
 class TransportTest(unittest.TestCase):
@@ -19,6 +19,22 @@ class TransportTest(unittest.TestCase):
                 with self.assertRaises(SandboxError) as result:
                     client.send_message('other', 'hello', request_id='retry-1')
                 self.assertEqual((result.exception.status, result.exception.code), (0, 'connection_error'))
+
+    def test_geometry_fence_requires_a_fresh_observation_and_does_not_retry(self):
+        for client in (AgentClient('session', 'agent', 'token'), CoordinatorClient('session', 'token')):
+            transport = client if isinstance(client, AgentClient) else client._client
+            with patch('box_agent.client.urlopen', return_value=BytesIO(b'{"geometryRevision":2}')):
+                client.observe()
+            with patch('box_agent.client.urlopen', return_value=BytesIO(b'{}')) as opener:
+                transport._request('/sessions/session/operation', {'requestId':'one'})
+                self.assertEqual(opener.call_args.args[0].get_header('X-3dbox-geometry-revision'), '2')
+                self.assertEqual(opener.call_count, 1)
+            # A mutation response is never treated as a new observation.
+            with patch('box_agent.client.urlopen', return_value=BytesIO(b'{"geometryRevision":3}')):
+                transport._request('/sessions/session/operation', {})
+            self.assertEqual(transport._geometry_revision, 2)
+            client.accept_observation({'geometryRevision':4})
+            self.assertEqual(transport._geometry_revision, 4)
 
     def test_configured_origins_and_bearer_on_redirect(self):
         for origin in ('http://control:8789', 'https://control.example'):

@@ -41,7 +41,10 @@ class ObservationReader:
             self.fallback = True
             transport = 'gRPC' if hasattr(self.client, '_connection') else 'HTTP'
             print(f'观察流已断开，改用 {transport} 观察', flush=True)
-        return latest if latest is not None and not self.fallback else self.client.observe()
+        result = latest if latest is not None and not self.fallback else self.client.observe()
+        if hasattr(self.client, 'accept_observation'):
+            self.client.accept_observation(result)
+        return result
 
     def __exit__(self, *_exc):
         self.stream.close()

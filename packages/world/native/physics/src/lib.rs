@@ -79,6 +79,7 @@ pub struct PhysicsWorld {
     heightfield:Option<heightfield::Heightfield>,
     terrain_handle:Option<ColliderHandle>,
     roadblocks: HashMap<String,ColliderHandle>,
+    static_obstacles: Vec<ColliderHandle>,
     controller: KinematicCharacterController,
     closed: bool,
 }
@@ -119,11 +120,11 @@ impl PhysicsWorld {
         if let Some(h)=&state.heightfield{h.validate()?}
         if let Some(p)=&state.surface_domain{p.validate()?;if state.heightfield.is_some(){return Err(Error::from_reason("surface domains require a flat map"))}}
         let mut world = Self { world_size:state.world_size, checkpoint_id: crate::world_checkpoint::identity(), bodies: RigidBodySet::new(), colliders: ColliderSet::new(), query: QueryPipeline::new(),
-            agents: HashMap::new(),air:HashSet::new(),water:HashSet::new(),surface_domain:state.surface_domain,domain_colliders:HashMap::new(),heightfield:state.heightfield,terrain_handle:None, roadblocks: HashMap::new(), closed: false, controller: KinematicCharacterController { offset: CharacterLength::Absolute(0.02), slide: true, ..Default::default() } };
+            agents: HashMap::new(),air:HashSet::new(),water:HashSet::new(),surface_domain:state.surface_domain,domain_colliders:HashMap::new(),heightfield:state.heightfield,terrain_handle:None, roadblocks: HashMap::new(),static_obstacles:Vec::new(), closed: false, controller: KinematicCharacterController { offset: CharacterLength::Absolute(0.02), slide: true, ..Default::default() } };
         if let Some(h)=&world.heightfield{let(vertices,indices)=h.mesh();world.terrain_handle=Some(world.colliders.insert(ColliderBuilder::trimesh(vertices.into_iter().map(Point::from).collect(),indices).build()))}
         for b in &state.obstacles {
             if !valid_block(b) { return Err(Error::from_reason("invalid obstacle")); }
-            world.colliders.insert(block(b,world.heightfield.as_ref()));
+            world.static_obstacles.push(world.colliders.insert(block(b,world.heightfield.as_ref())));
         }
         if let Some(p)=&world.surface_domain{for water_forbidden in [false,true]{for r in p.partition(!water_forbidden).into_iter().chain(surface_domain::world_bounds()){let h=world.colliders.insert(ColliderBuilder::cuboid(r.w as f32/2.0,2.0,r.h as f32/2.0).translation(vector![(r.x+r.w/2.0)as f32,1.0,(r.y+r.h/2.0)as f32]).build());world.domain_colliders.insert(h,water_forbidden);}}}
         for a in &state.agents {
@@ -150,6 +151,14 @@ impl PhysicsWorld {
         if self.closed { return Err(Error::from_reason("physics world is closed")); }
         let blocks: Vec<Block> = parse(&input)?;
         self.update_roadblocks(blocks)
+    }
+    #[napi]
+    pub fn replace_obstacles(&mut self,input:String)->Result<()> {
+        if self.closed{return Err(Error::from_reason("physics world is closed"))}let rows:Vec<Block>=parse(&input)?;
+        if rows.len()>64||rows.iter().any(|b|!valid_block(b)||b.x<0.0||b.y<0.0||(b.x+b.w)as f64>self.world_size||(b.y+b.h)as f64>self.world_size){return Err(Error::from_reason("invalid obstacle"))}
+        let next:Vec<_>=rows.iter().map(|b|block(b,self.heightfield.as_ref())).collect();
+        for handle in self.static_obstacles.drain(..){self.colliders.remove(handle,&mut IslandManager::new(),&mut self.bodies,true);}
+        for collider in next{self.static_obstacles.push(self.colliders.insert(collider));}self.query.update(&self.colliders);Ok(())
     }
 
     #[napi(js_name="move")]

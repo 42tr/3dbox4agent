@@ -12,6 +12,8 @@ function create(world){
  return require('./native-components').expose({
   checkpoint(){return guarded(()=>native.checkpoint())},
   rollback(point){guarded(()=>{native.rollback(point);refresh()})},
+  geometryEditingVersion:typeof native.replaceObstacles==='function'?1:0,
+  replaceObstacles(obstacles){guarded(()=>{native.replaceObstacles(JSON.stringify(obstacles));refresh()})},
   route(motion,index,physics,context){return guarded(()=>{active();const input=JSON.stringify(context);return JSON.parse(physics?physics.advanceRoute(motion,index,input,native):motion.advanceRoute(index,input,native))})},
   disturbancePlanningVersion:1,
   disturb(input,tick,context){return guarded(()=>{active();const C=require('./native-components'),refs=[['execution',context.execution],['tasks',context.tasks],['actions',context.actions],['resources',context.resources],['control',context.control],['ledger',context.ledger]].map(([kind,store])=>C.reference(store,kind));const result=JSON.parse(native.injectEvents(JSON.stringify(input),tick,...refs.map(r=>r.native)));refresh();for(const ref of refs)ref.refresh();Object.defineProperty(result,'published',{value:true});return result})},

@@ -8,7 +8,7 @@
 bash scripts/build-image.sh --arch amd64
 ```
 
-ARM64 服务器使用 `--arch arm64`。脚本在 `.3dbox/releases/` 生成部署压缩包和同名 `.sha256`，内含 World（Rust 后端）、Control、Console 和 Agent 四个镜像。用 `--help` 查看自定义 World 镜像名和构建网络选项。
+ARM64 服务器使用 `--arch arm64`。脚本在 `.3dbox/releases/` 生成部署压缩包和同名 `.sha256`，内含 World（Rust 后端）、Control、Console、Scene 和 Agent 五个镜像。用 `--help` 查看自定义 World 镜像名和构建网络选项。
 
 脚本会传递终端已导出的 HTTP(S) 代理变量。Linux 默认使用 `host` 构建网络，以便访问宿主机的回环代理。构建器使用自己的网络或拒绝 `network.host` 时，可指定 `--network default` 并使用构建环境可达的代理。可用 `NPM_REGISTRY` 和 `PIP_INDEX_URL` 覆盖下载源。
 
@@ -44,7 +44,7 @@ curl -fsS http://127.0.0.1:8787/control/world/health
 
 打开 `http://127.0.0.1:8787/`，点击 **连接世界服务**。需要从其他机器访问时，使用下文推荐的同机 HTTPS 反向代理，不要直接暴露未认证的仿真接口。启动失败时可用 `docker compose -p 3dbox4agent logs --tail=100 world control console runner` 查看日志。
 
-部署默认启动 World、Control、Console 和 Runner。进入 Console 的 **Runner 实验** 或 **Agent 任务**，未登录时会跳转登录页，登录后自动返回。浏览器登录保持 7 天，刷新与新标签页可直接读取记录和回放；右上角可退出。管理令牌只保存在服务端，不再输入到浏览器。
+部署默认启动 World、Control、Console、Scene 和 Runner。进入 Console 的 **Runner 实验** 或 **Agent 任务**，未登录时会跳转登录页，登录后自动返回。浏览器登录保持 7 天，刷新与新标签页可直接读取记录和回放；右上角可退出。管理令牌只保存在服务端，不再输入到浏览器。
 
 原有的单次命令行实验也可以运行：
 
@@ -79,6 +79,8 @@ Console 使用 `BOX_HTTP_BIND` 和 `BOX_HTTP_PORT`，默认仅监听回环地址
 
 ## 更新与数据
 
-用同一 Compose 项目名导入并启动新部署包，继续使用原来的 `world-data` 卷。`world-data` 保存事件日志和实验目录，`control-data` 保存 Runner 注册、运行记录和回放，`runner-auth` 保存内置 Runner 凭据，`console-data` 保存浏览器会话摘要与到期时间。World 容器重建会结束内存会话。迁移到另一台主机时，另行迁移这些数据卷。
+用同一 Compose 项目名导入并启动新部署包，继续使用原来的 `world-data` 卷。`world-data` 保存事件日志和实验目录，`control-data` 保存 Runner 注册、运行记录和回放，`runner-auth` 保存内置 Runner 凭据，`console-data` 保存浏览器会话摘要与到期时间，`scene-data` 保存用户场景、固定版本与 GLB 资产。World 容器重建会结束内存会话。迁移到另一台主机时，另行迁移这些数据卷。
 
 `docker compose -p 3dbox4agent down` 保留卷，附加 `--volumes` 会删除卷。从旧日志恢复仿真时，保留生成该日志的 World 镜像和原日志访问凭据。
+
+场景发布版本运行由 Control 通过内部 `BOX_SCENE_URL` 读取，使用与 Scene 一致的 `BOX_SCENE_TOKEN` 或 `BOX_RUNNER_OPERATOR_TOKEN`。升级时一并更新 Control、Scene、Console 与 Runner。Control 数据卷中的 `scene-releases/` 保存固定配置缓存，备份时须与 SQLite 和回放文件一起保留；模型二进制仍位于 Scene 数据卷。

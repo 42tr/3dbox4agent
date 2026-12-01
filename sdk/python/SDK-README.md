@@ -59,3 +59,9 @@ finally:
 - `GrpcAgentClient.observe_typed()` and `GrpcCoordinatorClient.observe_typed()` return Protobuf observations.
 - `GrpcObservationStream` supports `typed=True`. Its timeout applies to the whole stream.
 - `GrpcEventHistoryClient.stream()` reads persisted events with administrator credentials. Use `subscribe()` to catch up and continue receiving live events.
+
+## 运行中静态障碍版本
+
+管理员可以在暂停的平地 World 编辑静态矩形障碍。首次编辑后，Agent 和协调器观察包含 `geometryRevision`，其后的修改请求须携带已观察的 `x-3dbox-geometry-revision` HTTP 头或 gRPC metadata。HTTP SDK、WebSocket ObservationReader、gRPC JSON/typed 客户端和 GrpcObservationReader 会从新观察中保存并传递此值。新字段在 typed 观察中通过 extra JSON 往返，无需升级 protobuf 描述文件。
+
+若编辑发生在观察和提交之间，服务端返回 409 `geometry_revision_changed`。客户端应读取新观察、重新决策并使用新请求标识，不能仅更换旧命令的版本后重发。SDK 不会自动重放旧动作；已有私有记忆、即时 lidar 和取消动作接口可以继续使用。旧 SDK 在编辑后的会话中会被拒绝修改，更新 SDK 后再连接。完整管理接口和边界见 [场景搭建使用说明](../../docs/scene-builder.md#在同一运行中编辑障碍)。

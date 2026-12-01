@@ -118,6 +118,7 @@ impl ControlTools {
                 encode_path(&input.agent_id)
             ),
             token,
+            parts.headers.get("x-3dbox-geometry-revision"),
             None,
         )
         .await
@@ -138,6 +139,7 @@ impl ControlTools {
                 encode_path(&input.agent_id)
             ),
             token,
+            parts.headers.get("x-3dbox-geometry-revision"),
             Some(json!(input.action)),
         )
         .await
@@ -158,6 +160,7 @@ impl ControlTools {
                 encode_path(&input.agent_id)
             ),
             token,
+            parts.headers.get("x-3dbox-geometry-revision"),
             Some(json!({ "requestId": input.request_id })),
         )
         .await
@@ -178,6 +181,7 @@ impl ControlTools {
                 encode_path(&input.agent_id)
             ),
             token,
+            parts.headers.get("x-3dbox-geometry-revision"),
             Some(json!({ "requestId": input.request_id, "taskId": input.task_id })),
         )
         .await
@@ -205,6 +209,7 @@ impl ControlTools {
                 encode_path(&input.agent_id)
             ),
             token,
+            parts.headers.get("x-3dbox-geometry-revision"),
             Some(payload),
         )
         .await
@@ -217,6 +222,7 @@ impl ControlTools {
         method: Method,
         path: String,
         token: Option<&str>,
+        geometry_revision: Option<&axum::http::HeaderValue>,
         payload: Option<Value>,
     ) -> CallToolResult {
         let Some(token) = token.or(self.default_token.as_deref()) else {
@@ -227,6 +233,9 @@ impl ControlTools {
             .client
             .request(method, format!("{}{}", self.world_url, path))
             .bearer_auth(token);
+        if let Some(revision) = geometry_revision {
+            request = request.header("x-3dbox-geometry-revision", revision);
+        }
         if let Some(payload) = payload {
             request = request.json(&payload);
         }
@@ -324,6 +333,9 @@ async fn proxy(State(state): State<AppState>, inbound: Request<Body>) -> Respons
         if let Some(value) = parts.headers.get(&name) {
             request = request.header(name, value.clone());
         }
+    }
+    if let Some(value) = parts.headers.get("x-3dbox-geometry-revision") {
+        request = request.header("x-3dbox-geometry-revision", value.clone());
     }
     if !body.is_end_stream() {
         request = request.body(reqwest::Body::wrap_stream(body.into_data_stream()));

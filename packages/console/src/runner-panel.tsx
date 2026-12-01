@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {consoleFetch,useConsoleSession} from './console-session';
 import {DEFAULT_SCENE_ID} from './world-settings';
+import {releaseErrors} from './scene-editor/run-release';
 import {equipmentName, orderStatus} from './maintenance-labels';
 import type {MaintenanceContention} from '@42tr/3dbox4agent-world/maintenance-order';
 
@@ -45,6 +46,7 @@ type Run = {
   canRestock?: boolean;
   restockFromRunId?: string;
   replayError: string | null;
+  sceneRelease?: {sceneId:string;releaseId:string;worldDigest:string;name:string};
 };
 
 const defaults: RunConfig = {
@@ -73,6 +75,7 @@ const optionLabels: Record<string, string> = {
 };
 
 const errors: Record<string, string> = {
+  ...releaseErrors,
   runner_unauthorized: '登录已过期，请重新登录。',
   runner_operator_token_required: '请先在 Control 中配置 Runner 管理令牌，再创建外部 Runner。',
   runner_offline: '所选 Runner 已离线。',
@@ -254,7 +257,7 @@ export function RunnerPanel({
   canObserve: boolean;
   separateTab: boolean;
   openReplay: (load: () => Promise<unknown>, eventSeq?: number) => Promise<void>;
-  openObserver: (access: ObserverAccess) => Promise<void>;
+  openObserver: (access: ObserverAccess, sceneRuntime?:unknown) => Promise<void>;
 }) {
   const [runners, setRunners] = useState<Runner[]>([]);
   const [runs, setRuns] = useState<Run[]>([]);
@@ -362,8 +365,7 @@ export function RunnerPanel({
   }
 
   function observe(run: Run) {
-    return perform(async () => openObserver(await request<ObserverAccess>(
-      '/runs/' + run.runId + '/observer', {method: 'POST'})));
+    return perform(async () => {const sceneRuntime=run.sceneRelease?await request('/runs/'+run.runId+'/scene'):undefined;await openObserver(await request<ObserverAccess>('/runs/'+run.runId+'/observer',{method:'POST'}),sceneRuntime)});
   }
 
   async function enroll(event: React.FormEvent) {
@@ -415,8 +417,9 @@ export function RunnerPanel({
     <h2>运行记录</h2>
     {runs.length === 0 && <p>暂无运行记录。</p>}
     <ul className="mc-runner-runs">{runs.map(run => <li key={run.runId}>
-      <div><strong>{optionLabels[run.config.sceneId] || run.config.sceneId}</strong>
+      <div><strong>{run.sceneRelease?.name || optionLabels[run.config.sceneId] || run.config.sceneId}</strong>
         <small>{runners.find(item => item.runnerId === run.runnerId)?.label || run.runnerId} · {run.runId.slice(0, 8)}{run.config.equipmentCommands && ' · 设备工单'}</small>
+        {run.sceneRelease&&<small>场景版本 {run.sceneRelease.releaseId.slice(0,12)} · World {run.sceneRelease.worldDigest.slice(0,12)}</small>}
         {run.restockFromRunId && <small>从 {run.restockFromRunId.slice(0, 8)} 补货续跑</small>}
       </div>
       <div><span>{statuses[run.status] || run.status}</span>

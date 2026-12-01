@@ -1,0 +1,29 @@
+# Product
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+web
+
+## Product Purpose
+
+3DBox supports multi-agent simulation, task execution, observations and replay. The approved scene builder lets users import Blender GLB assets or complete scene hierarchies, preview incremental source updates, reuse object templates, place simulation objects, configure tasks, save scenes and start reproducible trials.
+
+## Operating Context
+
+The React and Three.js Console supports browser simulation and connected World services. Scene editing extends the existing Console. The accepted layout has assets and an object tree on the left, a central viewport, properties on the right and validation below. See docs/scene-builder-design.md for the implementation boundary.
+
+## Capabilities and Constraints
+
+Keep scene drafts separate from running state. Import previews are staged until applied; source updates retain browser task references and semantic configuration, default to local edits on conflicts and block deletion of referenced objects. Preserve old scenes and replays. The first stage uses the existing flat-map simulation and simplified obstacle geometry. Paused flat worlds now support guarded static rectangle transactions with preview, revision checks, replanning, rollback and historical replay. Construction, heightfields, water domains, device shape and task graph edits remain outside that scope. Realistic camera rendering and arbitrary edits to an active World are later stages.
+
+Object templates capture fixed snapshots of selected subtrees, assets and optional internally linked tasks. Placement creates independent groups and remaps references. Local and shared template libraries retain immutable content versions; portable template files carry their models. Existing scene instances survive library removal and source changes.
+
+Published scene revisions can launch managed Runner experiments through Control. Launch selects a fixed version, preserves request identity on retry and leaves the editing draft separate. Run records show the scene and World digests; live observation and versioned replay restore the fixed presentation. Custom releases currently use one planner coordinator without additional fault injection. Shared access still follows the Console administrator identity.
+
+The workbench Experiment menu exposes static obstacle editing for administrators and local runs. Changes stay in the current run, preserve the fixed release and draft, and update physics and observations before publication. Existing model translations follow their geometry; resizing uses live collision proxies. Read-only observers cannot edit.
+
+## Brand Commitments
+
+Preserve the existing Console identity, Chinese interface, Phosphor icons and established dark workspace surfaces.

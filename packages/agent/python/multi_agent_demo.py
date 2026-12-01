@@ -240,7 +240,7 @@ def execute(args, schedule_plan, schedule_source, schedule_hash, policy, policy_
         # Never inherit another 3DBOX role's token into a worker.
         base_env = {k:v for k,v in os.environ.items() if k not in (
             'BOX_SESSION','BOX_TOKEN','BOX_COORDINATOR_TOKEN','BOX_AGENT','BOX_URL','BOX_WORLD_URL',
-            'BOX_RUNNER_TOKEN','BOX_RUNNER_TOKEN_FILE','BOX_RUNNER_BOOTSTRAP_TOKEN','BOX_RUNNER_OPERATOR_TOKEN',
+            'BOX_RUNNER_TOKEN','BOX_RUNNER_TOKEN_FILE','BOX_RUNNER_BOOTSTRAP_TOKEN','BOX_RUNNER_OPERATOR_TOKEN','BOX_SCENE_TOKEN',
             'BOX_CONTROL_RUN_ID')}
         if managed:
             base_env['BOX_CONTROL_RUN_ID'] = managed.run_id
@@ -596,7 +596,7 @@ def execute(args, schedule_plan, schedule_source, schedule_hash, policy, policy_
             if last != state['revision'] or [entry['revision'] for entry in entries] != list(range(first,last+1)):
                 raise RuntimeError('non-contiguous or changed history from world server')
             coverage = {'start':'complete' if first==0 else 'partial','end':'finished' if entries[-1]['world']['done'] else 'unfinished','revisionRange':[first,last]}
-            result['archive'] = {'format':'3dbox-prototype-v1','source':'server',**({'recordingContext':recording} if recording is not None else {}),'coverage':coverage,
+            result['archive'] = {'format':'3dbox-prototype-v2' if entries[-1]['world'].get('geometryEdits') else '3dbox-prototype-v1','source':'server',**({'recordingContext':recording} if recording is not None else {}),'coverage':coverage,
                                  'config':{'seed':args.seed,'policy':world['policy'],'sceneId':args.scene,'scene':session['scene']},
                                  'frames':[entry['world'] for entry in entries], **order_summary}
     finally:

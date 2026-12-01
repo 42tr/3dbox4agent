@@ -1,3 +1,6 @@
+import {LiveGeometryPanel} from './live-geometry-panel';
+import {createGeometryController,type GeometryContext} from './live-geometry';
+import {SceneEditor} from './scene-editor/editor';
 import {RunnerPanel,RunnerReplayLink} from './runner-panel';
 import {AgentRunLink,AgentRunPanel,AgentRunTimeline,readRunLink,readRunEvent,useRunOperationAgent} from './agent-run-panel';
 import {ConsoleAccount} from './console-session';
@@ -45,7 +48,7 @@ type CameraConfig={enabled?:boolean;mount?:number[];yaw?:number;pitch?:number;fo
 type CameraFrame={version?:number;agentId:string;tick:number;width:number;height:number;mimeType?:string;yaw?:number;pitch?:number;fov?:number;svg?:string;url?:string};
 type Agent={rescue?:{workTicks:number};camera?:CameraConfig;mobility?:string;sensorRange?:number;communicationRange?:number;speed?:number;deployableRelay?:true;relayState?:{deployed:boolean;deployedTick?:number;taskId?:string;position?:[number,number]};thermal?:{limitC:number;resumeC:number};thermalState?:ThermalState;id:string;name:string;role:string;battery:number;status:string;disabled:boolean;x:number;y:number;taskId?:string;capabilities?:string[]};
 type InspectorDevice={context:DeviceContext;telemetry:Parameters<typeof projectDeviceObservations>[0]&{availableActions:DeviceAvailability[]}};
-type Mission={inspectDevice?:(id:string)=>InspectorDevice|undefined;fixedSensors?:FixedSensor[];cardTaskTypes?:Pick<DeviceTask,'capability'|'behavior'>[];cameraFrames?:Record<string,CameraFrame>;renderReplayCamera?:(agentId:string)=>CameraFrame|undefined;constructionConfigured?:boolean;construction?:ConstructionView|null;materials?:MaterialView|null;heightfield?:{rows:number;cols:number;heights:number[];maxSlopeDegrees:number};replay?:ReplayView;chain?:TaskChainView;messages?:MessageContext;flow?:FlowView;sceneId:string;worldSize?:number;sceneName:string;tick:number;running:boolean;manualExecuting?:boolean;speed?:number;speedDisabled?:boolean;faultDisabled?:boolean;physicsMode?:string;executionMode?:string;playLabel?:string;statusLabel?:string;dispatchMode?:string;done:boolean;failed:boolean;selected:string;agents:Agent[];tasks:ExecutionTask[];events:ExecutionEvent[];frame:number;frames:number;is3d:boolean;available3d:boolean;graphicsFailure?:{code:string;title:string;body:string;help:string}|null;obstacles?:any[];source:string;connectAvailable?:boolean;connectDisabled?:boolean;connectLabel?:string;playDisabled:boolean;resetDisabled:boolean;connectionError?:string;creationPending?:boolean;sessionCleanup?:{busy:boolean;mayBeRunning:boolean};lidarAvailable?:boolean;sceneDisabled:boolean;observer:boolean;observerRunId?:string;remoteSession?:boolean;manual?:AssignmentContext;device?:DeviceContext;disturbances?:DisturbanceContext;settings?:SettingsContext;coordination?:CoordinatorContext;commandNodes?:NodeView;planReview?:PlanView};
+type Mission={inspectDevice?:(id:string)=>InspectorDevice|undefined;fixedSensors?:FixedSensor[];cardTaskTypes?:Pick<DeviceTask,'capability'|'behavior'>[];cameraFrames?:Record<string,CameraFrame>;renderReplayCamera?:(agentId:string)=>CameraFrame|undefined;constructionConfigured?:boolean;construction?:ConstructionView|null;materials?:MaterialView|null;heightfield?:{rows:number;cols:number;heights:number[];maxSlopeDegrees:number};replay?:ReplayView;chain?:TaskChainView;messages?:MessageContext;flow?:FlowView;sceneId:string;worldSize?:number;sceneName:string;tick:number;running:boolean;manualExecuting?:boolean;speed?:number;speedDisabled?:boolean;faultDisabled?:boolean;physicsMode?:string;executionMode?:string;playLabel?:string;statusLabel?:string;dispatchMode?:string;done:boolean;failed:boolean;selected:string;agents:Agent[];tasks:ExecutionTask[];events:ExecutionEvent[];frame:number;frames:number;is3d:boolean;available3d:boolean;graphicsFailure?:{code:string;title:string;body:string;help:string}|null;obstacles?:any[];source:string;connectAvailable?:boolean;connectDisabled?:boolean;connectLabel?:string;playDisabled:boolean;resetDisabled:boolean;connectionError?:string;creationPending?:boolean;sessionCleanup?:{busy:boolean;mayBeRunning:boolean};lidarAvailable?:boolean;sceneDisabled:boolean;observer:boolean;observerRunId?:string;remoteSession?:boolean;manual?:AssignmentContext;device?:DeviceContext;disturbances?:DisturbanceContext;geometry?:GeometryContext;settings?:SettingsContext;coordination?:CoordinatorContext;commandNodes?:NodeView;planReview?:PlanView};
 let snapshot:Mission={sceneId:DEFAULT_SCENE_ID,sceneName:'现代工业园区',tick:0,running:false,done:false,failed:false,selected:'global',agents:[],tasks:[],events:[],frame:0,frames:0,is3d:false,available3d:false,source:'浏览器仿真',playDisabled:true,resetDisabled:true,sceneDisabled:true,observer:false};
 let actions:any={};const subscribers=new Set<()=>void>();
 (window as any).SandboxMissionUI={update(next:Mission){snapshot=next;subscribers.forEach(f=>f())},setActions(next:any){actions=next},renderReplayCamera(world:{agents:Agent[]},agentId:string){
@@ -54,12 +57,13 @@ let actions:any={};const subscribers=new Set<()=>void>();
 },openMessaging(){window.dispatchEvent(new Event('sandbox-message-tools'))}};
 (window as any).SandboxTaskCoordination={createCoordinatorController,projectCoordinator,coordinatorView,createCoordinatorCredentialController,projectCommandNodes,createNodeRegistryController,createPlanReviewController};
 (window as any).SandboxWorldSettings={createWorldSettingsController,defaultWorldSettings,previewSettingsSeed,validateSettings,settingsConnectionDisabled,configuredScene,customSettings,settingsSession};
+(window as any).SandboxLiveGeometry={createGeometryController};
 (window as any).SandboxWorldDisturbances={createDisturbanceController,projectDisturbances};
 const disturbancePanels:Record<string,string>={'设备故障':'world-disturbance-fault-card','通信中断':'world-disturbance-outage-card','低电量扰动':'world-disturbance-energy-card','地表条件扰动':'world-disturbance-terrain-card','临时道路封闭':'world-disturbance-road-card'};
 const disturbanceAnchors:Record<string,string>={'world-disturbances-fault':'设备故障','section-directory-7':'通信中断','section-directory-8':'低电量扰动','section-directory-9':'地表条件扰动','section-directory-10':'临时道路封闭','world-disturbances-outage':'通信中断','world-disturbances-energy':'低电量扰动','world-disturbances-terrain':'地表条件扰动','world-disturbances-road':'临时道路封闭'};
 const toolAnchors = new Map([
  ['agent-runs','Agent 任务'], ['runner','Runner 实验'], ['world-settings','场景与世界设置'], ['experiment-reports','实验报告与回放'],
- ['device-process','设备进程'], ['device-messaging','设备通信'], ['world-disturbances','扰动控制'],
+ ['device-process','设备进程'], ['device-messaging','设备通信'], ['world-disturbances','扰动控制'], ['live-geometry','静态障碍编辑'],
  ['command-plan','计划审阅'], ['command-nodes','指挥节点'], ['task-coordination','任务指挥'],
  ['device-operations','设备操作'], ['device-rescue','现场救援'], ['device-reports','设备报告'], ['manual-assignment','人工任务分配'],
  ['replay-records','完整记录与回放'], ['service-diagnostics','记录与服务诊断'],
@@ -78,7 +82,7 @@ function readToolRoute() {
 }
 const toolSections = new Map([
  ['设备通信','.mc-device-messaging'], ['计划审阅','.mc-plan-review'], ['指挥节点','.mc-node-registry'],
- ['任务指挥','.mc-task-coordination'], ['场景与世界设置','.mc-world-settings'], ['扰动控制','.mc-disturbances'],
+ ['任务指挥','.mc-task-coordination'], ['场景与世界设置','.mc-world-settings'], ['扰动控制','.mc-disturbances'], ['静态障碍编辑','.mc-live-geometry'],
  ['设备操作','.mc-device-actions'], ['现场救援','.mc-device-rescue'], ['设备报告','.mc-device-reports'], ['设备进程','.mc-device-process'],
  ['人工任务分配','.mc-assignment'],
 ]);
@@ -254,6 +258,11 @@ function ExecutionCard({item,dispatchLabel,onSelect}:{item:TaskAttempt;dispatchL
  </article>
 }
 function App(){
+ const [sceneEditorOpen,setSceneEditorOpen]=useState(false);
+ const sceneEditorTrigger=useRef<HTMLButtonElement>(null);
+ const sceneEditorWasOpen=useRef(false);
+ useLayoutEffect(()=>{if(sceneEditorWasOpen.current&&!sceneEditorOpen)sceneEditorTrigger.current?.focus({preventScroll:true});sceneEditorWasOpen.current=sceneEditorOpen},[sceneEditorOpen]);
+ const closeSceneEditor=()=>setSceneEditorOpen(false);
  const [runnerEvidence,setRunnerEvidence]=useState(runnerReplayHash);
  const [linkedRun,setLinkedRun]=useState(readRunLink);
  const [linkedEvent,setLinkedEvent]=useState(readRunEvent);
@@ -464,15 +473,19 @@ function App(){
   <option value="1">1×</option><option value="2">2×</option><option value="5">5×</option>
  </select>;
  return <div className={'mission-control'+(!toolsOpen&&serviceFeedback?' has-service-feedback':'')}>
+  {sceneEditorOpen&&<SceneEditor onClose={closeSceneEditor} onShowRuns={()=>{closeSceneEditor();openTools('Runner 实验')}} sourceScene={()=>actions.sceneTemplate?.()??(window as any).SandboxEngine.getScene()} onApply={release=>{const result=actions.applySceneRelease?.(release);if(!result?.ok)throw Error(result?.reason||'工作台尚未准备好');closeSceneEditor()}}/>}
+  <div className="mc-workbench" style={{display:'contents'}} inert={sceneEditorOpen?true:undefined} aria-hidden={sceneEditorOpen?true:undefined}>
   <header className="mc-header">
    <h1 className="mc-brand"><Planet size={26} aria-hidden="true"/><span>3DBOX</span></h1>
    <nav className="mc-navigation" aria-label="主导航">
     <button type="button" aria-current={!toolsOpen?'page':undefined} onClick={()=>{closeTools();selectTrace('trace');setTab('devices')}}>工作台</button>
     <button type="button" onClick={()=>openTools('场景与世界设置')}>场景</button>
+    <button type="button" ref={sceneEditorTrigger} onClick={()=>setSceneEditorOpen(true)}>场景搭建</button>
     <WorkspaceMenu label="实验">
      <button type="button" onClick={()=>openTools('Agent 任务')}>Agent 任务</button>
      <button type="button" onClick={()=>openTools('Runner 实验')}>Runner 实验</button>
-     <button type="button" onClick={()=>openTools('扰动控制')}>扰动控制</button>
+     <button type="button" onClick={()=>openTools('静态障碍编辑')}>静态障碍编辑</button>
+    <button type="button" onClick={()=>openTools('扰动控制')}>扰动控制</button>
      <button type="button" onClick={()=>openTools('调度策略与智能体')}>调度策略与智能体</button>
      <button type="button" onClick={()=>openTools('设备进程')}>设备进程与 SDK</button>
     </WorkspaceMenu>
@@ -645,7 +658,7 @@ function App(){
     </div>
    </div>
    {toolsOpen&&serviceFeedback}
-   <div className="mc-runner-tools" hidden={toolTitle!=='Runner 实验'}><RunnerPanel active={toolsOpen&&toolTitle==='Runner 实验'} canObserve={!s.remoteSession} separateTab={!!s.remoteSession&&!s.observer} openReplay={async (load,seq)=>{await actions.openRunnerReplay(load,undefined,seq);closeTools()}} openObserver={async access=>{await actions.openRunnerObserver(access);closeTools()}}/></div>
+   <div className="mc-runner-tools" hidden={toolTitle!=='Runner 实验'}><RunnerPanel active={toolsOpen&&toolTitle==='Runner 实验'} canObserve={!s.remoteSession} separateTab={!!s.remoteSession&&!s.observer} openReplay={async (load,seq)=>{await actions.openRunnerReplay(load,undefined,seq);closeTools()}} openObserver={async (access,packet)=>{await actions.openRunnerObserver(access,packet);closeTools()}}/></div>
    <div className="mc-agent-tools" hidden={toolTitle!=='Agent 任务'}><AgentRunPanel active={toolsOpen&&toolTitle==='Agent 任务'} canObserve={!s.remoteSession} observerRunId={s.observerRunId} openReplay={async load=>{await actions.openRunnerReplay(load);setTrace('agent');closeTools()}} openObserver={async (access,id)=>{await actions.openRunnerObserver(access,undefined,id);setTrace('agent');closeTools()}}/></div>
    <div className="mc-standard-tools" hidden={toolTitle==='Runner 实验'||toolTitle==='Agent 任务'}>
     {!worldSettingsOpen&&<div className="mc-tools-quickbar">
@@ -668,6 +681,7 @@ function App(){
       <DeviceControls key={'device-'+(s.device?.key||'unavailable')} context={s.device} submit={(key,agent,draft)=>actions.deviceAction?.(key,agent,draft)||Promise.resolve({ok:false,reason:'request_failed'})} reportSubmit={(key,agent,draft)=>actions.deviceReport?.(key,agent,draft)||Promise.resolve({ok:false,reason:'request_failed'})} credentialIssue={(key,agent,rescueSearch)=>actions.deviceCredential?.(key,agent,rescueSearch)||Promise.resolve({ok:false,reason:'request_failed'})} select={id=>select('deviceagent',id)} live={()=>act('live')}/>
       <DeviceMessageControls key={'messages-'+(s.messages?.key||'unavailable')+':'+s.messages?.selected+':'+s.messages?.focused} context={s.messages} submit={(key,from,draft)=>actions.deviceMessage?.(key,from,draft)||Promise.resolve({ok:false,reason:'context_changed'})} select={id=>select('deviceagent',id)} live={()=>act('live')} data={()=>{setTab('data');closeTools()}}/>
       <WorldDisturbanceControls key={'disturbances-'+(s.disturbances?.key||'unavailable')} context={s.disturbances} submit={(key,draft)=>actions.worldDisturbance?.(key,draft)||Promise.resolve({ok:false,reason:'request_failed'})} live={()=>act('live')} global={()=>select('view','global')}/>
+      <LiveGeometryPanel key={'geometry-'+(s.geometry?.key||'unavailable')} context={s.geometry} submit={(key,mode,input)=>actions.worldGeometry?.(key,mode,input)||Promise.resolve({ok:false,reason:'request_failed'})} live={()=>act('live')} global={()=>select('view','global')} pause={()=>actions.pause?.()}/>
       <div className="mc-legacy-mount" ref={legacy}/>
      </div>
     </div>
@@ -686,6 +700,7 @@ function App(){
     <button type="button" className="mc-pill violet" disabled={!canChangeRun(runChange,s)} onClick={confirmRunChange}>{runChange==='reset'?'确认重开':'确认切换'}</button>
    </div>
   </dialog>
+  </div>
  </div>
 }
 const style=document.createElement('style');style.textContent=styles;document.head.append(style);

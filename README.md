@@ -21,7 +21,7 @@ docker compose up --build --wait
 
 ## 本地开发
 
-使用 Node.js 22、Python 3.11 和 Rust 工具链。先在仓库根目录安装依赖并构建 Console：
+使用 Node.js 22.13 或更新版本、Python 3.11 和 Rust 工具链。先在仓库根目录安装依赖并构建 Console：
 
 ```sh
 npm ci
@@ -30,13 +30,16 @@ npm run build
 
 直接打开 `packages/console/dist/index.html` 可以在浏览器中离线运行仿真。修改页面、场景或渲染代码后，重新构建页面。
 
-要运行服务端仿真，在三个终端分别启动：
+要运行服务端仿真，分别启动：
 
 | 项目 | 命令 | 默认地址 |
 | --- | --- | --- |
 | World | `BOX_WORLD_API_ONLY=1 npm start --workspace @42tr/3dbox4agent-world` | `127.0.0.1:8787` |
 | Rust Control | `cargo run --locked --manifest-path packages/control-server/Cargo.toml` | `127.0.0.1:8789` |
 | Console | `npm start --workspace @42tr/3dbox4agent-console` | `127.0.0.1:8780` |
+| Scene（场景服务器保存） | `npm run start:scene` | `127.0.0.1:8791` |
+
+工作台顶部的 **场景搭建** 支持 GLB 单模型及整场景导入、按稳定标识增量更新、可复用对象模板、对象摆放、任务配置、工程包、试运行及发布版本的 Runner 托管运行；服务器保存还需启动 Scene 服务并复用 Console 的服务端令牌，详见[使用说明](docs/scene-builder.md)。
 
 打开 Console 地址并连接世界。Agent runner 可另开终端启动：
 

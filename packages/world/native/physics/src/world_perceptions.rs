@@ -216,6 +216,13 @@ impl WorldPerceptions {
         Ok(world)
     }
     #[napi]
+    pub fn replace_obstacles(&mut self, input: String) -> Result<()> {
+        self.check()?;
+        let next: Vec<Block> = decode(&input)?;
+        if next.len()>64 || next.iter().any(|b| !b.valid(self.world_size)) {return Err(invalid());}
+        self.obstacles=next;Ok(())
+    }
+    #[napi]
     pub fn refresh(&mut self, input: String) -> Result<()> { self.update(&input,None) }
     #[napi]
     pub fn refresh_ray(&mut self, input: String, physics: &PhysicsWorld) -> Result<()> { self.update(&input,Some(physics)) }

@@ -62,7 +62,7 @@ auction_trace = (ROOT / 'packages/world/src/reports/auction-trace.js').read_text
 fork_roadblock_report = (ROOT / 'packages/world/src/reports/fork-roadblock-report.js').read_text()
 observation_report = (ROOT / 'packages/world/src/reports/observation-report.js').read_text()
 license_text = (ROOT / 'node_modules/three/LICENSE').read_text()
-mission_licenses = '\n\n'.join((ROOT / p).read_text() for p in ['node_modules/react/LICENSE','node_modules/react-dom/LICENSE','node_modules/@phosphor-icons/react/LICENSE','packages/console/assets/mission-control/kenney-space-kit/LICENSE.txt','packages/console/assets/mission-control/kenney-pirate-kit/LICENSE.txt'])
+mission_licenses = '\n\n'.join((ROOT / p).read_text() for p in ['node_modules/react/LICENSE','node_modules/react-dom/LICENSE','node_modules/@phosphor-icons/react/LICENSE','node_modules/fflate/LICENSE','packages/console/assets/mission-control/kenney-space-kit/LICENSE.txt','packages/console/assets/mission-control/kenney-pirate-kit/LICENSE.txt'])
 yaml_license = (ROOT / 'node_modules/yaml/LICENSE').read_text()
 protobuf_licenses = '\n'.join(p.read_text() for p in [(ROOT / 'node_modules/protobufjs/LICENSE'), *sorted((ROOT / 'node_modules/@protobufjs').glob('*/LICENSE'))])
 stream_protobuf = subprocess.check_output(['node_modules/.bin/esbuild', 'packages/console/src/stream-protobuf-browser.js', '--bundle', '--minify', '--format=iife', '--target=es2020'], cwd=ROOT, text=True)
@@ -72,6 +72,7 @@ scene = subprocess.check_output(['node_modules/.bin/esbuild', 'packages/console/
 if '</script' in mission_ui.lower() or '</script' in scene.lower() or '</script' in scene_format.lower() or '</script' in stream_protobuf.lower():
     raise ValueError('JavaScript bundle contains an HTML script closing tag')
 
+engine = (ROOT / 'packages/world/src/scene-edits.js').read_text()+'\n'+engine
 replacements = {
     '/* MISSION_UI */': '/*\n' + mission_licenses + '\n*/\n' + mission_ui,
     '/* OPERATING_POWER */': operating_power,

@@ -1,3 +1,4 @@
+import {createAuthoredPresentation} from './scene-editor/presentation.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import vehicleCamera from './vehicle-camera.js';
 import vehicleHeading from './vehicle-heading.js';
@@ -136,6 +137,7 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
     mesh.position.set(x,y,z);mesh.scale.set(sx,sy,sz);mesh.rotation.set(rx,ry,rz);
     mesh.castShadow=true;mesh.receiveShadow=true;parent.add(mesh);return mesh;
   }
+  const authoredPresentation=createAuthoredPresentation(scene,renderer,refreshAssets);
   const surfacePresentation=createSurfacePresentation(scene);
   const legacyPark=createIndustrialPark(scene);
   const modernPark=createIndustrialPark(scene,{modern:true});
@@ -196,7 +198,7 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
   const treeLocations=[[-45,-10],[-40,12],[-8,-36],[42,-8],[40,12],[-6,39]];
   const trees=createTreeModel(treeLocations,{scale:1.06,seed:7});
   scene.add(trees);
-  const fixedSensorMaterial=new THREE.MeshStandardMaterial({color:0x5f63ad,roughness:.5});let fixedSensorKey=null,fixedSensorMarkers=[];function updateFixedSensors(sensors,visible){const key=JSON.stringify([sensors,lastState?.heightfield]);if(key!==fixedSensorKey){fixedSensorKey=key;for(const g of fixedSensorMarkers){scene.remove(g);g.traverse(o=>{if(o.isMesh&&!o.geometry.userData.sharedLunarAsset&&!o.geometry.userData.sharedSurfaceAsset)o.geometry.dispose()})}fixedSensorMarkers=sensors.map(f=>{const g=new THREE.Group(),pole=new THREE.Mesh(new THREE.CylinderGeometry(.18,.18,Math.max(f.height,.2),8),fixedSensorMaterial),head=new THREE.Mesh(new THREE.SphereGeometry(.7,12,8),fixedSensorMaterial);pole.position.y=Math.max(f.height,.2)/2;head.position.y=f.height;g.add(pole,head);g.position.set(f.x-center,floor(f.x,f.y),f.y-center);scene.add(g);return g})}for(const g of fixedSensorMarkers)g.visible=visible}
+  const fixedSensorMaterial=new THREE.MeshStandardMaterial({color:0x5f63ad,roughness:.5});let fixedSensorKey=null,fixedSensorMarkers=[];function updateFixedSensors(sensors,visible){const key=JSON.stringify([sensors,lastState?.heightfield]);if(key!==fixedSensorKey){fixedSensorKey=key;for(const g of fixedSensorMarkers){scene.remove(g);g.traverse(o=>{if(o.isMesh&&!o.geometry.userData.sharedLunarAsset&&!o.geometry.userData.sharedSurfaceAsset&&!o.geometry.userData.sharedSceneAsset)o.geometry.dispose()})}fixedSensorMarkers=sensors.map(f=>{const g=new THREE.Group(),pole=new THREE.Mesh(new THREE.CylinderGeometry(.18,.18,Math.max(f.height,.2),8),fixedSensorMaterial),head=new THREE.Mesh(new THREE.SphereGeometry(.7,12,8),fixedSensorMaterial);pole.position.y=Math.max(f.height,.2)/2;head.position.y=f.height;g.add(pole,head);g.position.set(f.x-center,floor(f.x,f.y),f.y-center);scene.add(g);return g})}for(const g of fixedSensorMarkers)g.visible=visible}
   const markers=new Map();function createMarker(){const marker=new THREE.Group();const ring=new THREE.Mesh(new THREE.TorusGeometry(2.6,.25,8,32),red);ring.rotation.x=Math.PI/2;ring.position.y=.3;marker.add(ring);const pillar=new THREE.Mesh(new THREE.ConeGeometry(1,3.4,5),red);pillar.position.y=4;pillar.rotation.z=Math.PI;marker.add(pillar);scene.add(marker);return marker}
   const sampleMarkers=new Map(),sampleMaterial=new THREE.MeshBasicMaterial({color:0x9252bd});function createSampleMarker(){const marker=new THREE.Group(),ring=new THREE.Mesh(new THREE.TorusGeometry(3.2,.3,8,24),sampleMaterial),crystal=new THREE.Mesh(new THREE.OctahedronGeometry(1.25),sampleMaterial);ring.rotation.x=Math.PI/2;ring.position.y=.4;crystal.position.y=3.2;marker.add(ring,crystal);scene.add(marker);return marker}
   const riskMaterial=new THREE.MeshBasicMaterial({color:0xb54555,transparent:true,opacity:.28,depthWrite:false,side:THREE.DoubleSide});let riskKey=null,riskMeshes=[];function updateRisk(zones){const key=JSON.stringify([zones,lastState?.heightfield]);if(key===riskKey)return;riskKey=key;for(const mesh of riskMeshes){scene.remove(mesh);mesh.geometry.dispose()}riskMeshes=zones.map(z=>surfacePatch(z,riskMaterial,.17))}
@@ -315,13 +317,13 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
       park.updateYard(state.chargingStation,state.part?.site);
       park.setDetail(park.yard,quality.profile(qualityName).detail);
     }
-    lunarEnvironment.root.visible=lunar;parkGround.visible=!industrial&&!lunar&&!state.heightfield;parkGround.scale.set((state.worldSize??100)/100,1,(state.worldSize??100)/100);updateField(state,lunar);if(lunar)lunarEnvironment.mount(state.obstacles,state.heightfield);roads.visible=!industrial&&!lunar&&!shore&&!state.heightfield&&center===50;trees.visible=!industrial&&!lunar&&!shore&&quality.profile(qualityName).detail;shoreWater.visible=shore&&!state.surfaceDomain;surfacePresentation.update(state.surfaceDomain,state.terrain||[],focusTerrainEffects(state,selected));ground.color.setHex(lunar?0x8b8985:shore?0xd8c9a5:0xc7dbd1);building.color.setHex(lunar?0xbcbcb6:shore?0xc4b89b:0xf4f7f3);roof.color.setHex(lunar?0x8b8f8c:shore?0x938f7d:0xb1c9bf);const backdrop=lunar?0x756754:industrial?0x758a94:0xdce9e4;renderer.setClearColor(backdrop);scene.fog.color.setHex(backdrop);updateBuildings(lunar&&state.obstacles.some(o=>o.id==='habitat')?[]:state.obstacles);scene.fog.near=lunar?160:modern?475:industrial?345:230;scene.fog.far=lunar?330:modern?610:industrial?485:400;const focus=state.agents.find(a=>a.id===selected);updateFixedSensors(state.fixedSensors||[],!focus);updateRoadblocks(state.roadblocks||[],!focus);updateRisk(focus?[]:state.riskZones||[]);updateTerrain(lunar?[]:(state.terrain||[]).filter(z=>!state.surfaceDomain||surfaceDomain.regionKind(state.surfaceDomain,z)!=='water'),focus?[]:state.terrainEffects||[]);const observation=focus?window.SandboxEngine.observe(state,focus.id):null,visibleIds=new Set(observation?.nearby.map(a=>a.id)||[]);updateConstruction(state,window.SandboxConstruction.visualPlan(state.construction,!!focus));updateLinks(focus?[]:window.SandboxLinks.activeHops(state),!focus&&showLinks);
+    lunarEnvironment.root.visible=lunar;parkGround.visible=!industrial&&!lunar&&!state.heightfield;parkGround.scale.set((state.worldSize??100)/100,1,(state.worldSize??100)/100);updateField(state,lunar);if(lunar)lunarEnvironment.mount(state.obstacles,state.heightfield);roads.visible=!authoredPresentation.matches(state)&&!industrial&&!lunar&&!shore&&!state.heightfield&&center===50;trees.visible=!authoredPresentation.matches(state)&&!industrial&&!lunar&&!shore&&quality.profile(qualityName).detail;shoreWater.visible=shore&&!state.surfaceDomain;surfacePresentation.update(state.surfaceDomain,state.terrain||[],focusTerrainEffects(state,selected));ground.color.setHex(lunar?0x8b8985:shore?0xd8c9a5:0xc7dbd1);building.color.setHex(lunar?0xbcbcb6:shore?0xc4b89b:0xf4f7f3);roof.color.setHex(lunar?0x8b8f8c:shore?0x938f7d:0xb1c9bf);const backdrop=lunar?0x756754:industrial?0x758a94:0xdce9e4;renderer.setClearColor(backdrop);scene.fog.color.setHex(backdrop);updateBuildings(lunar&&state.obstacles.some(o=>o.id==='habitat')?[]:state.obstacles);scene.fog.near=lunar?160:modern?475:industrial?345:230;scene.fog.far=lunar?330:modern?610:industrial?485:400;const focus=state.agents.find(a=>a.id===selected);updateFixedSensors(state.fixedSensors||[],!focus);updateRoadblocks(state.roadblocks||[],!focus);updateRisk(focus?[]:state.riskZones||[]);updateTerrain(lunar?[]:(state.terrain||[]).filter(z=>!state.surfaceDomain||surfaceDomain.regionKind(state.surfaceDomain,z)!=='water'),focus?[]:state.terrainEffects||[]);const observation=focus?window.SandboxEngine.observe(state,focus.id):null,visibleIds=new Set(observation?.nearby.map(a=>a.id)||[]);updateConstruction(state,window.SandboxConstruction.visualPlan(state.construction,!!focus));updateLinks(focus?[]:window.SandboxLinks.activeHops(state),!focus&&showLinks);
     for(const a of state.agents){
       const old=agents.get(a.id),air=window.SandboxSensors.isAir(a),model=window.SandboxAgentVisual.model(a,air);
       const industrialKind=industrialDeviceKind(a,model);
       const style=industrialKind||(state.sceneId?.startsWith('lunar')?'lunar':'other');
       const key=a.role+'|'+model+'|'+style;
-      if(old&&old.visualKey!==key){old.group.userData.releaseSurface?.();scene.remove(old.group);pickables.splice(pickables.indexOf(old.hit),1);old.group.traverse(o=>{if(o.isMesh&&!o.geometry.userData.sharedAgentAsset&&!o.geometry.userData.sharedLunarAsset&&!o.geometry.userData.sharedSurfaceAsset)o.geometry.dispose()});old.hit.material.dispose();agents.delete(a.id)}
+      if(old&&old.visualKey!==key){old.group.userData.releaseSurface?.();scene.remove(old.group);pickables.splice(pickables.indexOf(old.hit),1);old.group.traverse(o=>{if(o.isMesh&&!o.geometry.userData.sharedAgentAsset&&!o.geometry.userData.sharedLunarAsset&&!o.geometry.userData.sharedSurfaceAsset&&!o.geometry.userData.sharedSceneAsset)o.geometry.dispose()});old.hit.material.dispose();agents.delete(a.id)}
       if(!agents.has(a.id))createAgent(a,model,industrialKind,key);
       const {group,hit}=agents.get(a.id),wasVisible=group.visible,visible=!focus||a.id===focus.id||visibleIds.has(a.id);
       const height=air?(a.flightZ??16):floor(a.x,a.y),target={x:a.x-center,y:a.y-center};
@@ -333,10 +335,11 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
       if((lunar||modern)&&model!=='air'){
         const previous=previousDisplay&&state.tick===previousDisplay.tick+1&&state.sceneId===previousDisplay.sceneId?previousDisplay.agents.find(p=>p.id===a.id):null;
         group.rotation.y=vehicleHeading.yaw(a,previous,group.rotation.y);
-      }else group.rotation.y=model==='wheeled'?Math.PI/2:0;
+      }else if(authoredPresentation.matches(state)){const base=model==='wheeled'?Math.PI/2:0,previous=previousDisplay&&state.tick===previousDisplay.tick+1?previousDisplay.agents.find(p=>p.id===a.id):null;group.rotation.y=base+vehicleHeading.yaw(a,previous,state.tick===0?(a.initialHeading??0):group.rotation.y-base)}else group.rotation.y=model==='wheeled'?Math.PI/2:0;
       group.traverse(o=>{if(o.isMesh&&o!==hit)o.material=a.disabled?disabledMaterial(o.material):restoreMaterial(o.material)});
     }
-    const ids=new Set(state.agents.map(a=>a.id));for(const [id,v] of agents)if(!ids.has(id)){v.group.userData.releaseSurface?.();scene.remove(v.group);v.group.traverse(o=>{if(o.isMesh&&!o.geometry.userData.sharedAgentAsset&&!o.geometry.userData.sharedLunarAsset&&!o.geometry.userData.sharedSurfaceAsset)o.geometry.dispose()});v.hit.material.dispose();pickables.splice(pickables.indexOf(v.hit),1);agents.delete(id);transitions.delete(id)}
+    const ids=new Set(state.agents.map(a=>a.id));for(const [id,v] of agents)if(!ids.has(id)){v.group.userData.releaseSurface?.();scene.remove(v.group);v.group.traverse(o=>{if(o.isMesh&&!o.geometry.userData.sharedAgentAsset&&!o.geometry.userData.sharedLunarAsset&&!o.geometry.userData.sharedSurfaceAsset&&!o.geometry.userData.sharedSceneAsset)o.geometry.dispose()});v.hit.material.dispose();pickables.splice(pickables.indexOf(v.hit),1);agents.delete(id);transitions.delete(id)}
+    authoredPresentation.update(state,agents,buildingGroups);
     const cameraChanged=updateCameraFocus(sceneChanged);
     if(cameraChanged||selectionChanged||options.thumbnailContext!==thumbnailContext){
       thumbnailContext=options.thumbnailContext;
@@ -625,5 +628,5 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
     thumbnails(now);
   }
   requestAnimationFrame(animate);
-  return {update,resetCamera,setQuality,setTrackedAgent};
+  return {update,resetCamera,setQuality,setTrackedAgent,setPresentation:authoredPresentation.setRelease};
 };

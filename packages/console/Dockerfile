@@ -18,8 +18,11 @@ COPY packages/agent/package.json ./packages/agent/package.json
 COPY packages/console/package.json ./packages/console/package.json
 COPY packages/control/package.json ./packages/control/package.json
 COPY packages/world/package.json ./packages/world/package.json
+COPY packages/scene-core/package.json ./packages/scene-core/package.json
+COPY packages/scene-service/package.json ./packages/scene-service/package.json
 RUN --mount=type=cache,id=3dbox-npm-downloads,target=/root/.npm,sharing=locked \
     npm ci --workspace @42tr/3dbox4agent-console
+COPY packages/scene-core ./packages/scene-core
 COPY packages/console ./packages/console
 COPY packages/control ./packages/control
 COPY packages/world ./packages/world

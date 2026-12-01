@@ -1,3 +1,12 @@
+node tests/scene-core.test.js
+node tests/scene-runtime.test.js
+node tests/scene-import.test.js
+node tests/scene-templates.test.js
+node tests/scene-node-visuals.test.js
+node tests/scene-service.test.js
+node tests/scene-spawns.test.js
+node tests/scene-geometry.test.js
+node tests/scene-geometry-sdk.test.js
 node tests/integration/build-image.test.js
 node packages/console/tests/console-auth.test.js
 node tests/industrial-park-domain.test.js

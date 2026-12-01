@@ -12,7 +12,7 @@ function sender(host,target,origin,nonce,timeout=40000){
 }
 function receiver(host,origin,nonce,accept){
  const parent=host.opener;if(!parent||!/^[0-9a-f]{32}$/.test(nonce))return false;
- function onMessage(e){if(e.origin!==origin||e.source!==parent||!e.data||e.data.type!==DATA||e.data.nonce!==nonce)return;host.removeEventListener('message',onMessage);try{accept(e.data.payload);parent.postMessage({type:DONE,nonce,ok:true},origin)}catch(error){parent.postMessage({type:DONE,nonce,ok:false,error:String(error.message||error).slice(0,300)},origin)}}
+ async function onMessage(e){if(e.origin!==origin||e.source!==parent||!e.data||e.data.type!==DATA||e.data.nonce!==nonce)return;host.removeEventListener('message',onMessage);try{await accept(e.data.payload);parent.postMessage({type:DONE,nonce,ok:true},origin)}catch(error){parent.postMessage({type:DONE,nonce,ok:false,error:String(error.message||error).slice(0,300)},origin)}}
  host.addEventListener('message',onMessage);parent.postMessage({type:READY,nonce},origin);return true;
 }
 const api={sender,receiver};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.SandboxCatalogHandoff=api;

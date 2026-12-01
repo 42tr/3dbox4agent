@@ -109,7 +109,7 @@ def main():
                     try:
                         result = client.report_sample(f'{prefix}-{sequence}', sample['taskId'])
                     except SandboxError as error:
-                        if error.status == 409 and error.code in ('sample_already_reported', 'world_finished', 'agent_unavailable'):
+                        if error.status == 409 and error.code in ('sample_already_reported', 'world_finished', 'agent_unavailable', 'geometry_revision_changed'):
                             break
                         raise
                     print(f"T+{observation['tick']} 提交采样报告 {sample['taskId']}（第 {len(reports)+1} 次）：{result['report']['status']}", flush=True)
@@ -147,7 +147,7 @@ def main():
                     try:
                         result = client.charge(f'{prefix}-{sequence}', tick, tick+40)
                     except SandboxError as error:
-                        if error.status == 409 and error.code in ('invalid_schedule', 'world_finished'):
+                        if error.status == 409 and error.code in ('invalid_schedule', 'world_finished', 'geometry_revision_changed'):
                             time.sleep(args.poll)
                             continue
                         raise
@@ -164,7 +164,7 @@ def main():
                         submit_equipment_step(client, task['id'], f'{prefix}-{sequence}', args.lead_ticks)
                     except SandboxError as error:
                         if error.status != 409 or error.code not in (
-                            'invalid_schedule', 'world_finished', 'task_not_assigned', 'assignment_changed',
+                            'geometry_revision_changed', 'invalid_schedule', 'world_finished', 'task_not_assigned', 'assignment_changed',
                             'operation_out_of_order', 'task_execution_busy', 'out_of_reach',
                             'agent_unavailable', 'part_unavailable', 'anomaly_unconfirmed',
                         ):
@@ -190,7 +190,7 @@ def main():
                             result = client.execute_task(request_id,task['id'],tick,tick+40)
                             kind = '任务'
                     except SandboxError as error:
-                        if error.status == 409 and error.code in ('invalid_schedule', 'world_finished'):
+                        if error.status == 409 and error.code in ('invalid_schedule', 'world_finished', 'geometry_revision_changed'):
                             time.sleep(args.poll)
                             continue
                         raise

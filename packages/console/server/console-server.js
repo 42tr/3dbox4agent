@@ -48,6 +48,8 @@ function createConsoleServer({
   controlUrl,
   auth: authOptions,
   worldUrl = process.env.BOX_WORLD_URL || 'http://127.0.0.1:8787',
+  sceneUrl = process.env.BOX_SCENE_URL || 'http://127.0.0.1:8791',
+  sceneToken = process.env.BOX_SCENE_TOKEN || process.env.BOX_RUNNER_OPERATOR_TOKEN || '',
   htmlPath = path.join(__dirname, '../dist/index.html'),
   deploymentInfoPath = process.env.BOX_DEPLOYMENT_INFO || path.join(__dirname, '../../../deployment-info.json')
 } = {}) {
@@ -57,6 +59,7 @@ function createConsoleServer({
   }
   const proxy = createControlProxy(controlUrl, {preserveOrigin: true});
   const auth = createConsoleAuth(authOptions);
+  const sceneProxy = createControlProxy(sceneUrl);
   const html = fs.readFileSync(htmlPath);
   const htmlGzip = zlib.gzipSync(html, {level: 6});
   const deploymentInfo = loadDeploymentInfo(deploymentInfoPath);
@@ -75,13 +78,30 @@ function createConsoleServer({
         if (!res.headersSent && !res.destroyed) json(res, 500, {error: 'login_unavailable'});
       });
     }
+    if (pathname.startsWith('/scene-api/')) {
+      const session = auth.session(req);
+      if (!session) return json(res, 401, {error: 'login_required'});
+      const target = req.url.slice('/scene-api'.length);
+      if (!target.startsWith('/v1/')) return json(res, 404, {error: 'not_found'});
+      const assetUpload = req.method === 'POST' && pathname === '/scene-api/v1/assets'
+        && /^model\/gltf-binary(?:;|$)/i.test(req.headers['content-type'] || '')
+        && typeof req.headers.origin === 'string'
+        && (!req.headers['sec-fetch-site'] || req.headers['sec-fetch-site'] === 'same-origin');
+      if (!['GET', 'HEAD'].includes(req.method) && !browserWriteAllowed(req) && !assetUpload) {
+        return json(res, 403, {error: 'invalid_origin'});
+      }
+      if (!sceneToken) return json(res, 503, {error: 'scene_service_unconfigured'});
+      req.headers.authorization = 'Bearer ' + sceneToken;
+      auth.bindResponse(session, res);
+      return sceneProxy(req, res, target);
+    }
     if (pathname.startsWith('/console-api/')) {
       const session = auth.session(req);
       if (!session) return json(res, 401, {error: 'login_required'});
       const target = req.url.slice('/console-api'.length);
       // Only browser management routes may borrow the operator identity.
       const taskRoute = /^\/runs\/v1\/(?:integrations(?:\/[a-zA-Z0-9-]+)?|runs(?:\/[a-zA-Z0-9-]+(?:\/(?:report|observer|events(?:\/stream)?|commands\/(?:pause_run|resume_run|cancel_run)))?)?)$/;
-      const runnerRoute = /^\/runners\/v1\/(?:runners(?:\/[a-zA-Z0-9-]+)?|runs(?:\/[a-zA-Z0-9-]+(?:\/(?:report|observer|cancel|restock|restock-comparison))?)?)$/;
+      const runnerRoute = /^\/runners\/v1\/(?:runners(?:\/[a-zA-Z0-9-]+)?|runs(?:\/[a-zA-Z0-9-]+(?:\/(?:report|scene|observer|cancel|restock|restock-comparison))?)?)$/;
       const route = target.split('?', 1)[0];
       if (!taskRoute.test(route) && !runnerRoute.test(route)) return json(res, 404, {error: 'not_found'});
       if (!['GET', 'HEAD'].includes(req.method) && !browserWriteAllowed(req)) return json(res, 403, {error: 'invalid_origin'});

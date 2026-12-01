@@ -9,6 +9,8 @@ function createPhysics(state){
   initializeWorldRays(input){return initializeWorldRay(input,active())},
   checkpoint(){return active().checkpoint()},
   rollback(point){active().rollback(point)},
+  geometryEditingVersion:typeof physics.replaceObstacles==='function'?1:0,
+  replaceObstacles(obstacles){active().replaceObstacles(JSON.stringify(obstacles))},
   syncRoadblocks(blocks){active().syncRoadblocks(JSON.stringify(blocks))},
   stationaryActions(actions,index,input,motion,environment,resources,tasks){return actions.advanceStationaryRay(index,input,motion,environment,resources,tasks,active())},
   stationaryActionEvents(actions,index,tick,motion,environment,resources,tasks,control,ledger){return actions.advanceStationaryEventsRay(index,tick,motion,environment,resources,tasks,control,ledger,active())},

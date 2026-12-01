@@ -24,12 +24,20 @@ def credential(context):
         context.abort(grpc.StatusCode.UNAUTHENTICATED, 'unauthorized')
     return values[0][7:]
 
+def accept_geometry(client, context):
+    values = [v for k, v in context.invocation_metadata() if k == 'x-3dbox-geometry-revision']
+    if values:
+        if len(values) != 1 or not re.fullmatch(r'[0-9]{1,2}', values[0]) or int(values[0]) > 64:
+            context.abort(grpc.StatusCode.INVALID_ARGUMENT, 'invalid_geometry_revision')
+        client.accept_observation({'geometryRevision':int(values[0])})
+    return client
+
 def handler(method, world_url):
     def call(req, context):
         token = credential(context)
         try:
             if method in ('ObserveCoordinator', 'Assign', 'Revoke', 'ProposeSurvey'):
-                client = CoordinatorClient(req.session_id, token, world_url)
+                client = accept_geometry(CoordinatorClient(req.session_id, token, world_url), context)
                 if method == 'ObserveCoordinator': result = client.observe()
                 elif method == 'Assign': result = client.assign(req.request_id, req.task_id, req.agent_id, req.observed_tick)
                 elif method == 'Revoke':
@@ -42,7 +50,7 @@ def handler(method, world_url):
                                                    [req.target.x, req.target.y], req.duration, req.observed_tick,
                                                    list(req.depends_on), *optional)
             else:
-                client = AgentClient(req.session_id, req.agent_id, token, world_url)
+                client = accept_geometry(AgentClient(req.session_id, req.agent_id, token, world_url), context)
                 if method == 'ObserveAgent': result = client.observe()
                 elif method == 'Lidar': result = client.lidar(req.count, req.max_range if req.HasField('max_range') else None)
                 elif method == 'CancelAction': result = client.cancel_action(req.request_id)

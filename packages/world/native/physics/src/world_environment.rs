@@ -253,6 +253,12 @@ impl WorldEnvironment {
     #[napi]
     pub fn snapshot(&self) -> Result<String> {self.check()?;encode(&self.state)}
     #[napi]
+    pub fn replace_obstacles(&mut self,input:String) -> Result<()> {
+        self.check()?;let next:Vec<Obstacle>=decode(&input)?;let mut ids=HashSet::new();
+        if next.len()>64||next.iter().any(|b|!token(&b.id)||!ids.insert(&b.id)||!rect(b.x,b.y,b.w,b.h,0.1,self.world_size())||!b.height.is_finite()||!(0.1..=1000.0).contains(&b.height)){return Err(invalid())}
+        self.state.obstacles=next;Ok(())
+    }
+    #[napi]
     pub fn effective_terrain(&self) -> Result<String> {
         self.check()?;let mut terrain=self.state.terrain.clone().unwrap_or_default();
         for z in &mut terrain {if let Some(e)=self.effects().find(|e|e.zone_id==z.id) {z.speed_factor*=e.speed_factor;z.energy_factor*=e.energy_factor;}}

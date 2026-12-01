@@ -1,7 +1,7 @@
 /* Presentation yaw from a snapshot route, never a new authoritative pose. */
 (function(root){
 'use strict';
-function yaw(agent,previous,fallback=0){
+function yaw(agent,previous,fallback=agent.initialHeading??0){
  if(agent.disabled)return fallback;
  for(const point of agent.route||[]){
   const dx=point[0]-agent.x,dz=point[1]-agent.y;

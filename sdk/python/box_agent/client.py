@@ -40,14 +40,25 @@ class AgentClient:
         self._agent = quote(agent_id, safe='')
         self._token = token
         self._timeout = timeout
+        self._geometry_revision = None
+
+    def accept_observation(self, observation):
+        revision = observation.get('geometryRevision')
+        if type(revision) is int and revision >= 0:
+            self._geometry_revision = revision
 
     def _request(self, path, payload=None):
         data = None if payload is None else json.dumps(payload, ensure_ascii=False).encode('utf-8')
         request = Request(self._base + path, data=data, headers={'Content-Type': 'application/json'})
         request.add_unredirected_header('Authorization', 'Bearer ' + self._token)
+        if payload is not None and self._geometry_revision is not None:
+            request.add_unredirected_header('X-3dbox-geometry-revision', str(self._geometry_revision))
         try:
             with urlopen(request, timeout=self._timeout) as response:
-                return json.load(response)
+                result = json.load(response)
+                if payload is None and ('/observations/' in path or '/coordinator/observation' in path):
+                    self.accept_observation(result)
+                return result
         except HTTPError as error:
             try:
                 code = json.load(error).get('error', 'http_error')
@@ -236,6 +247,9 @@ class CoordinatorClient:
     """Scoped dispatch observations and decisions, without global snapshots."""
     def __init__(self, session_id, token, base_url=CONTROL_HTTP_ORIGIN, timeout=5, *, run_id=None):
         self._client = AgentClient(session_id, '_coordinator', token, base_url, timeout, run_id=run_id)
+
+    def accept_observation(self, observation):
+        self._client.accept_observation(observation)
 
     def observe(self, *, include_device=False):
         query = '?include=device' if include_device else ''

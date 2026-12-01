@@ -30,8 +30,12 @@ struct Resource{warehouse:[f64;2],site:[f64;2]}
 #[serde(deny_unknown_fields)]
 struct Obstacle{id:String,x:f64,y:f64,w:f64,h:f64,height:f64}
 #[derive(Clone,Deserialize,Serialize)]
+#[serde(deny_unknown_fields)]
+struct Spawn{id:String,x:f64,y:f64,heading:f64}
+#[derive(Clone,Deserialize,Serialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 struct Agent{
+ #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")]spawns:Option<Vec<Spawn>>,
  #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")]camera:Option<crate::camera::Camera>,
  #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")]spawn_area:Option<crate::surface_domain::SpawnArea>,
     #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")]pub(crate) rescue:Option<crate::rescue::Profile>,
@@ -100,6 +104,8 @@ impl Scene{
  fn validate(&self)->Result<()>{
   let size=self.world_size.unwrap_or(100.0);
   if !crate::valid_world_size(size)||(size!=100.0&&(self.heightfield.is_some()||self.surface_domain.is_some())){return Err(invalid())}
+  let mut spawn_ids=HashSet::new();
+  for a in &self.agents{if let Some(spawns)=&a.spawns{if spawns.len()!=a.count as usize||spawns.iter().any(|p|!token(&p.id,64)||["__proto__","constructor","prototype"].contains(&p.id.as_str())||!spawn_ids.insert(p.id.clone())||!point([p.x,p.y],size)||!range(p.heading,-std::f64::consts::TAU,std::f64::consts::TAU)){return Err(invalid())}}}
   if !self.echelons_valid(){return Err(invalid())}
   if !self.construction_valid(){return Err(invalid())}
   if self.surface_domain.as_ref().is_some_and(|p|p.validate().is_err()||self.heightfield.is_some())||self.agents.iter().any(|a|a.spawn_area.as_ref().is_some_and(|v|!v.valid(size))||a.mobility.as_deref()==Some("water")&&self.surface_domain.is_none()){return Err(invalid())}
@@ -123,10 +129,11 @@ fn create(input:&str,physics:Option<&PhysicsWorld>)->Result<String>{
  if input.len()>2*1024*1024{return Err(invalid())}let i:Input=serde_json::from_str(input).map_err(|_|invalid())?;i.scene.validate()?;let s=&i.scene;let size=s.world_size.unwrap_or(100.0);let o=&i.options;
  if !["nearest","battery"].contains(&i.policy.as_str())||!["rule","networked","external","networked_external","networked_reported"].contains(&o.dispatch_mode.as_str())||!["kinematic","rapier"].contains(&o.physics_mode.as_str())||!["auto","agent","primitive"].contains(&o.execution_mode.as_str())||physics.is_some()&&o.physics_mode!="rapier"{return Err(invalid())}
  let mut random=Random(i.seed);let mut agents:Vec<Value>=Vec::new();let mut layers:Vec<bool>=Vec::new();
- for spec in &s.agents{for index in 1..=spec.count{let mut at=None;for attempt in 1..=1001{let x=spec.spawn_area.as_ref().map_or_else(||12.0,|a|a.x)+ (random.next()*spec.spawn_area.as_ref().map_or(10.0,|a|(a.w/2.0).ceil())).floor()*2.0;let y=spec.spawn_area.as_ref().map_or_else(||20.0,|a|a.y)+(random.next()*spec.spawn_area.as_ref().map_or(30.0,|a|(a.h/2.0).ceil())).floor()*2.0;if attempt==1001{return Err(Error::from_reason("no free spawn position"))}
+ for spec in &s.agents{for index in 1..=spec.count{let spawn=spec.spawns.as_ref().map(|v|&v[index as usize-1]);let mut at=None;for attempt in 1..=1001{let x=spawn.map_or_else(||spec.spawn_area.as_ref().map_or_else(||12.0,|a|a.x)+ (random.next()*spec.spawn_area.as_ref().map_or(10.0,|a|(a.w/2.0).ceil())).floor()*2.0,|p|p.x);let y=spawn.map_or_else(||spec.spawn_area.as_ref().map_or_else(||20.0,|a|a.y)+(random.next()*spec.spawn_area.as_ref().map_or(30.0,|a|(a.h/2.0).ceil())).floor()*2.0,|p|p.y);if attempt==1001{return Err(Error::from_reason("no free spawn position"))}
    let domain_free=s.surface_domain.as_ref().map(|p|p.clear(spec.mobility.as_deref().unwrap_or(if spec.air(){"air"}else{"ground"}),[x,y],[x,y],2.0)).transpose()?.unwrap_or(true);
-   let free=domain_free&&(spec.air()||s.heightfield.as_ref().is_none_or(|h|h.traversable([x,y],[x,y],2.0)))&&range(x,2.0,size-2.0)&&range(y,2.0,size-2.0)&&!s.obstacles.iter().any(|b|x>=b.x-2.0&&x<=b.x+b.w+2.0&&y>=b.y-2.0&&y<=b.y+b.h+2.0)&&!agents.iter().zip(&layers).any(|(a,air)|*air==spec.air()&&(a["x"].as_f64().unwrap()-x).hypot(a["y"].as_f64().unwrap()-y)<2.0);if free{at=Some([x,y]);break}}
-   let [x,y]=at.ok_or_else(invalid)?;let battery=85.0+(random.next()*15.0).floor();let mut a=json!({"id":format!("{}-{index}",spec.role),"name":format!("{} {index}",spec.label),"role":spec.role,"capabilities":spec.capabilities,"speed":spec.speed,"x":x,"y":y,"battery":battery,"initialBattery":battery,"status":"idle","disabled":false,"work":0,"distance":0,"deliveryTravel":{"emptyDistance":0,"loadedDistance":0,"emptyTicks":0,"loadedTicks":0},"route":[],"roadblockWaitTicks":0,"activity":{"task":0,"taskWaiting":0,"manual":0,"chargeWaiting":0,"idle":0,"unavailable":0}});
+   let free=domain_free&&(spec.air()||s.heightfield.as_ref().is_none_or(|h|h.traversable([x,y],[x,y],2.0)))&&range(x,2.0,size-2.0)&&range(y,2.0,size-2.0)&&!s.obstacles.iter().any(|b|x>=b.x-2.0&&x<=b.x+b.w+2.0&&y>=b.y-2.0&&y<=b.y+b.h+2.0)&&!agents.iter().zip(&layers).any(|(a,air)|*air==spec.air()&&(a["x"].as_f64().unwrap()-x).hypot(a["y"].as_f64().unwrap()-y)<2.0);if free{at=Some([x,y]);break}if spawn.is_some(){return Err(Error::from_reason("invalid explicit spawn position"))}}
+   let [x,y]=at.ok_or_else(invalid)?;let battery=85.0+(random.next()*15.0).floor();let id=spawn.map_or_else(||format!("{}-{index}",spec.role),|p|p.id.clone());if agents.iter().any(|a|a["id"].as_str()==Some(id.as_str())){return Err(invalid())}let mut a=json!({"id":id,"name":format!("{} {index}",spec.label),"role":spec.role,"capabilities":spec.capabilities,"speed":spec.speed,"x":x,"y":y,"battery":battery,"initialBattery":battery,"status":"idle","disabled":false,"work":0,"distance":0,"deliveryTravel":{"emptyDistance":0,"loadedDistance":0,"emptyTicks":0,"loadedTicks":0},"route":[],"roadblockWaitTicks":0,"activity":{"task":0,"taskWaiting":0,"manual":0,"chargeWaiting":0,"idle":0,"unavailable":0}});
+   if let Some(p)=spawn{a["initialHeading"]=json!(p.heading)}
    let config=serde_json::to_value(spec).map_err(|_|invalid())?;for key in ["rescue","recoverableFault","deployableRelay","mobility","sensorRange","communicationRange","communicationBytesPerTick","moveEnergyPerUnit","workEnergyPerTick","operatingEnergyPerTick","thermal","camera"]{if let Some(v)=config.get(key){a[key]=v.clone()}}if spec.operating_energy_per_tick.is_some(){a["operatingState"]=json!(crate::operating_power::State::initial())}if spec.recoverable_fault==Some(true){a["faultGeneration"]=0.into()}if spec.deployable_relay==Some(true){a["relayState"]=json!(crate::relay::State::initial())}if let Some(p)=&spec.thermal{a["thermalState"]=json!(p.initial())}agents.push(a);layers.push(spec.air());
  }}
  let tasks:Vec<Value>=s.tasks.iter().map(|t|{let mut t=serde_json::to_value(t).unwrap();t["status"]=json!("pending");t["assignee"]=Value::Null;t}).collect();let catalog:Vec<_>=agents.iter().map(|a|json!({"id":a["id"],"role":a["role"],"capabilities":a["capabilities"]})).collect();

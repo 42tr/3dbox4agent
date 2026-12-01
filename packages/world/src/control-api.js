@@ -62,6 +62,8 @@ function createControlApi({runtime} = {}) {
     injectLowEnergy(world, agentId, level) {
       return runtime.call('injectLowEnergy', world, agentId, level);
     },
+    previewSceneGeometry(world,input,physics){return runtime.call('previewSceneGeometry',world,input,physics)},
+    editSceneGeometry(world,input,physics){return runtime.call('editSceneGeometry',world,input,physics)},
     injectRoadblock(world, rect, duration) {
       return runtime.call('injectRoadblock', world, rect, duration);
     },

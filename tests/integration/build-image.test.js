@@ -82,8 +82,8 @@ exec "$BUILD_TEST_REAL_GZIP" "$@"
   assert.match(settings.BOX_RUNNER_OPERATOR_TOKEN, /^[0-9a-f]{64}$/);
   const compose=YAML.parse(fs.readFileSync(path.join(bundle,'compose.yaml'),'utf8'));
   const services=['world','control','console','runner'];
-  const imageKeys=['BOX_IMAGE','BOX_CONTROL_IMAGE','BOX_CONSOLE_IMAGE','BOX_AGENT_IMAGE'];
-  const images=[saved[4],saved[3]+':control',saved[3]+':console',saved[3]+':agent'];
+  const imageKeys=['BOX_IMAGE','BOX_CONTROL_IMAGE','BOX_CONSOLE_IMAGE','BOX_AGENT_IMAGE','BOX_SCENE_IMAGE'];
+  const images=[saved[4],saved[3]+':control',saved[3]+':console',saved[3]+':agent',saved[3]+':scene'];
   for(const [index, service] of services.entries()){
    assert.equal(compose.services[service].build,undefined);
    assert.equal(compose.services[service].network_mode,undefined);
@@ -114,7 +114,7 @@ exec "$BUILD_TEST_REAL_GZIP" "$@"
  assert.equal(first.status,0,first.stderr);
  const built=calls();
  assert.deepEqual(built.map(call=>call.args[call.args.indexOf('--file')+1]),
-  ['packages/world/Dockerfile','packages/control-server/Dockerfile','packages/console/Dockerfile','packages/agent/Dockerfile']);
+  ['packages/world/Dockerfile','packages/control-server/Dockerfile','packages/console/Dockerfile','packages/agent/Dockerfile','packages/scene-service/Dockerfile']);
  assert(built.every(call=>call.cwd===root&&call.args.includes('linux/amd64')&&call.args.includes('http_proxy')));
  const initial=built[0];assert.equal(initial.cwd,root);
  assert(initial.args.includes('linux/amd64'));assert(initial.args.includes('world-rust'));assert(initial.args.includes('--load'));
