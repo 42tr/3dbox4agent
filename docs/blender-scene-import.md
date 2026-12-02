@@ -2,6 +2,22 @@
 
 本约定对应 Console 的 **导入整场景**，用于静态 GLB 的节点拆分、仿真类型映射及再次导出后的增量更新。使用流程见[场景搭建](scene-builder.md)。单模型导入继续把完整 GLB 当成一个外观。
 
+## 可运行的完整场景示例
+
+项目提供两套可重建的完整场景：`warehouse-service-campus`（仓储维修园区）和 `solar-maintenance-yard`（光伏运维场）。每套包含 100 × 100 米场地、道路、建筑、设备及作业点，输出可编辑 `.blend`、带稳定节点属性的 `.glb` 和自带五步维修任务链的 `.3dbox`。
+
+在仓库根目录执行，替换 `blender` 为本机 Blender 路径：
+
+```sh
+blender -b --factory-startup --python scripts/build-blender-scenes.py -- .3dbox/asset-packs/blender-complete-scenes
+node scripts/package-blender-scenes.cjs .3dbox/asset-packs/blender-complete-scenes
+node scripts/verify-blender-scenes.cjs .3dbox/asset-packs/blender-complete-scenes http://127.0.0.1:18787
+```
+
+生成物和验收记录位于 `.3dbox/asset-packs/blender-complete-scenes/`，不进入 Git。打包脚本检查预算、默认摆放、稳定来源更新、工程包往返，以及运动学与 Rapier 下的五项任务完成；浏览器脚本在独立上下文中检查实际 Console 的导入、试运行、导出和恢复，不写入服务器场景。
+
+直接体验使用 **场景搭建 → 导入 → 选择 `.3dbox` → 试运行**。验证 Blender 节点拆分则先在编辑器 **本地 → 新建空白场景**，再使用 **导入整场景 → 选择 `.glb` → 应用到草稿**。GLB 不包含网页任务列表；已有工程里的仓储点、维修点和任务会保留，导入完整示例时应新建空白工程，避免重复资源点。
+
 ## 导出和坐标
 
 导出 glTF 2.0 二进制 `.glb`，嵌入 PNG/JPEG 纹理，使用 glTF 的 +Y 向上约定。带稳定元数据时启用导出选项 **Custom Properties**。这些选项来自 [Blender 官方 glTF 手册](https://docs.blender.org/manual/en/5.1/addons/import_export/scene_gltf2.html)。
