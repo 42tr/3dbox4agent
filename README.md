@@ -14,6 +14,8 @@ docker run -d --name 3dbox4agent --restart unless-stopped \
 
 打开 `http://127.0.0.1:8787/`。登录配置、Rust 原生后端、跨架构构建与镜像导出见[单镜像部署指南](docs/docker-standalone.md)。
 
+需要在宿主机直接查看数据和持续更新时，使用 [单容器 Compose 与目录挂载](docs/docker-standalone.md#使用宿主机目录与单容器-compose推荐)：统一将场景、模型、运行归档和登录状态保存到项目根目录 `docker-data/`。
+
 ### Compose 多容器部署
 
 有 Docker Engine 和 Docker Compose 时，从仓库根目录运行：

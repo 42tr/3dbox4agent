@@ -26,6 +26,32 @@ curl -fsS http://127.0.0.1:8787/control/world/health
 
 健康检查要求五个服务全部就绪，包括内置 Runner 完成注册。任一服务进程退出会停止其余服务并使容器以失败状态退出，由 Docker 的重启策略重新启动。`docker stop 3dbox4agent` 会向所有服务及其子进程传递终止信号。
 
+## 使用宿主机目录与单容器 Compose（推荐）
+
+`deploy/compose.standalone.yaml` 仍只启动一个容器，将仓库根目录的 **docker-data/** 绑定到容器的 `/var/lib/3dbox`。此目录包含 `world/`、`control/`、`console/`、`scene/`、`runner-auth/` 和 `operator.token`，可以直接在宿主机查看与备份。目录和私有环境文件均已加入 Git 忽略规则。
+
+首次部署时，在仓库根目录执行：
+
+```sh
+cp -n .env.standalone.example .env.standalone
+chmod 600 .env.standalone
+mkdir -p docker-data
+```
+
+编辑 `.env.standalone`：`BOX_DOCKER_UID` 和 `BOX_DOCKER_GID` 分别填写宿主机非 root 账号的 `id -u`、`id -g` 输出，让挂载文件可由该账号直接管理；设置需要的 `BOX_HTTP_BIND`、`BOX_HTTP_PORT` 和 Console 登录配置。更新已有部署时沿用原有账号、密码哈希及管理令牌，保留该私有文件。
+
+之后启动或更新均使用同一条命令：
+
+```sh
+docker compose --env-file .env.standalone -f deploy/compose.standalone.yaml up -d --build --wait
+```
+
+若镜像已提前构建或载入，使用 `up -d --no-build --wait`。配置保留只读根目录、临时 `/tmp`、禁用额外 capabilities 和禁止权限提升；数据只写入宿主机绑定目录。默认端口为 8787，以 `.env.standalone` 中的实际配置为准。
+
+**从已有命名卷迁移时，不能直接改挂载到空目录。** 先停止旧容器以结束写入，完整备份并复制原 `/var/lib/3dbox` 到 `docker-data/`，核对文件内容后再启动新容器。备份包含令牌和会话数据，应限制访问。验收新容器后再决定何时清理旧容器和旧卷；不要使用会删除旧卷的清理选项。
+
+备份宿主机目录时也应先停止服务，避免 SQLite 文件仍在写入；备份必须包含整个目录。容器重建或重启会结束正在运行的 World 内存会话，已保存的场景、模型和运行归档保留在绑定目录内。
+
 ## 配置登录
 
 普通世界预览可直接使用；Runner 实验、Agent 任务和场景管理需要配置 Console 登录。先用新构建的镜像生成密码哈希，密码至少 12 位：
@@ -78,7 +104,7 @@ GitHub Actions 的镜像构建工作流也会构建、验收并上传 `3dbox4age
 
 更新镜像后，停止并删除旧容器，再用相同的登录配置和 `3dbox-data` 卷创建新容器。该卷保存 World 事件日志和实验目录、Control 的运行记录与回放、Runner 凭据、Console 登录会话、Scene 场景与模型。正在运行的 World 内存会话会在重启时结束。
 
-数据目录由容器内 UID/GID `1000:1000` 写入；使用宿主机目录挂载时应提前设置对应权限。支持只读根文件系统，可在 `docker run` 中加入 `--read-only --tmpfs /tmp:rw,size=64m,mode=1777`。
+直接 `docker run` 默认由容器内 UID/GID `1000:1000` 写入；宿主机目录的 Compose 配置使用 `.env.standalone` 指定的 UID/GID，挂载目录应归该非 root 账号所有。支持只读根文件系统，可在 `docker run` 中加入 `--read-only --tmpfs /tmp:rw,size=64m,mode=1777`。
 
 已有的多容器 Compose 部署和 `scripts/build-image.sh` 离线部署包仍可按[部署指南](../deploy/README.md)使用。
 
