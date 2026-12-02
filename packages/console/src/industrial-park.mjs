@@ -397,7 +397,9 @@ export function createIndustrialPark(scene, {modern=false}={}) {
     // simulation walkable rectangles.  They also give the overhead view a
     // clear north/south axis between the control and office buildings.
     for (const x of [101.4, 130.6]) {
-      box(lawn, 2.4, .08, 33, x - center, -.055, 187 - center, true);
+      // The strips overlap the road edges. Keep their tops above the asphalt:
+      // coplanar tops alternate in the depth buffer as the camera moves.
+      box(lawn, 2.4, .08, 33, x - center, -.025, 187 - center, true);
       for (const z of [174, 184, 194, 204]) {
         box(curb, 2.65, .08, .12, x - center, .01, z - center, true);
       }
