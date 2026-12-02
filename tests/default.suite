@@ -1,3 +1,4 @@
+node tests/browser-crypto.test.js
 node tests/scene-core.test.js
 node tests/scene-runtime.test.js
 node tests/scene-import.test.js

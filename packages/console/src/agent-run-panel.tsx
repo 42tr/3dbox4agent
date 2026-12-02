@@ -1,3 +1,4 @@
+import {randomUUID} from '../../scene-core/src/browser-crypto.js';
 import React, {useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {consoleFetch,useConsoleSession} from './console-session';
 
@@ -286,7 +287,7 @@ export function AgentRunPanel({active,canObserve,observerRunId,openObserver,open
   },[authenticated,active,selected]);
   useEffect(()=>{if(active&&authenticated)void request<{integrations:Integration[]}>('/integrations').then(v=>setIntegrations(v.integrations)).catch(()=>setIntegrations([]))},[active,authenticated]);
   async function perform(fn:()=>Promise<void>){setBusy(true);setActionError('');try{await fn()}catch(e){setActionError(e instanceof Error?e.message:'操作失败')}finally{setBusy(false)}}
-  async function command(name:string){if(!current)return;const key=current.run_id+':'+name+':'+current.control_epoch;let id=requests.current.get(key);if(!id){id=crypto.randomUUID();requests.current.set(key,id)}const next=await request<Run>(`/runs/${current.run_id}/commands/${name}`,{method:'POST',body:JSON.stringify({control_epoch:current.control_epoch,request_id:id})});requests.current.delete(key);setRuns(rows=>rows.map(r=>r.run_id===next.run_id?next:r));}
+  async function command(name:string){if(!current)return;const key=current.run_id+':'+name+':'+current.control_epoch;let id=requests.current.get(key);if(!id){id=randomUUID();requests.current.set(key,id)}const next=await request<Run>(`/runs/${current.run_id}/commands/${name}`,{method:'POST',body:JSON.stringify({control_epoch:current.control_epoch,request_id:id})});requests.current.delete(key);setRuns(rows=>rows.map(r=>r.run_id===next.run_id?next:r));}
   return <section className="mc-runner-panel mc-agent-panel" aria-label="Agent 任务">
     <p>将 Control 配置为 MCP 服务，在外部 Agent 中提出任务。这里查看同一次运行的三维状态、工具记录和验收结果。</p>
     {!authenticated&&<p role="status">{session.loading?'正在检查登录状态…':session.error||'请联系管理员配置 Console 登录账号。'}</p>}

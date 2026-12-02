@@ -1,4 +1,5 @@
 import React,{useState,useRef,useEffect,useMemo} from 'react';
+import {randomUUID} from '../../../scene-core/src/browser-crypto.js';
 import {ArrowLeft,ArrowCounterClockwise,ArrowClockwise,UploadSimple,DownloadSimple,FloppyDisk,Play,Pause,Stop,Plus,Trash,Copy,Cube,ArrowsOutCardinal,ArrowClockwise as Rotate,ArrowsOut,Eye,EyeSlash,Lock,LockOpen,Crosshair} from '@phosphor-icons/react';
 import Core from '../../../scene-core/src/index.js';
 import SceneGLB from '../../../scene-core/src/glb-scene.js';
@@ -16,7 +17,7 @@ import css from './editor.css';
 
 type Document=any;
 const labels:Record<string,string>={group:'对象组',decoration:'装饰模型',obstacle:'障碍设施',agent:'移动设备',warehouse:'仓储资源点',site:'维修资源点',sensor:'固定传感器',risk:'风险区域',terrain:'地表区域',waypoint:'作业锚点'};
-const uid=(prefix='e')=>prefix+'-'+crypto.randomUUID();
+const uid=(prefix='e')=>prefix+'-'+randomUUID();
 const copy=(d:any)=>Core.clone(d);
 const engine=()=> (window as any).SandboxEngine;
 function download(name:string,data:BlobPart,mime:string){const url=URL.createObjectURL(new Blob([data],{type:mime})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}

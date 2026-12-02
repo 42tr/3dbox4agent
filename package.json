@@ -43,9 +43,9 @@
     "test:console-artifact": "npm run build && node tests/remote-access-ui.test.js packages/console/dist/index.html && node tests/integration/live-server.test.js",
     "test:task-runs": "npm run build && cargo build --locked --manifest-path packages/control-server/Cargo.toml && node tests/integration/task-runs.test.js",
     "start:scene": "npm start --workspace @42tr/3dbox4agent-scene-service",
-    "test:scene-builder": "node tests/scene-core.test.js && node tests/scene-runtime.test.js && node tests/scene-import.test.js && node tests/scene-templates.test.js && node tests/scene-node-visuals.test.js && node tests/scene-service.test.js && node tests/scene-spawns.test.js",
+    "test:scene-builder": "node tests/browser-crypto.test.js && node tests/scene-core.test.js && node tests/scene-runtime.test.js && node tests/scene-import.test.js && node tests/scene-templates.test.js && node tests/scene-node-visuals.test.js && node tests/scene-service.test.js && node tests/scene-spawns.test.js",
     "test:scene-release": "npm run build && cargo build --locked --manifest-path packages/control-server/Cargo.toml && node tests/scene-release-run.test.js",
-    "test:scene-builder-ui": "node tests/scene-builder-ui.test.js && node tests/scene-import-ui.test.js && node tests/scene-templates-ui.test.js",
+    "test:scene-builder-ui": "node tests/scene-builder-ui.test.js && node tests/scene-import-ui.test.js && node tests/scene-templates-ui.test.js && node tests/scene-http-ui.test.js",
     "test:scene-geometry": "node tests/scene-geometry.test.js && node tests/scene-geometry-sdk.test.js && node tests/scene-node-visuals.test.js",
     "test:scene-geometry-ui": "node tests/scene-geometry-ui.test.js"
   },

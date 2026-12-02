@@ -1,6 +1,7 @@
 'use strict';
 
 const Hierarchy=require('./hierarchy');
+const {sha256Hex}=require('./browser-crypto');
 const {affine}=require('./scene-math');
 const FORMAT='3dbox-scene-document-v1';
 const HIERARCHY_FORMAT='3dbox-scene-document-v2';
@@ -16,7 +17,7 @@ function canonical(v){
  if(v&&typeof v==='object')return Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])]));
  return v;
 }
-async function digest(v){const data=v instanceof Uint8Array?v:new TextEncoder().encode(JSON.stringify(canonical(v)));return Array.from(new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256',data)),b=>b.toString(16).padStart(2,'0')).join('')}
+async function digest(v){const data=v instanceof Uint8Array?v:new TextEncoder().encode(JSON.stringify(canonical(v)));return sha256Hex(data)}
 function safeData(v,depth=0){
  if(depth>40)throw Error('工程嵌套过深');
  if(v===null||typeof v==='boolean'||typeof v==='string')return;
