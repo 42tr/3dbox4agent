@@ -10,6 +10,33 @@ permissions:
   contents: read
 
 jobs:
+  standalone:
+    name: Build and verify single Docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BOX_STANDALONE_TEST_IMAGE: 3dbox4agent:latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: docker/setup-buildx-action@v3
+      - name: Build and test complete single-container deployment
+        run: npm run test:container-standalone
+      - name: Export single image
+        run: |
+          docker save 3dbox4agent:latest | gzip > 3dbox4agent-standalone-linux-amd64.tar.gz
+          sha256sum 3dbox4agent-standalone-linux-amd64.tar.gz > 3dbox4agent-standalone-linux-amd64.tar.gz.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 3dbox4agent-standalone-${{ github.sha }}
+          path: |
+            3dbox4agent-standalone-linux-amd64.tar.gz
+            3dbox4agent-standalone-linux-amd64.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 14
+
   build:
     name: Build amd64 images and package
     runs-on: ubuntu-latest

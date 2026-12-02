@@ -27,6 +27,10 @@ packages/control-server/*
 packages/control-server/gateways/grpc/box_agent
 !packages/world/
 !packages/world/**
+!packages/scene-core/
+!packages/scene-core/**
+!packages/scene-service/
+!packages/scene-service/**
 packages/world/native/physics/target/
 packages/console/dist/
 !server/

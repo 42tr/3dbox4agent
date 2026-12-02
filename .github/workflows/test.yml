@@ -54,6 +54,7 @@ jobs:
           node tests/world-supervisor.test.js
           node tests/runner-token-reload.test.js
           node tests/integration/build-image.test.js
+          node tests/integration/standalone.test.js
           node tests/integration/runner.test.js
           node tests/integration/task-runs.test.js
       - name: Install Chromium

@@ -4,6 +4,18 @@
 
 ## 启动
 
+支持将完整项目构建为一个 Docker 镜像，直接用单个容器启动：
+
+```sh
+docker build -t 3dbox4agent:latest .
+docker run -d --name 3dbox4agent --restart unless-stopped \
+  -p 127.0.0.1:8787:8787 -v 3dbox-data:/var/lib/3dbox 3dbox4agent:latest
+```
+
+打开 `http://127.0.0.1:8787/`。登录配置、Rust 原生后端、跨架构构建与镜像导出见[单镜像部署指南](docs/docker-standalone.md)。
+
+### Compose 多容器部署
+
 有 Docker Engine 和 Docker Compose 时，从仓库根目录运行：
 
 ```sh
