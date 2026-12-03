@@ -18,6 +18,8 @@ node scripts/verify-blender-scenes.cjs .3dbox/asset-packs/blender-complete-scene
 
 直接体验使用 **场景搭建 → 导入 → 选择 `.3dbox` → 试运行**。验证 Blender 节点拆分则先在编辑器 **本地 → 新建空白场景**，再使用 **导入整场景 → 选择 `.glb` → 应用到草稿**。GLB 不包含网页任务列表；已有工程里的仓储点、维修点和任务会保留，导入完整示例时应新建空白工程，避免重复资源点。
 
+按室内参考图生成的钢屋架、围网及绿色穿越器材环境，见[无人机穿越训练场](drone-training-hall.md)。该素材提供 Blender 源文件、封顶 GLB 和开顶 GLB，属于静态外观模型，不包含训练任务或三维碰撞逻辑。
+
 ## 导出和坐标
 
 导出 glTF 2.0 二进制 `.glb`，嵌入 PNG/JPEG 纹理，使用 glTF 的 +Y 向上约定。带稳定元数据时启用导出选项 **Custom Properties**。这些选项来自 [Blender 官方 glTF 手册](https://docs.blender.org/manual/en/5.1/addons/import_export/scene_gltf2.html)。
