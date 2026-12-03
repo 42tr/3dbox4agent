@@ -6,6 +6,8 @@
     "test": "node tests/construction.test.js && node tests/construction-native.test.js && node tests/construction-world.test.js && node tests/construction-lifecycle.test.js && node tests/construction-actions.test.js && node tests/construction-mixed.test.js && node tests/construction-server.test.js && node tests/construction-ui.test.js && tests"
   },
   "scripts": {
+    "test:leaderboard": "cargo test --locked --manifest-path packages/control-server/Cargo.toml task_runs::leaderboard && cargo build --locked --manifest-path packages/control-server/Cargo.toml && npm run build && node --test packages/console/tests/console-auth.test.js && node tests/integration/leaderboard.test.js",
+    "test:leaderboard:browser": "cargo build --locked --manifest-path packages/control-server/Cargo.toml && npm run build && node tests/integration/leaderboard-browser.test.cjs",
     "build": "npm run build --workspace @42tr/3dbox4agent-console",
     "test:python-stream": "PYTHONPATH=sdk/python:${BOX_STREAM_TEST_DEPS:-}:$PYTHONPATH python3 tests/observation_reader_test.py && node tests/python-stream.test.js && node tests/python-stream-legacy.test.js && node tests/observation-reader-disconnect.test.js && node tests/multi-stream-demo.test.js && node tests/policy-coordinator-stream.test.js && node tests/multi-coordinator-stream.test.js && node tests/observation-comparison.test.js",
     "test": "node scripts/run-tests.js tests/default.suite",

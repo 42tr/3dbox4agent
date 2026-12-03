@@ -2,6 +2,8 @@
 
 外部 Agent 的任务级 MCP 已提供首期实现，配置与当前范围见[接入指南](mcp-agent-guide.md)，总体演进见[实现方案](mcp-agent-execution-design.md)。
 
+Agent × 模型排行榜在 Control 的任务运行之上增加不可变组合、固定评测套件和批次，复用 World 验收、工具事件与回放。使用流程、指标口径及 MCP 领取方式见[排行榜](leaderboard.md)。
+
 | 目录 | 职责 |
 | --- | --- |
 | [packages/world](../packages/world) | 仿真内核、会话、物理、HTTP/WebSocket、日志、实验目录与回放。Supervisor 为每个会话启动独立 Worker。 |

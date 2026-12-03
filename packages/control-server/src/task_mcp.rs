@@ -41,7 +41,7 @@ impl ServerHandler for TaskTools {
     fn get_info(&self) -> ServerConfig {
         let mut info = ServerConfig::default();
         info.capabilities = ServerCapabilities::builder().enable_tools().build();
-        info.instructions = Some("3DBox task control. Discover capabilities, create a run, observe, assign tasks, submit actions and repeatedly advance until verified completion. Preserve request IDs on retries. Thinking does not advance simulation. Return console_url to the user. Notes are optional summaries.".into());
+        info.instructions = Some("3DBox task control. Discover capabilities, create a run, observe, assign tasks, submit actions and repeatedly advance until verified completion. For evaluation batches, use box_list_evaluation_trials and box_start_evaluation_trial instead of creating an arbitrary run. Preserve request IDs on retries. Thinking does not advance simulation. Return console_url to the user. Notes are optional summaries.".into());
         info
     }
     async fn list_tools(

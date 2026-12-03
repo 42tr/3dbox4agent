@@ -1,5 +1,20 @@
 [
   {
+    "name": "box_list_evaluation_trials",
+    "description": "List evaluation trials assigned to this Agent integration. Resume running trials; start pending trials with box_start_evaluation_trial. Conditions, seeds and budgets are fixed by the evaluation batch.",
+    "inputSchema": {"type":"object","properties":{"candidate_id":{"type":"string","minLength":1,"maxLength":160}}}
+  },
+  {
+    "name": "box_start_evaluation_trial",
+    "description": "Idempotently start or resume one assigned evaluation trial. Returns a normal task run to execute using box_observe, box_assign_task, box_submit_action and box_advance. Always retry the same trial_id after an uncertain outcome.",
+    "inputSchema": {"type":"object","properties":{"trial_id":{"type":"string","minLength":1,"maxLength":80}},"required":["trial_id"]}
+  },
+  {
+    "name": "box_report_evaluation_usage",
+    "description": "Report total model usage after an evaluation trial finishes. Values are explicitly client-reported and may be submitted once; identical retries are safe. Omit cost_usd when unavailable.",
+    "inputSchema": {"type":"object","properties":{"trial_id":{"type":"string","minLength":1,"maxLength":80},"input_tokens":{"type":"integer","maximum":1000000000},"output_tokens":{"type":"integer","maximum":1000000000},"cost_usd":{"type":"number","maximum":1000000}},"required":["trial_id","input_tokens","output_tokens"]}
+  },
+  {
     "name": "box_get_capabilities",
     "description": "Discover supported scenes, task dependencies, action schemas, limits and the recommended execution loop.",
     "inputSchema": {

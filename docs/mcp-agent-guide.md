@@ -2,6 +2,8 @@
 
 Control 提供任务级 MCP：外部 Agent 创建运行、观察、分配任务、提交设备动作并分段推进；Console 显示同一运行的三维状态、执行记录、目标验收和回放。
 
+参加固定评测批次时，使用 `box_list_evaluation_trials` 和 `box_start_evaluation_trial` 领取试题，随后沿用任务工具执行。Console 的「实验 → 排行榜」管理组合、批次、成绩与逐次对比，详见[排行榜使用指南](leaderboard.md)。
+
 任务工具支持标准园区 `industrial-park-v2` 和双工单争用场景 `industrial-park-contention-v1`、`external` 指挥，以及 `agent` 和 `primitive` 两种执行模式。调用 `box_get_capabilities` 可以查看当前令牌可用的场景。可运行完整场景目标或指定任务集合。OAuth、多个控制者同时操作和自定义目标表达式尚未开放。
 
 ## 启动与签发凭据

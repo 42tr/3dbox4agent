@@ -2,6 +2,8 @@ import {LiveGeometryPanel} from './live-geometry-panel';
 import {createGeometryController,type GeometryContext} from './live-geometry';
 import {SceneEditor} from './scene-editor/editor';
 import {RunnerPanel,RunnerReplayLink} from './runner-panel';
+import {LeaderboardPanel} from './leaderboard-panel';
+import leaderboardStyles from './leaderboard.css';
 import {AgentRunLink,AgentRunPanel,AgentRunTimeline,readRunLink,readRunEvent,useRunOperationAgent} from './agent-run-panel';
 import {ConsoleAccount} from './console-session';
 import {createPlanReviewController,type PlanView} from './plan-review';
@@ -62,7 +64,7 @@ let actions:any={};const subscribers=new Set<()=>void>();
 const disturbancePanels:Record<string,string>={'设备故障':'world-disturbance-fault-card','通信中断':'world-disturbance-outage-card','低电量扰动':'world-disturbance-energy-card','地表条件扰动':'world-disturbance-terrain-card','临时道路封闭':'world-disturbance-road-card'};
 const disturbanceAnchors:Record<string,string>={'world-disturbances-fault':'设备故障','section-directory-7':'通信中断','section-directory-8':'低电量扰动','section-directory-9':'地表条件扰动','section-directory-10':'临时道路封闭','world-disturbances-outage':'通信中断','world-disturbances-energy':'低电量扰动','world-disturbances-terrain':'地表条件扰动','world-disturbances-road':'临时道路封闭'};
 const toolAnchors = new Map([
- ['agent-runs','Agent 任务'], ['runner','Runner 实验'], ['world-settings','场景与世界设置'], ['experiment-reports','实验报告与回放'],
+ ['leaderboard','排行榜'], ['agent-runs','Agent 任务'], ['runner','Runner 实验'], ['world-settings','场景与世界设置'], ['experiment-reports','实验报告与回放'],
  ['device-process','设备进程'], ['device-messaging','设备通信'], ['world-disturbances','扰动控制'], ['live-geometry','静态障碍编辑'],
  ['command-plan','计划审阅'], ['command-nodes','指挥节点'], ['task-coordination','任务指挥'],
  ['device-operations','设备操作'], ['device-rescue','现场救援'], ['device-reports','设备报告'], ['manual-assignment','人工任务分配'],
@@ -337,7 +339,7 @@ function App(){
   }
   if(positionedTool.current===toolRoute.hash)return;
   if(!modal.open)modal.showModal();
-  const body=modal.querySelector<HTMLElement>(toolTitle==='Agent 任务'?'.mc-agent-tools':toolTitle==='Runner 实验'?'.mc-runner-tools':'.mc-tools-body');
+  const body=modal.querySelector<HTMLElement>(toolTitle==='排行榜'?'.mc-leaderboard-tools':toolTitle==='Agent 任务'?'.mc-agent-tools':toolTitle==='Runner 实验'?'.mc-runner-tools':'.mc-tools-body');
   if(!body)return;
   const id=disturbancePanels[toolTitle];
   const section=toolSections.get(toolTitle);
@@ -482,6 +484,7 @@ function App(){
     <button type="button" onClick={()=>openTools('场景与世界设置')}>场景</button>
     <button type="button" ref={sceneEditorTrigger} onClick={()=>setSceneEditorOpen(true)}>场景搭建</button>
     <WorkspaceMenu label="实验">
+     <button type="button" onClick={()=>openTools('排行榜')}>排行榜</button>
      <button type="button" onClick={()=>openTools('Agent 任务')}>Agent 任务</button>
      <button type="button" onClick={()=>openTools('Runner 实验')}>Runner 实验</button>
      <button type="button" onClick={()=>openTools('静态障碍编辑')}>静态障碍编辑</button>
@@ -660,7 +663,8 @@ function App(){
    {toolsOpen&&serviceFeedback}
    <div className="mc-runner-tools" hidden={toolTitle!=='Runner 实验'}><RunnerPanel active={toolsOpen&&toolTitle==='Runner 实验'} canObserve={!s.remoteSession} separateTab={!!s.remoteSession&&!s.observer} openReplay={async (load,seq)=>{await actions.openRunnerReplay(load,undefined,seq);closeTools()}} openObserver={async (access,packet)=>{await actions.openRunnerObserver(access,packet);closeTools()}}/></div>
    <div className="mc-agent-tools" hidden={toolTitle!=='Agent 任务'}><AgentRunPanel active={toolsOpen&&toolTitle==='Agent 任务'} canObserve={!s.remoteSession} observerRunId={s.observerRunId} openReplay={async load=>{await actions.openRunnerReplay(load);setTrace('agent');closeTools()}} openObserver={async (access,id)=>{await actions.openRunnerObserver(access,undefined,id);setTrace('agent');closeTools()}}/></div>
-   <div className="mc-standard-tools" hidden={toolTitle==='Runner 实验'||toolTitle==='Agent 任务'}>
+   <div className="mc-leaderboard-tools" hidden={toolTitle!=='排行榜'}><LeaderboardPanel active={toolsOpen&&toolTitle==='排行榜'}/></div>
+   <div className="mc-standard-tools" hidden={toolTitle==='排行榜'||toolTitle==='Runner 实验'||toolTitle==='Agent 任务'}>
     {!worldSettingsOpen&&<div className="mc-tools-quickbar">
      {connectControl}<label htmlFor="mission-speed">运行速度</label>{speedControl}<span>影响推进速度，不改变固定步长</span>
      {!focused&&<button type="button" className="mc-fault-control" disabled={s.faultDisabled??true} onClick={()=>act('fault')}>注入设备退出</button>}
@@ -703,5 +707,5 @@ function App(){
   </div>
  </div>
 }
-const style=document.createElement('style');style.textContent=styles;document.head.append(style);
+const style=document.createElement('style');style.textContent=styles+'\n'+leaderboardStyles;document.head.append(style);
 flushSync(()=>createRoot(document.getElementById('mission-ui-root')!).render(<App/>));

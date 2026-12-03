@@ -51,13 +51,16 @@ test('Console sessions protect records and replay, persist and revoke without ex
   const stored = fs.readFileSync(path.join(directory,'sessions.json'),'utf8');
   assert(!stored.includes(cookie.split('=')[1]));
   assert.equal(fs.statSync(path.join(directory,'sessions.json')).mode & 0o777,0o600);
-  for (const route of ['/runs/v1/runs','/runs/v1/runs/run-1/report','/runners/v1/runs']) {
+  for (const route of ['/runs/v1/runs','/runs/v1/runs/run-1/report','/runners/v1/runs','/leaderboard/v1/suites','/leaderboard/v1/candidates','/leaderboard/v1/batches','/leaderboard/v1/batches/batch-1']) {
     assert.equal((await request('/console-api'+route,{cookie})).status,200);
     assert.equal(received.at(-1).authorization,'Bearer private-operator');
     assert.equal(received.at(-1).cookie,undefined);
   }
   assert.equal((await request('/console-api/runs/v1/tools/box_create_run',{cookie})).status,404);
   assert.equal((await request('/console-api/mcp/control',{cookie})).status,404);
+  assert.equal((await request('/console-api/leaderboard/v1/trials/trial-1/start',{cookie,method:'POST',body:{}})).status,404);
+  assert.equal((await request('/console-api/leaderboard/v1/candidates',{cookie,method:'POST',body:{}})).status,200);
+  assert.equal((await request('/console-api/leaderboard/v1/candidates',{cookie,method:'POST',body:{},headers:{origin:'https://attacker.example'}})).status,403);
   assert.equal((await request('/console-api/runs/v1/runs',{cookie,headers:{'sec-fetch-site':'cross-site'}})).status,401);
   assert.equal((await request('/console-api/runs/v1/runs/run-1/observer',{cookie,method:'POST',body:{}})).status,200);
   assert.equal((await request('/console-api/runs/v1/runs/run-1/observer',{cookie,method:'POST',body:{},headers:{origin:'https://attacker.example'}})).status,403);

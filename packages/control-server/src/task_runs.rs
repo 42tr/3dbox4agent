@@ -27,6 +27,9 @@ use subtle::ConstantTimeEq;
 use tokio::sync::Mutex as AsyncMutex;
 use uuid::Uuid;
 
+#[path = "leaderboard.rs"]
+mod leaderboard;
+
 const MAX_ARCHIVE_BYTES: usize = 50 * 1024 * 1024;
 const MAX_ARCHIVE_FRAMES: usize = 5000;
 const MAX_RUN_EVENTS: u64 = 50000;
@@ -521,6 +524,12 @@ impl RunService {
         if name == "box_create_run" {
             return self.create(p, input).await;
         }
+        match name {
+            "box_list_evaluation_trials" => return leaderboard::work(self, p, input["candidate_id"].as_str()),
+            "box_start_evaluation_trial" => return leaderboard::start(self, p, field(&input, "trial_id")?).await,
+            "box_report_evaluation_usage" => return leaderboard::usage(self, p, input),
+            _ => {}
+        }
         let id = field(&input, "run_id")?.to_string();
         let r = self.authorized(p, &id)?;
         if !p.operator && r["status"] == "running" {
@@ -676,6 +685,9 @@ impl RunService {
         Ok(token)
     }
     async fn create(&self, p: &Principal, input: Value) -> Result<Value> {
+        self.create_with_evaluation(p, input, None).await
+    }
+    async fn create_with_evaluation(&self, p: &Principal, input: Value, evaluation: Option<Value>) -> Result<Value> {
         ensure!(!p.operator, "integration_token_required");
         let _creation = self.create_lock.lock().await;
         ensure!(
@@ -736,11 +748,14 @@ impl RunService {
             "objective_unsupported"
         );
         let request = field(&input, "request_id")?;
-        let signature = hash(&input.to_string());
+        let signature = if evaluation.is_some() {
+            hash(&json!({"input":input,"evaluation":evaluation}).to_string())
+        } else { hash(&input.to_string()) };
         let created_at = now();
         let deadline = created_at + config["max_wall_seconds"].as_u64().unwrap();
         let creation_expires_at = deadline.min(created_at + 30 * 60) * 1000;
-        let run = json!({"run_id":Uuid::new_v4().to_string(),"owner_id":p.id,"owner_label":p.scopes["label"],"request_id":request,"executor_kind":executor,"require_maintenance_evidence":input["scene_id"] == PARK_SCENE,"scene_id":input["scene_id"],"objective_hash":hash(&objective.to_string()),"objective":objective,"config":config,"status":"starting","phase":"creating_world","control_epoch":1,"created_at":created_at,"last_active":created_at,"deadline":deadline,"event_cursor":0,"world_revision":0,"tick":0,"last_world_event":0,"creation_key":secret(),"creation_expires_at":creation_expires_at,"credentials":{},"archive_status":"pending"});
+        let mut run = json!({"run_id":Uuid::new_v4().to_string(),"owner_id":p.id,"owner_label":p.scopes["label"],"request_id":request,"executor_kind":executor,"require_maintenance_evidence":input["scene_id"] == PARK_SCENE,"scene_id":input["scene_id"],"objective_hash":hash(&objective.to_string()),"objective":objective,"config":config,"status":"starting","phase":"creating_world","control_epoch":1,"created_at":created_at,"last_active":created_at,"deadline":deadline,"event_cursor":0,"world_revision":0,"tick":0,"last_world_event":0,"creation_key":secret(),"creation_expires_at":creation_expires_at,"credentials":{},"archive_status":"pending"});
+        if let Some(evaluation) = evaluation { run["evaluation"] = evaluation; }
         let (r, _) = self.store.create(
             run,
             &p.id,
@@ -1729,6 +1744,7 @@ fn json_string(s: &str) -> Value {
     json!(s)
 }
 
+#[derive(Debug)]
 pub struct ApiError(pub anyhow::Error);
 impl From<anyhow::Error> for ApiError {
     fn from(e: anyhow::Error) -> Self {
@@ -1806,6 +1822,7 @@ pub async fn auth(State(s): State<RunService>, req: Request<Body>, next: Next) -
 }
 pub fn router<S: Clone + Send + Sync + 'static>(svc: RunService) -> Router<S> {
     Router::new()
+        .merge(leaderboard::router())
         .route("/runs/v1/capabilities", get(capabilities))
         .route("/runs/v1/integrations", get(integrations).post(enroll))
         .route("/runs/v1/integrations/{id}", axum::routing::delete(revoke))

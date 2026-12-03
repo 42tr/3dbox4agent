@@ -24,6 +24,8 @@ Published scene revisions can launch managed Runner experiments through Control.
 
 The workbench Experiment menu exposes static obstacle editing for administrators and local runs. Changes stay in the current run, preserve the fixed release and draft, and update physics and observations before publication. Existing model translations follow their geometry; resizing uses live collision proxies. Read-only observers cannot edit.
 
+The internal Agent × model leaderboard compares fixed candidate configurations in batches across three immutable evaluation suites. Scoped MCP clients claim trials; completed batches with consistent runtime evidence receive server-calculated pass-rate ranks with ties, a matrix, aligned-seed comparisons, retained platform retry history and run/replay links. Candidate identity, model configuration and model usage are client-reported. Results cover the fixed suites without a cross-suite overall score. See [docs/leaderboard.md](../../docs/leaderboard.md).
+
 ## Brand Commitments
 
 Preserve the existing Console identity, Chinese interface, Phosphor icons and established dark workspace surfaces.

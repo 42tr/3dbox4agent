@@ -67,8 +67,28 @@ impl Store {
           CREATE TABLE IF NOT EXISTS run_events(run TEXT NOT NULL,seq INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(run,seq));
           CREATE TABLE IF NOT EXISTS run_commands(run TEXT NOT NULL,tool TEXT NOT NULL,request TEXT NOT NULL,signature TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(run,tool,request));
           CREATE TABLE IF NOT EXISTS integrations(id TEXT PRIMARY KEY,hash TEXT NOT NULL UNIQUE,body TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS evaluation_candidates(id TEXT PRIMARY KEY,body TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS evaluation_batches(id TEXT PRIMARY KEY,request TEXT NOT NULL UNIQUE,signature TEXT NOT NULL,body TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS evaluation_trials(id TEXT PRIMARY KEY,batch TEXT NOT NULL,candidate TEXT NOT NULL,body TEXT NOT NULL);
+          CREATE INDEX IF NOT EXISTS evaluation_trials_batch ON evaluation_trials(batch);
+          CREATE TABLE IF NOT EXISTS evaluation_usage(trial TEXT PRIMARY KEY,body TEXT NOT NULL);
           INSERT OR IGNORE INTO control_meta VALUES('schema_version','1');")?;
         Ok(Self(Arc::new(Mutex::new(db))))
+    }
+
+    pub(crate) fn transaction<T>(&self, operation: impl FnOnce(&Transaction<'_>) -> Result<T>) -> Result<T> {
+        let mut db = self.0.lock().unwrap();
+        let tx = db.transaction()?;
+        let result = operation(&tx)?;
+        tx.commit()?;
+        Ok(result)
+    }
+
+    pub(crate) fn tool_counts(&self, run: &str) -> Result<(u64, u64)> {
+        Ok(self.0.lock().unwrap().query_row(
+            "SELECT COALESCE(SUM(json_extract(body,'$.kind')='tool.started'),0), COALESCE(SUM(json_extract(body,'$.kind')='tool.failed'),0) FROM run_events WHERE run=?",
+            [run], |row| Ok((row.get(0)?, row.get(1)?)),
+        )?)
     }
 
     pub fn get_meta(&self, key: &str) -> Result<Option<String>> {
