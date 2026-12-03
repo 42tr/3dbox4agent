@@ -294,13 +294,18 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
     const hit=new THREE.Mesh(new THREE.BoxGeometry(5,5,5),new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false}));hit.position.y=window.SandboxSensors.isAir(a)?0:2;hit.userData.agentId=a.id;g.add(hit);pickables.push(hit);scene.add(g);if(lastState?.sceneId?.startsWith('lunar')&&model!=='air')lunarEnvironment.agentModel(visual,a.role);agents.set(a.id,{group:g,hit,visual,visualKey,industrialKind});if(!industrialKind&&!lastState?.sceneId?.startsWith('lunar'))fitAgentVisual(visual,hit);
   }
   function focusTerrainEffects(state,selected){return state.agents.some(a=>a.id===selected)?[]:state.terrainEffects||[]}
+  let lastFrameHistory,lastFrameIndex=-1,lastMoving=false;
   function update(state,selected,showLinks=true,options={}){
     sceneRevision++;
     const previousDisplay=lastState;
     const selectionChanged=selected!==lastSelected;
-    const movingLive=options.running||(options.liveObserver&&!!trackedAgentId);
-    const smooth=motion.eligible(lastState,state,options.previous,selected,lastSelected,movingLive,reducedMotion?.matches);
+    const movingLive=options.running||options.liveObserver;
+    // A display update can contain several ticks at higher playback speeds.
+    // Only join frames from the same advancing history, never a seek or reset.
+    const advancing=lastMoving&&options.history===lastFrameHistory&&options.frameIndex>lastFrameIndex&&options.history?.[lastFrameIndex]===lastState;
+    const smooth=motion.eligible(lastState,state,advancing?lastState:options.previous,selected,lastSelected,movingLive,reducedMotion?.matches);
     const same=state===lastState&&!selectionChanged,now=performance.now();
+    lastFrameHistory=options.history;lastFrameIndex=options.frameIndex;lastMoving=movingLive;
     lastState=state;
     lastSelected=selected;
     const lunar=['lunar-base-v1','lunar-terrain-v1','lunar-sampling-v1','lunar-outpost-v1','lunar-heightfield-v1','lunar-thermal-v1','lunar-materials-v1','lunar-relay-v1','lunar-construction-v1','lunar-rescue-v1','lunar-power-v1'].includes(state.sceneId),shore=state.sceneId==='shore-coordination-v1'||!!state.surfaceDomain;const cameraLayout=lunar?(['lunar-outpost-v1','lunar-heightfield-v1','lunar-thermal-v1','lunar-materials-v1','lunar-relay-v1','lunar-construction-v1','lunar-rescue-v1','lunar-power-v1'].includes(state.sceneId)?'outpost':'lunar'):false;const sceneChanged=previousDisplay?.sceneId!==state.sceneId||previousDisplay?.worldSize!==state.worldSize||lunarCamera!==cameraLayout;
@@ -326,11 +331,11 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
       if(old&&old.visualKey!==key){old.group.userData.releaseSurface?.();scene.remove(old.group);pickables.splice(pickables.indexOf(old.hit),1);old.group.traverse(o=>{if(o.isMesh&&!o.geometry.userData.sharedAgentAsset&&!o.geometry.userData.sharedLunarAsset&&!o.geometry.userData.sharedSurfaceAsset&&!o.geometry.userData.sharedSceneAsset)o.geometry.dispose()});old.hit.material.dispose();agents.delete(a.id)}
       if(!agents.has(a.id))createAgent(a,model,industrialKind,key);
       const {group,hit}=agents.get(a.id),wasVisible=group.visible,visible=!focus||a.id===focus.id||visibleIds.has(a.id);
-      const height=air?(a.flightZ??16):floor(a.x,a.y),target={x:a.x-center,y:a.y-center};
+      const height=air?(a.flightZ??16):floor(a.x,a.y),target={x:a.x-center,y:height,z:a.y-center};
       if(smooth&&old?.visualKey===key&&wasVisible&&visible){
-        transitions.set(a.id,{from:{x:group.position.x,y:group.position.z},to:target,start:now,duration:options.duration||50});
-        group.position.y=height;
-      }else if(!same||!movingLive){transitions.delete(a.id);group.position.set(target.x,height,target.y)}
+        if(group.position.distanceToSquared(target)>1e-10)transitions.set(a.id,{from:{x:group.position.x,y:group.position.y,z:group.position.z},to:target,start:now,duration:options.duration||50});
+        else transitions.delete(a.id);
+      }else if(!same||!movingLive){transitions.delete(a.id);group.position.set(target.x,target.y,target.z)}
       group.visible=visible;
       if((lunar||modern)&&model!=='air'){
         const previous=previousDisplay&&state.tick===previousDisplay.tick+1&&state.sceneId===previousDisplay.sceneId?previousDisplay.agents.find(p=>p.id===a.id):null;
@@ -592,10 +597,10 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
       const agent=agents.get(id);
       if(!agent){transitions.delete(id);continue}
       const p=motion.position(transition.from,transition.to,transition.start,transition.duration,reducedMotion?.matches?transition.start+transition.duration:now);
-      if(agent.group.position.x!==p.x||agent.group.position.z!==p.y)renderer.shadowMap.needsUpdate=true;
-      agent.group.position.x=p.x;agent.group.position.z=p.y;
+      if(agent.group.position.x!==p.x||agent.group.position.y!==p.y||agent.group.position.z!==p.z)renderer.shadowMap.needsUpdate=true;
+      agent.group.position.set(p.x,p.y,p.z);
       const spec=lastState?.agents.find(a=>a.id===id);
-      if(spec&&!window.SandboxSensors.isAir(spec))agent.group.position.y=floor(p.x+center,p.y+center);
+      if(spec&&!window.SandboxSensors.isAir(spec))agent.group.position.y=floor(p.x+center,p.z+center);
       if(p.done)transitions.delete(id);
     }
     let loadedTruck=null;

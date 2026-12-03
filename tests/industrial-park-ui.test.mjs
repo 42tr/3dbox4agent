@@ -24,7 +24,7 @@ const modernBounds = modernScene.obstacles.map(obstacle => {
 });
 assert.equal(modernScene.worldSize, 224);
 
-const deviceModels = createIndustrialDeviceModels();
+const deviceModels = createIndustrialDeviceModels({batched:false});
 const drone = new THREE.Group();
 const otherDrone = new THREE.Group();
 deviceModels.drone(drone);
@@ -59,6 +59,22 @@ const cameraMount = new THREE.Vector3(...modernScene.agents.find(agent => agent.
 assert(!groundDevices.truck.children.some(mesh => new THREE.Box3().setFromObject(mesh).containsPoint(cameraMount)));
 const deck = groundDevices.truck.children.find(mesh => Math.abs(mesh.position.y + mesh.scale.y / 2 - truckCargo.height) < .001 && mesh.position.x === truckCargo.x);
 assert(deck && deck.scale.x >= truckCargo.size[0] && deck.scale.z >= truckCargo.size[2], 'truck deck fits the carried part');
+
+const batchedModels = createIndustrialDeviceModels();
+for (const [kind, original] of Object.entries({drone,...groundDevices})) {
+  const group = new THREE.Group(), other = new THREE.Group();
+  batchedModels[kind](group);
+  batchedModels[kind](other);
+  const before = new THREE.Box3().setFromObject(original), after = new THREE.Box3().setFromObject(group);
+  assert(before.min.distanceTo(after.min)<1e-6 && before.max.distanceTo(after.max)<1e-6, `${kind} batching preserves the model silhouette`);
+  const triangles = meshes => meshes.reduce((sum, mesh) => sum + (mesh.geometry.index?.count ?? mesh.geometry.attributes.position.count) / 3, 0);
+  assert.equal(triangles(group.children), triangles(original.children), `${kind} batching keeps all geometry`);
+  assert(group.children.length < original.children.length / 2, `${kind} needs fewer than half the draw calls`);
+  assert(group.children.every((mesh,i) => mesh.geometry === other.children[i].geometry), `${kind} instances share baked geometry`);
+  assert(group.children.every(mesh => mesh.castShadow === (kind==='drone')), `${kind} preserves its shadow behavior`);
+  const originalMaterials = [...new Set(original.children.map(mesh=>mesh.material))];
+  assert.deepEqual(group.children.map(mesh=>mesh.material.color.getHex()).sort(), originalMaterials.map(material=>material.color.getHex()).sort(), `${kind} keeps its material palette`);
+}
 
 for (const gate of industrialCampusLayout.gates) {
   const point = new THREE.Vector3(gate.x - 112, 1, gate.y - 112);

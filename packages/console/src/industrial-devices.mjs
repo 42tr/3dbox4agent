@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 const rotorOffset = .44;
 const guardRadius = .205;
@@ -20,7 +21,7 @@ export function industrialDeviceScale(kind, depth, viewportHeight, verticalProje
   return THREE.MathUtils.clamp(targetPixels / projectedSpan, 1, maxScale);
 }
 
-export function createIndustrialDeviceModels() {
+export function createIndustrialDeviceModels({batched = true} = {}) {
   const shared = geometry => {
     geometry.userData.sharedAgentAsset = true;
     return geometry;
@@ -55,19 +56,20 @@ export function createIndustrialDeviceModels() {
   shadowMap.needsUpdate = true;
   const contactShadow = new THREE.MeshBasicMaterial({map: shadowMap, transparent: true, depthWrite: false});
 
-  function addParts(group) {
+  function addParts(group, castShadow = false) {
     return function part(geometry, material, x, y, z, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, rz = 0) {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.position.set(x, y, z);
       mesh.scale.set(sx, sy, sz);
       mesh.rotation.set(rx, ry, rz);
+      mesh.castShadow = castShadow;
       mesh.receiveShadow = true;
       group.add(mesh);
     };
   }
 
   function drone(group) {
-    const part = addParts(group);
+    const part = addParts(group, true);
     part(body, graphite, 0, -.035, 0, .73, .21, .43);
     part(body, shell, 0, .097, 0, .68, .17, .39);
     part(body, ivory, .223, .18, 0, .13, .016, .22);
@@ -136,5 +138,36 @@ export function createIndustrialDeviceModels() {
     for (const z of [-.058, .218]) part(body, ivory, .962, 1.066, z, .236, .133, .073, 0, 0, -.26);
   }
 
-  return {drone, truck, repair};
+  // These devices have no independently animated parts. Bake their local
+  // transforms once and share one mesh per material across every instance.
+  function batchModel(build) {
+    let parts;
+    return group => {
+      if (!parts) {
+        const source = new THREE.Group(), buckets = new Map();
+        build(source);
+        source.updateMatrixWorld(true);
+        for (const mesh of source.children) {
+          const geometry = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+          geometry.applyMatrix4(mesh.matrix);
+          if (!buckets.has(mesh.material)) buckets.set(mesh.material, {material:mesh.material, castShadow:mesh.castShadow, geometries:[]});
+          buckets.get(mesh.material).geometries.push(geometry);
+        }
+        parts = [...buckets.values()].map(({material, castShadow, geometries}) => {
+          const geometry = shared(mergeGeometries(geometries));
+          for (const part of geometries) part.dispose();
+          return {geometry, material, castShadow};
+        });
+      }
+      for (const {geometry, material, castShadow} of parts) {
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.castShadow = castShadow;
+        mesh.receiveShadow = true;
+        group.add(mesh);
+      }
+    };
+  }
+
+  const models = {drone, truck, repair};
+  return batched ? Object.fromEntries(Object.entries(models).map(([kind, build]) => [kind, batchModel(build)])) : models;
 }
