@@ -173,7 +173,13 @@ fn measured_trial(s: &RunService, t: &Value, runs: &[Value]) -> Result<Value> {
         .filter(|v| v.is_string())
         .or_else(|| r["result"].get("reason").filter(|v| v.is_string()))
         .cloned()
-        .unwrap_or_else(|| if finished { r["status"].clone() } else { Value::Null });
+        .unwrap_or_else(|| {
+            if finished {
+                r["status"].clone()
+            } else {
+                Value::Null
+            }
+        });
     out["elapsed_seconds"] = r["finished_at"]
         .as_u64()
         .zip(r["created_at"].as_u64())
@@ -191,6 +197,19 @@ fn measured_trial(s: &RunService, t: &Value, runs: &[Value]) -> Result<Value> {
     out["runtime_digest"] = json!(runtime_digest(r));
     out["usage"] = json!(usage);
     out["experiment_score"] = r["experiment_score"].clone();
+    out["execution_report"] = s.store.transaction(|tx| {
+        let raw: Option<String> = tx
+            .query_row(
+                "SELECT body FROM evaluation_execution_reports WHERE trial=? AND attempt=?",
+                params![field(t, "id")?, t["attempt"].as_u64().unwrap_or(0)],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(raw
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+            .filter(|report| report["run_id"] == r["run_id"])
+            .unwrap_or(Value::Null))
+    })?;
     Ok(out)
 }
 
@@ -314,6 +333,100 @@ fn average(rows: &[&Value], key: &str) -> Value {
         json!(nums.iter().sum::<f64>() / nums.len() as f64)
     }
 }
+
+const SCORE_KEYS: [&str; 5] = ["acceptance", "completion", "elapsed", "ticks", "tools"];
+const TOOL_REFERENCE: f64 = 50.0;
+fn points(value: f64) -> Value {
+    json!((value * 100.0).round() / 100.0)
+}
+fn finish_score(mut score: Value) -> Value {
+    let values = SCORE_KEYS
+        .iter()
+        .map(|key| score[*key].as_f64())
+        .collect::<Option<Vec<_>>>();
+    score["total"] = values
+        .map(|v| points(v.iter().sum()))
+        .unwrap_or(Value::Null);
+    score
+}
+fn scoring_policy(suite: &Value) -> Value {
+    json!({"version":"composite-v2","max_score":100,"wall_budget_seconds":suite["config"]["max_wall_seconds"],"tick_budget":suite["config"]["max_ticks"],"tool_reference_calls":TOOL_REFERENCE,
+        "formula":"总分 = 验收分 + 完成度分 + 耗时分 + 步数分 + 工具分",
+        "components":[
+            {"key":"acceptance","label":"验收","weight":60,"formula":"60 × S"},
+            {"key":"completion","label":"任务完成度","weight":10,"formula":"10 × P"},
+            {"key":"elapsed","label":"耗时效率","weight":15,"formula":"15 × S × max(0, 1 − t / T)"},
+            {"key":"ticks","label":"仿真效率","weight":10,"formula":"10 × S × max(0, 1 − k / K)"},
+            {"key":"tools","label":"工具效率","weight":5,"formula":"5 × S / (1 + c / 50)"}],
+        "definitions":"S 为服务端验收结果（通过 1，否则 0）；P 为已完成验收条件数 / 条件总数，通过时为 1；t 为耗时秒数（含归档），k 为仿真步数，c 为工具调用次数。T、K 使用本批次固定预算，50 为固定工具调用参考值。",
+        "aggregation":"每次运行的分项保留两位小数；组合分项取全部计划运行的均值并保留两位，总分为五项之和。效率分仅奖励通过的运行。总分相同并列；批次全部完成、环境一致且评分指标完整后正式排名。",
+        "usage_policy":"Token 和费用仅展示，不参与评分：用量由 Agent 申报，且并非全部模型均能完整采集；缺失数据不视为免费或零消耗。"})
+}
+fn trial_score(trial: &Value, suite: &Value) -> Value {
+    let mut score =
+        json!({"acceptance":null,"completion":null,"elapsed":null,"ticks":null,"tools":null});
+    if !matches!(
+        trial["status"].as_str(),
+        Some("completed" | "failed" | "timeout" | "cancelled")
+    ) {
+        return finish_score(score);
+    }
+    let success = trial["success"] == true;
+    score["acceptance"] = points(if success { 60.0 } else { 0.0 });
+    score["completion"] = if success {
+        points(10.0)
+    } else {
+        trial["task_completed"]
+            .as_f64()
+            .zip(trial["task_total"].as_f64())
+            .map(|(done, total)| {
+                points(
+                    10.0 * if total > 0.0 {
+                        (done / total).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    },
+                )
+            })
+            .unwrap_or(Value::Null)
+    };
+    for (key, metric, budget, weight) in [
+        ("elapsed", "elapsed_seconds", "max_wall_seconds", 15.0),
+        ("ticks", "tick", "max_ticks", 10.0),
+    ] {
+        score[key] = if !success {
+            points(0.0)
+        } else {
+            trial[metric]
+                .as_f64()
+                .zip(suite["config"][budget].as_f64())
+                .filter(|(v, b)| *v >= 0.0 && *b > 0.0)
+                .map(|(v, b)| points(weight * (1.0 - v / b).clamp(0.0, 1.0)))
+                .unwrap_or(Value::Null)
+        };
+    }
+    score["tools"] = if !success {
+        points(0.0)
+    } else {
+        trial["tool_calls"]
+            .as_f64()
+            .filter(|v| *v >= 0.0)
+            .map(|calls| points(5.0 / (1.0 + calls / TOOL_REFERENCE)))
+            .unwrap_or(Value::Null)
+    };
+    finish_score(score)
+}
+fn combined_score(trials: &[&Value]) -> Value {
+    let scores = trials.iter().map(|t| &t["score"]).collect::<Vec<_>>();
+    let mut out = json!({});
+    for key in SCORE_KEYS {
+        out[key] = average(&scores, key)
+            .as_f64()
+            .map(points)
+            .unwrap_or(Value::Null);
+    }
+    finish_score(out)
+}
 fn board(s: &RunService, id: &str) -> Result<Value> {
     let (batch, candidates, trials) = s.store.transaction(|tx| {
         let b = read(tx, "evaluation_batches", id)?;
@@ -338,7 +451,11 @@ fn board(s: &RunService, id: &str) -> Result<Value> {
     let runs = s.store.runs()?;
     let rows = trials
         .iter()
-        .map(|t| measured_trial(s, t, &runs))
+        .map(|t| {
+            let mut row = measured_trial(s, t, &runs)?;
+            row["score"] = trial_score(&row, &batch["suite"]);
+            Ok(row)
+        })
         .collect::<Result<Vec<_>>>()?;
     let finalized = |t: &&Value| {
         matches!(
@@ -351,7 +468,6 @@ fn board(s: &RunService, id: &str) -> Result<Value> {
         .iter()
         .filter(|t| finalized(t))
         .all(|t| !t["runtime_digest"].is_null() && t["runtime_digest"] == batch["runtime_digest"]);
-    let eligible = complete && runtime_valid;
     let mut entries = candidates.iter().map(|c| {
         let own = rows.iter().filter(|t| t["candidate_id"] == c["id"]).collect::<Vec<_>>();
         let final_rows = own.iter().copied().filter(finalized).collect::<Vec<_>>();
@@ -361,16 +477,29 @@ fn board(s: &RunService, id: &str) -> Result<Value> {
             if final_rows.is_empty() || usage_rows != final_rows.len() || final_rows.iter().any(|t| !t["usage"][key].is_number()) { Value::Null }
             else { json!(final_rows.iter().map(|t| t["usage"][key].as_f64().unwrap()).sum::<f64>()) }
         };
-        json!({"candidate":c,"expected":own.len(),"finished":final_rows.len(),"successful":successful.len(),
+        let incompatible = !own.is_empty() && own.iter().all(|t| t["execution_report"]["outcome"]=="unsupported_protocol");
+        json!({"candidate":c,"execution_issue":if incompatible{json!("unsupported_protocol")}else{Value::Null},"score":combined_score(&own),"expected":own.len(),"finished":final_rows.len(),"successful":successful.len(),
             "success_rate":successful.len() as f64/own.len().max(1) as f64,"rank":null,
             "completion_ticks":average(&successful,"tick"),"completion_samples":successful.len(),"elapsed_seconds":average(&final_rows,"elapsed_seconds"),
             "tool_calls":average(&final_rows,"tool_calls"),"tool_failures":final_rows.iter().filter_map(|t| t["tool_failures"].as_u64()).sum::<u64>(),
             "usage_samples":usage_rows,"input_tokens":usage_sum("input_tokens"),"output_tokens":usage_sum("output_tokens"),"cost_usd":usage_sum("cost_usd")})
     }).collect::<Vec<_>>();
+    let metrics_complete = entries
+        .iter()
+        .filter(|e| e["execution_issue"].is_null())
+        .all(|e| e["score"]["total"].is_number());
+    let compatible = entries.iter().any(|e| e["execution_issue"].is_null());
+    let eligible = complete && runtime_valid && metrics_complete && compatible;
     entries.sort_by(|a, b| {
-        b["successful"]
-            .as_u64()
-            .cmp(&a["successful"].as_u64())
+        a["execution_issue"]
+            .is_string()
+            .cmp(&b["execution_issue"].is_string())
+            .then(
+                b["score"]["total"]
+                    .as_f64()
+                    .partial_cmp(&a["score"]["total"].as_f64())
+                    .unwrap_or(std::cmp::Ordering::Equal),
+            )
             .then(
                 a["candidate"]["id"]
                     .as_str()
@@ -380,23 +509,223 @@ fn board(s: &RunService, id: &str) -> Result<Value> {
     let mut last = None;
     let mut rank = 0;
     for (i, e) in entries.iter_mut().enumerate() {
-        if last != e["successful"].as_u64() {
+        if !e["execution_issue"].is_null() {
+            continue;
+        }
+        if last != e["score"]["total"].as_f64() {
             rank = i + 1;
-            last = e["successful"].as_u64();
+            last = e["score"]["total"].as_f64();
         }
         if eligible {
             e["rank"] = json!(rank);
         }
     }
     Ok(
-        json!({"batch":batch,"status":if eligible{"completed"}else if complete{"runtime_mismatch"}else{"running"},"ranked":eligible,
+        json!({"scoring_policy":scoring_policy(&batch["suite"]),"batch":batch,"status":if eligible{"completed"}else if complete && !runtime_valid{"runtime_mismatch"}else if complete && !metrics_complete{"metrics_missing"}else if complete && !compatible{"incompatible"}else{"running"},"ranked":eligible,
         "expected":rows.len(),"finished":rows.iter().filter(finalized).count(),"entries":entries,"trials":rows,
-        "identity_source":"client_reported","usage_source":"client_reported","scoring":"服务端完整验收通过率；同通过率并列。批次全部完成且运行时一致后排名。完成步数仅统计成功运行。"}),
+        "identity_source":"client_reported","usage_source":"client_reported","scoring":"按综合得分从高到低排名：验收 60 分、完成度 10 分、耗时 15 分、步数 10 分、工具效率 5 分；同总分并列。历史运行以同一公式重算，原始记录与批次快照保持不变。"}),
     )
+}
+
+pub(super) fn public_read_allowed(method: &axum::http::Method, path: &str) -> bool {
+    if method != axum::http::Method::GET {
+        return false;
+    }
+    match path.strip_prefix("/leaderboard/v1/public/") {
+        Some("suites" | "batches") => true,
+        Some(tail) => tail
+            .strip_prefix("batches/")
+            .is_some_and(|id| Uuid::parse_str(id).is_ok()),
+        None => false,
+    }
+}
+
+fn public_fields(value: &Value, keys: &[&str]) -> Value {
+    let mut out = serde_json::Map::new();
+    for key in keys {
+        if let Some(v) = value.get(*key) {
+            out.insert((*key).to_string(), v.clone());
+        }
+    }
+    Value::Object(out)
+}
+
+fn public_batch(value: &Value) -> Value {
+    public_fields(
+        value,
+        &[
+            "id",
+            "name",
+            "suite",
+            "candidate_ids",
+            "repetitions",
+            "created_at",
+            "runtime_digest",
+            "compatibility_only",
+        ],
+    )
+}
+
+fn public_reason(value: &Value) -> Value {
+    match value.as_str() {
+        None => Value::Null,
+        Some(
+            "objective_satisfied"
+            | "world_failed"
+            | "spare_part_exhausted"
+            | "maintenance_evidence_incomplete"
+            | "tick_budget_exhausted"
+            | "wall_budget_exhausted"
+            | "budget_exhausted"
+            | "cancelled"
+            | "failed"
+            | "timeout"
+            | "operator_cancelled"
+            | "agent_cancelled"
+            | "integration_revoked"
+            | "world_session_lost"
+            | "session_limit"
+            | "evaluation_runtime_mismatch"
+            | "evaluation_runtime_unavailable",
+        ) => value.clone(),
+        _ => json!("execution_failed"),
+    }
+}
+
+fn public_board(value: &Value) -> Value {
+    let mut out = public_fields(
+        value,
+        &[
+            "status",
+            "ranked",
+            "expected",
+            "finished",
+            "identity_source",
+            "usage_source",
+            "scoring",
+            "scoring_policy",
+        ],
+    );
+    out["batch"] = public_batch(&value["batch"]);
+    out["entries"] = json!(value["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|entry| {
+            let mut row = public_fields(
+                entry,
+                &[
+                    "rank",
+                    "score",
+                    "execution_issue",
+                    "expected",
+                    "finished",
+                    "successful",
+                    "success_rate",
+                    "completion_ticks",
+                    "completion_samples",
+                    "elapsed_seconds",
+                    "tool_calls",
+                    "tool_failures",
+                    "usage_samples",
+                    "input_tokens",
+                    "output_tokens",
+                    "cost_usd",
+                ],
+            );
+            row["candidate"] = public_fields(
+                &entry["candidate"],
+                &[
+                    "id",
+                    "agent_name",
+                    "agent_version",
+                    "provider",
+                    "model",
+                    "model_version",
+                    "config_sha256",
+                    "agent_config_sha256",
+                    "identity_source",
+                    "created_at",
+                ],
+            );
+            row
+        })
+        .collect::<Vec<_>>());
+    out["trials"] = json!(value["trials"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|trial| {
+            let mut row = public_fields(
+                trial,
+                &[
+                    "id",
+                    "candidate_id",
+                    "seed",
+                    "repeat",
+                    "attempt",
+                    "status",
+                    "score",
+                    "run_id",
+                    "success",
+                    "tick",
+                    "elapsed_seconds",
+                    "task_completed",
+                    "task_total",
+                    "tool_calls",
+                    "tool_failures",
+                    "archive_status",
+                    "runtime_digest",
+                ],
+            );
+            row["reason"] = public_reason(&trial["reason"]);
+            if trial["execution_report"].is_object() {
+                row["execution_report"] = public_fields(
+                    &trial["execution_report"],
+                    &["outcome", "evidence_sha256", "source"],
+                );
+            }
+            row["previous_attempts"] = json!(trial["previous_attempts"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|attempt| {
+                    let mut old = public_fields(attempt, &["run_id", "attempt"]);
+                    old["reason"] = public_reason(&attempt["reason"]);
+                    old
+                })
+                .collect::<Vec<_>>());
+            row
+        })
+        .collect::<Vec<_>>());
+    out
+}
+
+async fn public_suites() -> Json<Value> {
+    Json(json!({"suites":suites()}))
+}
+async fn public_batches(State(s): State<RunService>) -> ApiResult {
+    let batches = s.store.transaction(|tx| {
+        let mut batches = all(tx,"evaluation_batches")?;
+        for batch in &mut batches {
+            let (total, incompatible):(u64,u64)=tx.query_row("SELECT COUNT(*), COALESCE(SUM(json_extract(r.body,'$.outcome')='unsupported_protocol'),0) FROM evaluation_trials t LEFT JOIN evaluation_execution_reports r ON r.trial=t.id AND r.attempt=json_extract(t.body,'$.attempt') WHERE t.batch=?",[field(batch,"id")?],|row|Ok((row.get(0)?,row.get(1)?)))?;
+            batch["compatibility_only"]=json!(total>0 && total==incompatible);
+        }
+        Ok(batches)
+    })?;
+    Ok(Json(
+        json!({"batches":batches.iter().map(public_batch).collect::<Vec<_>>()}),
+    ))
+}
+async fn public_get_board(State(s): State<RunService>, Path(id): Path<String>) -> ApiResult {
+    Ok(Json(public_board(&board(&s, &id)?)))
 }
 
 pub(super) fn router() -> Router<RunService> {
     Router::new()
+        .route("/leaderboard/v1/public/suites", get(public_suites))
+        .route("/leaderboard/v1/public/batches", get(public_batches))
+        .route("/leaderboard/v1/public/batches/{id}", get(public_get_board))
         .route("/leaderboard/v1/suites", get(list_suites))
         .route(
             "/leaderboard/v1/candidates",
@@ -408,6 +737,67 @@ pub(super) fn router() -> Router<RunService> {
         )
         .route("/leaderboard/v1/batches/{id}", get(get_board))
         .route("/leaderboard/v1/trials/{id}/retry", post(retry))
+        .route(
+            "/leaderboard/v1/trials/{id}/execution-report",
+            post(report_execution),
+        )
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExecutionReportInput {
+    run_id: String,
+    outcome: String,
+    evidence_sha256: String,
+}
+async fn report_execution(
+    State(s): State<RunService>,
+    h: HeaderMap,
+    Path(id): Path<String>,
+    Json(input): Json<ExecutionReportInput>,
+) -> ApiResult {
+    operator(&s, &h)?;
+    Ok(Json(register_execution_report(&s, &id, input)?))
+}
+fn register_execution_report(
+    s: &RunService,
+    id: &str,
+    input: ExecutionReportInput,
+) -> Result<Value> {
+    ensure!(
+        matches!(
+            input.outcome.as_str(),
+            "unsupported_protocol" | "agent_execution_error"
+        ) && input.evidence_sha256.len() == 64
+            && input.evidence_sha256.bytes().all(|c| c.is_ascii_hexdigit()),
+        "invalid_execution_report"
+    );
+    let trial = s
+        .store
+        .transaction(|tx| read(tx, "evaluation_trials", &id))?;
+    let runs = s.store.runs()?;
+    let run = current_run(&trial, &runs).context("evaluation_not_finished")?;
+    ensure!(
+        terminal(run) && run["run_id"] == input.run_id && run["result"]["success"] != true,
+        "evaluation_report_not_allowed"
+    );
+    let body = json!({"run_id":input.run_id,"outcome":input.outcome,"evidence_sha256":input.evidence_sha256,"source":"operator_reported"});
+    s.store.transaction(|tx| {
+        tx.execute(
+            "INSERT OR IGNORE INTO evaluation_execution_reports VALUES(?,?,?)",
+            params![id, trial["attempt"].as_u64().unwrap_or(0), body.to_string()],
+        )?;
+        let stored: String = tx.query_row(
+            "SELECT body FROM evaluation_execution_reports WHERE trial=? AND attempt=?",
+            params![id, trial["attempt"].as_u64().unwrap_or(0)],
+            |r| r.get(0),
+        )?;
+        ensure!(
+            serde_json::from_str::<Value>(&stored)? == body,
+            "execution_report_conflict"
+        );
+        Ok(())
+    })?;
+    Ok(body)
 }
 fn operator(s: &RunService, h: &HeaderMap) -> Result<Principal> {
     let p = principal(s, h)?;
@@ -643,6 +1033,67 @@ mod tests {
         r
     }
     #[test]
+    fn anonymous_access_is_limited_to_public_get_routes() {
+        use axum::http::Method;
+        for path in [
+            "/leaderboard/v1/public/suites",
+            "/leaderboard/v1/public/batches",
+            "/leaderboard/v1/public/batches/123e4567-e89b-12d3-a456-426614174000",
+        ] {
+            assert!(public_read_allowed(&Method::GET, path));
+            for method in [Method::POST, Method::PUT, Method::DELETE, Method::HEAD] {
+                assert!(!public_read_allowed(&method, path));
+            }
+        }
+        for path in [
+            "/leaderboard/v1/batches",
+            "/runs/v1/runs",
+            "/leaderboard/v1/public/candidates",
+            "/leaderboard/v1/public/batches/not-a-uuid",
+            "/leaderboard/v1/public/batches/123e4567-e89b-12d3-a456-426614174000/retry",
+        ] {
+            assert!(!public_read_allowed(&Method::GET, path));
+        }
+    }
+    #[test]
+    fn public_results_preserve_scores_without_exposing_private_configuration() {
+        let f = fixture();
+        let c = register_candidate(&f.s,json!({"integration_id":"integration","agent_name":"public agent","agent_version":"v1","provider":"test","model":"m","model_version":"v1","settings":{"api_key":"DO_NOT_PUBLISH"}})).unwrap();
+        let b = batch(&f.s, &[c], 1);
+        let t =
+            f.s.store
+                .transaction(|tx| all(tx, "evaluation_trials"))
+                .unwrap()
+                .pop()
+                .unwrap();
+        finish(&f.s, &t, "completed", "DO_NOT_PUBLISH");
+        let mut private = board(&f.s, field(&b, "id").unwrap()).unwrap();
+        private["internal"] = json!("DO_NOT_PUBLISH");
+        private["batch"]["owner_token"] = json!("DO_NOT_PUBLISH");
+        private["entries"][0]["internal"] = json!("DO_NOT_PUBLISH");
+        private["trials"][0]["previous_attempts"] = json!([{"run_id":"old-run","attempt":0,"reason":"DO_NOT_PUBLISH","token":"DO_NOT_PUBLISH"}]);
+        let public = public_board(&private);
+        let serialized = public.to_string();
+        assert!(!serialized.contains("DO_NOT_PUBLISH"));
+        assert!(!serialized.contains("integration_id"));
+        assert!(!serialized.contains("settings"));
+        assert_eq!(public["ranked"], private["ranked"]);
+        for key in [
+            "rank",
+            "successful",
+            "success_rate",
+            "completion_ticks",
+            "tool_calls",
+        ] {
+            assert_eq!(public["entries"][0][key], private["entries"][0][key]);
+        }
+        assert_eq!(public["trials"][0]["reason"], "execution_failed");
+        assert_eq!(
+            public["trials"][0]["previous_attempts"][0]["run_id"],
+            "old-run"
+        );
+    }
+    #[test]
     fn candidates_are_immutable_and_batches_are_idempotent() {
         let f = fixture();
         let a = registered(&f.s, "agent");
@@ -711,6 +1162,45 @@ mod tests {
         assert_eq!(result["entries"][0]["cost_usd"], Value::Null);
     }
     #[test]
+    fn composite_scores_reward_success_and_measured_efficiency() {
+        let suite = json!({"config":{"max_wall_seconds":100,"max_ticks":1000}});
+        let successful = json!({"status":"completed","success":true,"task_completed":2,"task_total":2,"elapsed_seconds":20,"tick":200,"tool_calls":50});
+        let baseline = trial_score(&successful, &suite);
+        assert_eq!(
+            baseline,
+            json!({"total":92.5,"acceptance":60.0,"completion":10.0,"elapsed":12.0,"ticks":8.0,"tools":2.5})
+        );
+        for (metric, value, expected) in [
+            ("elapsed_seconds", 80, 83.5),
+            ("tick", 500, 89.5),
+            ("tool_calls", 150, 91.25),
+        ] {
+            let mut slower = successful.clone();
+            slower[metric] = json!(value);
+            assert_eq!(trial_score(&slower, &suite)["total"], expected);
+        }
+        let failed = json!({"status":"cancelled","success":false,"task_completed":1,"task_total":2,"elapsed_seconds":0,"tick":0,"tool_calls":0});
+        assert_eq!(
+            trial_score(&failed, &suite),
+            json!({"total":5.0,"acceptance":0.0,"completion":5.0,"elapsed":0.0,"ticks":0.0,"tools":0.0})
+        );
+        let mut over_budget = successful.clone();
+        over_budget["elapsed_seconds"] = json!(200);
+        over_budget["tick"] = json!(2000);
+        assert_eq!(trial_score(&over_budget, &suite)["total"], 72.5);
+        let mut missing = successful.clone();
+        missing["tool_calls"] = Value::Null;
+        assert_eq!(trial_score(&missing, &suite)["total"], Value::Null);
+        let mut pending = successful.clone();
+        pending["status"] = json!("running");
+        assert_eq!(trial_score(&pending, &suite)["total"], Value::Null);
+        let a = json!({"score":baseline});
+        let b = json!({"score":trial_score(&failed,&suite)});
+        assert_eq!(combined_score(&[&a, &b])["total"], 48.75);
+        let unfinished = json!({"score":trial_score(&pending,&suite)});
+        assert_eq!(combined_score(&[&a, &unfinished])["total"], Value::Null);
+    }
+    #[test]
     fn ties_share_a_rank_and_runtime_changes_block_ranking() {
         let f = fixture();
         let a = registered(&f.s, "agent-a");
@@ -731,6 +1221,62 @@ mod tests {
             .edit(
                 id,
                 |r| {
+                    r["finished_at"] = json!(1000);
+                    Ok(())
+                },
+                "",
+                Value::Null,
+            )
+            .unwrap();
+        let differentiated = board(&f.s, field(&batch, "id").unwrap()).unwrap();
+        assert_eq!(differentiated["entries"][0]["rank"], 1);
+        assert_eq!(differentiated["entries"][1]["rank"], 2);
+        assert_eq!(
+            differentiated["entries"][0]["success_rate"],
+            differentiated["entries"][1]["success_rate"]
+        );
+        assert!(
+            differentiated["entries"][0]["score"]["total"]
+                .as_f64()
+                .unwrap()
+                > differentiated["entries"][1]["score"]["total"]
+                    .as_f64()
+                    .unwrap()
+        );
+        f.s.store
+            .edit(
+                id,
+                |r| {
+                    r["event_cursor"] = json!(MAX_RUN_EVENTS);
+                    Ok(())
+                },
+                "",
+                Value::Null,
+            )
+            .unwrap();
+        let missing = board(&f.s, field(&batch, "id").unwrap()).unwrap();
+        assert_eq!(missing["status"], "metrics_missing");
+        assert_eq!(missing["ranked"], false);
+        assert!(missing["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["rank"].is_null()));
+        f.s.store
+            .edit(
+                id,
+                |r| {
+                    r["event_cursor"] = json!(0);
+                    Ok(())
+                },
+                "",
+                Value::Null,
+            )
+            .unwrap();
+        f.s.store
+            .edit(
+                id,
+                |r| {
                     r["recording_context"]["runtime"]["taskBackend"] = json!("rust");
                     Ok(())
                 },
@@ -741,6 +1287,63 @@ mod tests {
         assert_eq!(
             board(&f.s, field(&batch, "id").unwrap()).unwrap()["ranked"],
             false
+        );
+    }
+    #[tokio::test]
+    async fn incompatible_models_retain_evidence_without_execution_ranks() {
+        let f = fixture();
+        let c = registered(&f.s, "unsupported");
+        let b = batch(&f.s, &[c], 1);
+        let t =
+            f.s.store
+                .transaction(|tx| all(tx, "evaluation_trials"))
+                .unwrap()
+                .pop()
+                .unwrap();
+        let run = finish(&f.s, &t, "cancelled", "agent_cancelled");
+        f.s.store
+            .edit(
+                field(&run, "run_id").unwrap(),
+                |r| {
+                    r["conditions"] = Value::Null;
+                    Ok(())
+                },
+                "",
+                Value::Null,
+            )
+            .unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::AUTHORIZATION,
+            "Bearer test-operator".parse().unwrap(),
+        );
+        let _ = report_execution(
+            State(f.s.clone()),
+            headers,
+            Path(field(&t, "id").unwrap().into()),
+            Json(ExecutionReportInput {
+                run_id: field(&run, "run_id").unwrap().into(),
+                outcome: "unsupported_protocol".into(),
+                evidence_sha256: "a".repeat(64),
+            }),
+        )
+        .await
+        .unwrap();
+        let result = board(&f.s, field(&b, "id").unwrap()).unwrap();
+        assert_eq!(result["status"], "incompatible");
+        assert_eq!(result["ranked"], false);
+        assert!(result["entries"][0]["score"]["total"].is_null());
+        assert!(result["entries"][0]["rank"].is_null());
+        assert_eq!(
+            result["entries"][0]["execution_issue"],
+            "unsupported_protocol"
+        );
+        assert_eq!(result["trials"][0]["status"], "cancelled");
+        let batches = public_batches(State(f.s.clone())).await.unwrap().0;
+        assert_eq!(batches["batches"][0]["compatibility_only"], true);
+        assert_eq!(
+            public_board(&result)["trials"][0]["execution_report"]["evidence_sha256"],
+            "a".repeat(64)
         );
     }
     #[tokio::test]

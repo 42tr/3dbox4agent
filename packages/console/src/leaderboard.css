@@ -6,3 +6,10 @@
 
 .lb-filter-toggle{display:none}
 @media(max-width:560px){.lb-filter-toggle{display:inline-flex;margin:14px 0;min-height:40px}.lb-entry-filters:not(.is-expanded){display:none}.lb-panel .lb-button{min-height:40px}}
+
+.lb-scoring{margin:0 0 18px;padding:10px 0;border-top:1px solid var(--lb-line);border-bottom:1px solid var(--lb-line)}
+.lb-scoring p{max-width:90ch;margin:10px 0;color:var(--lb-muted);font-size:12px;line-height:1.75}
+.lb-formula{max-width:760px;margin:12px 0}.lb-formula td:last-child{font-variant-numeric:tabular-nums}
+.lb-formula thead th:nth-last-child(2),.lb-score-breakdown thead th:nth-last-child(2){text-align:left}
+.lb-ranking .lb-total-score strong{color:#c1ceff;font-size:18px}.lb-ranking td:nth-child(5){white-space:normal;min-width:190px;max-width:260px;overflow-wrap:anywhere}
+.lb-score-breakdown{margin-bottom:16px}.lb-score-unit{font-size:11px;color:var(--lb-muted);font-weight:400}

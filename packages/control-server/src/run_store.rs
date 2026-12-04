@@ -72,6 +72,7 @@ impl Store {
           CREATE TABLE IF NOT EXISTS evaluation_trials(id TEXT PRIMARY KEY,batch TEXT NOT NULL,candidate TEXT NOT NULL,body TEXT NOT NULL);
           CREATE INDEX IF NOT EXISTS evaluation_trials_batch ON evaluation_trials(batch);
           CREATE TABLE IF NOT EXISTS evaluation_usage(trial TEXT PRIMARY KEY,body TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS evaluation_execution_reports(trial TEXT NOT NULL,attempt INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(trial,attempt));
           INSERT OR IGNORE INTO control_meta VALUES('schema_version','1');")?;
         Ok(Self(Arc::new(Mutex::new(db))))
     }

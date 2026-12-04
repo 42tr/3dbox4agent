@@ -1775,8 +1775,10 @@ fn principal(s: &RunService, h: &HeaderMap) -> Result<Principal> {
     s.authenticate(bearer(h).context("unauthorized")?)
 }
 pub async fn auth(State(s): State<RunService>, req: Request<Body>, next: Next) -> Response {
-    if let Err(e) = principal(&s, req.headers()) {
-        return ApiError(e).into_response();
+    if !leaderboard::public_read_allowed(req.method(), req.uri().path()) {
+        if let Err(e) = principal(&s, req.headers()) {
+            return ApiError(e).into_response();
+        }
     }
     let host = req
         .headers()
