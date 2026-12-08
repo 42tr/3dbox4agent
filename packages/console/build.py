@@ -67,7 +67,7 @@ yaml_license = (ROOT / 'node_modules/yaml/LICENSE').read_text()
 protobuf_licenses = '\n'.join(p.read_text() for p in [(ROOT / 'node_modules/protobufjs/LICENSE'), *sorted((ROOT / 'node_modules/@protobufjs').glob('*/LICENSE'))])
 stream_protobuf = subprocess.check_output(['node_modules/.bin/esbuild', 'packages/console/src/stream-protobuf-browser.js', '--bundle', '--minify', '--format=iife', '--target=es2020'], cwd=ROOT, text=True)
 scene_format = subprocess.check_output(['node_modules/.bin/esbuild', 'packages/console/src/scene-format-browser.js', '--bundle', '--minify', '--format=iife', '--target=es2020'], cwd=ROOT, text=True)
-mission_ui = subprocess.check_output(['node_modules/.bin/esbuild', 'packages/console/src/mission-control.tsx', '--bundle', '--minify', '--format=iife', '--target=es2020', '--loader:.css=text', '--define:process.env.NODE_ENV="production"'], cwd=ROOT, text=True)
+mission_ui = subprocess.check_output(['node_modules/.bin/esbuild', 'packages/console/src/mission-control.tsx', '--bundle', '--minify', '--format=iife', '--target=es2020', '--loader:.css=text', '--loader:.glb=dataurl', '--define:process.env.NODE_ENV="production"'], cwd=ROOT, text=True)
 scene = subprocess.check_output(['node_modules/.bin/esbuild', 'packages/console/src/scene3d.js', '--loader:.png=dataurl', '--loader:.glb=dataurl', '--bundle', '--minify', '--format=iife', '--target=es2020'], cwd=ROOT, text=True)
 if '</script' in mission_ui.lower() or '</script' in scene.lower() or '</script' in scene_format.lower() or '</script' in stream_protobuf.lower():
     raise ValueError('JavaScript bundle contains an HTML script closing tag')

@@ -1,6 +1,7 @@
 import {LiveGeometryPanel} from './live-geometry-panel';
 import {createGeometryController,type GeometryContext} from './live-geometry';
 import {SceneEditor} from './scene-editor/editor';
+import {DroneTrainingPanel} from './drone-training-panel';
 import {RunnerPanel,RunnerReplayLink} from './runner-panel';
 import {LeaderboardPanel} from './leaderboard-panel';
 import leaderboardStyles from './leaderboard.css';
@@ -261,6 +262,10 @@ function ExecutionCard({item,dispatchLabel,onSelect}:{item:TaskAttempt;dispatchL
 }
 function App(){
  const [sceneEditorOpen,setSceneEditorOpen]=useState(false);
+ const [trainingOpen,setTrainingOpen]=useState(false);
+ const trainingTrigger=useRef<HTMLButtonElement>(null);
+ const trainingWasOpen=useRef(false);
+ useLayoutEffect(()=>{if(trainingWasOpen.current&&!trainingOpen)trainingTrigger.current?.focus({preventScroll:true});trainingWasOpen.current=trainingOpen},[trainingOpen]);
  const sceneEditorTrigger=useRef<HTMLButtonElement>(null);
  const sceneEditorWasOpen=useRef(false);
  useLayoutEffect(()=>{if(sceneEditorWasOpen.current&&!sceneEditorOpen)sceneEditorTrigger.current?.focus({preventScroll:true});sceneEditorWasOpen.current=sceneEditorOpen},[sceneEditorOpen]);
@@ -476,13 +481,15 @@ function App(){
  </select>;
  return <div className={'mission-control'+(!toolsOpen&&serviceFeedback?' has-service-feedback':'')}>
   {sceneEditorOpen&&<SceneEditor onClose={closeSceneEditor} onShowRuns={()=>{closeSceneEditor();openTools('Runner 实验')}} sourceScene={()=>actions.sceneTemplate?.()??(window as any).SandboxEngine.getScene()} onApply={release=>{const result=actions.applySceneRelease?.(release);if(!result?.ok)throw Error(result?.reason||'工作台尚未准备好');closeSceneEditor()}}/>}
-  <div className="mc-workbench" style={{display:'contents'}} inert={sceneEditorOpen?true:undefined} aria-hidden={sceneEditorOpen?true:undefined}>
+  {trainingOpen&&<DroneTrainingPanel onClose={()=>setTrainingOpen(false)}/>}
+  <div className="mc-workbench" style={{display:'contents'}} inert={sceneEditorOpen||trainingOpen?true:undefined} aria-hidden={sceneEditorOpen||trainingOpen?true:undefined}>
   <header className="mc-header">
    <h1 className="mc-brand"><Planet size={26} aria-hidden="true"/><span>3DBOX</span></h1>
    <nav className="mc-navigation" aria-label="主导航">
     <button type="button" aria-current={!toolsOpen?'page':undefined} onClick={()=>{closeTools();selectTrace('trace');setTab('devices')}}>工作台</button>
     <button type="button" onClick={()=>openTools('场景与世界设置')}>场景</button>
     <button type="button" ref={sceneEditorTrigger} onClick={()=>setSceneEditorOpen(true)}>场景搭建</button>
+    <button type="button" ref={trainingTrigger} onClick={()=>setTrainingOpen(true)}>穿环训练</button>
     <WorkspaceMenu label="实验">
      <button type="button" onClick={()=>openTools('排行榜')}>排行榜</button>
      <button type="button" onClick={()=>openTools('Agent 任务')}>Agent 任务</button>

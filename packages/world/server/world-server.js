@@ -14,6 +14,7 @@ const Sensors=require('../src/sensors');
 const Replay=require('../src/replay');
 const Recording=require('../src/recording-context');
 const PublicExperimentAssets=require('./public-experiment-assets');
+const {createTrainingService}=require('./drone-training-service');
 const {requestOriginError}=require('./request-origin');
 const {createControlForwarder}=require('@42tr/3dbox4agent-control/http-forward');
 const SceneDiagnostics=require('../src/scene-diagnostics');
@@ -29,6 +30,7 @@ const {WebSocketServer,WebSocket}=require('ws');
 const MAX_SESSIONS=32, MAX_BODY=16384, MAX_STEPS=1000, MAX_FRAMES=2000, MAX_HISTORY_BYTES=16*1024*1024, STEP_MS=50;
 function createServer({maxSessions=MAX_SESSIONS,maxHistoryBytes=MAX_HISTORY_BYTES,catalogPath=path.join(__dirname,'../../../.3dbox/experiment-catalog.sqlite3'),physicsBackend=process.env.BOX_PHYSICS_BACKEND||'wasm',taskBackend=process.env.BOX_TASK_BACKEND||'js',communicationBackend=process.env.BOX_COMM_BACKEND||'js',navigationBackend=process.env.BOX_NAV_BACKEND||'js',journalDir=process.env.BOX_EVENT_JOURNAL_DIR||null,replayJournal=process.env.BOX_REPLAY_JOURNAL==='1',sessionTtlMs=Number(process.env.BOX_SESSION_TTL_MS||3600000),journalRetentionMs=Number(process.env.BOX_JOURNAL_RETENTION_MS||7*24*3600000),journalApi=Journal,controlUrl}={}){
  const serveConsole=process.env.BOX_WORLD_API_ONLY!=='1';
+ const training=createTrainingService();
  const forwardControl=serveConsole?createControlForwarder(controlUrl):null;
  if(!Number.isInteger(maxSessions)||maxSessions<1||maxSessions>MAX_SESSIONS)throw Error('invalid session limit');
  if(!['wasm','rust'].includes(physicsBackend))throw Error('invalid physics backend');
@@ -197,6 +199,7 @@ function createServer({maxSessions=MAX_SESSIONS,maxHistoryBytes=MAX_HISTORY_BYTE
    const originError=requestOriginError(req);if(originError)return json(res,403,{error:originError});
    if(forwardControl?.(req,res))return;
    const url=new URL(req.url,'http://localhost'),parts=url.pathname.split('/').filter(Boolean);
+   if(await training.handle(req,res,url))return;
    if(PublicExperimentAssets.serve(req,res,url))return;
    if(serveConsole&&req.method==='GET'&&url.pathname==='/'){
     let html;
@@ -550,7 +553,7 @@ function createServer({maxSessions=MAX_SESSIONS,maxHistoryBytes=MAX_HISTORY_BYTE
   else if(identity.role==='coordinator')safeSend(client,{type:'observation',revision:session.revision,statusRevision:session.statusRevision,running:session.running,speed:session.speed,observation:coordinatorObservation(session,identity.coordinator)});
  })});
  const closeServer=server.close.bind(server);server.close=function(callback){clearInterval(heartbeat);clearInterval(sessionSweeper);clearInterval(journalSweeper);for(const client of wss.clients)client.terminate();return closeServer(callback)};
- server.on('close',()=>{for(const s of sessions.values()){stop(s);s.journal?.close(s.revision,'server_shutdown');if(s.physics)s.physics.free();worldRuntime.dispose(s.world)}sessions.clear();wss.close()});server.diagnostics=()=>({protocol:3,features:{sceneGeometryEditing:1,explicitAgentSpawns:1,idempotentCreation:1,idempotentStep:1,observerAccess:1,decisionPreconditions:1,worldLedger:NativeLedger?1:0,worldMotion:NativeMotion?1:0,worldTasks:NativeTasks?1:0,worldExecution:NativeMotion?1:0,worldActions:NativeActions?1:0,worldPeer:NativePeer?1:0,worldReports:NativeReports?1:0,worldDispatch:NativeDispatch?1:0,worldResources:NativeResources?1:0,worldPerceptions:NativePerceptions?1:0,worldEnvironment:NativeEnvironment?1:0,worldRequests:NativeRequests?1:0,worldControl:NativeControl?1:0},runtime:structuredClone(runtime)});return server;
+ server.on('close',()=>{training.close();for(const s of sessions.values()){stop(s);s.journal?.close(s.revision,'server_shutdown');if(s.physics)s.physics.free();worldRuntime.dispose(s.world)}sessions.clear();wss.close()});server.diagnostics=()=>({protocol:3,features:{droneTraining:1,sceneGeometryEditing:1,explicitAgentSpawns:1,idempotentCreation:1,idempotentStep:1,observerAccess:1,decisionPreconditions:1,worldLedger:NativeLedger?1:0,worldMotion:NativeMotion?1:0,worldTasks:NativeTasks?1:0,worldExecution:NativeMotion?1:0,worldActions:NativeActions?1:0,worldPeer:NativePeer?1:0,worldReports:NativeReports?1:0,worldDispatch:NativeDispatch?1:0,worldResources:NativeResources?1:0,worldPerceptions:NativePerceptions?1:0,worldEnvironment:NativeEnvironment?1:0,worldRequests:NativeRequests?1:0,worldControl:NativeControl?1:0},runtime:structuredClone(runtime)});return server;
 }
 function run(){
  const port=Number(process.env.WORLD_PORT||8787),bind=process.env.WORLD_BIND||'127.0.0.1';

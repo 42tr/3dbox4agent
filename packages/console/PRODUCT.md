@@ -29,3 +29,5 @@ The Agent × model leaderboard compares fixed candidate configurations in batche
 ## Brand Commitments
 
 Preserve the existing Console identity, Chinese interface, Phosphor icons and established dark workspace surfaces.
+
+The Console also has an indoor drone training entry for the bundled Blender hall. Two fixed courses use a separate versioned kinematic 3D profile in World, with authoritative gate scoring, continuous simplified collision, keyboard flight, baseline demonstrations and portable training replay. It does not yet turn arbitrary scene imports into training courses or join the legacy task lifecycle, native rigid-body backend, leaderboard or persistent run history. See docs/drone-training.md and docs/drone-training-todo.md.
