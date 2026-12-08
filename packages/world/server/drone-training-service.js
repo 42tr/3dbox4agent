@@ -9,7 +9,7 @@ const {createHistoryStore}=require('./drone-history-store');
 const hash=x=>crypto.createHash('sha256').update(typeof x==='string'?x:JSON.stringify(x)).digest('hex');
 const digest=x=>hash(Courses.canonical(x));
 const courseDigest=course=>course.layout?digest(course):hash(course);
-const engineHash=hash(['course','geometry','runtime','baseline'].map(name=>fs.readFileSync(require.resolve('../src/drone-training/'+name),'utf8')).join('\n'));
+const engineHash=hash(['course','geometry','runtime','baseline','scene-course'].map(name=>fs.readFileSync(require.resolve('../src/drone-training/'+name),'utf8')).join('\n'));
 const fail=(status,error)=>{throw Object.assign(Error(error),{status})};
 function json(res,status,data){res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});res.end(JSON.stringify(data))}
 function body(req,limit=8192){return new Promise((resolve,reject)=>{
@@ -104,7 +104,7 @@ function createTrainingService({maxSessions=8,ttlMs=30*60*1000,now=Date.now,cour
     fail(404,'not_found');
    }
    if(parts[0]==='course-validation'&&parts.length===1&&req.method==='POST'){
-    privateAccess(req);const data=await body(req,32768);object(data,['draft']);let course;try{course=Courses.compileDraft(data.draft)}catch(e){fail(422,e.message)}
+    privateAccess(req);const data=await body(req,768*1024);object(data,['draft']);let course;try{course=Courses.compileDraft(data.draft)}catch(e){fail(422,e.message)}
     json(res,200,{courseHash:courseDigest(course),baseline:baseline(course)});return true;
    }
    if(parts[0]==='courses'){
@@ -115,13 +115,13 @@ function createTrainingService({maxSessions=8,ttlMs=30*60*1000,now=Date.now,cour
      json(res,200,courseStore().get(parts[1],version));return true;
     }
     if(parts.length===2&&req.method==='PUT'){
-     const data=await body(req,32768);object(data,['requestId','draft','expectedRevision']);if(data.draft?.id!==parts[1])fail(400,'course_id_mismatch');json(res,200,courseStore().save(data));return true;
+     const data=await body(req,768*1024);object(data,['requestId','draft','expectedRevision']);if(data.draft?.id!==parts[1])fail(400,'course_id_mismatch');json(res,200,courseStore().save(data));return true;
     }
     fail(404,'not_found');
    }
    if(parts[0]!=='sessions')fail(404,'not_found');
    if(parts.length===1&&req.method==='POST'){
-    const data=await body(req,32768);object(data,['presetId','draft','courseRef','creationKey','clock','record']);
+    const data=await body(req,768*1024);object(data,['presetId','draft','courseRef','creationKey','clock','record']);
     if(['presetId','draft','courseRef'].filter(k=>data[k]!==undefined).length!==1)fail(400,'select_one_course');
     if(typeof data.creationKey!=='string'||!/^[a-zA-Z0-9_-]{32,64}$/.test(data.creationKey))fail(400,'invalid_creation_key');
     if(data.clock!==undefined&&!['manual','realtime'].includes(data.clock))fail(400,'invalid_clock');

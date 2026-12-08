@@ -47,6 +47,11 @@ function validateDocument(input){
   if(e.importSource&&d.importSources?.[e.importSource.sourceId]?.nodes?.[e.importSource.key]?.entityId!==e.id)throw Error('对象导入来源未登记');
   if(e.config!==undefined&&(!e.config||Array.isArray(e.config)||typeof e.config!=='object'))throw Error('对象参数无效');
  }
+ if(d.droneTraining!==undefined){
+  const t=d.droneTraining,numeric=v=>typeof v==='number'&&Number.isFinite(v);
+  if(!t||t.format!=='3dbox-scene-training-v1'||!/^custom-[a-f0-9-]{32,40}$/.test(t.courseId||'')||typeof t.startEntityId!=='string'||typeof t.finishEntityId!=='string'||!Array.isArray(t.gates)||t.gates.length>64||t.gates.some(g=>!g||!token(g.entityId)||!['circle','square'].includes(g.shape)||!Array.isArray(g.clearance)||g.clearance.length!==2||!g.clearance.every(numeric)||g.centerOffset!==undefined&&(!Array.isArray(g.centerOffset)||g.centerOffset.length!==3||!g.centerOffset.every(numeric)||g.centerOffset.some(n=>Math.abs(n)>1000)))||!['ceiling','finishRadius','takeoffHeight','timeLimitSeconds','countdownSeconds'].every(k=>numeric(t[k]))||!t.drone||!['radius','maxSpeed','maxAcceleration','maxYawRate'].every(k=>numeric(t.drone[k])))throw Error('场景训练配置格式无效');
+  if(require('./training-references').trainingReferences(d).some(id=>!ids.has(id)))throw Error('场景训练引用的对象不存在，请先解除课程引用');
+ }
  const hierarchy=Hierarchy.buildHierarchyIndex(d);for(const e of d.entities)hierarchy.ancestors(e.id);
  return clone(d);
 }

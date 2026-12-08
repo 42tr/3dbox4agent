@@ -63,6 +63,7 @@ function previewSceneImport(document,plan,choices={},layout=plan.layout){
   changes.push({key,entityId:existing.id,name:existing.name,depth:0,status:'源已移除',conflicts:[],fields:[],included:!remove,removed:true,kind:existing.kind,identity:entry.identity});
  }
  if(deletions.size){
+  try{require('./training-references').protectTrainingReferences(next,deletions)}catch(e){fail(e.message)}
   for(const t of next.tasks)if(deletions.has(t.targetEntityId))fail('不能删除“'+(byId.get(t.targetEntityId)?.name??'对象')+'”：任务“'+t.name+'”仍在引用它');
   for(const e of next.entities)if(!deletions.has(e.id)&&deletions.has(e.parentId))fail('不能删除父级：对象“'+e.name+'”仍属于该组');
   if(next.world.constructionSites?.some(site=>deletions.has(site.obstacleId)))fail('待删除对象仍被建设配置引用');

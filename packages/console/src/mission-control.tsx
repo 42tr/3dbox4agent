@@ -264,6 +264,7 @@ function ExecutionCard({item,dispatchLabel,onSelect}:{item:TaskAttempt;dispatchL
 function App(){
  const [sceneEditorOpen,setSceneEditorOpen]=useState(false);
  const [trainingOpen,setTrainingOpen]=useState(restoreTrainingPanel);
+ const [trainingLaunchDraft,setTrainingLaunchDraft]=useState<any>(null);
  const trainingTrigger=useRef<HTMLButtonElement>(null);
  const trainingWasOpen=useRef(false);
  useLayoutEffect(()=>{if(trainingWasOpen.current&&!trainingOpen)trainingTrigger.current?.focus({preventScroll:true});trainingWasOpen.current=trainingOpen},[trainingOpen]);
@@ -481,8 +482,8 @@ function App(){
   <option value="1">1×</option><option value="2">2×</option><option value="5">5×</option>
  </select>;
  return <div className={'mission-control'+(!toolsOpen&&serviceFeedback?' has-service-feedback':'')}>
-  {sceneEditorOpen&&<SceneEditor onClose={closeSceneEditor} onShowRuns={()=>{closeSceneEditor();openTools('Runner 实验')}} sourceScene={()=>actions.sceneTemplate?.()??(window as any).SandboxEngine.getScene()} onApply={release=>{const result=actions.applySceneRelease?.(release);if(!result?.ok)throw Error(result?.reason||'工作台尚未准备好');closeSceneEditor()}}/>}
-  {trainingOpen&&<DroneTrainingPanel onClose={()=>setTrainingOpen(false)}/>}
+  {sceneEditorOpen&&<SceneEditor onTrain={draft=>{setTrainingLaunchDraft(draft);setTrainingOpen(true)}} onClose={closeSceneEditor} onShowRuns={()=>{closeSceneEditor();openTools('Runner 实验')}} sourceScene={()=>actions.sceneTemplate?.()??(window as any).SandboxEngine.getScene()} onApply={release=>{const result=actions.applySceneRelease?.(release);if(!result?.ok)throw Error(result?.reason||'工作台尚未准备好');closeSceneEditor()}}/>}
+  {trainingOpen&&<DroneTrainingPanel initialDraft={trainingLaunchDraft} returnLabel={sceneEditorOpen?'返回场景搭建':undefined} onClose={()=>{setTrainingOpen(false);setTrainingLaunchDraft(null)}}/>}
   <div className="mc-workbench" style={{display:'contents'}} inert={sceneEditorOpen||trainingOpen?true:undefined} aria-hidden={sceneEditorOpen||trainingOpen?true:undefined}>
   <header className="mc-header">
    <h1 className="mc-brand"><Planet size={26} aria-hidden="true"/><span>3DBOX</span></h1>

@@ -11,7 +11,7 @@ function validateCourse(value){
  const id=v=>typeof v==='string'&&/^[a-z0-9][a-z0-9-]{0,63}$/.test(v);
  const positive=(v,min,max)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
  if(!value||value.format!=='3dbox-drone-course-v1'||!id(value.id)||!Number.isSafeInteger(value.version)||value.version<1||typeof value.name!=='string'||!value.name.trim()||value.name.length>80)fail('identity');
- if(value.source?.asset!=='drone-training-hall-v1'||!/^[0-9a-f]{64}$/.test(value.source.assetSha256)||value.source.coordinates!=='east-up-south')fail('source');
+ if(!['drone-training-hall-v1','scene-document-v1'].includes(value.source?.asset)||!/^[0-9a-f]{64}$/.test(value.source.assetSha256)||value.source.coordinates!=='east-up-south')fail('source');
  if(!vector(value.hall?.min)||!vector(value.hall?.max)||value.hall.min.some((x,i)=>x>=value.hall.max[i]))fail('hall');
  if(!vector(value.spawn)||value.spawn.some((x,i)=>x<=value.hall.min[i]||x>=value.hall.max[i]))fail('spawn');
  if(!positive(value.drone?.radius,.1,.6)||!positive(value.drone.maxSpeed,.5,10)||!positive(value.drone.maxAcceleration,1,20)||!positive(value.drone.maxYawRate,.2,4))fail('drone');
@@ -32,6 +32,8 @@ function validateCourse(value){
  }
  if(!Array.isArray(value.sequence)||!value.sequence.length||value.sequence.length>64||value.sequence.some(x=>!ids.has(x))||new Set(value.sequence).size!==value.sequence.length)fail('sequence');
  const copy=clone(value),geometry=compileGeometry(copy);
+ if(copy.finish&&(!vector(copy.finish.center)||!positive(copy.finish.radius,.5,5)||copy.finish.radius<=copy.drone.radius+.1))fail('finish');
+ if(copy.takeoffHeight<=copy.spawn[1]||copy.takeoffHeight>=copy.hall.max[1]-copy.drone.radius)fail('takeoff');
  if(sweep(copy.spawn,copy.spawn,copy.drone.radius,geometry))fail('blocked spawn');
  if(sweep(copy.spawn,[copy.spawn[0],copy.takeoffHeight,copy.spawn[2]],copy.drone.radius,geometry))fail('blocked takeoff');
  return copy;
@@ -52,6 +54,7 @@ function draftFromCourse(course,id=course.id){
   sequence:[...course.sequence],gates:course.gates.map(g=>({id:g.id,center:[...g.center],yawDegrees:Math.atan2(g.normal[0],-g.normal[2])*180/Math.PI,clearance:g.inner.map(x=>x*2)}))};
 }
 function compileDraft(draft,version=1){
+ if(draft?.format==='3dbox-drone-course-draft-v2')return require('./scene-course').compileSceneDraft(draft,version,validateCourse);
  const fail=message=>{throw Error(message)};
  const finite=(v,min,max)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
  const keys=(v,list)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).every(k=>list.includes(k));
@@ -90,7 +93,7 @@ function compileDraft(draft,version=1){
 }
 function validatePresentation(course){
  const result=validateCourse(course);
- if(result.layout==='editable-hall-v1'){
+ if(['editable-hall-v1','scene-project-v1'].includes(result.layout)){
   if(!same(result,compileDraft(result.editableDraft,result.version)))throw Error('unsupported_training_layout');
  }else if(!PRESETS.some(c=>same(result,c)))throw Error('unsupported_training_layout');
  return result;

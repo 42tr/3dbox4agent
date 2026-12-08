@@ -15,4 +15,5 @@ async function sha256Hex(bytes,crypto=globalThis.crypto){
  const digest=typeof crypto?.subtle?.digest==='function'?new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)):sha256(bytes);
  return Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('');
 }
-module.exports={randomUUID,sha256Hex};
+function sha256HexSync(bytes){return Array.from(sha256(bytes),b=>b.toString(16).padStart(2,'0')).join('')}
+module.exports={randomUUID,sha256Hex,sha256HexSync};

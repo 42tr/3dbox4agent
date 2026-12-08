@@ -9,7 +9,7 @@ function create(course){
  record(run);return run;
 }
 function event(run,type,data={}){if(run.events.length<2000)run.events.push({tick:run.state.tick,time:run.state.activeTicks*DT,type,...data})}
-function snapshot(run){const s=run.state,g=run.config.gates.find(g=>g.id===run.config.sequence[s.next]);return {...s,position:[...s.position],velocity:[...s.velocity],elapsed:Number((s.activeTicks*DT).toFixed(2)),speed:G.length(s.velocity),progress:run.config.sequence.length,nextGate:g?{id:g.id,name:g.name,center:g.center,normal:g.normal,distance:G.length(G.sub(g.center,s.position)),heightError:g.center[1]-s.position[1]}:null}}
+function snapshot(run){const s=run.state,g=run.config.gates.find(g=>g.id===run.config.sequence[s.next])||(run.config.finish&&s.status!=='completed'?{id:'finish',name:'终点',normal:[0,0,-1],center:run.config.finish.center}:null);return {...s,position:[...s.position],velocity:[...s.velocity],elapsed:Number((s.activeTicks*DT).toFixed(2)),speed:G.length(s.velocity),progress:run.config.sequence.length,nextGate:g?{id:g.id,name:g.name,center:g.center,normal:g.normal,distance:G.length(G.sub(g.center,s.position)),heightError:g.center[1]-s.position[1]}:null}}
 function record(run){if(run.frames.length<MAX_FRAMES)run.frames.push(snapshot(run))}
 function command(run,cmd,now=run.state.tick){
  const s=run.state;
@@ -52,13 +52,13 @@ function judge(run,a,b){
   }else if(index===s.next&&run.pending.has(g.id)&&fits){
    run.pending.delete(g.id);s.next++;event(run,'gate_passed',{gateId:g.id,index:s.next});
    if(run.config.baselinePolicy==='waypoints-v2')run.baselineExit=G.add(g.center,G.mul(g.normal,1.5));
-   if(s.next===run.config.sequence.length){s.status='completed';s.velocity=[0,0,0];event(run,'completed');return}
+   if(s.next===run.config.sequence.length&&!run.config.finish){s.status='completed';s.velocity=[0,0,0];event(run,'completed');return}
   }
  }
  for(const g of run.config.gates)if(G.dot(G.sub(b,g.center),g.normal)<0)run.pending.delete(g.id);
 }
 function baselineInput(run){
- const s=run.state,g=run.config.gates.find(g=>g.id===run.config.sequence[s.next]);if(!g)return zero();
+ const s=run.state,g=run.config.gates.find(g=>g.id===run.config.sequence[s.next]);if(!g){if(!run.config.finish)return zero();const target=run.baselineExit||run.config.finish.center;if(run.baselineExit&&G.length(G.sub(target,s.position))<.25)run.baselineExit=null;const v=G.mul(G.sub(target,s.position),.8),scale=Math.max(1,G.length(v)/1.8)*run.config.drone.maxSpeed;return {forward:G.dot(v,[Math.sin(s.yaw),0,-Math.cos(s.yaw)])/scale,right:G.dot(v,[Math.cos(s.yaw),0,Math.sin(s.yaw)])/scale,up:v[1]/scale,yaw:0,slow:false}}
  // A short approach point prevents cutting across the first gate's plane.
  if(run.baselineGate!==g.id){run.baselineGate=g.id;run.baselineApproach=false}
  const approach=G.add(g.center,G.mul(g.normal,-2));
@@ -91,6 +91,7 @@ function step(run){
   if(run.contact!==hit.id){s.collisions++;event(run,'collision',{colliderId:hit.id,position:[...s.position]})}run.contact=hit.id;
  }else{s.position=to;if(G.length(G.sub(to,from))>.001)run.contact=null}
  judge(run,from,s.position);
+ if(s.status==='running'&&c.finish&&s.next===c.sequence.length&&G.capsuleHit(from,s.position,{a:c.finish.center,b:c.finish.center,radius:c.finish.radius-c.drone.radius},0)!==null){s.status='completed';s.velocity=[0,0,0];event(run,'finish_reached');event(run,'completed')}
  if(s.status==='running'&&s.activeTicks*DT>=c.timeLimitSeconds){s.status='failed';s.velocity=[0,0,0];event(run,'time_limit')}
  record(run);return snapshot(run);
 }
@@ -108,7 +109,7 @@ function validateReport(value){
  for(const f of value.frames){
   if(!Number.isInteger(f.tick)||f.tick<tick||f.tick>5000||!Number.isInteger(f.revision)||f.revision<0||!Number.isInteger(f.episode)||f.episode<1||!['ready','countdown','running','paused','completed','failed'].includes(f.status)||!vector(f.position)||!vector(f.velocity)||!Number.isFinite(f.yaw)||!Number.isFinite(f.elapsed)||f.elapsed<0||f.elapsed>240||!Number.isFinite(f.speed)||f.speed<0||!Number.isFinite(f.countdown)||typeof f.baseline!=='boolean'||!Number.isInteger(f.next)||f.next<0||f.next>course.sequence.length||['collisions','misses','wrongDirection','wrongOrder'].some(k=>!Number.isInteger(f[k])||f[k]<0||f[k]>10000))throw Error('invalid_training_frame');
   tick=f.tick;
-  const g=course.gates.find(g=>g.id===course.sequence[f.next]);
+  const g=course.gates.find(g=>g.id===course.sequence[f.next])||(course.finish&&f.status!=='completed'?{id:'finish',name:'终点',center:course.finish.center,normal:[0,0,-1]}:null);
   f.progress=course.sequence.length;f.nextGate=g?{id:g.id,name:g.name,center:g.center,normal:g.normal,distance:G.length(G.sub(g.center,f.position)),heightError:g.center[1]-f.position[1]}:null;
  }
  for(const e of value.events)if(!Number.isInteger(e.tick)||e.tick<0||e.tick>tick||!Number.isFinite(e.time)||e.time<0||e.time>240||typeof e.type!=='string'||e.type.length>80||(e.gateId!==undefined&&!course.gates.some(g=>g.id===e.gateId)))throw Error('invalid_training_event');
