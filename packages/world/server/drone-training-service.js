@@ -4,6 +4,7 @@ const fs=require('node:fs');
 const Courses=require('../src/drone-training/course');
 const Runtime=require('../src/drone-training/runtime');
 const {verifyBaseline}=require('../src/drone-training/baseline');
+const {buildBaselineTrajectory}=require('../src/drone-training/baseline-trajectory');
 const {createCourseStore}=require('./drone-course-store');
 const {createHistoryStore}=require('./drone-history-store');
 const hash=x=>crypto.createHash('sha256').update(typeof x==='string'?x:JSON.stringify(x)).digest('hex');
@@ -20,7 +21,7 @@ function body(req,limit=8192){return new Promise((resolve,reject)=>{
 })}
 function object(value,keys){if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!keys.includes(k)))fail(400,'invalid_fields')}
 function createTrainingService({maxSessions=8,ttlMs=30*60*1000,now=Date.now,courseDataDir=null,operatorToken=process.env.BOX_RUNNER_OPERATOR_TOKEN||'',historyStoreFactory=createHistoryStore,checkpointMs=1000,leaseMs=3000}={}){
- const sessions=new Map(),creations=new Map(),baselineCache=new Map(),recoveries=new Map();let store=null,history=null;
+ const sessions=new Map(),creations=new Map(),baselineCache=new Map(),trajectoryCache=new Map(),recoveries=new Map();let store=null,history=null;
  function privateAccess(req){
   if(!operatorToken)fail(503,'course_storage_unconfigured');
   const auth=req.headers.authorization||'',expected='Bearer '+operatorToken;
@@ -69,6 +70,14 @@ function createTrainingService({maxSessions=8,ttlMs=30*60*1000,now=Date.now,cour
   try{
    const parts=url.pathname.split('/').filter(Boolean).slice(2);
    if(parts.length===1&&parts[0]==='presets'&&req.method==='GET'){json(res,200,{protocol:1,physics:'kinematic-3d-v1',presets:Courses.presets()});return true}
+   if(parts.length===1&&parts[0]==='replay-baseline'&&req.method==='POST'){
+    const data=await body(req,1536*1024);object(data,['course','courseHash','engineHash']);
+    if(data.engineHash!==engineHash)fail(409,'baseline_engine_mismatch');
+    let course;try{course=Courses.validatePresentation(data.course)}catch{fail(422,'invalid_replay_course')}
+    const key=courseDigest(course);if(data.courseHash!==key)fail(422,'baseline_course_mismatch');
+    if(!trajectoryCache.has(key)){if(trajectoryCache.size>=16)trajectoryCache.delete(trajectoryCache.keys().next().value);trajectoryCache.set(key,buildBaselineTrajectory(course))}
+    json(res,200,{...trajectoryCache.get(key),courseHash:key,engineHash,physics:'kinematic-3d-v1'});return true;
+   }
    if(parts[0]==='attempts'){
     privateAccess(req);
     if(parts.length===1&&req.method==='GET'){

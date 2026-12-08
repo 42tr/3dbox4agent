@@ -5,6 +5,7 @@ import hallUrl from '../assets/drone-training/hall.glb';
 import Core from '../../scene-core/src/index.js';
 import {createAssetLibrary} from './scene-editor/asset-visual.mjs';
 import {assetBytes} from './scene-editor/storage';
+import {sampleBaseline} from './drone-replay.mjs';
 import {buildGateObject} from './drone-equipment.mjs';
 
 // Render only; pose, contacts, course progress and time always come from World.
@@ -30,8 +31,12 @@ export function createTrainingView(host,course,onReady,onError){
  const nextGroup=new THREE.Group(),equipment=new THREE.Group(),environment=new THREE.Group();scene.add(nextGroup,equipment,environment);const library=createAssetLibrary(assetBytes);let environmentKey='',environmentGeneration=0;
  const pathMaterial=new THREE.LineBasicMaterial({color:0xa7b4ff,transparent:true,opacity:.65});
  let path=new THREE.Line(new THREE.BufferGeometry(),pathMaterial);scene.add(path);
+ const referencePath=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineDashedMaterial({color:0x67d8b7,dashSize:.45,gapSize:.3,transparent:true,opacity:.9}));
+ const ghost=new THREE.Mesh(new THREE.SphereGeometry(course.drone.radius,16,10),new THREE.MeshBasicMaterial({color:0x67d8b7,wireframe:true,transparent:true,opacity:.85}));
+ const impact=new THREE.Mesh(new THREE.SphereGeometry(course.drone.radius+.08,16,10),new THREE.MeshBasicMaterial({color:0xff897a,wireframe:true}));
+ scene.add(referencePath,ghost,impact);referencePath.visible=false;ghost.visible=false;impact.visible=false;let referenceFrames=null;
  let recordedFrames=null;
- let disposed=false,raf,selectedGate=null,mode='follow',showRoof=true,latest=null,previous=null,receivedAt=0,previousNext=-1,models=[],gateMaterials=new Map(),pathTick=-1,trail=[];
+ let disposed=false,raf,selectedGate=null,mode='follow',showRoof=true,latest=null,previous=null,receivedAt=0,previousNext=-1,models=[],gateMaterials=new Map(),pathTick=-1,trail=[],interpolationMs=100;
  function roofVisible(){for(const model of models)model.visible=showRoof&&mode!=='top'&&mode!=='orbit'}
  if(!course.sceneDocument)new GLTFLoader().load(hallUrl,gltf=>{
   if(disposed){disposeObject(gltf.scene);return}
@@ -52,7 +57,7 @@ export function createTrainingView(host,course,onReady,onError){
  }
  function size(){const w=Math.max(1,host.clientWidth),h=Math.max(1,host.clientHeight);renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}
  const observer=new ResizeObserver(size);observer.observe(host);size();
- function resetCamera(){const points=[course.spawn,...course.gates.map(g=>g.center)],box=new THREE.Box3().setFromPoints(points.map(p=>new THREE.Vector3(...p))),at=box.getCenter(new THREE.Vector3()),span=Math.max(15,box.getSize(new THREE.Vector3()).length());camera.position.copy(at).add(new THREE.Vector3(span*.7,span*.8,span));controls.target.copy(at);controls.maxDistance=Math.max(105,span*4);controls.update()}
+ function resetCamera(){const points=[course.spawn,...course.gates.map(g=>g.center),...(course.finish?[course.finish.center]:[]),...(recordedFrames?recordedFrames.map(f=>f.position):[])],box=new THREE.Box3().setFromPoints(points.map(p=>new THREE.Vector3(...p))),at=box.getCenter(new THREE.Vector3()),span=Math.max(15,box.getSize(new THREE.Vector3()).length());camera.position.copy(at).add(new THREE.Vector3(span*.7,span*.8,span));controls.target.copy(at);controls.maxDistance=Math.max(105,span*4);controls.update()}
  /** @param {*} next @param {string|null} [selected] */
  function configure(next,selected=null){
   course=next;selectedGate=selected;previousNext=-1;
@@ -83,8 +88,8 @@ export function createTrainingView(host,course,onReady,onError){
  function draw(){
   raf=requestAnimationFrame(draw);
   if(latest){
-   const alpha=Math.min(1,(performance.now()-receivedAt)/100),p=latest.position.map((v,i)=>previous?previous.position[i]+(v-previous.position[i])*alpha:v);
-   body.position.set(...p);body.rotation.y=-latest.yaw;body.visible=mode!=='first';
+   const alpha=Math.min(1,(performance.now()-receivedAt)/interpolationMs),p=latest.position.map((v,i)=>previous?previous.position[i]+(v-previous.position[i])*alpha:v);
+   body.position.set(...p);if(ghost.visible&&referenceFrames){const elapsed=previous?previous.elapsed+(latest.elapsed-previous.elapsed)*alpha:latest.elapsed;ghost.position.set(...sampleBaseline(referenceFrames,elapsed).position)}body.rotation.y=-latest.yaw;body.visible=mode!=='first';
    markers();
    const direction=new THREE.Vector3(Math.sin(latest.yaw),0,-Math.cos(latest.yaw)),at=new THREE.Vector3(...p);
    if(mode==='first'){camera.position.copy(at).add(new THREE.Vector3(0,.08,0));camera.lookAt(at.clone().addScaledVector(direction,10))}
@@ -97,12 +102,18 @@ export function createTrainingView(host,course,onReady,onError){
  draw();
  return {
   configure,
+  reference(frames,position){
+   if(referenceFrames!==frames){referenceFrames=frames;referencePath.geometry.dispose();referencePath.geometry=new THREE.BufferGeometry().setFromPoints(frames?frames.map(f=>new THREE.Vector3(...f.position)):[]);referencePath.computeLineDistances()}
+   referencePath.visible=!!frames;ghost.visible=!!position;if(position)ghost.position.set(...position);host.dataset.baselineShown=String(!!frames);
+  },
+  collision(position){impact.visible=!!position;if(position)impact.position.set(...position);host.dataset.collisionShown=String(!!position)},
   trajectory(frames,index){
    if(recordedFrames!==frames){recordedFrames=frames;path.geometry.dispose();path.geometry=new THREE.BufferGeometry().setFromPoints(frames?frames.map(frame=>new THREE.Vector3(...frame.position)):[]);trail=[];pathTick=-1}
    if(frames)path.geometry.setDrawRange(0,index+1);
   },
-  update(state){
-   if(!latest||state.episode!==latest.episode||state.tick<latest.tick||(recordedFrames&&Math.abs(state.tick-latest.tick)>1)){trail=[];pathTick=-1;previousNext=-1;previous=null}else previous=latest;
+  update(state,options={}){
+   interpolationMs=options.intervalMs||100;
+   if(options.instant||!latest||state.episode!==latest.episode||state.tick<latest.tick||(recordedFrames&&Math.abs(state.tick-latest.tick)>1)){trail=[];pathTick=-1;previousNext=-1;previous=null}else previous=latest;
    latest=state;receivedAt=performance.now();
    if(!recordedFrames&&state.tick!==pathTick){pathTick=state.tick;trail.push(new THREE.Vector3(...state.position));if(trail.length>6000)trail.shift();path.geometry.dispose();path.geometry=new THREE.BufferGeometry().setFromPoints(trail)}
   },

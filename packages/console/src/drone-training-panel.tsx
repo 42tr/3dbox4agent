@@ -7,6 +7,7 @@ import styles from './drone-training.css';
 import {DroneCourseEditor} from './drone-course-editor';
 import {trainingRequest as request,TrainingRequestError} from './drone-training-client';
 import {useConsoleSession} from './console-session';
+import {useDroneReplay,DroneReplayAnalysis,DroneReplayToolbar} from './drone-replay-controls';
 import {DroneHistoryPanel} from './drone-history-panel';
 import {readTrainingPointer,writeTrainingPointer} from './drone-history-client';
 import type {TrainingSession as Session,TrainingPose as Pose,TrainingEvent,TrainingArchive as Archive,HistoryTracking} from './drone-training-types';
@@ -23,6 +24,7 @@ export function DroneTrainingPanel({onClose,initialDraft,returnLabel='返回工�
  const [presets,setPresets]=useState<{id:string;name:string;gates:number}[]>([]),[presetId,setPresetId]=useState('hall-basic-v1'),[course,setCourse]=useState<Course|null>(null),[state,setState]=useState<Pose|null>(null),[events,setEvents]=useState<TrainingEvent[]>([]),[error,setError]=useState(''),[busy,setBusy]=useState(false),[ready,setReady]=useState(false),[view,setView]=useState('follow'),[roof,setRoof]=useState(true),[envelope,setEnvelope]=useState(false),[keyboard,setKeyboard]=useState(false),[archive,setArchive]=useState<Archive|null>(null),[frame,setFrame]=useState(0),[playing,setPlaying]=useState(false);
  const [editing,setEditing]=useState(false),[preview,setPreview]=useState<Course|null>(null),[selectedEquipment,setSelectedEquipment]=useState(''),[courseReference,setCourseReference]=useState<CourseReference|null>(null),[baseline,setBaseline]=useState<BaselineCheck|null>(null);
  const [tracking,setTracking]=useState<HistoryTracking|null>(null),[historyOpen,setHistoryOpen]=useState(false),[notice,setNotice]=useState(''),[archiveOrigin,setArchiveOrigin]=useState<'local'|'server'|'deleted'>('local'),[archiveId,setArchiveId]=useState<string|null>(null);
+ const replay=useDroneReplay({archive,frame,playing,setFrame,setPlaying});
  const historyTrigger=useRef<HTMLButtonElement>(null),historyWasOpen=useRef(false);
  useLayoutEffect(()=>{if(historyWasOpen.current&&!historyOpen)historyTrigger.current?.focus({preventScroll:true});historyWasOpen.current=historyOpen},[historyOpen]);
  const previewCourse=useCallback((next:Course,selected:string)=>{setPreview(next);setSelectedEquipment(selected)},[]);
@@ -57,7 +59,7 @@ export function DroneTrainingPanel({onClose,initialDraft,returnLabel='返回工�
     if(account.authenticated&&pointer){
      try{
       const summary=await request('attempts/'+pointer.id,{},undefined,true);if(cancelled)return;
-      if(summary.resumable){await recoverAttempt(pointer.id);return}
+      if(pointer.mode!=='replay'&&summary.resumable){await recoverAttempt(pointer.id);return}
       await openServerReplay(pointer.id,pointer.mode==='replay'?pointer.frame:undefined,true);return;
      }catch(e){if(e instanceof TrainingRequestError&&e.status===404)writeTrainingPointer(null);else throw e}
     }
@@ -72,7 +74,7 @@ export function DroneTrainingPanel({onClose,initialDraft,returnLabel='返回工�
   return ()=>{cancelled=true;viewRef.current?.dispose();viewRef.current=null};
  },[course]);
  useEffect(()=>{if(visualCourse)viewRef.current?.configure(visualCourse,editing?selectedEquipment:null)},[visualCourse,editing,selectedEquipment,course]);
- useEffect(()=>{if(state&&visualCourse)viewRef.current?.update(editing?{...state,position:visualCourse.spawn,velocity:[0,0,0],yaw:visualCourse.spawnYaw||0,tick:0,next:0,status:'ready',speed:0}:state)},[state,editing,visualCourse]);
+ useEffect(()=>{if(state&&visualCourse)viewRef.current?.update(editing?{...state,position:visualCourse.spawn,velocity:[0,0,0],yaw:visualCourse.spawnYaw||0,tick:0,next:0,status:'ready',speed:0}:state,{instant:!!archive&&!playing,intervalMs:archive?50/replay.speed:100})},[state,editing,visualCourse,archive,playing,replay.speed]);
  useEffect(()=>{viewRef.current?.view(view)},[view]);
  useEffect(()=>{viewRef.current?.roof(roof)},[roof]);
  useEffect(()=>{viewRef.current?.envelope(envelope)},[envelope]);
@@ -106,8 +108,8 @@ export function DroneTrainingPanel({onClose,initialDraft,returnLabel='返回工�
   const timer=setInterval(()=>void control(),120);window.addEventListener('keydown',down);window.addEventListener('keyup',up);window.addEventListener('blur',blur);document.addEventListener('visibilitychange',visibility);
   return ()=>{clearInterval(timer);window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('blur',blur);document.removeEventListener('visibilitychange',visibility)};
  },[archive]);
- useEffect(()=>{if(!playing||!archive)return;const timer=setInterval(()=>setFrame(previous=>{if(previous>=archive.frames.length-1){setPlaying(false);return previous}return previous+1}),50);return ()=>clearInterval(timer)},[playing,archive]);
  useEffect(()=>{if(archive){setState(archive.frames[frame]);setEvents(archive.events.filter(e=>e.tick<=archive.frames[frame].tick));if(archiveOrigin==='server'&&archiveId)writeTrainingPointer({id:archiveId,mode:'replay',open:true,frame})}viewRef.current?.trajectory(archive?.frames||null,frame)},[archive,frame,archiveOrigin,archiveId,course]);
+ useEffect(()=>{viewRef.current?.reference(replay.showReference&&replay.reference?.available?replay.reference.frames:null,replay.ghost?.position||null);viewRef.current?.collision(replay.collisionPosition)},[replay.showReference,replay.reference,replay.ghost?.position,replay.collisionPosition,course]);
  async function exportReport(){const s=session.current;if(archive){download(archive);return}if(!s)return;try{download(await request('sessions/'+s.sessionId+'/report',{},s.token))}catch(e){setError((e as Error).message)}}
  async function importReport(selected:File){
   try{if(selected.size>12*1024*1024)throw Error('训练记录不能超过 12 MB。');const value=validateReport(JSON.parse(await selected.text())) as Archive;keys.current.clear();setKeyboard(false);keyboardRef.current=false;generation.current++;const s=session.current;if(s)await releaseSession(s);session.current=null;setTracking(null);writeTrainingPointer(null);setArchiveOrigin('local');setArchiveId(null);setNotice('');setCourse(value.course);setCourseReference(null);setBaseline(null);setPresetId(value.course.editableDraft?'@custom':value.course.id);setPlaying(false);setFrame(0);setArchive(value);setState(value.frames[0]);setEvents([]);setError('')}catch{setError('无法打开训练记录，请选择本功能导出的 JSON 文件（不超过 12 MB）。')}
@@ -136,7 +138,7 @@ export function DroneTrainingPanel({onClose,initialDraft,returnLabel='返回工�
   keys.current.clear();keyboardRef.current=false;setKeyboard(false);setBusy(true);
   try{const s=session.current;if(s)await releaseSession(s);session.current=null;const pointer=readTrainingPointer();if(pointer)writeTrainingPointer({...pointer,open:false});onClose()}catch(e){setError((e as Error).message);setBusy(false)}
  }
- const running=state?.status==='running',active=running||state?.status==='countdown',replaying=!!archive,hasFinished=state?.status==='completed'||state?.status==='failed';
+ const running=state?.status==='running',active=!archive&&(running||state?.status==='countdown'),replaying=!!archive,hasFinished=state?.status==='completed'||state?.status==='failed';
  return <dialog ref={dialog} tabIndex={-1} className="dt-panel" aria-labelledby="dt-title" onCancel={e=>{e.preventDefault();close()}} style={{margin:0,padding:0,border:0,width:'100vw',maxWidth:'none',height:'100dvh',maxHeight:'none'}}>
   <style>{styles}</style>
   <header className="dt-header"><div className="dt-title"><Drone size={28}/><div><h1 id="dt-title">穿环训练</h1><p>室内无人机训练场 · {course?.name||'正在连接'}</p></div></div>
@@ -150,7 +152,7 @@ export function DroneTrainingPanel({onClose,initialDraft,returnLabel='返回工�
   {error&&<div role="alert" className="dt-alert">{error}{!historyOpen&&!tracking?.error&&<button disabled={busy} onClick={()=>void create(presetId,course?.editableDraft,courseReference)}>重新载入课程</button>}</div>}
   {notice&&<div className="dt-notice" role="status">{notice}</div>}
   {tracking?.error&&<div className="dt-alert" role="alert">{tracking.error==='history_full'?'训练历史已满。删除旧记录后可重试保存。':'保存失败，最新进度仍保留在当前会话。可重试保存或导出当前记录。'}<button disabled={busy} onClick={()=>void command('save')}>重试保存</button></div>}
-  <div className={"dt-body"+(editing?" dt-editing":historyOpen?" dt-history-open":"")}>
+  <div className={"dt-body"+(archive?" dt-replay-body":"")+(editing?" dt-editing":historyOpen?" dt-history-open":"")}>
    <section className="dt-stage" aria-label="训练视图" data-training-status={state?.status} data-training-next={state?.next}><div className="dt-canvas" ref={host} data-ready={ready}/>
     <div className="dt-views" aria-label="视角">{[['first','第一人称'],['follow','跟随'],['top','俯视'],['orbit','场景总览']].map(([value,label])=><button key={value} aria-pressed={view===value} onClick={()=>setView(value)}>{label}</button>)}<button onClick={()=>viewRef.current?.resetCamera()} disabled={view!=='orbit'}>复位视角</button></div>
     {(!ready||!state||['ready','countdown','paused'].includes(state.status)||hasFinished)&&!replaying&&!editing&&!historyOpen&&<div className="dt-curtain"><div>
@@ -162,24 +164,24 @@ export function DroneTrainingPanel({onClose,initialDraft,returnLabel='返回工�
     </div></div>}
     <div className="dt-status"><span>{editing?'编辑预览 · 尚未应用':replaying?(archiveOrigin==='server'?'回放 · 服务器记录':archiveOrigin==='deleted'?'回放 · 已删除记录':'回放 · 本地记录'):state?statuses[state.status]:'连接中'}{state?.baseline&&!replaying&&!editing?' · 基准飞行':''}</span><span>{editing?<><strong>{visualCourse?.gates.find(g=>g.id===selectedEquipment)?.name||'选择器材'}</strong> · 调整位置与方向</>:state?.nextGate?<><strong>{state.nextGate.name}</strong> · 按箭头方向穿越</>:hasFinished?'本轮训练已结束':'按顺序穿过器材'}</span></div>
    </section>
-   <aside className="dt-sidebar" aria-label={historyOpen?'训练历史列表':editing?'课程编辑':'训练信息'}>{historyOpen?<DroneHistoryPanel authenticated={account.authenticated} currentId={archiveId||tracking?.id||null} onClose={()=>setHistoryOpen(false)} onReplay={id=>openServerReplay(id)} onResume={recoverAttempt} onExport={async id=>download(await request('attempts/'+id+'/report',{},undefined,true))} onDeleted={id=>{if(readTrainingPointer()?.id===id)writeTrainingPointer(null);if(archiveId===id){setArchiveOrigin('deleted');setNotice('服务器记录已删除，当前回放仍可导出。')}}}/>:editing&&course?<DroneCourseEditor course={course} reference={courseReference} onPreview={previewCourse} onCancel={cancelEditor} onApply={async(draft,reference)=>{const ok=await create('@custom',draft,reference);if(ok)cancelEditor();return !!ok}}/>:<><h2>训练课程</h2>
+  {archive&&<DroneReplayToolbar replay={replay} disabled={busy} onNewTraining={()=>void create(presetId,course?.editableDraft,courseReference)}/>}
+   <aside className="dt-sidebar" aria-label={historyOpen?'训练历史列表':editing?'课程编辑':'训练信息'}>{historyOpen?<DroneHistoryPanel authenticated={account.authenticated} currentId={archiveId||tracking?.id||null} onClose={()=>setHistoryOpen(false)} onReplay={id=>openServerReplay(id)} onResume={recoverAttempt} onExport={async id=>download(await request('attempts/'+id+'/report',{},undefined,true))} onDeleted={id=>{if(readTrainingPointer()?.id===id)writeTrainingPointer(null);if(archiveId===id){setArchiveOrigin('deleted');setNotice('服务器记录已删除，当前回放仍可导出。')}}}/>:editing&&course?<DroneCourseEditor course={course} reference={courseReference} onPreview={previewCourse} onCancel={cancelEditor} onApply={async(draft,reference)=>{const ok=await create('@custom',draft,reference);if(ok)cancelEditor();return !!ok}}/>:<>{archive&&<DroneReplayAnalysis replay={replay}/>}<h2>训练课程</h2>
     {!archive&&course&&tracking&&<p className="dt-save-state" role="status">{tracking?.enabled?tracking.deleted?'这次历史记录已删除':tracking.error?'最新进度尚未保存':tracking.finalized?'成绩已自动保存到服务器':tracking.savedAt?'进度自动保存中 · 上次 '+new Date(tracking.savedAt).toLocaleTimeString('zh-CN'):'开始后自动保存到服务器':'未登录 · 当前记录可导出，登录后新练习会自动保存'}</p>}
-    <label htmlFor="dt-course">选择课程</label><select className="dt-course-select" id="dt-course" value={presetId} disabled={active||busy} onChange={e=>{if(e.target.value!=='@custom')void create(e.target.value)}}>{presets.map(p=><option value={p.id} key={p.id}>{p.name} · {p.gates} 个器材</option>)}{presetId==='@custom'&&<option value="@custom">{course?.name} · {courseReference?'v'+courseReference.version:'草稿'}</option>}</select>
+    <label htmlFor="dt-course">选择课程</label><select className="dt-course-select" id="dt-course" value={presetId} disabled={active||busy||replaying} onChange={e=>{if(e.target.value!=='@custom')void create(e.target.value)}}>{presets.map(p=><option value={p.id} key={p.id}>{p.name} · {p.gates} 个器材</option>)}{presetId==='@custom'&&<option value="@custom">{course?.name} · {courseReference?'v'+courseReference.version:'草稿'}</option>}</select>
     {baseline?.available===false&&<p className="dt-field-help">{baseline.reason}。</p>}
     {courseReference&&<p className="dt-field-help">固定版本 v{courseReference.version} · 后续编辑不会改变本次训练。</p>}
     <dl className="dt-metrics"><div><dt>用时 / 秒</dt><dd>{state?.elapsed.toFixed(2)||'0.00'}</dd></div><div><dt>完成</dt><dd>{state?.next||0} / {course?.sequence.length||'—'}</dd></div><div><dt>速度 / m/s</dt><dd>{state?.speed.toFixed(1)||'0.0'}</dd></div><div><dt>高度 / m</dt><dd>{state?.position[1].toFixed(2)||'—'}</dd></div><div><dt>碰撞</dt><dd>{state?.collisions||0}</dd></div><div><dt>漏环 / 逆向</dt><dd>{state?.misses||0} / {state?.wrongDirection||0}</dd></div></dl>
     {state?.nextGate&&<p className="dt-next">下一环距 {state.nextGate.distance.toFixed(1)} m · {state.nextGate.heightError>=0?'上升':'下降'} {Math.abs(state.nextGate.heightError).toFixed(1)} m</p>}
     <ol className="dt-route" aria-label="穿环顺序">{course?.sequence.map((id,i)=><li key={id} aria-current={i===state?.next?'step':undefined} data-passed={i<(state?.next||0)}><span>{i+1}. {course.gates.find(g=>g.id===id)?.name}</span><span>{i<(state?.next||0)?'已通过':i===state?.next?'下一环':'待通过'}</span></li>)}</ol>{course?.finish&&<p className="dt-next">{state?.next===course.sequence.length?'前往终点球完成训练':'穿环后到达独立终点'} · 半径 {course.finish.radius} m</p>}
-    <div className="dt-help"><button aria-pressed={keyboard} disabled={!running||busy||replaying} onClick={()=>{if(!keyboard){void command('hover').then(ok=>{if(ok&&alive.current){keyboardRef.current=true;setKeyboard(true);dialog.current?.focus()}})}else{keyboardRef.current=false;setKeyboard(false);keys.current.clear();void command('hover')}}}>{keyboard?'停止键盘操控':'启用键盘操控'}</button><button disabled={!running||busy||replaying} onClick={()=>void command('hover')}>立即悬停</button>
+    <div className="dt-help">{!replaying&&<><button aria-pressed={keyboard} disabled={!running||busy||replaying} onClick={()=>{if(!keyboard){void command('hover').then(ok=>{if(ok&&alive.current){keyboardRef.current=true;setKeyboard(true);dialog.current?.focus()}})}else{keyboardRef.current=false;setKeyboard(false);keys.current.clear();void command('hover')}}}>{keyboard?'停止键盘操控':'启用键盘操控'}</button><button disabled={!running||busy||replaying} onClick={()=>void command('hover')}>立即悬停</button>
      <p><kbd>W</kbd> <kbd>S</kbd> 前后 · <kbd>A</kbd> <kbd>D</kbd> 左右<br/><kbd>R</kbd> <kbd>F</kbd> 升降 · <kbd>Q</kbd> <kbd>E</kbd> 转向<br/><kbd>Shift</kbd> 慢速 · <kbd>空格</kbd> 悬停</p>
-     <p>按键相对机头方向。松键减速；切换窗口自动悬停。触屏设备可观看基准飞行。</p>
+     <p>按键相对机头方向。松键减速；切换窗口自动悬停。触屏设备可观看基准飞行。</p></>}
      <label className="dt-toggle"><input type="checkbox" checked={roof} onChange={e=>setRoof(e.target.checked)}/>{course?.sceneDocument?'显示标记为剖开的对象':'显示屋顶（总览与俯视自动剖开）'}</label><label className="dt-toggle"><input type="checkbox" checked={envelope} onChange={e=>setEnvelope(e.target.checked)}/>显示机体碰撞球 · 半径 {course?.drone.radius||.25} m</label>
     </div>
-    {!!events.length&&<><h2>训练事件</h2><ul className="dt-event-list">{events.slice(-8).reverse().map((e,i)=><li key={e.tick+'-'+e.type+'-'+i}><span>{eventNames[e.type]||e.type}{e.gateId?' · '+course?.gates.find(g=>g.id===e.gateId)?.name:''}</span>{replaying?<button onClick={()=>{setPlaying(false);setFrame(Math.max(0,archive!.frames.findIndex(f=>f.tick>=e.tick)))}}>{Number(e.time).toFixed(2)} s</button>:<span>{Number(e.time).toFixed(2)} s</span>}</li>)}</ul></>}
+    {!!events.length&&<><h2>训练事件</h2><ul className="dt-event-list">{events.slice(-8).reverse().map((e,i)=><li key={e.tick+'-'+e.type+'-'+i}><span>{eventNames[e.type]||e.type}{e.gateId?' · '+course?.gates.find(g=>g.id===e.gateId)?.name:''}</span>{replaying?<button onClick={()=>replay.seekEvent(e)}>{Number(e.time).toFixed(2)} s</button>:<span>{Number(e.time).toFixed(2)} s</span>}</li>)}</ul></>}
     <p>时限 {course?.timeLimitSeconds||180} 秒。{course?.sceneDocument?'世界边界、障碍设施与器材边框参与碰撞；装饰模型只作外观。':'场馆围网、屋架和器材边框均有碰撞；开口可通行。'}</p>
    </>}</aside>
   </div>
-  {archive&&<div className="dt-replay" aria-label="训练回放"><button onClick={()=>{if(!playing&&frame===archive.frames.length-1)setFrame(0);setPlaying(!playing)}}>{playing?'暂停回放':'播放回放'}</button><label htmlFor="dt-frame">回放进度</label><input id="dt-frame" type="range" min={0} max={archive.frames.length-1} value={frame} onChange={e=>{setPlaying(false);setFrame(Number(e.target.value))}}/><span>{archive.frames[frame].elapsed.toFixed(2)} s</span><label className="dt-sr" htmlFor="dt-event">定位事件</label><select id="dt-event" value="" onChange={e=>{setPlaying(false);setFrame(Number(e.target.value))}}><option value="">定位碰撞 / 穿环事件</option>{archive.events.filter(e=>['collision','gate_passed','miss','wrong_direction','wrong_order'].includes(e.type)).map((e,i)=><option key={i} value={Math.max(0,archive.frames.findIndex(f=>f.tick>=e.tick))}>{Number(e.time).toFixed(2)} s · {eventNames[e.type]}</option>)}</select><button disabled={busy} onClick={()=>void create(presetId,course?.editableDraft,courseReference)}>返回新训练</button></div>}
   <input type="file" accept=".json,application/json" ref={file} hidden onChange={e=>{const f=e.target.files?.[0];if(f)void importReport(f);e.target.value=''}}/>
   <span className="dt-sr" role="status" aria-live="polite">{editing?'课程编辑预览':state?statuses[state.status]:''}</span>
  </dialog>;
