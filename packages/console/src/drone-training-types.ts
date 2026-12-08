@@ -1,0 +1,7 @@
+import type {TrainingCourse,CourseReference,BaselineCheck} from './drone-course-types';
+export type TrainingPose={revision:number;status:string;episode:number;tick:number;elapsed:number;position:number[];velocity:number[];yaw:number;next:number;progress:number;speed:number;collisions:number;misses:number;wrongDirection:number;wrongOrder:number;countdown:number;baseline:boolean;nextGate:null|{id:string;name:string;center:number[];normal:number[];distance:number;heightError:number}};
+export type TrainingEvent={tick:number;time:number;type:string;gateId?:string;colliderId?:string};
+export type HistoryTracking={enabled:boolean;id:string|null;savedAt:string|null;finalized:boolean;error:string|null;deleted:boolean};
+export type TrainingSession={sessionId:string;token:string;courseHash:string;course:TrainingCourse;baseline?:BaselineCheck;courseReference?:CourseReference|null;history?:HistoryTracking;state:TrainingPose;events:TrainingEvent[]};
+export type TrainingArchive={format:string;course:TrainingCourse;frames:TrainingPose[];events:TrainingEvent[];history?:{id:string};result?:TrainingPose};
+export type AttemptSummary={id:string;courseName:string;courseVersion:number;courseSource:string;courseReference:CourseReference|null;createdAt:string;updatedAt:string;revision:number;finalized:boolean;active:boolean;resumable:boolean;outcome:string;reason?:string;mode:string;elapsed:number;passed:number;total:number;collisions:number;misses:number;wrongDirection:number;wrongOrder:number;error?:string|null};

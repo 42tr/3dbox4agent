@@ -12,7 +12,21 @@ Console 主导航 → **穿环训练**。这是参考图场馆的训练运行入
 6. 切换第一人称、跟随、俯视和场景总览。后两种视角自动隐藏屋顶以查看路线；隐藏屋顶只影响显示，屋架碰撞仍存在。
 7. 通关后 **回看本次训练**，拖动进度或选择穿环事件；也可 **导出记录**，重新进入后 **打开回放**。回放时不能操纵无人机。记录为本地文件，未经过服务器签名，不能作为排行榜成绩。
 
-手机目前支持查看、基准演示和回放；手动操控需要物理键盘。关闭训练会删除本次服务端会话，请先导出想保留的记录。当前没有历史列表或刷新恢复。
+手机目前支持查看、基准演示、课程编辑和回放；手动操控需要物理键盘。登录后新开始的练习会自动保存，未登录的临时练习仍需导出文件保留。服务器历史统一使用当前 Console 管理员身份，不提供多用户独立空间。
+
+## 成绩历史与恢复
+
+1. 登录 Console 后打开训练，侧栏显示“开始后自动保存到服务器”。从开始倒计时起生成历史记录，未开始的空会话不会占用历史列表。
+2. 练习过程中约每秒保存一次检查点；暂停、正常关闭、完成、超时和重置会立即保存。完成的成绩固定保留，重置会把旧轮次标为“已重置”，开始下一轮后生成新记录。手动训练、基准演示和混合操控分别标记。
+3. 点击 **训练历史** 查看每次练习的课程、时间、穿环进度和碰撞，支持分页、回放和导出。进入历史前会暂停当前练习；回放根据记录的完整轨迹显示已飞过的路径，不依赖此前访问过的时间帧。
+4. 在训练页刷新，会自动重新打开训练入口。未完成的练习恢复为暂停，保留位置、计时、穿环进度及尚未完成的器材穿越，点击 **继续训练** 后才重新计时。手动操控需要重新启用。服务器回放刷新后保留当前时间帧。
+5. **返回工作台** 会保存并暂停未完成的练习，下次打开训练时可恢复；明确返回工作台后再刷新工作台，不会自动弹出训练。其他浏览器或标签页可通过历史列表的 **恢复练习** 接管，原操控凭据随即失效。
+6. 同一引擎版本重启后仍可恢复未完成的检查点。恢复不自动飞行。若飞行引擎版本改变，只允许回放及导出旧记录；不能将旧状态直接继续运行。
+7. **删除** 需要在列表中确认，只删除这次练习和回放，课程版本保留。当前仍有操控会话的练习不能删除，先切换到另一条回放或返回工作台。其他窗口已恢复或更新记录时会拒绝过期的删除请求。
+
+保存目录为 `docker-data/world/training/history.sqlite3` 及 SQLite WAL 文件，与课程库使用同一数据卷。历史最多 500 次、压缩内容合计最多 256 MiB，不自动淘汰旧记录。达到上限或写入失败会暂停正在运行的练习，界面显示错误，可删除旧记录后 **重试保存**，也可导出当前记录；未保存成功时不会静默丢弃会话。
+
+正常刷新会尝试立即保存；突然断电或进程崩溃只能恢复最近成功的检查点，通常可能少约一秒进度。约三秒没有操控页面心跳时自动暂停。浏览器仅在 sessionStorage 保留记录标识、回放位置和面板状态，不保存操控凭据；禁用浏览器存储时仍可从历史列表手动恢复。本地导入的 JSON 回放不会自动上传或伪装成服务器成绩。
 
 ## 课程编辑与复用
 
@@ -28,7 +42,7 @@ Console 主导航 → **穿环训练**。这是参考图场馆的训练运行入
 
 课程检查包括：场馆来源、全部器材标识、机体净空、围网边界、器材顶部限高、中心至少 1 m 间距、起飞通道和计分器材前后通道。暂不支持器材倾斜、改变类型、添加/删除器材、替换场馆或独立终点；终点为最后一个器材完全通过的位置。
 
-独立 Docker 部署将课程保存在 `docker-data/world/training/courses.sqlite3` 及 SQLite WAL 文件中，容器重建后保留。最多保存 64 门课程、合计 512 个版本。目前没有课程删除界面或训练成绩历史，课程版本不等于训练结果历史。
+独立 Docker 部署将课程保存在 `docker-data/world/training/courses.sqlite3` 及 SQLite WAL 文件中，容器重建后保留。最多保存 64 门课程、合计 512 个版本。课程版本与训练历史分别保存，删除训练记录不删除课程；目前没有课程删除界面。
 
 ## 运行边界
 
@@ -39,7 +53,7 @@ Console 主导航 → **穿环训练**。这是参考图场馆的训练运行入
 - OBB 对球体使用扩张盒，角部可能提前接触；圆环使用 64 段胶囊近似，轴向厚度略保守。判定采用连续扫掠，不用离散帧采样。接触时停止速度，不模拟弹性、滑动或坠毁。
 - 服务端根据轨迹判断穿越，机体需完全通过。倒飞、未按顺序穿越、在开口外跨越平面均不会推进课程；已通过的环不重复计分。
 - 此配置为 `kinematic-3d-v1`，与旧二维任务运行配置独立。不会自动把导入的任意 GLB 变成训练场，也不借用旧回放格式或宣称支持原生刚体后端。
-- 训练会话暂存在 World 主进程内，最多 8 个，30 分钟无请求过期；本轮记录最多 6000 帧、2000 个事件。重置开启新轮次；关闭页面、过期或重启后请使用已导出的记录回看。
+- 训练会话运行于 World 主进程内，最多 8 个，30 分钟无请求过期；本轮记录最多 6000 帧、2000 个事件。登录后的已开始练习会保存检查点，正常关闭和过期会保存为可恢复状态。未启用服务器记录的临时会话只保留在内存中。
 
 ## 数据与 HTTP 接口
 
@@ -50,15 +64,16 @@ Console 主导航 → **穿环训练**。这是参考图场馆的训练运行入
 | 请求 | 用途 |
 | --- | --- |
 | `GET /training/v1/presets` | 列出课程与运行后端 |
-| `POST /training/v1/sessions` | `{creationKey, clock?, presetId? / draft? / courseRef?}` 创建；课程来源三选一，clock 默认 `realtime`，可选 `manual` |
+| `POST /training/v1/sessions` | `{creationKey, clock?, record?, presetId? / draft? / courseRef?}` 创建；`record: true` 要求 operator，clock 默认 realtime、可选 manual |
 | `GET /training/v1/sessions/:id` | 当前状态、成绩和最近事件 |
 | `POST /training/v1/sessions/:id/commands` | `{requestId, episode, type, ...}`，type 为 start/pause/resume/reset/hover/baseline/control |
 | `POST /training/v1/sessions/:id/steps` | 仅 manual 时钟，`{requestId, episode, count}`，每次 1–1000 步 |
 | `GET /training/v1/sessions/:id/observations` | 状态、下一环和相同碰撞几何的六向距离，量程 50 m |
 | `GET /training/v1/sessions/:id/report` | 导出本轮记录 |
 | `DELETE /training/v1/sessions/:id` | 删除会话 |
+| `POST /training/v1/sessions/:id/suspend` | `{episode}` 暂停并保存检查点，供页面刷新使用 |
 
-`creationKey` 为 32–64 字符安全随机值；`requestId` 为 16–64 字符随机值。相同键与相同请求重试不重复执行；改变内容返回冲突。重置增加 `episode`，旧轮次请求被拒绝。控制请求附带递增 `sequence` 和 `input: {forward, right, up, yaw, slow}`，前四项为 `[-1,1]`，slow 为布尔值；过期输入按零控制减速悬停。
+`creationKey` 为 32–64 字符安全随机值；`requestId` 为 16–64 字符随机值。相同键与相同请求重试不重复执行；改变内容返回冲突。重置和恢复会增加 `episode`，旧轮次请求被拒绝。控制请求附带递增 `sequence` 和 `input: {forward, right, up, yaw, slow}`，前四项为 `[-1,1]`，slow 为布尔值；过期输入按零控制减速悬停。保存失败后可发送 `type: "save"` 重试，成功后才允许继续。
 
 课程管理使用相同 World 前缀并要求私有 operator bearer。浏览器通过登录后的 `/console-api/training/v1/...` 代理访问，凭据不返回页面：
 
@@ -68,6 +83,11 @@ Console 主导航 → **穿环训练**。这是参考图场馆的训练运行入
 | `GET /training/v1/courses/:id?version=N` | 读取最新或指定不可变版本 |
 | `PUT /training/v1/courses/:id` | `{requestId, draft, expectedRevision}`；0 表示新课程，冲突返回 412 |
 | `POST /training/v1/course-validation` | `{draft}` 检查配置并试跑基准航线 |
+| `GET /training/v1/attempts?limit=20&before=ID` | 分页列出历史；limit 最大 50，游标被删除后返回 409 |
+| `GET /training/v1/attempts/:id` | 读取成绩摘要及是否可恢复 |
+| `GET /training/v1/attempts/:id/report` | 读取该次练习的完整回放 |
+| `POST /training/v1/attempts/:id/resume` | `{requestId}` 恢复到暂停状态并重新签发操控凭据 |
+| `DELETE /training/v1/attempts/:id` | `{expectedRevision}` 确认版本后删除，重复删除不重建记录 |
 
 使用 `courseRef: {id, version}` 创建会话同样需要 operator 身份，浏览器走管理代理。直接传 `draft` 可创建不写入课程库的试飞会话；普通训练 token 不能管理课程。服务器使用 `BOX_TRAINING_DATA_DIR`，独立部署自动指向既有数据卷。自建 World 如需课程管理，须配置 `BOX_RUNNER_OPERATOR_TOKEN` 和可写目录。
 
@@ -78,6 +98,8 @@ npm run test:drone-training
 npm run test:drone-training:ui
 # 仅课程编辑浏览器流程
 npm run test:drone-course:ui
+# 仅历史和恢复浏览器流程
+npm run test:drone-history:ui
 ```
 
 无需安装 Blender 即可构建项目。更新场馆模型时先按 [场馆生成文档](drone-training-hall.md) 生成资产，再执行：

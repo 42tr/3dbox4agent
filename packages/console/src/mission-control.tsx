@@ -2,6 +2,7 @@ import {LiveGeometryPanel} from './live-geometry-panel';
 import {createGeometryController,type GeometryContext} from './live-geometry';
 import {SceneEditor} from './scene-editor/editor';
 import {DroneTrainingPanel} from './drone-training-panel';
+import {trainingWasOpen as restoreTrainingPanel} from './drone-history-client';
 import {RunnerPanel,RunnerReplayLink} from './runner-panel';
 import {LeaderboardPanel} from './leaderboard-panel';
 import leaderboardStyles from './leaderboard.css';
@@ -262,7 +263,7 @@ function ExecutionCard({item,dispatchLabel,onSelect}:{item:TaskAttempt;dispatchL
 }
 function App(){
  const [sceneEditorOpen,setSceneEditorOpen]=useState(false);
- const [trainingOpen,setTrainingOpen]=useState(false);
+ const [trainingOpen,setTrainingOpen]=useState(restoreTrainingPanel);
  const trainingTrigger=useRef<HTMLButtonElement>(null);
  const trainingWasOpen=useRef(false);
  useLayoutEffect(()=>{if(trainingWasOpen.current&&!trainingOpen)trainingTrigger.current?.focus({preventScroll:true});trainingWasOpen.current=trainingOpen},[trainingOpen]);

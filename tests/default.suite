@@ -1,3 +1,4 @@
+node --test tests/drone-history.test.js
 node --test tests/drone-course.test.mjs
 node tests/drone-course-server.test.js
 node --test tests/drone-training.test.js

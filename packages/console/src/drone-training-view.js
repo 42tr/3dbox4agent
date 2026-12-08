@@ -27,6 +27,7 @@ export function createTrainingView(host,course,onReady,onError){
  const nextGroup=new THREE.Group(),equipment=new THREE.Group();scene.add(nextGroup,equipment);
  const pathMaterial=new THREE.LineBasicMaterial({color:0xa7b4ff,transparent:true,opacity:.65});
  let path=new THREE.Line(new THREE.BufferGeometry(),pathMaterial);scene.add(path);
+ let recordedFrames=null;
  let disposed=false,raf,selectedGate=null,mode='follow',showRoof=true,latest=null,previous=null,receivedAt=0,previousNext=-1,models=[],gateMaterials=new Map(),pathTick=-1,trail=[];
  function roofVisible(){for(const model of models)model.visible=showRoof&&mode!=='top'&&mode!=='orbit'}
  new GLTFLoader().load(hallUrl,gltf=>{
@@ -74,10 +75,14 @@ export function createTrainingView(host,course,onReady,onError){
  draw();
  return {
   configure,
+  trajectory(frames,index){
+   if(recordedFrames!==frames){recordedFrames=frames;path.geometry.dispose();path.geometry=new THREE.BufferGeometry().setFromPoints(frames?frames.map(frame=>new THREE.Vector3(...frame.position)):[]);trail=[];pathTick=-1}
+   if(frames)path.geometry.setDrawRange(0,index+1);
+  },
   update(state){
-   if(!latest||state.episode!==latest.episode||state.tick<latest.tick){trail=[];pathTick=-1;previousNext=-1;previous=null}else previous=latest;
+   if(!latest||state.episode!==latest.episode||state.tick<latest.tick||(recordedFrames&&Math.abs(state.tick-latest.tick)>1)){trail=[];pathTick=-1;previousNext=-1;previous=null}else previous=latest;
    latest=state;receivedAt=performance.now();
-   if(state.tick!==pathTick){pathTick=state.tick;trail.push(new THREE.Vector3(...state.position));if(trail.length>6000)trail.shift();path.geometry.dispose();path.geometry=new THREE.BufferGeometry().setFromPoints(trail)}
+   if(!recordedFrames&&state.tick!==pathTick){pathTick=state.tick;trail.push(new THREE.Vector3(...state.position));if(trail.length>6000)trail.shift();path.geometry.dispose();path.geometry=new THREE.BufferGeometry().setFromPoints(trail)}
   },
   view(value){mode=value;controls.enabled=value==='orbit';roofVisible();if(value==='orbit')resetCamera()},
   roof(value){showRoof=value;roofVisible()},

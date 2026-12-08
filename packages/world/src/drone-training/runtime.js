@@ -114,4 +114,21 @@ function validateReport(value){
  for(const e of value.events)if(!Number.isInteger(e.tick)||e.tick<0||e.tick>tick||!Number.isFinite(e.time)||e.time<0||e.time>240||typeof e.type!=='string'||e.type.length>80||(e.gateId!==undefined&&!course.gates.some(g=>g.id===e.gateId)))throw Error('invalid_training_event');
  return value;
 }
-module.exports={DT,create,command,step,judge,snapshot,observation,report,validateReport};
+function checkpoint(run){
+ return JSON.parse(JSON.stringify({config:run.config,state:run.state,frames:run.frames,events:run.events,commands:run.commands,
+  pending:[...run.pending],baselineGate:run.baselineGate,baselineApproach:run.baselineApproach,baselineExit:run.baselineExit}));
+}
+function checkpointReport(saved,courseHash){return {format:'3dbox-drone-training-report-v1',physics:'kinematic-3d-v1',courseHash,course:saved.config,result:snapshot(saved),frames:saved.frames,events:saved.events,commands:saved.commands}}
+function recover(saved){
+ if(!saved||!saved.state||!Array.isArray(saved.frames)||!Array.isArray(saved.events)||!Array.isArray(saved.pending)||!Array.isArray(saved.commands)||saved.commands.length>10000)throw Error('invalid_training_checkpoint');
+ const s=saved.state,vector=v=>Array.isArray(v)&&v.length===3&&v.every(x=>typeof x==='number'&&Number.isFinite(x)&&Math.abs(x)<10000);
+ if(!['paused','running','countdown'].includes(s.status)||!Number.isInteger(s.activeTicks)||s.activeTicks<0||s.activeTicks>4800||!Number.isSafeInteger(s.revision)||s.revision<0||!Number.isSafeInteger(s.episode)||s.episode<1||!vector(s.velocity)||!vector(s.position)||!['running','countdown',undefined].includes(s.resumeStatus)||!['boolean'].includes(typeof saved.baselineApproach)||(saved.baselineExit!==null&&!vector(saved.baselineExit)))throw Error('invalid_training_checkpoint');
+ const copy=JSON.parse(JSON.stringify(saved)),run=create(copy.config);
+ const frames=[...copy.frames,snapshot(copy)];if(frames.length>MAX_FRAMES)throw Error('invalid_training_checkpoint');
+ validateReport({...checkpointReport(copy,'0'.repeat(64)),frames});
+ if(copy.pending.length>copy.config.sequence.length||copy.pending.some(id=>!copy.config.sequence.includes(id))||(copy.baselineGate!==null&&!copy.config.gates.some(g=>g.id===copy.baselineGate)))throw Error('invalid_training_checkpoint');
+ Object.assign(run,{frames:copy.frames,events:copy.events,commands:copy.commands,pending:new Set(copy.pending),baselineGate:copy.baselineGate,baselineApproach:copy.baselineApproach,baselineExit:copy.baselineExit});
+ run.state=copy.state;run.state.resumeStatus=s.status==='paused'?(s.resumeStatus||'running'):s.status;run.state.status='paused';run.state.velocity=[0,0,0];run.state.episode++;run.state.revision++;
+ run.input=zero();run.controlAt=-100;run.contact=null;event(run,'recovered');return run;
+}
+module.exports={DT,create,command,step,judge,snapshot,observation,report,validateReport,checkpoint,checkpointReport,recover};
