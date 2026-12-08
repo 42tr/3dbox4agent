@@ -44,7 +44,13 @@ export function DroneTrainingPanel({onClose,initialDraft,returnLabel='返回工�
   const old=session.current;
   try{
    const payload=JSON.stringify({record:account.authenticated,...(reference?{courseRef:reference}:draft?{draft}:{presetId:id}),creationKey:randomUUID().replace(/-/g,'')});
-   let data:Session;try{data=await request('sessions',{method:'POST',body:payload},undefined,!!reference||account.authenticated)}catch{data=await request('sessions',{method:'POST',body:payload},undefined,!!reference||account.authenticated)}
+   let data:Session;
+   try{try{data=await request('sessions',{method:'POST',body:payload},undefined,!!reference||account.authenticated)}catch{data=await request('sessions',{method:'POST',body:payload},undefined,!!reference||account.authenticated)}}catch(e){
+    if(!reference||!draft||!(e instanceof TrainingRequestError)||!['course_deleted','course_not_found'].includes(e.code))throw e;
+    const copy={...draft,id:'custom-'+randomUUID()},fallback=JSON.stringify({record:account.authenticated,draft:copy,creationKey:randomUUID().replace(/-/g,'')});
+    try{data=await request('sessions',{method:'POST',body:fallback},undefined,account.authenticated)}catch{data=await request('sessions',{method:'POST',body:fallback},undefined,account.authenticated)}
+    if(alive.current&&epoch===generation.current)setNotice('原服务器课程已删除，已从本次固定配置创建独立草稿，可继续练习或另存课程。');
+   }
    if(!alive.current||epoch!==generation.current){void disposeSession(data);return false}
    adopt(data);return true;
   }catch(e){if(alive.current)setError((e as Error).message);return false}finally{if(alive.current&&epoch===generation.current){busyRef.current=false;setBusy(false)}}

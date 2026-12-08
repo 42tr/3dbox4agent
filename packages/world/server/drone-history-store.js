@@ -1,6 +1,7 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),zlib=require('node:zlib'),{DatabaseSync}=require('node:sqlite');
 const Runtime=require('../src/drone-training/runtime');
+const {historyFilters,matchesHistory}=require('./drone-history-query');
 const fail=(status,error)=>{throw Object.assign(Error(error),{status})};
 const UUID=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const RAW_LIMIT=12*1024*1024;
@@ -29,11 +30,14 @@ function createHistoryStore(directory,{maxAttempts=500,maxBytes=256*1024*1024}={
    db.exec('COMMIT');return get(id).summary;
   }catch(e){db.exec('ROLLBACK');throw e}
  }
- function list({before=null,limit=20}={}){
+ function list({before=null,limit=20,...selection}={}){
+  const filters=historyFilters(selection);
   if(!Number.isInteger(limit)||limit<1||limit>50||(before!==null&&!UUID.test(before)))fail(400,'invalid_history_page');
   let cursor;if(before){cursor=db.prepare('SELECT created_at,id FROM training_attempts WHERE id=?').get(before);if(!cursor)fail(409,'history_cursor_changed')}
-  const rows=cursor?db.prepare('SELECT id,created_at,updated_at,revision,finalized,summary FROM training_attempts WHERE created_at<? OR (created_at=? AND id<?) ORDER BY created_at DESC,id DESC LIMIT ?').all(cursor.created_at,cursor.created_at,cursor.id,limit+1):db.prepare('SELECT id,created_at,updated_at,revision,finalized,summary FROM training_attempts ORDER BY created_at DESC,id DESC LIMIT ?').all(limit+1);
-  const hasMore=rows.length>limit,items=rows.slice(0,limit).map(describe);return {attempts:items,next:hasMore?items.at(-1).id:null,total:db.prepare('SELECT COUNT(*) AS n FROM training_attempts').get().n};
+  // At most 500 summaries; never decompress a checkpoint just to filter a list.
+  const all=db.prepare('SELECT id,created_at,updated_at,revision,finalized,summary FROM training_attempts ORDER BY created_at DESC,id DESC').all().map(describe),filtered=all.filter(row=>matchesHistory(row,filters));
+  const rows=cursor?filtered.filter(r=>r.createdAt<cursor.created_at||r.createdAt===cursor.created_at&&r.id<cursor.id):filtered;
+  const hasMore=rows.length>limit,items=rows.slice(0,limit);return {attempts:items,next:hasMore?items.at(-1).id:null,total:filtered.length,totalAll:all.length};
  }
  function remove(id,revision){
   if(!UUID.test(id)||!Number.isInteger(revision)||revision<1)fail(400,'invalid_history_delete');

@@ -1,4 +1,5 @@
 const errorNames:Record<string,string>={
+ course_deleted:'服务器课程已删除。当前配置仍可另存副本，已有训练和回放保留。',invalid_history_filter:'筛选条件无效，请检查课程名称和筛选项。',
  baseline_engine_mismatch:'该记录的引擎版本与当前服务不同，无法生成同版本基准；仍可正常回放与慢放。',baseline_course_mismatch:'记录的课程指纹不匹配，无法生成基准对比。',invalid_replay_course:'记录的课程配置无法生成基准对比。',
  training_session_limit:'训练会话已满，请关闭其他训练窗口后重试。',training_session_not_found:'训练会话已过期，请重新载入课程。',session_expired:'训练会话已过期，请重新载入课程。',unauthorized:'训练凭据已失效，请重新载入课程。',state_conflict:'训练状态已变化，请重试操作。',stale_episode:'本轮训练已重置，请重试操作。',
  login_required:'请先登录 Console，再保存或读取服务器课程。本地草稿仍可编辑、导出和试飞。',operator_required:'课程管理凭据不可用，请重新登录后重试。',course_storage_unconfigured:'服务器尚未配置课程存储；可先导出到本地。',course_revision_conflict:'服务器课程已被其他窗口更新。请重新打开服务器版本，或另存课程副本。',course_not_found:'服务器课程不存在，请重新读取课程列表。',course_version_not_found:'该课程版本不存在，请重新打开课程。',course_limit:'服务器课程数量已达上限，请先导出课程。',course_version_limit:'服务器课程版本已达上限，请先导出并整理课程。',baseline_unavailable:'当前配置的基准航线无法完整通过，请手动训练或调整路线。',request_id_conflict:'保存请求内容发生变化，请重试保存。'

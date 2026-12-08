@@ -7,6 +7,7 @@ const {verifyBaseline}=require('../src/drone-training/baseline');
 const {buildBaselineTrajectory}=require('../src/drone-training/baseline-trajectory');
 const {createCourseStore}=require('./drone-course-store');
 const {createHistoryStore}=require('./drone-history-store');
+const {historyFilters,matchesHistory}=require('./drone-history-query');
 const hash=x=>crypto.createHash('sha256').update(typeof x==='string'?x:JSON.stringify(x)).digest('hex');
 const digest=x=>hash(Courses.canonical(x));
 const courseDigest=course=>course.layout?digest(course):hash(course);
@@ -81,9 +82,10 @@ function createTrainingService({maxSessions=8,ttlMs=30*60*1000,now=Date.now,cour
    if(parts[0]==='attempts'){
     privateAccess(req);
     if(parts.length===1&&req.method==='GET'){
-     const raw=url.searchParams.get('limit'),limit=raw===null?20:Number(raw),page=historyStore().list({before:url.searchParams.get('before'),limit});
-     const extras=url.searchParams.has('before')?[]:[...sessions.values()].filter(s=>started(s)&&!s.savedAt&&!s.deleted).map(memorySummary);
-     json(res,200,{...page,attempts:[...extras,...page.attempts.map(summaryView)],total:page.total+extras.length});return true;
+     const filters=historyFilters({query:url.searchParams.get('query')||'',mode:url.searchParams.get('mode')||'all',outcome:url.searchParams.get('outcome')||'all'});
+     const raw=url.searchParams.get('limit'),limit=raw===null?20:Number(raw),page=historyStore().list({before:url.searchParams.get('before'),limit,...filters});
+     const pending=[...sessions.values()].filter(s=>started(s)&&!s.savedAt&&!s.deleted).map(memorySummary),extras=url.searchParams.has('before')?[]:pending.filter(row=>matchesHistory(row,filters));
+     json(res,200,{...page,attempts:[...extras,...page.attempts.map(summaryView)],total:page.total+pending.filter(row=>matchesHistory(row,filters)).length,totalAll:page.totalAll+pending.length});return true;
     }
     const id=parts[1];if(!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id||''))fail(400,'invalid_attempt_id');
     let live=liveAttempt(id);
@@ -119,6 +121,7 @@ function createTrainingService({maxSessions=8,ttlMs=30*60*1000,now=Date.now,cour
    if(parts[0]==='courses'){
     privateAccess(req);
     if(parts.length===1&&req.method==='GET'){json(res,200,{courses:courseStore().list()});return true}
+    if(parts.length===3&&parts[2]==='versions'&&req.method==='GET'){json(res,200,courseStore().versions(parts[1]));return true}
     if(parts.length===2&&req.method==='GET'){
      const raw=url.searchParams.get('version'),version=raw===null?undefined:Number(raw);if(raw!==null&&(!/^\d+$/.test(raw)||!Number.isSafeInteger(version)||version<1))fail(400,'invalid_course_version');
      json(res,200,courseStore().get(parts[1],version));return true;
@@ -126,6 +129,7 @@ function createTrainingService({maxSessions=8,ttlMs=30*60*1000,now=Date.now,cour
     if(parts.length===2&&req.method==='PUT'){
      const data=await body(req,768*1024);object(data,['requestId','draft','expectedRevision']);if(data.draft?.id!==parts[1])fail(400,'course_id_mismatch');json(res,200,courseStore().save(data));return true;
     }
+    if(parts.length===2&&req.method==='DELETE'){const data=await body(req);object(data,['expectedRevision']);json(res,200,courseStore().remove(parts[1],data.expectedRevision));return true}
     fail(404,'not_found');
    }
    if(parts[0]!=='sessions')fail(404,'not_found');

@@ -28,7 +28,7 @@ export function createTrainingView(host,course,onReady,onError){
  // The furthest propeller point is inside the authoritative sphere.
  body.scale.setScalar(course.drone.radius/.245);scene.add(body);
  const envelope=new THREE.Mesh(new THREE.SphereGeometry(course.drone.radius,18,12),new THREE.MeshBasicMaterial({color:0xc5cdff,wireframe:true,transparent:true,opacity:.45}));body.add(envelope);envelope.scale.setScalar(.245/course.drone.radius);envelope.visible=false;
- const nextGroup=new THREE.Group(),equipment=new THREE.Group(),environment=new THREE.Group();scene.add(nextGroup,equipment,environment);const library=createAssetLibrary(assetBytes);let environmentKey='',environmentGeneration=0;
+ const nextGroup=new THREE.Group(),equipment=new THREE.Group(),environment=new THREE.Group();scene.add(nextGroup,equipment,environment);const library=createAssetLibrary(assetBytes);let environmentKey='',environmentGeneration=0,environmentReady=false,hallModel=null,hallLoading=false,hallRoofs=[],sceneRoofs=[];
  const pathMaterial=new THREE.LineBasicMaterial({color:0xa7b4ff,transparent:true,opacity:.65});
  let path=new THREE.Line(new THREE.BufferGeometry(),pathMaterial);scene.add(path);
  const referencePath=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineDashedMaterial({color:0x67d8b7,dashSize:.45,gapSize:.3,transparent:true,opacity:.9}));
@@ -38,15 +38,18 @@ export function createTrainingView(host,course,onReady,onError){
  let recordedFrames=null;
  let disposed=false,raf,selectedGate=null,mode='follow',showRoof=true,latest=null,previous=null,receivedAt=0,previousNext=-1,models=[],gateMaterials=new Map(),pathTick=-1,trail=[],interpolationMs=100;
  function roofVisible(){for(const model of models)model.visible=showRoof&&mode!=='top'&&mode!=='orbit'}
- if(!course.sceneDocument)new GLTFLoader().load(hallUrl,gltf=>{
-  if(disposed){disposeObject(gltf.scene);return}
-  gltf.scene.position.set(50,0,50);scene.add(gltf.scene);
-  gltf.scene.traverse(node=>{
-   const id=node.userData?.threebox?.entityId;
-   if(id&&(id.startsWith('roof-')||id.startsWith('truss-')||id.startsWith('light-housing-')||id.startsWith('light-diffuser-')))models.push(node);
-   if(id&&/^(circle|square)-gate-\d+$/.test(id))node.visible=false;
-  });previousNext=-1;roofVisible();onReady();
- },undefined,()=>onError('训练场模型加载失败，请关闭训练后重试。'));
+ function loadHall(){
+  environment.visible=false;models=hallRoofs;
+  if(hallModel){hallModel.visible=true;host.dataset.hallVisible='true';roofVisible();onReady();return}
+  if(hallLoading)return;hallLoading=true;
+  new GLTFLoader().load(hallUrl,gltf=>{
+   if(disposed){disposeObject(gltf.scene);return}
+   hallLoading=false;hallModel=gltf.scene;hallModel.position.set(50,0,50);hallModel.visible=!course.sceneDocument;scene.add(hallModel);host.dataset.hallVisible=String(hallModel.visible);
+   hallModel.traverse(node=>{const id=node.userData?.threebox?.entityId;if(id&&(id.startsWith('roof-')||id.startsWith('truss-')||id.startsWith('light-housing-')||id.startsWith('light-diffuser-')))hallRoofs.push(node);if(id&&/^(circle|square)-gate-\d+$/.test(id))node.visible=false});
+   if(!course.sceneDocument){models=hallRoofs;previousNext=-1;roofVisible();onReady()}
+  },undefined,()=>{hallLoading=false;if(!disposed&&!course.sceneDocument)onError('训练场模型加载失败，请关闭训练后重试。')});
+ }
+
  function markers(){
   if(!latest||previousNext===latest.next)return;previousNext=latest.next;
   while(nextGroup.children.length){const o=nextGroup.children[0];nextGroup.remove(o);disposeObject(o)}
@@ -64,14 +67,14 @@ export function createTrainingView(host,course,onReady,onError){
   while(equipment.children.length){const object=equipment.children[0];equipment.remove(object);disposeObject(object)}gateMaterials.clear();
   for(const gate of course.gates){const visual=buildGateObject(gate,!course.sceneDocument);equipment.add(visual.object);gateMaterials.set(gate.id,[visual.material])}
   if(course.finish){const finish=new THREE.Mesh(new THREE.SphereGeometry(course.finish.radius,24,16),new THREE.MeshBasicMaterial({color:0xf4c96b,wireframe:true,transparent:true,opacity:.65}));finish.position.set(...course.finish.center);equipment.add(finish)}
-  if(course.sceneDocument)loadEnvironment(course.sceneDocument);
+  if(course.sceneDocument){if(hallModel)hallModel.visible=false;host.dataset.hallVisible='false';environment.visible=true;models=sceneRoofs;loadEnvironment(course.sceneDocument)}else loadHall();
   body.scale.setScalar(course.drone.radius/.245);envelope.geometry.dispose();envelope.geometry=new THREE.SphereGeometry(course.drone.radius,18,12);envelope.scale.setScalar(.245/course.drone.radius);
  }
  configure(course);resetCamera();
 
  function loadEnvironment(document){
-  const key=JSON.stringify(document);if(key===environmentKey)return;environmentKey=key;const epoch=++environmentGeneration;
-  for(const child of [...environment.children]){environment.remove(child);if(!child.userData.sharedEnvironment)disposeObject(child)}models=[];
+  const key=JSON.stringify(document);if(key===environmentKey){if(environmentReady)onReady();roofVisible();return}environmentKey=key;environmentReady=false;const epoch=++environmentGeneration;
+  for(const child of [...environment.children]){environment.remove(child);if(!child.userData.sharedEnvironment)disposeObject(child)}sceneRoofs=[];models=sceneRoofs;
   const hierarchy=Core.buildHierarchyIndex(document),replaced=new Set(document.droneTraining.gates.flatMap(g=>[g.entityId,...hierarchy.descendants(g.entityId)]));
   const floor=new THREE.Mesh(new THREE.PlaneGeometry(document.world.worldSize,document.world.worldSize),new THREE.MeshStandardMaterial({color:0x646d70,roughness:.95}));floor.rotation.x=-Math.PI/2;floor.position.set(document.world.worldSize/2,-.015,document.world.worldSize/2);environment.add(floor);
   library.retain(new Set(Object.keys(document.assets)));
@@ -83,7 +86,7 @@ export function createTrainingView(host,course,onReady,onError){
    if(entity.assetId)pending.push(library.instantiate(entity).then(object=>{if(!disposed&&epoch===environmentGeneration)frame.add(object)}));
    else if(!['group','waypoint'].includes(entity.kind)){const mesh=new THREE.Mesh(new THREE.BoxGeometry(...entity.size),new THREE.MeshStandardMaterial({color:entity.kind==='obstacle'?0x647e91:0x788572,roughness:.8}));mesh.position.y=entity.size[1]/2;frame.add(mesh)}
   }
-  Promise.all(pending).then(()=>{if(!disposed&&epoch===environmentGeneration)onReady()}).catch(error=>{if(!disposed&&epoch===environmentGeneration)onError('场景模型加载失败，请导入训练工程包，或登录后重试：'+error.message)});
+  Promise.all(pending).then(()=>{if(!disposed&&epoch===environmentGeneration){environmentReady=true;if(course.sceneDocument)onReady()}}).catch(error=>{if(!disposed&&epoch===environmentGeneration&&course.sceneDocument)onError('场景模型加载失败，请导入训练工程包，或登录后重试：'+error.message)});
  }
  function draw(){
   raf=requestAnimationFrame(draw);

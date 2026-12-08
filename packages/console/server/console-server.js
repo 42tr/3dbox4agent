@@ -103,7 +103,7 @@ function createConsoleServer({
       const taskRoute = /^\/runs\/v1\/(?:integrations(?:\/[a-zA-Z0-9-]+)?|runs(?:\/[a-zA-Z0-9-]+(?:\/(?:report|observer|events(?:\/stream)?|commands\/(?:pause_run|resume_run|cancel_run)))?)?)$/;
       const runnerRoute = /^\/runners\/v1\/(?:runners(?:\/[a-zA-Z0-9-]+)?|runs(?:\/[a-zA-Z0-9-]+(?:\/(?:report|scene|observer|cancel|restock|restock-comparison))?)?)$/;
       const evaluationRoute = /^\/leaderboard\/v1\/(?:suites|candidates|batches(?:\/[a-zA-Z0-9-]+)?|trials\/[a-zA-Z0-9-]+\/retry)$/;
-      const trainingRoute = /^\/training\/v1\/(?:courses(?:\/custom-[a-f0-9-]{32,40})?|course-validation|sessions|attempts(?:\/[a-f0-9-]{36}(?:\/(?:report|resume))?)?)$/;
+      const trainingRoute = /^\/training\/v1\/(?:courses(?:\/custom-[a-f0-9-]{32,40}(?:\/versions)?)?|course-validation|sessions|attempts(?:\/[a-f0-9-]{36}(?:\/(?:report|resume))?)?)$/;
       const route = target.split('?', 1)[0];
       if (!taskRoute.test(route) && !runnerRoute.test(route) && !evaluationRoute.test(route) && !trainingRoute.test(route)) return json(res, 404, {error: 'not_found'});
       if (!['GET', 'HEAD'].includes(req.method) && !browserWriteAllowed(req)) return json(res, 403, {error: 'invalid_origin'});

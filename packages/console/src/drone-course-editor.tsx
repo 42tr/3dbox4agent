@@ -4,6 +4,7 @@ import {compileDraft,draftFromCourse,preset} from '../../world/src/drone-trainin
 import TrainingBundle from '../../scene-core/src/training-bundle';
 import {inspectGLB} from '../../scene-core/src/glb';
 import {assetBytes,uploadAsset,localScenes} from './scene-editor/storage';
+import {DroneCourseLibrary} from './drone-course-library';
 import {SceneTrainingSettings} from './scene-editor/training-settings';
 import {randomUUID} from '../../scene-core/src/browser-crypto';
 import {trainingRequest} from './drone-training-client';
@@ -20,7 +21,7 @@ type Props={course:TrainingCourse;reference:CourseReference|null;onPreview:(cour
 export function DroneCourseEditor({course,reference,onPreview,onApply,onCancel}:Props){
  const [draft,setDraft]=useState<CourseDraft>(()=>draftFromCourse(course,course.id.startsWith('custom-')?course.id:freshId()));
  const [revision,setRevision]=useState(reference?.version||0),[saved,setSaved]=useState<CourseReference|null>(reference),[selected,setSelected]=useState(course.sequence[0]),[addition,setAddition]=useState(''),[sceneSelection,setSceneSelection]=useState('');
- const [library,setLibrary]=useState<{id:string;name:string;revision:number}[]>([]),[libraryId,setLibraryId]=useState(''),[libraryStatus,setLibraryStatus]=useState('正在读取服务器课程…');
+ const [libraryRefresh,setLibraryRefresh]=useState(0);
  const [pending,setPending]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState(''),[local,setLocal]=useState(readLocal),[dirty,setDirty]=useState(false),[localStatus,setLocalStatus]=useState('修改后自动保存到此浏览器'),[baseline,setBaseline]=useState<BaselineCheck|null>(null);
  const input=useRef<HTMLInputElement>(null),alive=useRef(true);
  useEffect(()=>()=>{alive.current=false},[]);
@@ -31,10 +32,6 @@ export function DroneCourseEditor({course,reference,onPreview,onApply,onCancel}:
   if(!dirty||!validation.course)return;
   try{localStorage.setItem(LOCAL_KEY,JSON.stringify({draft,revision}));setLocalStatus('草稿已保存到此浏览器')}catch{setLocalStatus('浏览器存储不可用，请导出课程文件保留修改')}
  },[draft,revision,dirty,validation.course]);
- async function loadLibrary(){
-  try{const data=await trainingRequest('courses',{},undefined,true);if(alive.current){setLibrary(data.courses);setLibraryStatus(data.courses.length?'':'暂无服务器课程，可保存当前草稿')}}catch(e){if(alive.current)setLibraryStatus((e as Error).message)}
- }
- useEffect(()=>{void loadLibrary()},[]);
  function edit(next:CourseDraft){setDraft(next);setDirty(true);setSaved(null);setBaseline(null);setError('');setMessage('')}
  function resetDraft(next:CourseDraft,nextRevision=0,nextReference:CourseReference|null=null){setDraft(next);setRevision(nextRevision);setSaved(nextReference);setSelected(next.sequence?.[0]||'');setDirty(false);setSceneSelection('');setBaseline(null);setError('');setMessage('');setLocalStatus('修改后自动保存到此浏览器')}
  const equipment=validation.course?.gates||course.gates;
@@ -47,12 +44,8 @@ export function DroneCourseEditor({course,reference,onPreview,onApply,onCancel}:
   try{
    if(draft.scene)for(const [hash,asset] of Object.entries(draft.scene.assets))await uploadAsset(hash,(asset as any).name);
    let data:CourseRecord;try{data=await trainingRequest('courses/'+draft.id,{method:'PUT',body:payload},undefined,true)}catch{data=await trainingRequest('courses/'+draft.id,{method:'PUT',body:payload},undefined,true)}
-   if(!alive.current)return;setRevision(data.revision);setSaved({id:data.id,version:data.version});setDraft(data.draft);setMessage('已保存版本 '+data.version+'，后续修改不会覆盖它');setDirty(true);void loadLibrary();
+   if(!alive.current)return;setRevision(data.revision);setSaved({id:data.id,version:data.version});setDraft(data.draft);setMessage('已保存版本 '+data.version+'，后续修改不会覆盖它');setDirty(true);setLibraryRefresh(n=>n+1);
   }catch(e){if(alive.current)setError((e as Error).message)}finally{if(alive.current)setPending(false)}
- }
- async function openSaved(){
-  if(!libraryId)return;setPending(true);setError('');
-  try{const record:CourseRecord=await trainingRequest('courses/'+libraryId,{},undefined,true);if(alive.current){resetDraft(record.draft,record.revision,{id:record.id,version:record.version});setMessage('已打开服务器版本 '+record.version)}}catch(e){if(alive.current)setError((e as Error).message)}finally{if(alive.current)setPending(false)}
  }
  async function checkBaseline(){
   setPending(true);setError('');try{const result=await trainingRequest('course-validation',{method:'POST',body:JSON.stringify({draft})},undefined,true);if(alive.current)setBaseline(result.baseline)}catch(e){if(alive.current)setError((e as Error).message)}finally{if(alive.current)setPending(false)}
@@ -65,7 +58,7 @@ export function DroneCourseEditor({course,reference,onPreview,onApply,onCancel}:
   <div className="dt-editor-heading"><h2>编辑课程</h2><p>预览中的修改尚未应用到训练。金色器材为当前选中对象。</p></div>
   <fieldset disabled={pending} className="dt-editor-fields">
    <label className="dt-field">课程名称<input maxLength={80} value={draft.name} onChange={e=>edit({...draft,name:e.target.value})}/></label>
-   <p className="dt-save-state" role="status">{saved?'服务器版本 '+saved.version+' · 可直接训练':revision?'未保存修改 · 基于版本 '+revision:'尚未保存到服务器'}<br/>{localStatus}</p>
+   <p className="dt-save-state" role="status">{saved?'服务器版本 '+saved.version+' · 可直接训练':revision?'已修改 · 保存时将新增版本':'尚未保存到服务器'}<br/>{localStatus}</p>
    {local&&<button className="dt-text-button" onClick={()=>{resetDraft(local.draft,local.revision||0);setDirty(true);setLocal(null);setMessage('已恢复此浏览器的草稿')}}>恢复上次本地草稿</button>}
    {draft.scene?<SceneTrainingSettings document={draft.scene} selected={validation.course?.gates.find(g=>g.id===selected)?.sourceEntityId} onFocus={setSceneSelection} disabled={pending} onChange={scene=>edit({...draft,scene})}/>:<><details open><summary>穿环顺序 · {draft.sequence.length} 个器材</summary>
     <ol className="dt-edit-route" aria-label="编辑穿环顺序">{draft.sequence.map((id,index)=><li key={id} data-selected={selected===id}><button className="dt-route-name" aria-pressed={selected===id} onClick={()=>setSelected(id)}>{index+1}. {label(id)}</button><div><button aria-label={'上移 '+label(id)} disabled={index===0} onClick={()=>move(index,-1)}><ArrowUp size={14}/></button><button aria-label={'下移 '+label(id)} disabled={index===draft.sequence.length-1} onClick={()=>move(index,1)}><ArrowDown size={14}/></button><button aria-label={'移出路线 '+label(id)} disabled={draft.sequence.length===1} onClick={()=>edit({...draft,sequence:draft.sequence.filter(x=>x!==id)})}><X size={14}/></button></div></li>)}</ol>
@@ -96,7 +89,8 @@ export function DroneCourseEditor({course,reference,onPreview,onApply,onCancel}:
    </>}
    <details><summary>保存与读取课程</summary>
     <div className="dt-editor-buttons"><button disabled={!validation.course||!!saved} onClick={()=>void save()}><FloppyDisk size={15}/>保存到服务器</button><button onClick={()=>{resetDraft({...draft,id:freshId(),name:(draft.name.slice(0,76)+' 副本')});setDirty(true);setMessage('已创建独立副本，可另行保存')}}>另存课程副本</button><button disabled={!validation.course} onClick={()=>void writeFile(draft).catch(e=>setError(e.message))}><DownloadSimple size={15}/>导出课程</button><button onClick={()=>input.current?.click()}><UploadSimple size={15}/>导入课程副本</button></div>
-    <div className="dt-field"><label htmlFor="dt-server-course">服务器课程</label><select id="dt-server-course" value={libraryId} onChange={e=>setLibraryId(e.target.value)}><option value="">选择已保存课程</option>{library.map(c=><option key={c.id} value={c.id}>{c.name} · v{c.revision}</option>)}</select></div><button disabled={!libraryId} onClick={()=>void openSaved()}>打开服务器课程</button><p className="dt-field-help">{libraryStatus||'每次保存新增独立版本，旧版本仍可用于训练和回放。'}</p>
+    <DroneCourseLibrary currentId={draft.id} refresh={libraryRefresh} disabled={pending} onPending={setPending} onOpen={record=>{resetDraft(record.draft,record.revision,{id:record.id,version:record.version});setMessage('已打开服务器版本 '+record.version)}} onDeleted={id=>{if(draft.id===id){resetDraft({...draft,id:freshId()});setDirty(true);setMessage('服务器课程已删除。当前配置保留为独立草稿，可另行保存。')}}}/>
+    <p className="dt-field-help">每次保存新增独立版本，旧版本仍可用于训练和回放。</p>
    </details>
    <button disabled={!validation.course} onClick={()=>void checkBaseline()}>验证基准航线</button>
    {baseline&&<p role="status" className="dt-field-help">{baseline.available?'基准验证通过 · '+baseline.elapsed?.toFixed(2)+' 秒':baseline.reason}</p>}
