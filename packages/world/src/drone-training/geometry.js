@@ -45,6 +45,13 @@ function withBounds(shape){
  const center=shape.type==='capsule'?lerp(shape.a,shape.b,.5):shape.center;
  return {...shape,min:sub(center,extent),max:add(center,extent)};
 }
+function gateSupports(g){
+ const top=g.center[1]+g.inner[1]+g.band,ceiling=14.7,axes=basis(g.normal),width=g.shape==='circle'?.055:.05;
+ return [
+  {id:g.id+'-suspension',center:[g.center[0],(top+ceiling)/2,g.center[2]],half:[width/2,(ceiling-top)/2,width/2],axes,layer:'gate-support'},
+  {id:g.id+'-bracket',center:[g.center[0],14.74,g.center[2]],half:[g.shape==='circle'?.5:.425,g.shape==='circle'?.045:.0425,.07],axes,layer:'gate-support'}
+ ];
+}
 function compileGeometry(course){
  const shapes=course.boxes.map(b=>withBounds({...b,type:'box'}));
  const [min,max]=[course.hall.min,course.hall.max];
@@ -53,6 +60,7 @@ function compileGeometry(course){
   shapes.push(withBounds({id:[['net-left','net-right'],['floor','roof-limit'],['net-back','front-limit']][axis][side],type:'box',center,half,axes:[[1,0,0],[0,1,0],[0,0,1]],layer:'boundary'}));
  }
  for(const g of course.gates){
+  if(course.gateSupports==='procedural-v1')shapes.push(...gateSupports(g).map(b=>withBounds({...b,type:'box'})));
   const axes=basis(g.normal),[u,v]=axes;
   if(g.shape==='circle'){
    const r=g.inner[0]+g.band/2;
@@ -82,4 +90,4 @@ function gateClear(g,point,radius){
  const axes=basis(g.normal),p=sub(point,g.center),x=dot(p,axes[0]),y=dot(p,axes[1]);
  return g.shape==='circle'?Math.hypot(x,y)<=g.inner[0]-radius:Math.abs(x)<=g.inner[0]-radius&&Math.abs(y)<=g.inner[1]-radius;
 }
-module.exports={add,sub,mul,dot,length,unit,cross,lerp,basis,boxHit,capsuleHit,compileGeometry,sweep,gateClear};
+module.exports={add,sub,mul,dot,length,unit,cross,lerp,basis,boxHit,capsuleHit,compileGeometry,sweep,gateClear,gateSupports};

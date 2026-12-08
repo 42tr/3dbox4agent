@@ -10,7 +10,7 @@ const R=require('../packages/world/src/drone-training/runtime');
  const ok=async(...args)=>{const v=await call(...args);assert(v.httpStatus<300,JSON.stringify(v));return v};
  const key=()=>crypto.randomBytes(24).toString('hex'),create=creationKey=>ok('sessions','POST',{presetId:'hall-basic-v1',clock:'manual',creationKey}),cmd=(s,type,extra={})=>ok('sessions/'+s.sessionId+'/commands','POST',{requestId:key(),episode:s.state.episode,type,...extra},s.token),steps=(s,count,extra={})=>ok('sessions/'+s.sessionId+'/steps','POST',{requestId:key(),episode:s.state.episode,count,...extra},s.token);
  try{
-  assert.equal((await ok('presets')).presets.length,2);assert.equal((await call('presets','GET',undefined,undefined,{origin:'https://bad.invalid'})).httpStatus,403);
+  assert.equal((await ok('presets')).presets.length,4);assert.equal((await call('presets','GET',undefined,undefined,{origin:'https://bad.invalid'})).httpStatus,403);
   const creationKey=key(),[a,again]=await Promise.all([create(creationKey),create(creationKey)]);assert.equal(a.sessionId,again.sessionId);assert.equal(a.token,again.token);
   assert.equal((await call('sessions','POST',{presetId:'hall-rings-v1',clock:'manual',creationKey})).httpStatus,409);
   const b=await create(key()),root='sessions/'+a.sessionId;

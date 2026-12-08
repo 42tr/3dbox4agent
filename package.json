@@ -50,8 +50,9 @@
     "test:scene-builder-ui": "node tests/scene-builder-ui.test.js && node tests/scene-import-ui.test.js && node tests/scene-templates-ui.test.js && node tests/scene-http-ui.test.js",
     "test:scene-geometry": "node tests/scene-geometry.test.js && node tests/scene-geometry-sdk.test.js && node tests/scene-node-visuals.test.js",
     "test:scene-geometry-ui": "node tests/scene-geometry-ui.test.js",
-    "test:drone-training": "node --test tests/drone-training.test.js && node tests/drone-training-server.test.js",
-    "test:drone-training:ui": "npm run build && node tests/drone-training-ui.test.js"
+    "test:drone-training": "node --test tests/drone-training.test.js tests/drone-course.test.mjs && node tests/drone-training-server.test.js && node tests/drone-course-server.test.js",
+    "test:drone-training:ui": "npm run build && node tests/drone-training-ui.test.js && node tests/drone-course-ui.test.js",
+    "test:drone-course:ui": "npm run build && node tests/drone-course-ui.test.js"
   },
   "keywords": [],
   "author": "",

@@ -28,9 +28,9 @@ const Camera=require('./camera-renderer');
 const {createRegistry}=require('./creation-registry');
 const {WebSocketServer,WebSocket}=require('ws');
 const MAX_SESSIONS=32, MAX_BODY=16384, MAX_STEPS=1000, MAX_FRAMES=2000, MAX_HISTORY_BYTES=16*1024*1024, STEP_MS=50;
-function createServer({maxSessions=MAX_SESSIONS,maxHistoryBytes=MAX_HISTORY_BYTES,catalogPath=path.join(__dirname,'../../../.3dbox/experiment-catalog.sqlite3'),physicsBackend=process.env.BOX_PHYSICS_BACKEND||'wasm',taskBackend=process.env.BOX_TASK_BACKEND||'js',communicationBackend=process.env.BOX_COMM_BACKEND||'js',navigationBackend=process.env.BOX_NAV_BACKEND||'js',journalDir=process.env.BOX_EVENT_JOURNAL_DIR||null,replayJournal=process.env.BOX_REPLAY_JOURNAL==='1',sessionTtlMs=Number(process.env.BOX_SESSION_TTL_MS||3600000),journalRetentionMs=Number(process.env.BOX_JOURNAL_RETENTION_MS||7*24*3600000),journalApi=Journal,controlUrl}={}){
+function createServer({trainingDataDir=process.env.BOX_TRAINING_DATA_DIR,trainingOperatorToken=process.env.BOX_RUNNER_OPERATOR_TOKEN,maxSessions=MAX_SESSIONS,maxHistoryBytes=MAX_HISTORY_BYTES,catalogPath=path.join(__dirname,'../../../.3dbox/experiment-catalog.sqlite3'),physicsBackend=process.env.BOX_PHYSICS_BACKEND||'wasm',taskBackend=process.env.BOX_TASK_BACKEND||'js',communicationBackend=process.env.BOX_COMM_BACKEND||'js',navigationBackend=process.env.BOX_NAV_BACKEND||'js',journalDir=process.env.BOX_EVENT_JOURNAL_DIR||null,replayJournal=process.env.BOX_REPLAY_JOURNAL==='1',sessionTtlMs=Number(process.env.BOX_SESSION_TTL_MS||3600000),journalRetentionMs=Number(process.env.BOX_JOURNAL_RETENTION_MS||7*24*3600000),journalApi=Journal,controlUrl}={}){
  const serveConsole=process.env.BOX_WORLD_API_ONLY!=='1';
- const training=createTrainingService();
+ const training=createTrainingService({courseDataDir:trainingDataDir||path.join(path.dirname(catalogPath),'training'),operatorToken:trainingOperatorToken});
  const forwardControl=serveConsole?createControlForwarder(controlUrl):null;
  if(!Number.isInteger(maxSessions)||maxSessions<1||maxSessions>MAX_SESSIONS)throw Error('invalid session limit');
  if(!['wasm','rust'].includes(physicsBackend))throw Error('invalid physics backend');

@@ -1,11 +1,11 @@
 'use strict';
 const G=require('./geometry');
-const {validateCourse,preset}=require('./course');
+const {validateCourse,validatePresentation}=require('./course');
 const DT=.05,MAX_FRAMES=6000;
 const zero=()=>({forward:0,right:0,up:0,yaw:0,slow:false});
 function create(course){
  const config=validateCourse(course),geometry=G.compileGeometry(config);
- const run={config,geometry,state:{revision:0,status:'ready',episode:1,tick:0,activeTicks:0,countdown:config.countdownSeconds,position:[...config.spawn],velocity:[0,0,0],yaw:0,next:0,collisions:0,misses:0,wrongDirection:0,wrongOrder:0,baseline:false},input:zero(),pending:new Set(),events:[],frames:[],commands:[],controlAt:-100,contact:null};
+ const run={config,geometry,state:{revision:0,status:'ready',episode:1,tick:0,activeTicks:0,countdown:config.countdownSeconds,position:[...config.spawn],velocity:[0,0,0],yaw:config.spawnYaw||0,next:0,collisions:0,misses:0,wrongDirection:0,wrongOrder:0,baseline:false},input:zero(),pending:new Set(),events:[],frames:[],commands:[],controlAt:-100,contact:null,baselineGate:null,baselineApproach:false,baselineExit:null};
  record(run);return run;
 }
 function event(run,type,data={}){if(run.events.length<2000)run.events.push({tick:run.state.tick,time:run.state.activeTicks*DT,type,...data})}
@@ -31,29 +31,31 @@ function command(run,cmd,now=run.state.tick){
  if(run.commands.length<10000)run.commands.push({tick:s.tick,...JSON.parse(JSON.stringify(cmd))});
 }
 function judge(run,a,b){
- const s=run.state,r=run.config.drone.radius;
+ const s=run.state,r=run.config.drone.radius,transitions=[];
  for(const g of run.config.gates){
-  const index=run.config.sequence.indexOf(g.id);if(index<0||index<s.next)continue;
+  const index=run.config.sequence.indexOf(g.id);if(index<0)continue;
   const d0=G.dot(G.sub(a,g.center),g.normal),d1=G.dot(G.sub(b,g.center),g.normal),clear=r+g.thickness/2;
-  if(d0<0&&d1>=0){
-   const crossing=G.lerp(a,b,-d0/(d1-d0));
-   if(G.gateClear(g,crossing,r)){
-    if(index===s.next)run.pending.add(g.id);else{s.wrongOrder++;event(run,'wrong_order',{gateId:g.id})}
-   }else if(index===s.next){s.misses++;event(run,'miss',{gateId:g.id})}
-  }
-  if(d0>0&&d1<=0&&G.gateClear(g,G.lerp(a,b,d0/(d0-d1)),r)){
-   run.pending.delete(g.id);s.wrongDirection++;event(run,'wrong_direction',{gateId:g.id});
-  }
-  if(d1<0)run.pending.delete(g.id);
-  if(index===s.next&&run.pending.has(g.id)&&d1>=clear){
-   // The centre crossing alone is insufficient: the whole sphere must clear.
-   const point=G.lerp(a,b,d1===d0?1:Math.max(0,Math.min(1,(clear-d0)/(d1-d0))));
-   if(G.gateClear(g,point,r)){
-    run.pending.delete(g.id);s.next++;event(run,'gate_passed',{gateId:g.id,index:s.next});
-    if(s.next===run.config.sequence.length){s.status='completed';s.velocity=[0,0,0];event(run,'completed');return}
-   }
+  if(d0<0&&d1>=0)transitions.push({t:-d0/(d1-d0),type:'enter',g,index});
+  if(d0>0&&d1<=0)transitions.push({t:d0/(d0-d1),type:'reverse',g,index});
+  if(d1>d0&&d0<clear&&d1>=clear)transitions.push({t:(clear-d0)/(d1-d0),type:'clear',g,index});
+ }
+ // Physical crossing order, independent of object enumeration or course order.
+ transitions.sort((x,y)=>x.t-y.t||({enter:0,reverse:1,clear:2}[x.type]-{enter:0,reverse:1,clear:2}[y.type]));
+ for(const {t,type,g,index} of transitions){
+  if(index<s.next)continue;
+  const point=G.lerp(a,b,t),fits=G.gateClear(g,point,r);
+  if(type==='enter'){
+   if(fits){if(index===s.next)run.pending.add(g.id);else{s.wrongOrder++;event(run,'wrong_order',{gateId:g.id})}}
+   else if(index===s.next){s.misses++;event(run,'miss',{gateId:g.id})}
+  }else if(type==='reverse'){
+   run.pending.delete(g.id);if(fits){s.wrongDirection++;event(run,'wrong_direction',{gateId:g.id})}
+  }else if(index===s.next&&run.pending.has(g.id)&&fits){
+   run.pending.delete(g.id);s.next++;event(run,'gate_passed',{gateId:g.id,index:s.next});
+   if(run.config.baselinePolicy==='waypoints-v2')run.baselineExit=G.add(g.center,G.mul(g.normal,1.5));
+   if(s.next===run.config.sequence.length){s.status='completed';s.velocity=[0,0,0];event(run,'completed');return}
   }
  }
+ for(const g of run.config.gates)if(G.dot(G.sub(b,g.center),g.normal)<0)run.pending.delete(g.id);
 }
 function baselineInput(run){
  const s=run.state,g=run.config.gates.find(g=>g.id===run.config.sequence[s.next]);if(!g)return zero();
@@ -61,7 +63,8 @@ function baselineInput(run){
  if(run.baselineGate!==g.id){run.baselineGate=g.id;run.baselineApproach=false}
  const approach=G.add(g.center,G.mul(g.normal,-2));
  if(G.length(G.sub(approach,s.position))<.25)run.baselineApproach=true;
- const target=run.baselineApproach?G.add(g.center,G.mul(g.normal,1.5)):approach;
+ if(run.baselineExit&&G.length(G.sub(run.baselineExit,s.position))<.25)run.baselineExit=null;
+ const target=run.baselineExit||(run.baselineApproach?G.add(g.center,G.mul(g.normal,1.5)):approach);
  const v=G.mul(G.sub(target,s.position),.8),speed=1.8,f=[Math.sin(s.yaw),0,-Math.cos(s.yaw)],right=[Math.cos(s.yaw),0,Math.sin(s.yaw)];
  const max=Math.max(1,G.length(v)/speed),scaled=G.mul(v,1/max);
  return {forward:G.dot(scaled,f)/run.config.drone.maxSpeed,right:G.dot(scaled,right)/run.config.drone.maxSpeed,up:scaled[1]/run.config.drone.maxSpeed,yaw:0,slow:false};
@@ -99,11 +102,7 @@ function observation(run){
 function report(run,courseHash){return {format:'3dbox-drone-training-report-v1',physics:'kinematic-3d-v1',courseHash,course:run.config,result:snapshot(run),events:run.events,frames:run.frames,commands:run.commands}}
 function validateReport(value){
  if(!value||value.format!=='3dbox-drone-training-report-v1'||value.physics!=='kinematic-3d-v1'||typeof value.courseHash!=='string'||!/^[0-9a-f]{64}$/.test(value.courseHash)||!Array.isArray(value.frames)||!value.frames.length||value.frames.length>MAX_FRAMES||!Array.isArray(value.events)||value.events.length>2000)throw Error('invalid_training_report');
- const course=validateCourse(value.course);
- // This release renders the bundled hall. Reject other layouts rather than show
- // their contacts against unrelated scenery; custom course authoring is separate.
- const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
- if(JSON.stringify(canonical(course))!==JSON.stringify(canonical(preset(course.id))))throw Error('unsupported_training_layout');
+ const course=validatePresentation(value.course);
  let tick=-1;
  const vector=v=>Array.isArray(v)&&v.length===3&&v.every(x=>typeof x==='number'&&Number.isFinite(x)&&Math.abs(x)<10000);
  for(const f of value.frames){

@@ -1,3 +1,5 @@
+node --test tests/drone-course.test.mjs
+node tests/drone-course-server.test.js
 node --test tests/drone-training.test.js
 node tests/drone-training-server.test.js
 node tests/browser-crypto.test.js

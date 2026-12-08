@@ -33,6 +33,7 @@ function configure(environment = process.env, dataDir = '/var/lib/3dbox') {
     BOX_CONSOLE_DATA_DIR: path.join(dataDir, 'console'), BOX_SCENE_DATA_DIR: path.join(dataDir, 'scene'),
     BOX_RUNNER_BOOTSTRAP_FILE: path.join(dataDir, 'runner-auth/builtin.token'),
     BOX_RUNNER_TOKEN: '', BOX_RUNNER_TOKEN_FILE: path.join(dataDir, 'runner-auth/builtin.token'),
+    BOX_TRAINING_DATA_DIR: path.join(dataDir, 'world/training'),
     BOX_EVENT_JOURNAL_DIR: path.join(dataDir, 'world/event-journals'), BOX_REPLAY_JOURNAL: '1',
   };
 }
