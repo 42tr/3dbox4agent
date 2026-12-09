@@ -2,6 +2,7 @@
 const fs=require('node:fs'),path=require('node:path'),zlib=require('node:zlib'),{DatabaseSync}=require('node:sqlite');
 const Runtime=require('../src/drone-training/runtime');
 const {historyFilters,matchesHistory}=require('./drone-history-query');
+const {score}=require('../../scene-core/src/training-options');
 const fail=(status,error)=>{throw Object.assign(Error(error),{status})};
 const UUID=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const RAW_LIMIT=12*1024*1024;
@@ -19,7 +20,7 @@ function createHistoryStore(directory,{maxAttempts=500,maxBytes=256*1024*1024}={
   const run=checkpoint.runtime,state=Runtime.snapshot(run),mode=run.commands.some(c=>c.type==='baseline'&&c.enabled)?run.commands.some(c=>c.type==='control')?'mixed':'baseline':'manual';
   const outcome=['completed','failed'].includes(state.status)?state.status:finalized?'interrupted':'paused';
   const summary={courseName:run.config.name,courseId:run.config.id,courseVersion:run.config.version,courseHash:checkpoint.courseHash,courseReference:checkpoint.courseReference,courseSource:checkpoint.courseSource,
-   elapsed:state.elapsed,passed:state.next,total:state.progress,collisions:state.collisions,misses:state.misses,wrongDirection:state.wrongDirection,wrongOrder:state.wrongOrder,mode,outcome,reason,engineHash:checkpoint.engineHash};
+   elapsed:state.elapsed,passed:state.next,total:state.progress,collisions:state.collisions,misses:state.misses,wrongDirection:state.wrongDirection,wrongOrder:state.wrongOrder,mode,outcome,reason,engineHash:checkpoint.engineHash,...(run.config.difficulty?{difficulty:run.config.difficulty}:{}),...(run.config.scoring?{score:score(run.config,state)}:{})};
   db.exec('BEGIN IMMEDIATE');
   try{
    const old=db.prepare('SELECT revision,finalized FROM training_attempts WHERE id=?').get(id);if(old?.finalized){db.exec('COMMIT');return get(id).summary}
@@ -44,7 +45,7 @@ function createHistoryStore(directory,{maxAttempts=500,maxBytes=256*1024*1024}={
   const row=db.prepare('SELECT revision FROM training_attempts WHERE id=?').get(id);if(!row)return {deleted:true};
   if(row.revision!==revision)fail(412,'history_revision_conflict');const result=db.prepare('DELETE FROM training_attempts WHERE id=? AND revision=?').run(id,revision);if(!result.changes)fail(412,'history_revision_conflict');return {deleted:true};
  }
- function report(id){const value=get(id),c=value.checkpoint;return {...Runtime.checkpointReport(c.runtime,c.courseHash),engineHash:c.engineHash,courseReference:c.courseReference,courseSource:c.courseSource,history:{id,createdAt:value.summary.createdAt,outcome:value.summary.outcome,reason:value.summary.reason}}}
+ function report(id){const value=get(id),c=value.checkpoint;return {...Runtime.checkpointReport(c.runtime,c.courseHash),engineHash:c.engineHash,courseReference:c.courseReference,courseSource:c.courseSource,...(c.runtime.config.scoring?{score:score(c.runtime.config,Runtime.snapshot(c.runtime))}:{}),history:{id,createdAt:value.summary.createdAt,outcome:value.summary.outcome,reason:value.summary.reason}}}
  return {get,save,list,remove,report,close(){db.close()}};
 }
 module.exports={createHistoryStore};

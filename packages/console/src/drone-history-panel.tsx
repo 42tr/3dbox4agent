@@ -1,5 +1,6 @@
 import React,{useEffect,useState,useRef} from 'react';
 import {ArrowLeft,ArrowClockwise,Play,DownloadSimple,Trash} from '@phosphor-icons/react';
+import {difficultyName} from '../../scene-core/src/training-options';
 import {trainingRequest} from './drone-training-client';
 import type {AttemptSummary} from './drone-training-types';
 
@@ -42,6 +43,8 @@ export function DroneHistoryPanel({authenticated,currentId,onReplay,onResume,onE
    <div className="dt-history-name"><h3>{item.courseName}</h3><span>{item.active?'当前练习':outcomeNames[item.outcome]||item.outcome}</span></div>
    <p className="dt-history-meta">{new Date(item.createdAt).toLocaleString('zh-CN')} · {modeNames[item.mode]||item.mode}{item.courseReference?' · v'+item.courseReference.version:item.courseSource==='draft'?' · 草稿':''}</p>
    <p className="dt-history-result">完成 {item.passed}/{item.total} · {item.elapsed.toFixed(2)} 秒 · 碰撞 {item.collisions} 次</p>
+   {item.difficulty&&<p className="dt-history-meta">难度：{difficultyName(item.difficulty)}</p>}
+   {item.score&&<p className="dt-history-score">{item.score.completed?'计分用时 '+item.score.adjustedSeconds.toFixed(2)+' 秒':'未完成，尚未形成计分成绩'} · 碰撞加时 {item.score.penaltySeconds.toFixed(2)} 秒（每次 {item.score.collisionPenaltySeconds} 秒 · v1）</p>}
    {(item.misses+item.wrongDirection+item.wrongOrder)>0&&<p className="dt-history-meta">漏环 {item.misses} · 逆向 {item.wrongDirection} · 错序 {item.wrongOrder}</p>}
    {item.error&&<p className="dt-editor-error">尚未保存最新进度，请在训练窗口重试保存或导出。</p>}
    <div className="dt-history-actions"><button disabled={!!pending||loading} onClick={()=>void action(item.id,()=>onReplay(item.id))}><Play size={14}/>回放</button>{item.resumable&&<button disabled={!!pending||loading} onClick={()=>void action(item.id,()=>onResume(item.id))}>恢复练习</button>}<button disabled={!!pending||loading} onClick={()=>void action(item.id,()=>onExport(item.id))}><DownloadSimple size={14}/>导出</button><button ref={node=>{if(node)deleteButtons.current.set(item.id,node);else deleteButtons.current.delete(item.id)}} disabled={!!pending||loading||item.active} onClick={()=>setConfirm(item.id)}><Trash size={14}/>删除</button></div>

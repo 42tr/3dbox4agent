@@ -1,6 +1,7 @@
 'use strict';
 const crypto=require('node:crypto');
-const fs=require('node:fs');
+const {engineHash,compatibleEngine}=require('./drone-engine-version');
+const {score}=require('../../scene-core/src/training-options');
 const Courses=require('../src/drone-training/course');
 const Runtime=require('../src/drone-training/runtime');
 const {verifyBaseline}=require('../src/drone-training/baseline');
@@ -11,7 +12,6 @@ const {historyFilters,matchesHistory}=require('./drone-history-query');
 const hash=x=>crypto.createHash('sha256').update(typeof x==='string'?x:JSON.stringify(x)).digest('hex');
 const digest=x=>hash(Courses.canonical(x));
 const courseDigest=course=>course.layout?digest(course):hash(course);
-const engineHash=hash(['course','geometry','runtime','baseline','scene-course'].map(name=>fs.readFileSync(require.resolve('../src/drone-training/'+name),'utf8')).join('\n'));
 const fail=(status,error)=>{throw Object.assign(Error(error),{status})};
 function json(res,status,data){res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});res.end(JSON.stringify(data))}
 function body(req,limit=8192){return new Promise((resolve,reject)=>{
@@ -46,12 +46,13 @@ function createTrainingService({maxSessions=8,ttlMs=30*60*1000,now=Date.now,cour
    s.savedAt=summary.updatedAt;s.savedRevision=s.run.state.revision;s.finalSaved=summary.finalized;s.historyRevision=summary.revision;s.historyError=null;return true;
   }catch(error){s.historyError=error.message==='history_full'?'history_full':'history_save_failed';paused(s);return false}
  }
- function report(s){return {...Runtime.report(s.run,s.courseHash),engineHash,courseReference:s.courseReference,courseSource:courseSource(s),...(started(s)?{history:{id:s.attemptId,createdAt:s.createdAt,savedAt:s.savedAt||null}}:{})}}
+ function scoreFields(s){return s.run.config.scoring?{score:score(s.run.config,Runtime.snapshot(s.run))}:{}}
+ function report(s){return {...Runtime.report(s.run,s.courseHash),...scoreFields(s),engineHash,courseReference:s.courseReference,courseSource:courseSource(s),...(started(s)?{history:{id:s.attemptId,createdAt:s.createdAt,savedAt:s.savedAt||null}}:{})}}
  function tracking(s){return {enabled:s.recording,id:s.started?s.attemptId:null,savedAt:s.savedAt||null,finalized:!!s.finalSaved,error:s.historyError||null,deleted:!!s.deleted}}
- const describe=s=>({sessionId:s.id,courseHash:s.courseHash,clock:s.clock,baseline:s.baseline,courseReference:s.courseReference,history:tracking(s),state:Runtime.snapshot(s.run),events:s.run.events.slice(-60)});
+ const describe=s=>({sessionId:s.id,courseHash:s.courseHash,clock:s.clock,baseline:s.baseline,courseReference:s.courseReference,history:tracking(s),state:Runtime.snapshot(s.run),...scoreFields(s),events:s.run.events.slice(-60)});
  function liveAttempt(id){return [...sessions.values()].find(s=>started(s)&&s.attemptId===id&&!s.deleted)}
- function summaryView(value){const s=liveAttempt(value.id);return s?{...value,...memorySummary(s)}:{...value,active:false,resumable:!value.finalized&&value.engineHash===engineHash}}
- function memorySummary(s){const state=Runtime.snapshot(s.run);return {id:s.attemptId,courseName:s.run.config.name,courseId:s.run.config.id,courseVersion:s.run.config.version,courseHash:s.courseHash,courseReference:s.courseReference,courseSource:courseSource(s),elapsed:state.elapsed,passed:state.next,total:state.progress,collisions:state.collisions,misses:state.misses,wrongDirection:state.wrongDirection,wrongOrder:state.wrongOrder,mode:s.run.commands.some(c=>c.type==='baseline'&&c.enabled)?s.run.commands.some(c=>c.type==='control')?'mixed':'baseline':'manual',outcome:terminal(s)?state.status:'paused',createdAt:s.createdAt,updatedAt:s.savedAt||s.createdAt,revision:s.historyRevision||0,finalized:!!s.finalSaved,engineHash,active:!terminal(s),resumable:!terminal(s)&&!s.finalSaved,error:s.historyError}}
+ function summaryView(value){const s=liveAttempt(value.id);return s?{...value,...memorySummary(s)}:{...value,active:false,resumable:!value.finalized&&compatibleEngine(value.engineHash)}}
+ function memorySummary(s){const state=Runtime.snapshot(s.run);return {...scoreFields(s),...(s.run.config.difficulty?{difficulty:s.run.config.difficulty}:{}),id:s.attemptId,courseName:s.run.config.name,courseId:s.run.config.id,courseVersion:s.run.config.version,courseHash:s.courseHash,courseReference:s.courseReference,courseSource:courseSource(s),elapsed:state.elapsed,passed:state.next,total:state.progress,collisions:state.collisions,misses:state.misses,wrongDirection:state.wrongDirection,wrongOrder:state.wrongOrder,mode:s.run.commands.some(c=>c.type==='baseline'&&c.enabled)?s.run.commands.some(c=>c.type==='control')?'mixed':'baseline':'manual',outcome:terminal(s)?state.status:'paused',createdAt:s.createdAt,updatedAt:s.savedAt||s.createdAt,revision:s.historyRevision||0,finalized:!!s.finalSaved,engineHash,active:!terminal(s),resumable:!terminal(s)&&!s.finalSaved,error:s.historyError}}
  function sweep(){
   for(const [id,s] of sessions)if(now()-s.touched>ttlMs){paused(s);if(persist(s,{force:true,reason:'expired'}))sessions.delete(id);else s.touched=now()}
   for(const [key,value] of creations)if(value.expires<now())creations.delete(key);
@@ -73,11 +74,11 @@ function createTrainingService({maxSessions=8,ttlMs=30*60*1000,now=Date.now,cour
    if(parts.length===1&&parts[0]==='presets'&&req.method==='GET'){json(res,200,{protocol:1,physics:'kinematic-3d-v1',presets:Courses.presets()});return true}
    if(parts.length===1&&parts[0]==='replay-baseline'&&req.method==='POST'){
     const data=await body(req,1536*1024);object(data,['course','courseHash','engineHash']);
-    if(data.engineHash!==engineHash)fail(409,'baseline_engine_mismatch');
+    if(!compatibleEngine(data.engineHash,data.course))fail(409,'baseline_engine_mismatch');
     let course;try{course=Courses.validatePresentation(data.course)}catch{fail(422,'invalid_replay_course')}
     const key=courseDigest(course);if(data.courseHash!==key)fail(422,'baseline_course_mismatch');
     if(!trajectoryCache.has(key)){if(trajectoryCache.size>=16)trajectoryCache.delete(trajectoryCache.keys().next().value);trajectoryCache.set(key,buildBaselineTrajectory(course))}
-    json(res,200,{...trajectoryCache.get(key),courseHash:key,engineHash,physics:'kinematic-3d-v1'});return true;
+    json(res,200,{...trajectoryCache.get(key),courseHash:key,engineHash:data.engineHash,generatedEngineHash:engineHash,physics:'kinematic-3d-v1'});return true;
    }
    if(parts[0]==='attempts'){
     privateAccess(req);
@@ -101,7 +102,7 @@ function createTrainingService({maxSessions=8,ttlMs=30*60*1000,now=Date.now,cour
      let run,createdAt,courseHash,courseReference,clock;
      if(live){if(terminal(live)||live.finalSaved)fail(409,'attempt_finished');paused(live);run=Runtime.recover(Runtime.checkpoint(live.run));({createdAt,courseHash,courseReference,clock}=live)}
      else{
-      if(sessions.size>=maxSessions)fail(429,'training_session_limit');const value=historyStore().get(id);if(value.summary.finalized)fail(409,'attempt_finished');if(value.checkpoint.engineHash!==engineHash)fail(409,'attempt_runtime_mismatch');
+      if(sessions.size>=maxSessions)fail(429,'training_session_limit');const value=historyStore().get(id);if(value.summary.finalized)fail(409,'attempt_finished');if(!compatibleEngine(value.checkpoint.engineHash,value.checkpoint.runtime?.config))fail(409,'attempt_runtime_mismatch');
       try{run=Runtime.recover(value.checkpoint.runtime)}catch{fail(422,'history_record_invalid')}
       createdAt=value.summary.createdAt;courseHash=value.checkpoint.courseHash;courseReference=value.checkpoint.courseReference;clock=value.checkpoint.clock||'realtime';
      }

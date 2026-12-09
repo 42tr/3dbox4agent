@@ -2,6 +2,7 @@
 const Core=require('../../../scene-core/src/index');
 const {sha256HexSync}=require('../../../scene-core/src/browser-crypto');
 const G=require('./geometry');
+const {validateOptions}=require('../../../scene-core/src/training-options');
 const hash=value=>sha256HexSync(new TextEncoder().encode(JSON.stringify(Core.canonical(value))));
 const center=e=>[e.position[0],e.position[1]+e.size[1]/2,e.position[2]];
 const refs=d=>[d.droneTraining?.startEntityId,d.droneTraining?.finishEntityId,...(d.droneTraining?.gates||[]).map(g=>g.entityId)].filter(Boolean);
@@ -38,7 +39,7 @@ function compileSceneDraft(draft,version,validateCourse){
  for(const g of gates){const a=Math.atan2(g.normal[0],-g.normal[2]),extent=[Math.abs(Math.cos(a))*(g.inner[0]+g.band)+Math.abs(Math.sin(a))*g.thickness/2,g.inner[1]+g.band,Math.abs(Math.sin(a))*(g.inner[0]+g.band)+Math.abs(Math.cos(a))*g.thickness/2];if(g.center.some((n,i)=>n-extent[i]<=hall.min[i]||n+extent[i]>=hall.max[i]))fail(g.name+'：边框须位于训练边界内')}
  if(finish.center.some((n,i)=>n-finish.radius<=hall.min[i]||n+finish.radius>=hall.max[i]))fail('终点球须完全位于训练边界内');
  if(gates.some(g=>G.length(G.sub(g.center,finish.center))<finish.radius+radius+1))fail('终点须与器材中心留出足够距离');
- const course={format:'3dbox-drone-course-v1',id:draft.id,name:draft.name.trim(),version,source:{asset:'scene-document-v1',assetSha256:hash(scene),coordinates:'east-up-south',sceneId:scene.id},hall,drone:Core.clone(t.drone),spawn:[start.position[0],start.position[1]+radius+.02,start.position[2]],spawnYaw:-Math.atan2(Math.sin(start.rotation),Math.cos(start.rotation)),takeoffHeight:t.takeoffHeight,timeLimitSeconds:t.timeLimitSeconds,countdownSeconds:t.countdownSeconds,boxes,gates,sequence:gates.map(g=>g.id),finish,layout:'scene-project-v1',baselinePolicy:'waypoints-v2',sceneDocument:scene,editableDraft:Core.clone(draft)};
+ const course={format:'3dbox-drone-course-v1',id:draft.id,name:draft.name.trim(),version,source:{asset:'scene-document-v1',assetSha256:hash(scene),coordinates:'east-up-south',sceneId:scene.id},hall,drone:Core.clone(t.drone),spawn:[start.position[0],start.position[1]+radius+.02,start.position[2]],spawnYaw:-Math.atan2(Math.sin(start.rotation),Math.cos(start.rotation)),takeoffHeight:t.takeoffHeight,timeLimitSeconds:t.timeLimitSeconds,countdownSeconds:t.countdownSeconds,boxes,gates,sequence:gates.map(g=>g.id),finish,layout:'scene-project-v1',baselinePolicy:'waypoints-v2',sceneDocument:scene,...validateOptions(t),editableDraft:Core.clone(draft)};
  for(let i=0;i<gates.length;i++)for(let j=0;j<i;j++)if(G.length(G.sub(gates[i].center,gates[j].center))<1)fail('器材中心之间至少需要间隔 1 m');
  let result;try{result=validateCourse(course)}catch(e){if(/spawn|takeoff/.test(e.message))fail('起点或起飞通道被遮挡，请调整起点或起飞高度');throw e}
  const geometry=G.compileGeometry(result);

@@ -1,5 +1,7 @@
 import React from 'react';
 import {ArrowUp,ArrowDown,Trash,Plus,Play,DownloadSimple} from '@phosphor-icons/react';
+import {DroneTrainingOptions} from '../drone-training-options';
+import {normalizeOptions} from '../../../scene-core/src/training-options';
 import styles from './training-settings.css';
 import Core from '../../../scene-core/src/index';
 import {randomUUID} from '../../../scene-core/src/browser-crypto';
@@ -10,7 +12,7 @@ type Props={document:any;selected?:string;disabled?:boolean;onChange:(document:a
 function Numeric({label,value,onChange,min,max,step=.1}:{label:string;value:number;onChange:(n:number)=>void;min:number;max:number;step?:number}){return <label>{label}<input type="number" value={Number.isFinite(value)?value:''} min={min} max={max} step={step} onChange={e=>{if(Number.isFinite(e.target.valueAsNumber))onChange(e.target.valueAsNumber)}}/></label>}
 export function SceneTrainingSettings({document:d,selected,disabled,onChange,onSelect,onFocus,onLaunch,onExport}:Props){
  const t=d.droneTraining;
- function update(fn:(next:any)=>void){const next=Core.clone(d);fn(next);onChange(next)}
+ function update(fn:(next:any)=>void){const next=Core.clone(d);fn(next);if(next.droneTraining)next.droneTraining=normalizeOptions(next.droneTraining);onChange(next)}
  function patch(values:any){update(next=>Object.assign(next.droneTraining,values))}
  function marker(next:any,role:string,index=0){const id='training-'+randomUUID(),position=role==='start'?[50,0,70]:role==='finish'?[50,2.45,47]:[50+index*4,2.45,55];next.entities.push(Core.entity(id,'waypoint',role==='start'?'训练起点':role==='finish'?'训练终点':role==='circle'?'训练圆环':'训练方框',position,[.1,.1,.1]));if(role==='start')next.droneTraining.startEntityId=id;else if(role==='finish')next.droneTraining.finishEntityId=id;else next.droneTraining.gates.push({entityId:id,shape:role,clearance:[2.4,2.4]});return id}
  function initialize(){update(next=>{next.droneTraining={format:'3dbox-scene-training-v1',courseId:'custom-'+randomUUID(),startEntityId:'',finishEntityId:'',gates:[],ceiling:15,finishRadius:1,drone:{radius:.25,maxSpeed:4,maxAcceleration:6,maxYawRate:1.8},takeoffHeight:2.5,timeLimitSeconds:180,countdownSeconds:3};marker(next,'start');marker(next,'circle');marker(next,'finish')})}
@@ -21,6 +23,7 @@ export function SceneTrainingSettings({document:d,selected,disabled,onChange,onS
  function move(index:number,delta:number){const gates=[...t.gates];[gates[index],gates[index+delta]]=[gates[index+delta],gates[index]];patch({gates})}
  return <section className="se-training-settings" aria-label="场景训练配置"><style>{styles}</style><h2>穿环训练配置</h2><p className="se-hint">使用本工程的模型和对象位置。训练独立于原有设备、任务与工作台运行。</p>
  {!t?<button disabled={disabled} onClick={initialize}>初始化训练路线</button>:<>
+ <DroneTrainingOptions value={t} disabled={disabled} onChange={settings=>update(next=>{next.droneTraining=settings})}/>
  <fieldset disabled={disabled}>
  {(['start','finish'] as const).map(role=><label key={role}>{role==='start'?'起点对象':'终点对象'}<select aria-label={role==='start'?'起点对象':'终点对象'} value={t[role+'EntityId']} onChange={e=>patch({[role+'EntityId']:e.target.value})}><option value="">请选择静态对象</option>{available.map((e:any)=><option key={e.id} value={e.id}>{e.name}</option>)}</select></label>)}
  {pose(t.startEntityId,'起点')}{pose(t.finishEntityId,'终点')}

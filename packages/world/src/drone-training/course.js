@@ -1,6 +1,7 @@
 'use strict';
 const hall=require('./hall.json');
 const G=require('./geometry');
+const {validateOptions}=require('../../../scene-core/src/training-options');
 const {dot,length,compileGeometry,sweep}=G;
 const clone=x=>JSON.parse(JSON.stringify(x));
 const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
@@ -16,6 +17,7 @@ function validateCourse(value){
  if(!vector(value.spawn)||value.spawn.some((x,i)=>x<=value.hall.min[i]||x>=value.hall.max[i]))fail('spawn');
  if(!positive(value.drone?.radius,.1,.6)||!positive(value.drone.maxSpeed,.5,10)||!positive(value.drone.maxAcceleration,1,20)||!positive(value.drone.maxYawRate,.2,4))fail('drone');
  if(!positive(value.timeLimitSeconds,10,240)||!positive(value.countdownSeconds,0,10)||!positive(value.takeoffHeight,.5,10))fail('timing');
+ validateOptions(value);
  if(value.spawnYaw!==undefined&&(typeof value.spawnYaw!=='number'||!Number.isFinite(value.spawnYaw)||Math.abs(value.spawnYaw)>Math.PI+1e-6))fail('heading');
  if(!Array.isArray(value.boxes)||value.boxes.length>600)fail('boxes');
  const ids=new Set();
@@ -51,14 +53,14 @@ function draftFromCourse(course,id=course.id){
  return {format:'3dbox-drone-course-draft-v1',id,name:course.name,sourceAssetSha256:course.source.assetSha256,
   drone:clone(course.drone),spawn:[course.spawn[0],course.spawn[2]],headingDegrees:(course.spawnYaw||0)*180/Math.PI,
   takeoffHeight:course.takeoffHeight,timeLimitSeconds:course.timeLimitSeconds,countdownSeconds:course.countdownSeconds,
-  sequence:[...course.sequence],gates:course.gates.map(g=>({id:g.id,center:[...g.center],yawDegrees:Math.atan2(g.normal[0],-g.normal[2])*180/Math.PI,clearance:g.inner.map(x=>x*2)}))};
+  sequence:[...course.sequence],gates:course.gates.map(g=>({id:g.id,center:[...g.center],yawDegrees:Math.atan2(g.normal[0],-g.normal[2])*180/Math.PI,clearance:g.inner.map(x=>x*2)})),...validateOptions(course)};
 }
 function compileDraft(draft,version=1){
  if(draft?.format==='3dbox-drone-course-draft-v2')return require('./scene-course').compileSceneDraft(draft,version,validateCourse);
  const fail=message=>{throw Error(message)};
  const finite=(v,min,max)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
  const keys=(v,list)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).every(k=>list.includes(k));
- if(!keys(draft,['format','id','name','sourceAssetSha256','drone','spawn','headingDegrees','takeoffHeight','timeLimitSeconds','countdownSeconds','sequence','gates'])||draft.format!=='3dbox-drone-course-draft-v1')fail('请选择有效的课程草稿文件');
+ if(!keys(draft,['format','id','name','sourceAssetSha256','drone','spawn','headingDegrees','takeoffHeight','timeLimitSeconds','countdownSeconds','sequence','gates','difficulty','scoring'])||draft.format!=='3dbox-drone-course-draft-v1')fail('请选择有效的课程草稿文件');
  if(!/^custom-[a-f0-9-]{32,40}$/.test(draft.id||'')&&!PRESETS.some(c=>c.id===draft.id))fail('课程标识无效，请另存课程副本');
  if(typeof draft.name!=='string'||!draft.name.trim()||draft.name.length>80)fail('课程名称需要 1–80 个字符');
  if(draft.sourceAssetSha256!==hall.source.assetSha256)fail('场馆模型版本不匹配，请从当前场馆重新创建课程');
@@ -82,7 +84,7 @@ function compileDraft(draft,version=1){
   boxes:hall.boxes.filter(b=>!hall.gates.some(g=>b.id.startsWith(g.id+'-'))),
   drone:clone(draft.drone),spawn:[draft.spawn[0],hall.hall.min[1]+draft.drone.radius+.02,draft.spawn[1]],
   spawnYaw:draft.headingDegrees*Math.PI/180,takeoffHeight:draft.takeoffHeight,timeLimitSeconds:draft.timeLimitSeconds,countdownSeconds:draft.countdownSeconds,
-  layout:'editable-hall-v1',gateSupports:'procedural-v1',baselinePolicy:'waypoints-v2',editableDraft:clone(draft)};
+  layout:'editable-hall-v1',gateSupports:'procedural-v1',baselinePolicy:'waypoints-v2',...validateOptions(draft),editableDraft:clone(draft)};
  let result;try{result=validateCourse(config)}catch(e){if(e.message.includes('spawn')||e.message.includes('takeoff'))fail('起点或起飞通道被结构遮挡，请移动起点或降低起飞高度');throw e}
  const geometry=compileGeometry(result);
  for(const id of result.sequence){

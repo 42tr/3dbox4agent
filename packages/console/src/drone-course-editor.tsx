@@ -4,6 +4,8 @@ import {compileDraft,draftFromCourse,preset} from '../../world/src/drone-trainin
 import TrainingBundle from '../../scene-core/src/training-bundle';
 import {inspectGLB} from '../../scene-core/src/glb';
 import {assetBytes,uploadAsset,localScenes} from './scene-editor/storage';
+import {DroneTrainingOptions} from './drone-training-options';
+import {normalizeOptions} from '../../scene-core/src/training-options';
 import {DroneCourseLibrary} from './drone-course-library';
 import {SceneTrainingSettings} from './scene-editor/training-settings';
 import {randomUUID} from '../../scene-core/src/browser-crypto';
@@ -32,7 +34,7 @@ export function DroneCourseEditor({course,reference,onPreview,onApply,onCancel}:
   if(!dirty||!validation.course)return;
   try{localStorage.setItem(LOCAL_KEY,JSON.stringify({draft,revision}));setLocalStatus('草稿已保存到此浏览器')}catch{setLocalStatus('浏览器存储不可用，请导出课程文件保留修改')}
  },[draft,revision,dirty,validation.course]);
- function edit(next:CourseDraft){setDraft(next);setDirty(true);setSaved(null);setBaseline(null);setError('');setMessage('')}
+ function edit(next:CourseDraft){setDraft(next.scene?next:normalizeOptions(next));setDirty(true);setSaved(null);setBaseline(null);setError('');setMessage('')}
  function resetDraft(next:CourseDraft,nextRevision=0,nextReference:CourseReference|null=null){setDraft(next);setRevision(nextRevision);setSaved(nextReference);setSelected(next.sequence?.[0]||'');setDirty(false);setSceneSelection('');setBaseline(null);setError('');setMessage('');setLocalStatus('修改后自动保存到此浏览器')}
  const equipment=validation.course?.gates||course.gates;
  const gate=draft.gates?.find(g=>g.id===selected)!,original=equipment.find(g=>g.id===selected)||(preset('hall-basic-v1') as TrainingCourse).gates.find(g=>g.id===selected)!;
@@ -60,6 +62,7 @@ export function DroneCourseEditor({course,reference,onPreview,onApply,onCancel}:
    <label className="dt-field">课程名称<input maxLength={80} value={draft.name} onChange={e=>edit({...draft,name:e.target.value})}/></label>
    <p className="dt-save-state" role="status">{saved?'服务器版本 '+saved.version+' · 可直接训练':revision?'已修改 · 保存时将新增版本':'尚未保存到服务器'}<br/>{localStatus}</p>
    {local&&<button className="dt-text-button" onClick={()=>{resetDraft(local.draft,local.revision||0);setDirty(true);setLocal(null);setMessage('已恢复此浏览器的草稿')}}>恢复上次本地草稿</button>}
+   {!draft.scene&&<DroneTrainingOptions value={draft} onChange={edit} disabled={pending}/>}
    {draft.scene?<SceneTrainingSettings document={draft.scene} selected={validation.course?.gates.find(g=>g.id===selected)?.sourceEntityId} onFocus={setSceneSelection} disabled={pending} onChange={scene=>edit({...draft,scene})}/>:<><details open><summary>穿环顺序 · {draft.sequence.length} 个器材</summary>
     <ol className="dt-edit-route" aria-label="编辑穿环顺序">{draft.sequence.map((id,index)=><li key={id} data-selected={selected===id}><button className="dt-route-name" aria-pressed={selected===id} onClick={()=>setSelected(id)}>{index+1}. {label(id)}</button><div><button aria-label={'上移 '+label(id)} disabled={index===0} onClick={()=>move(index,-1)}><ArrowUp size={14}/></button><button aria-label={'下移 '+label(id)} disabled={index===draft.sequence.length-1} onClick={()=>move(index,1)}><ArrowDown size={14}/></button><button aria-label={'移出路线 '+label(id)} disabled={draft.sequence.length===1} onClick={()=>edit({...draft,sequence:draft.sequence.filter(x=>x!==id)})}><X size={14}/></button></div></li>)}</ol>
     {draft.sequence.length<13&&<div className="dt-add-gate"><label className="dt-sr" htmlFor="dt-addition">待添加器材</label><select id="dt-addition" value={addition} onChange={e=>setAddition(e.target.value)}><option value="">选择器材</option>{equipment.filter(g=>!draft.sequence.includes(g.id)).map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</select><button disabled={!addition||draft.sequence.includes(addition)} onClick={()=>{edit({...draft,sequence:[...draft.sequence,addition]});setSelected(addition);setAddition('')}}><Plus size={14}/>加入路线</button></div>}
