@@ -2,7 +2,7 @@ import {LiveGeometryPanel} from './live-geometry-panel';
 import {createGeometryController,type GeometryContext} from './live-geometry';
 import {SceneEditor} from './scene-editor/editor';
 import {DroneTrainingPanel} from './drone-training-panel';
-import {trainingWasOpen as restoreTrainingPanel} from './drone-history-client';
+import {writeTrainingPointer,trainingWasOpen as restoreTrainingPanel} from './drone-history-client';
 import {RunnerPanel,RunnerReplayLink} from './runner-panel';
 import {LeaderboardPanel} from './leaderboard-panel';
 import leaderboardStyles from './leaderboard.css';
@@ -672,7 +672,7 @@ function App(){
    {toolsOpen&&serviceFeedback}
    <div className="mc-runner-tools" hidden={toolTitle!=='Runner 实验'}><RunnerPanel active={toolsOpen&&toolTitle==='Runner 实验'} canObserve={!s.remoteSession} separateTab={!!s.remoteSession&&!s.observer} openReplay={async (load,seq)=>{await actions.openRunnerReplay(load,undefined,seq);closeTools()}} openObserver={async (access,packet)=>{await actions.openRunnerObserver(access,packet);closeTools()}}/></div>
    <div className="mc-agent-tools" hidden={toolTitle!=='Agent 任务'}><AgentRunPanel active={toolsOpen&&toolTitle==='Agent 任务'} canObserve={!s.remoteSession} observerRunId={s.observerRunId} openReplay={async load=>{await actions.openRunnerReplay(load);setTrace('agent');closeTools()}} openObserver={async (access,id)=>{await actions.openRunnerObserver(access,undefined,id);setTrace('agent');closeTools()}}/></div>
-   <div className="mc-leaderboard-tools" hidden={toolTitle!=='排行榜'}><LeaderboardPanel active={toolsOpen&&toolTitle==='排行榜'}/></div>
+   <div className="mc-leaderboard-tools" hidden={toolTitle!=='排行榜'}><LeaderboardPanel active={toolsOpen&&toolTitle==='排行榜'} onDroneReplay={async id=>{writeTrainingPointer({id,mode:'replay',open:true});setTrainingLaunchDraft(null);closeTools();setTrainingOpen(true);return true}}/></div>
    <div className="mc-standard-tools" hidden={toolTitle==='排行榜'||toolTitle==='Runner 实验'||toolTitle==='Agent 任务'}>
     {!worldSettingsOpen&&<div className="mc-tools-quickbar">
      {connectControl}<label htmlFor="mission-speed">运行速度</label>{speedControl}<span>影响推进速度，不改变固定步长</span>

@@ -2,6 +2,7 @@ import React,{useEffect,useState,useRef} from 'react';
 import {ArrowLeft,ArrowClockwise,Play,DownloadSimple,Trash} from '@phosphor-icons/react';
 import {difficultyName} from '../../scene-core/src/training-options';
 import {trainingRequest} from './drone-training-client';
+import {DroneLeaderboard} from './drone-leaderboard';
 import type {AttemptSummary} from './drone-training-types';
 
 type Props={authenticated:boolean;currentId:string|null;onReplay:(id:string)=>Promise<boolean>;onResume:(id:string)=>Promise<boolean>;onExport:(id:string)=>Promise<void>;onDeleted:(id:string)=>void;onClose:()=>void};
@@ -10,8 +11,10 @@ const modeNames:Record<string,string>={manual:'手动训练',baseline:'基准演
 const defaultFilters={query:'',mode:'all',outcome:'all'};
 export function DroneHistoryPanel({authenticated,currentId,onReplay,onResume,onExport,onDeleted,onClose}:Props){
  const [items,setItems]=useState<AttemptSummary[]>([]),[total,setTotal]=useState(0),[cursor,setCursor]=useState<string|null>(null),[next,setNext]=useState<string|null>(null),[previous,setPrevious]=useState<(string|null)[]>([]),[loading,setLoading]=useState(true),[pending,setPending]=useState(''),[error,setError]=useState(''),[confirm,setConfirm]=useState(''),[announcement,setAnnouncement]=useState('');
+ const [boardOpen,setBoardOpen]=useState(false);
  const [draftFilters,setDraftFilters]=useState(defaultFilters),[filters,setFilters]=useState(defaultFilters),[totalAll,setTotalAll]=useState(0);
  const filtered=!!filters.query||filters.mode!=='all'||filters.outcome!=='all';
+ const boardTrigger=useRef<HTMLButtonElement>(null);
  const deleteButtons=useRef(new Map<string,HTMLButtonElement>());
  const alive=useRef(true),generation=useRef(0),heading=useRef<HTMLHeadingElement>(null);
  useEffect(()=>{heading.current?.focus({preventScroll:true});return ()=>{alive.current=false}},[]);
@@ -25,6 +28,7 @@ export function DroneHistoryPanel({authenticated,currentId,onReplay,onResume,onE
  async function remove(item:AttemptSummary){
   await trainingRequest('attempts/'+item.id,{method:'DELETE',body:JSON.stringify({expectedRevision:item.revision})},undefined,true);onDeleted(item.id);setConfirm('');await load();if(alive.current){setAnnouncement('已删除“'+item.courseName+'”的训练记录');heading.current?.focus({preventScroll:true})}
  }
+ if(boardOpen)return <section className="dt-history"><button className="dt-history-board-back" onClick={()=>{setBoardOpen(false);requestAnimationFrame(()=>boardTrigger.current?.focus())}}><ArrowLeft size={14}/>返回训练历史</button><DroneLeaderboard authenticated={authenticated} initialAttemptId={currentId} onReplay={async id=>{const ok=await onReplay(id);if(ok)onClose();return ok}}/></section>;
  return <section className="dt-history" aria-labelledby="dt-history-title">
   <div className="dt-history-heading"><h2 id="dt-history-title" ref={heading} tabIndex={-1}>训练历史</h2><button onClick={onClose}><ArrowLeft size={14}/>返回训练信息</button></div>
   <p role="status">{filtered?'筛选结果 '+total+' / 共 '+totalAll:'共 '+total} 次练习。恢复后先暂停，点击继续训练才会计时。</p>
@@ -33,7 +37,7 @@ export function DroneHistoryPanel({authenticated,currentId,onReplay,onResume,onE
    <div className="dt-field-grid"><label className="dt-field">操控方式<select aria-label="操控方式" value={draftFilters.mode} onChange={e=>setDraftFilters({...draftFilters,mode:e.target.value})}><option value="all">全部方式</option>{Object.entries(modeNames).map(([value,name])=><option key={value} value={value}>{name}</option>)}</select></label><label className="dt-field">训练结果<select aria-label="训练结果" value={draftFilters.outcome} onChange={e=>setDraftFilters({...draftFilters,outcome:e.target.value})}><option value="all">全部结果</option>{Object.entries(outcomeNames).map(([value,name])=><option key={value} value={value}>{name}</option>)}</select></label></div>
    <div className="dt-history-tools"><button type="submit">应用筛选</button><button type="button" onClick={()=>selectFilters(defaultFilters)}>清除筛选</button></div>
   </fieldset></form></details>}
-  <div className="dt-history-tools"><button disabled={loading||!!pending||!authenticated} onClick={()=>void load()}><ArrowClockwise size={14}/>刷新列表</button>{cursor&&<button onClick={()=>{setPrevious([]);setCursor(null)}}>最新记录</button>}</div>
+  <div className="dt-history-tools"><button ref={boardTrigger} disabled={!!pending} onClick={()=>setBoardOpen(true)}>成绩排行</button><button disabled={loading||!!pending||!authenticated} onClick={()=>void load()}><ArrowClockwise size={14}/>刷新列表</button>{cursor&&<button onClick={()=>{setPrevious([]);setCursor(null)}}>最新记录</button>}</div>
   {!authenticated&&<p role="status">登录后新开始的练习会自动保存到服务器；当前临时练习可先导出记录。</p>}
   {error&&<p role="alert" className="dt-editor-error">{error}</p>}
   {loading&&<p role="status">正在读取训练记录…</p>}

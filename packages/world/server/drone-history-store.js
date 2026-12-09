@@ -2,6 +2,7 @@
 const fs=require('node:fs'),path=require('node:path'),zlib=require('node:zlib'),{DatabaseSync}=require('node:sqlite');
 const Runtime=require('../src/drone-training/runtime');
 const {historyFilters,matchesHistory}=require('./drone-history-query');
+const {buildLeaderboard}=require('./drone-leaderboard');
 const {score}=require('../../scene-core/src/training-options');
 const fail=(status,error)=>{throw Object.assign(Error(error),{status})};
 const UUID=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -40,12 +41,16 @@ function createHistoryStore(directory,{maxAttempts=500,maxBytes=256*1024*1024}={
   const rows=cursor?filtered.filter(r=>r.createdAt<cursor.created_at||r.createdAt===cursor.created_at&&r.id<cursor.id):filtered;
   const hasMore=rows.length>limit,items=rows.slice(0,limit);return {attempts:items,next:hasMore?items.at(-1).id:null,total:filtered.length,totalAll:all.length};
  }
+ function leaderboard(options){
+  const rows=db.prepare('SELECT id,created_at,updated_at,revision,finalized,summary FROM training_attempts').all().map(describe);
+  return buildLeaderboard(rows,options,id=>{const c=get(id).checkpoint.runtime.config;return {drone:c.drone,timeLimitSeconds:c.timeLimitSeconds,difficulty:c.difficulty||null,scoring:c.scoring||null}});
+ }
  function remove(id,revision){
   if(!UUID.test(id)||!Number.isInteger(revision)||revision<1)fail(400,'invalid_history_delete');
   const row=db.prepare('SELECT revision FROM training_attempts WHERE id=?').get(id);if(!row)return {deleted:true};
   if(row.revision!==revision)fail(412,'history_revision_conflict');const result=db.prepare('DELETE FROM training_attempts WHERE id=? AND revision=?').run(id,revision);if(!result.changes)fail(412,'history_revision_conflict');return {deleted:true};
  }
  function report(id){const value=get(id),c=value.checkpoint;return {...Runtime.checkpointReport(c.runtime,c.courseHash),engineHash:c.engineHash,courseReference:c.courseReference,courseSource:c.courseSource,...(c.runtime.config.scoring?{score:score(c.runtime.config,Runtime.snapshot(c.runtime))}:{}),history:{id,createdAt:value.summary.createdAt,outcome:value.summary.outcome,reason:value.summary.reason}}}
- return {get,save,list,remove,report,close(){db.close()}};
+ return {get,save,list,leaderboard,remove,report,close(){db.close()}};
 }
 module.exports={createHistoryStore};

@@ -1,6 +1,8 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {ArrowClockwise,ArrowSquareOut,Plus,Trophy} from '@phosphor-icons/react';
 import {consoleFetch,loginUrl,useConsoleSession} from './console-session';
+import {DroneLeaderboard} from './drone-leaderboard';
+import droneStyles from './drone-leaderboard.css';
 import {randomUUID} from '../../scene-core/src/browser-crypto.js';
 
 type Candidate={id:string;integration_id?:string;agent_name:string;agent_version:string;provider:string;model:string;model_version:string;settings?:Record<string,unknown>;config_sha256:string;agent_config_sha256:string};
@@ -47,7 +49,11 @@ function ScoringFormula({policy}:{policy:ScorePolicy}){
   return <details className="lb-scoring"><summary>评分公式与权重 · 满分 {policy.max_score}</summary><p>{policy.formula}</p><div className="lb-table-scroll"><table className="lb-table lb-formula"><thead><tr><th scope="col">分项</th><th scope="col">满分</th><th scope="col">每次运行的得分公式</th></tr></thead><tbody>{policy.components.map(c=><tr key={c.key}><th scope="row">{c.label}</th><td>{c.weight}</td><td>{c.formula}</td></tr>)}</tbody></table></div><p>本批次 T = {number(policy.wall_budget_seconds)} 秒，K = {number(policy.tick_budget)} 步；工具调用参考值 = {number(policy.tool_reference_calls)} 次。</p><p>{policy.definitions}</p><p>{policy.aggregation}</p><p>{policy.usage_policy}</p></details>;
 }
 
-export function LeaderboardPanel({active}:{active:boolean}){
+export function LeaderboardPanel({active,onDroneReplay}:{active:boolean;onDroneReplay:(id:string)=>Promise<boolean>}){
+ const session=useConsoleSession(),[domain,setDomain]=useState('agent');
+ return <section aria-label="排行榜"><style>{droneStyles}</style><div className="lb-source-nav" role="group" aria-label="排行榜类别"><button aria-pressed={domain==='agent'} onClick={()=>setDomain('agent')}>Agent × 模型</button><button aria-pressed={domain==='drone'} onClick={()=>setDomain('drone')}>穿环训练</button></div>{domain==='agent'?<AgentLeaderboardPanel active={active}/>:<div className="lb-drone-results"><DroneLeaderboard authenticated={session.authenticated} active={active} onReplay={onDroneReplay}/></div>}</section>;
+}
+function AgentLeaderboardPanel({active}:{active:boolean}){
   const session=useConsoleSession();
   const [suites,setSuites]=useState<Suite[]>([]),[candidates,setCandidates]=useState<Candidate[]>([]),[batches,setBatches]=useState<Batch[]>([]),[integrations,setIntegrations]=useState<Integration[]>([]);
   const [suiteId,setSuiteId]=useState(''),[batchId,setBatchId]=useState(''),[board,setBoard]=useState<Board|null>(null);
@@ -127,7 +133,7 @@ export function LeaderboardPanel({active}:{active:boolean}){
   const caseKeys=[...new Set(board?.trials.map(t=>`${t.seed}:${t.repeat}`)||[])];
   const activeCandidates=candidates.filter(c=>integrations.some(i=>i.id===c.integration_id));
 
-  return <section className="lb-panel" aria-label="排行榜" aria-busy={loading||busy}>
+  return <section className="lb-panel" aria-label="Agent 评测排行榜" aria-busy={loading||busy}>
     <div className="lb-heading"><div><h2><Trophy size={23} aria-hidden="true"/>Agent × 模型排行榜</h2><p>在相同任务、种子和预算下比较执行效果，从成绩追到每一次运行。</p></div><div className="lb-actions">
       <button type="button" className="lb-button" aria-label="刷新排行榜" disabled={loading||busy} onClick={()=>setRefresh(x=>x+1)}><ArrowClockwise size={16}/></button>
       {session.authenticated?<><button type="button" className="lb-button" aria-expanded={form==='candidate'} onClick={()=>setForm(form==='candidate'?null:'candidate')}>登记组合</button>

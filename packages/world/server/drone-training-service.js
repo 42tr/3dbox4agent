@@ -80,6 +80,12 @@ function createTrainingService({maxSessions=8,ttlMs=30*60*1000,now=Date.now,cour
     if(!trajectoryCache.has(key)){if(trajectoryCache.size>=16)trajectoryCache.delete(trajectoryCache.keys().next().value);trajectoryCache.set(key,buildBaselineTrajectory(course))}
     json(res,200,{...trajectoryCache.get(key),courseHash:key,engineHash:data.engineHash,generatedEngineHash:engineHash,physics:'kinematic-3d-v1'});return true;
    }
+   if(parts.length===1&&parts[0]==='leaderboard'&&req.method==='GET'){
+    privateAccess(req);if([...url.searchParams.keys()].some(k=>!['groupId','attemptId','offset','limit'].includes(k))||[...url.searchParams.keys()].some(k=>url.searchParams.getAll(k).length!==1))fail(400,'invalid_leaderboard_query');
+    const options={};for(const k of ['groupId','attemptId'])if(url.searchParams.has(k))options[k]=url.searchParams.get(k);
+    for(const k of ['offset','limit'])if(url.searchParams.has(k)){const value=url.searchParams.get(k);if(!/^\d+$/.test(value))fail(400,'invalid_leaderboard_query');options[k]=Number(value)}
+    json(res,200,historyStore().leaderboard(options));return true;
+   }
    if(parts[0]==='attempts'){
     privateAccess(req);
     if(parts.length===1&&req.method==='GET'){

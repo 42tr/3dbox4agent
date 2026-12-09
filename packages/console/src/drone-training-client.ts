@@ -1,4 +1,5 @@
 const errorNames:Record<string,string>={
+ invalid_leaderboard_query:'成绩查询条件无效，请重新选择分组。',leaderboard_group_not_found:'该成绩分组已没有完成记录，请重新读取现有成绩。',
  course_deleted:'服务器课程已删除。当前配置仍可另存副本，已有训练和回放保留。',invalid_history_filter:'筛选条件无效，请检查课程名称和筛选项。',
  baseline_engine_mismatch:'该记录的引擎版本与当前服务不同，无法生成同版本基准；仍可正常回放与慢放。',baseline_course_mismatch:'记录的课程指纹不匹配，无法生成基准对比。',invalid_replay_course:'记录的课程配置无法生成基准对比。',
  training_session_limit:'训练会话已满，请关闭其他训练窗口后重试。',training_session_not_found:'训练会话已过期，请重新载入课程。',session_expired:'训练会话已过期，请重新载入课程。',unauthorized:'训练凭据已失效，请重新载入课程。',state_conflict:'训练状态已变化，请重试操作。',stale_episode:'本轮训练已重置，请重试操作。',
