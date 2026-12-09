@@ -94,11 +94,14 @@ node scripts/evaluate-drone.js /path/to/config.json /path/to/results.json
 
 独立部署的 World supervisor 使用同一额度池管理普通 World 和无人机训练，每个训练会话有独立子进程。单个进程超时/退出不会冻结父服务或其他运行；父进程退出时子进程随 IPC 关闭。Node supervisor 默认总并发额度为 4，独立 Docker 镜像默认配置为 2，可由 `BOX_WORLD_WORKERS` 配置。直接使用开发 `world-server` 工厂仍为进程内运行，不承诺隔离。
 
-**训练历史 → 运行管理** 可查看、暂停、继续或取消。取消会保存已有练习为“已取消”并释放进程；完成与取消记录仍可回放。未开始的空会话没有训练历史。统一运行索引保存在数据卷的 `world/training/managed-runs.sqlite3`，与既有训练历史分开；`GET /runtime/v1/runs` 同时列出普通 World 与训练运行。它提供统一进程运行生命周期，不把训练伪装成 Agent × 模型评测任务或改变旧任务验收协议。
+**训练历史 → 运行管理** 可查看、暂停、继续或取消。取消会保存已有练习为“已取消”并释放进程；完成与取消记录仍可回放。未开始的空会话没有训练历史。运行管理按每页 20 条翻页，可选择已关闭索引并确认清理；使用中的进程不能清理，索引清理不删除训练历史、课程或模型。容量及完整备份恢复见 [数据维护](data-maintenance.md)。
+
+统一运行索引保存在数据卷的 `world/training/managed-runs.sqlite3`，与既有训练历史分开；`GET /runtime/v1/runs` 同时列出普通 World 与训练运行。它提供统一进程运行生命周期，不把训练伪装成 Agent × 模型评测任务或改变旧任务验收协议。
 
 | 管理 API | 含义 |
 |---|---|
-| `GET /runtime/v1/runs`、`GET /runtime/v1/runs/:id` | 只读运行元数据，不返回操控凭据 |
+| `GET /runtime/v1/runs`、`GET /runtime/v1/runs/:id` | 只读运行元数据；列表支持 kind/limit/before，不返回操控凭据 |
+| `POST /runtime/v1/runs/prune` | 按 id/updatedAt 批量清理已关闭索引；不删除训练记录 |
 | `POST /runtime/v1/runs/:id/commands/pause` | 暂停训练并保存 |
 | `POST /runtime/v1/runs/:id/commands/resume` | 继续暂停的训练 |
 | `POST /runtime/v1/runs/:id/commands/cancel` | 取消并释放进程；普通 World 也支持取消 |

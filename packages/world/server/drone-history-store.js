@@ -4,6 +4,7 @@ const Runtime=require('../src/drone-training/flight-runtime');
 const {historyFilters,matchesHistory}=require('./drone-history-query');
 const {buildLeaderboard}=require('./drone-leaderboard');
 const {score}=require('../../scene-core/src/training-options');
+const {sqliteBytes}=require('./storage-files');
 const fail=(status,error)=>{throw Object.assign(Error(error),{status})};
 const UUID=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const RAW_LIMIT=12*1024*1024;
@@ -51,6 +52,15 @@ function createHistoryStore(directory,{maxAttempts=500,maxBytes=256*1024*1024}={
   if(row.revision!==revision)fail(412,'history_revision_conflict');const result=db.prepare('DELETE FROM training_attempts WHERE id=? AND revision=?').run(id,revision);if(!result.changes)fail(412,'history_revision_conflict');return {deleted:true};
  }
  function report(id){const value=get(id),c=value.checkpoint;return {...Runtime.checkpointReport(c.runtime,c.courseHash),engineHash:c.engineHash,courseReference:c.courseReference,courseSource:c.courseSource,...(c.runtime.config.scoring?{score:score(c.runtime.config,Runtime.snapshot(c.runtime))}:{}),history:{id,createdAt:value.summary.createdAt,outcome:value.summary.outcome,reason:value.summary.reason}}}
- return {get,save,list,leaderboard,remove,report,close(){db.close()}};
+ function batch(records,operation){
+  db.exec('BEGIN IMMEDIATE');try{
+   for(const r of records){const row=db.prepare('SELECT revision FROM training_attempts WHERE id=?').get(r.id);if(!row)fail(404,'attempt_not_found');if(row.revision!==r.revision)fail(412,'history_revision_conflict')}
+   const result=operation(records);db.exec('COMMIT');return result;
+  }catch(e){db.exec('ROLLBACK');throw e}
+ }
+ function removeBatch(records){return batch(records,rows=>{for(const r of rows)db.prepare('DELETE FROM training_attempts WHERE id=?').run(r.id);return {deleted:rows.map(r=>r.id)}})}
+ function exportBatch(records){return batch(records,rows=>{let size=0;const reports=rows.map(r=>{const value=report(r.id);size+=Buffer.byteLength(JSON.stringify(value));if(size>32*1024*1024)fail(413,'history_export_too_large');return value});return {format:'3dbox-drone-history-bundle-v1',exportedAt:new Date().toISOString(),reports}})}
+ function usage(){const totals=db.prepare('SELECT COUNT(*) AS count,COALESCE(SUM(length(body)),0) AS bytes FROM training_attempts').get();return {...totals,maxAttempts,maxBytes,diskBytes:sqliteBytes(path.join(directory,'history.sqlite3'))}}
+ return {get,save,list,leaderboard,remove,report,removeBatch,exportBatch,usage,close(){db.close()}};
 }
 module.exports={createHistoryStore};

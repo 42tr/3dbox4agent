@@ -120,3 +120,7 @@ npm run test:container-standalone -- --native
 ```
 
 容器验收覆盖只读根目录、非 root 用户、登录、场景保存、仿真推进、Runner 实验与回放、服务异常退出和重启后的数据保留。测试使用独立的临时容器和数据卷，结束时清理。
+
+## 完整备份与恢复
+
+仓库提供 `python3 scripts/data-backup.py backup|verify|restore`。默认会停止并重新启动 `3dbox4agent` 容器，备份整个 `docker-data/` 和 `.env.standalone`，核对数据库与模型文件；恢复时先验证归档并保留原目录。命令、迁移配置和离线模式见 [数据维护](data-maintenance.md)。

@@ -22,7 +22,7 @@ function createSupervisor({maxWorkers=4,maxSessions=32,startTimeoutMs=10000,requ
  function headers(req,port,length){const out={host:`127.0.0.1:${port}`};for(const name of ['authorization','content-type','accept','content-length'])if(req.headers[name]!==undefined)out[name]=req.headers[name];if(req.headers.origin)out.origin=`http://127.0.0.1:${port}`;if(length!==undefined)out['content-length']=length;return out}
  function responseHeaders(upstream){return {'content-type':upstream.headers['content-type']||'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}}
  function retire(entry){
-  if(entry.retiring)return;entry.retiring=true;if(entry.sessionId)managedRuns.save({id:entry.sessionId,kind:'world',status:'suspended',reason:'worker_retired'});entry.state='retiring';clearTimeout(entry.failedTimer);
+  if(entry.retiring)return;entry.retiring=true;if(entry.sessionId&&managedRuns.get(entry.sessionId))managedRuns.save({id:entry.sessionId,kind:'world',status:'suspended',reason:'worker_retired'});entry.state='retiring';clearTimeout(entry.failedTimer);
   if(entry.sessionId&&routes.get(entry.sessionId)===entry){routes.delete(entry.sessionId);creations.closeSession(entry.sessionId)}
   if(entry.exited)return;
   entry.child.kill('SIGTERM');const timer=setTimeout(()=>{if(!entry.exited)entry.child.kill('SIGKILL')},3500);timer.unref();entry.done.finally(()=>clearTimeout(timer));
@@ -87,8 +87,10 @@ function createSupervisor({maxWorkers=4,maxSessions=32,startTimeoutMs=10000,requ
    if(!originAllowed(req))return json(res,403,{error:'invalid_host_or_origin'});
    const url=new URL(req.url,'http://localhost'),parts=url.pathname.split('/').filter(Boolean);
    if(url.pathname==='/runtime/v1/runs'||parts[0]==='runtime'&&parts[1]==='v1'&&parts[2]==='runs'){
-    training.privateAccess(req);const id=parts[3];if(id&&!UUID.test(id))return json(res,400,{error:'invalid_run_id'});
-    if(req.method==='GET'&&parts.length===3)return json(res,200,{runs:managedRuns.list()});
+    training.privateAccess(req);
+    if(req.method==='POST'&&parts.length===4&&parts[3]==='prune'){const payload=await readBody(req,16384);let data;try{data=JSON.parse(payload.toString())}catch{return json(res,400,{error:'invalid_json'})}const active=new Set([...workers,...training.workers()].filter(w=>!w.exited).map(w=>w.sessionId));return json(res,200,managedRuns.prune(data,active))}
+    const id=parts[3];if(id&&!UUID.test(id))return json(res,400,{error:'invalid_run_id'});
+    if(req.method==='GET'&&parts.length===3){if([...url.searchParams.keys()].some(k=>!['kind','limit','before'].includes(k)||url.searchParams.getAll(k).length!==1))return json(res,400,{error:'invalid_run_page'});const page=managedRuns.page({kind:url.searchParams.get('kind')||'all',limit:url.searchParams.has('limit')?Number(url.searchParams.get('limit')):20,before:url.searchParams.get('before')});const active=new Set([...workers,...training.workers()].filter(w=>!w.exited).map(w=>w.sessionId));page.runs=page.runs.map(r=>({...r,inUse:active.has(r.id)}));return json(res,200,page)}
     const record=id?managedRuns.get(id):null;if(id&&!record)return json(res,404,{error:'managed_run_not_found'});
     if(req.method==='GET'&&parts.length===4)return json(res,200,record);
     if(req.method==='POST'&&parts.length===6&&parts[4]==='commands'&&['pause','resume','cancel'].includes(parts[5])){

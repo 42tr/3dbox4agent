@@ -3,7 +3,7 @@ node --test tests/drone-course.test.mjs
 node tests/drone-course-server.test.js
 node --test tests/drone-training.test.js
 node tests/drone-training-server.test.js
-node --test tests/drone-extensions.test.js tests/drone-isolation.test.js tests/drone-input.test.js
+node --test tests/drone-extensions.test.js tests/drone-isolation.test.js tests/drone-input.test.js tests/drone-maintenance.test.js
 PYTHONPATH=sdk/python python3 tests/drone_px4_test.py
 node tests/browser-crypto.test.js
 node tests/scene-core.test.js
@@ -340,3 +340,5 @@ node tests/coordinator-nodes-server.test.js
 node tests/plan-review.test.js
 node tests/plan-review-ui.test.js
 node tests/plan-review-server.test.js
+
+python3 tests/data_backup_test.py

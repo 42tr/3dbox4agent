@@ -4,6 +4,7 @@ const path=require('node:path');
 const crypto=require('node:crypto');
 const {DatabaseSync}=require('node:sqlite');
 const Courses=require('../src/drone-training/course');
+const {sqliteBytes}=require('./storage-files');
 const digest=value=>crypto.createHash('sha256').update(JSON.stringify(Courses.canonical(value))).digest('hex');
 const fail=(status,error)=>{throw Object.assign(Error(error),{status})};
 function createCourseStore(directory,{maxCourses=64,maxVersions=512}={}){
@@ -63,6 +64,7 @@ function createCourseStore(directory,{maxCourses=64,maxVersions=512}={}){
    db.exec('COMMIT');return result;
   }catch(e){db.exec('ROLLBACK');throw e}
  }
- return {list,get,versions,save,remove,close(){db.close()}};
+ function usage(){return {courses:db.prepare('SELECT COUNT(*) AS n FROM courses').get().n,versions:db.prepare('SELECT COUNT(*) AS n FROM course_versions').get().n,maxCourses,maxVersions,diskBytes:sqliteBytes(path.join(directory,'courses.sqlite3'))}}
+ return {list,get,versions,save,remove,usage,close(){db.close()}};
 }
 module.exports={createCourseStore};

@@ -11,6 +11,7 @@ const {buildBaselineTrajectory}=require('../src/drone-training/baseline-trajecto
 const {createCourseStore}=require('./drone-course-store');
 const {createHistoryStore}=require('./drone-history-store');
 const {historyFilters,matchesHistory}=require('./drone-history-query');
+const {historyBatch}=require('./drone-history-batch');
 const hash=x=>crypto.createHash('sha256').update(typeof x==='string'?x:JSON.stringify(x)).digest('hex');
 const digest=x=>hash(Courses.canonical(x));
 const courseDigest=course=>course.layout?digest(course):hash(course);
@@ -53,8 +54,8 @@ function createTrainingService({maxSessions=8,ttlMs=30*60*1000,now=Date.now,cour
  function tracking(s){return {enabled:s.recording,id:s.started?s.attemptId:null,savedAt:s.savedAt||null,finalized:!!s.finalSaved,error:s.historyError||null,deleted:!!s.deleted}}
  const describe=s=>({engineHash,physics:s.run.config.flightModel||'kinematic-3d-v1',sessionId:s.id,courseHash:s.courseHash,clock:s.clock,baseline:s.baseline,courseReference:s.courseReference,history:tracking(s),state:Runtime.snapshot(s.run),...scoreFields(s),events:s.run.events.slice(-60)});
  function liveAttempt(id){return [...sessions.values()].find(s=>started(s)&&s.attemptId===id&&!s.deleted)}
- function summaryView(value){const s=liveAttempt(value.id);return s?{...value,...memorySummary(s)}:{...value,active:false,resumable:!value.finalized&&compatibleEngine(value.engineHash)}}
- function memorySummary(s){const state=Runtime.snapshot(s.run);return {...scoreFields(s),...(s.run.config.difficulty?{difficulty:s.run.config.difficulty}:{}),id:s.attemptId,courseName:s.run.config.name,courseId:s.run.config.id,courseVersion:s.run.config.version,courseHash:s.courseHash,courseReference:s.courseReference,courseSource:courseSource(s),elapsed:state.elapsed,passed:state.next,total:state.progress,collisions:state.collisions,misses:state.misses,wrongDirection:state.wrongDirection,wrongOrder:state.wrongOrder,mode:s.run.commands.some(c=>c.type==='baseline'&&c.enabled)?s.run.commands.some(c=>c.type==='control')?'mixed':'baseline':'manual',outcome:terminal(s)?state.status:'paused',createdAt:s.createdAt,updatedAt:s.savedAt||s.createdAt,revision:s.historyRevision||0,finalized:!!s.finalSaved,engineHash,active:!terminal(s),resumable:!terminal(s)&&!s.finalSaved,error:s.historyError}}
+ function summaryView(value){const s=liveAttempt(value.id);return s?{...value,...memorySummary(s),inUse:true}:{...value,active:false,resumable:!value.finalized&&compatibleEngine(value.engineHash)}}
+ function memorySummary(s){const state=Runtime.snapshot(s.run);return {...scoreFields(s),...(s.run.config.difficulty?{difficulty:s.run.config.difficulty}:{}),id:s.attemptId,courseName:s.run.config.name,courseId:s.run.config.id,courseVersion:s.run.config.version,courseHash:s.courseHash,courseReference:s.courseReference,courseSource:courseSource(s),elapsed:state.elapsed,passed:state.next,total:state.progress,collisions:state.collisions,misses:state.misses,wrongDirection:state.wrongDirection,wrongOrder:state.wrongOrder,mode:s.run.commands.some(c=>c.type==='baseline'&&c.enabled)?s.run.commands.some(c=>c.type==='control')?'mixed':'baseline':'manual',outcome:terminal(s)?state.status:'paused',createdAt:s.createdAt,updatedAt:s.savedAt||s.createdAt,revision:s.historyRevision||0,finalized:!!s.finalSaved,engineHash,inUse:true,active:!terminal(s),resumable:!terminal(s)&&!s.finalSaved,error:s.historyError}}
  function sweep(){
   for(const [id,s] of sessions)if(now()-s.touched>ttlMs){paused(s);if(persist(s,{force:true,reason:'expired'}))sessions.delete(id);else s.touched=now()}
   for(const [key,value] of creations)if(value.expires<now())creations.delete(key);
@@ -73,6 +74,7 @@ function createTrainingService({maxSessions=8,ttlMs=30*60*1000,now=Date.now,cour
   if(!url.pathname.startsWith('/training/v1/'))return false;
   try{
    const parts=url.pathname.split('/').filter(Boolean).slice(2);
+   if(parts.length===1&&parts[0]==='storage'&&req.method==='GET'){privateAccess(req);json(res,200,{history:historyStore().usage(),courses:courseStore().usage()});return true}
    if(parts.length===1&&parts[0]==='presets'&&req.method==='GET'){json(res,200,{protocol:1,physics:'kinematic-3d-v1',presets:Courses.presets()});return true}
    if(parts.length===1&&parts[0]==='replay-baseline'&&req.method==='POST'){
     const data=await body(req,1536*1024);object(data,['course','courseHash','engineHash']);
@@ -90,6 +92,7 @@ function createTrainingService({maxSessions=8,ttlMs=30*60*1000,now=Date.now,cour
    }
    if(parts[0]==='attempts'){
     privateAccess(req);
+    if(parts.length===2&&['batch-export','batch-delete'].includes(parts[1])&&req.method==='POST'){const data=await body(req,16384),active=new Set([...sessions.values()].filter(s=>started(s)&&!s.deleted).map(s=>s.attemptId));json(res,200,historyBatch(historyStore(),data,parts[1],active));return true}
     if(parts.length===1&&req.method==='GET'){
      const filters=historyFilters({query:url.searchParams.get('query')||'',mode:url.searchParams.get('mode')||'all',outcome:url.searchParams.get('outcome')||'all'});
      const raw=url.searchParams.get('limit'),limit=raw===null?20:Number(raw),page=historyStore().list({before:url.searchParams.get('before'),limit,...filters});

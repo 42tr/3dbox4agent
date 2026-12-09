@@ -1,6 +1,7 @@
 'use strict';
 const http=require('node:http'),path=require('node:path'),crypto=require('node:crypto'),{fork}=require('node:child_process'),{createHistoryStore}=require('./drone-history-store'),{historyFilters,matchesHistory}=require('./drone-history-query'),{canonical}=require('../src/drone-training/course');
 const {compatibleEngine}=require('./drone-engine-version');
+const {historyBatch}=require('./drone-history-batch');
 const fail=(status,error)=>{throw Object.assign(Error(error),{status})};
 const hash=x=>crypto.createHash('sha256').update(JSON.stringify(canonical(x))).digest('hex');
 function createDroneSupervisor({directory,operatorToken='',reserve,runStore,startTimeoutMs=10000,requestTimeoutMs=30000}){
@@ -23,6 +24,7 @@ function createDroneSupervisor({directory,operatorToken='',reserve,runStore,star
  async function handle(req,res,url){
   const parts=url.pathname.split('/').filter(Boolean);if(parts[0]!=='training'||parts[1]!=='v1')return false;
   try{
+   if(parts[2]==='attempts'&&parts.length===4&&['batch-export','batch-delete'].includes(parts[3])&&req.method==='POST'){privateAccess(req);const data=await body(req),active=new Set([...workers].filter(w=>!w.exited&&w.attemptId).map(w=>w.attemptId));json(res,200,historyBatch(store(),data,parts[3],active));return true}
    if(parts[2]==='sessions'&&parts.length===3&&req.method==='POST'){
     const data=await body(req);if(data.record||data.courseRef)privateAccess(req);if(!/^[A-Za-z0-9_-]{32,64}$/.test(data.creationKey||''))fail(400,'invalid_creation_key');for(const [k,r] of receipts)if(r.expires<Date.now())receipts.delete(k);const fingerprint=hash(data);let receipt=receipts.get(data.creationKey);
     if(receipt&&receipt.fingerprint!==fingerprint)fail(409,'creation_key_conflict');if(receipt?.worker?.exited||receipt?.worker?.retiring)fail(410,'session_expired');
@@ -36,12 +38,12 @@ function createDroneSupervisor({directory,operatorToken='',reserve,runStore,star
    }
    if(parts[2]==='attempts'&&parts[3]){
     const w=[...workers].find(w=>w.attemptId===parts[3]&&!w.retiring&&!w.exited);if(parts[4]==='resume'&&req.method==='POST'){
-     privateAccess(req);const data=await body(req),worker=w||launch();await worker.ready;const result=await request(req,worker,data);if(result.status>=300&&!w)retire(worker,'failed');json(res,result.status,result.data);return true;
+     privateAccess(req);const data=await body(req),worker=w||launch();worker.attemptId=parts[3];await worker.ready;const result=await request(req,worker,data);if(result.status>=300&&!w)retire(worker,'failed');json(res,result.status,result.data);return true;
     }
     if(w){privateAccess(req);const data=['POST','DELETE'].includes(req.method)?await body(req):undefined,result=await request(req,w,data);json(res,result.status,result.data);return true}
    }
    if(parts[2]==='attempts'&&parts.length===3&&req.method==='GET'){
-    privateAccess(req);const selection=historyFilters({query:url.searchParams.get('query')||'',mode:url.searchParams.get('mode')||'all',outcome:url.searchParams.get('outcome')||'all'}),page=store().list({before:url.searchParams.get('before'),limit:Number(url.searchParams.get('limit')||20),...selection});page.attempts=page.attempts.map(row=>{const w=[...workers].find(w=>w.attemptId===row.id&&!w.retiring&&!w.exited);return w?{...row,...w.info?.summary,active:!['completed','failed'].includes(w.info?.status),resumable:!row.finalized}:{...row,active:false,resumable:!row.finalized&&compatibleEngine(row.engineHash)}});const pending=[...workers].filter(w=>w.info?.summary&&!w.info.savedAt&&!w.retiring&&!w.exited).map(w=>w.info.summary);if(!url.searchParams.has('before'))page.attempts.unshift(...pending.filter(row=>matchesHistory(row,selection)));page.total+=pending.filter(row=>matchesHistory(row,selection)).length;page.totalAll+=pending.length;json(res,200,page);return true;
+    privateAccess(req);const selection=historyFilters({query:url.searchParams.get('query')||'',mode:url.searchParams.get('mode')||'all',outcome:url.searchParams.get('outcome')||'all'}),page=store().list({before:url.searchParams.get('before'),limit:Number(url.searchParams.get('limit')||20),...selection});page.attempts=page.attempts.map(row=>{const w=[...workers].find(w=>w.attemptId===row.id&&!w.retiring&&!w.exited);return w?{...row,...w.info?.summary,inUse:true,active:!['completed','failed'].includes(w.info?.status),resumable:!row.finalized}:{...row,active:false,resumable:!row.finalized&&compatibleEngine(row.engineHash)}});const pending=[...workers].filter(w=>w.info?.summary&&!w.info.savedAt&&!w.retiring&&!w.exited).map(w=>w.info.summary);if(!url.searchParams.has('before'))page.attempts.unshift(...pending.filter(row=>matchesHistory(row,selection)));page.total+=pending.filter(row=>matchesHistory(row,selection)).length;page.totalAll+=pending.length;json(res,200,page);return true;
    }
   }catch(error){json(res,error.status||500,{error:error.status?error.message:'training_supervisor_error'});return true}
   return false;

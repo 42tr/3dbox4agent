@@ -32,3 +32,7 @@ coverage/
 
 # Host bind mount for the standalone Docker deployment
 /docker-data/
+
+# Private standalone snapshots and restore rollback directories
+/backups/
+/docker-data.before-restore-*/
