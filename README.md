@@ -14,6 +14,20 @@ docker run -d --name 3dbox4agent --restart unless-stopped \
 
 打开 `http://127.0.0.1:8787/`。登录配置、Rust 原生后端、跨架构构建与镜像导出见[单镜像部署指南](docs/docker-standalone.md)。
 
+### Apple Silicon 自动构建镜像
+
+每次向任意分支推送提交时，GitHub Actions 会使用原生 ARM64 runner 构建 `Dockerfile` 的 `standalone` 目标，并发布到 `ghcr.io/42tr/3dbox4agent`；也支持在 Actions 页面手动触发。镜像平台为 `linux/arm64`，可在 Apple Silicon Mac 的 Docker Desktop / Colima 中运行，不是 macOS 容器。
+
+默认分支更新 `latest` 和 `arm64` 标签；各分支另有 `branch-<分支名>` 标签（特殊字符由 Docker Metadata Action 规范化），每次提交有 `sha-<完整提交 SHA>` 标签。获取默认分支镜像：
+
+```sh
+docker pull --platform linux/arm64 ghcr.io/42tr/3dbox4agent:arm64
+docker run -d --name 3dbox4agent --restart unless-stopped \
+  -p 127.0.0.1:8787:8787 -v 3dbox-data:/var/lib/3dbox ghcr.io/42tr/3dbox4agent:arm64
+```
+
+发布使用工作流自带的 `GITHUB_TOKEN`（`packages: write`），无需配置额外密钥。仓库/组织须允许 Actions 发布 Packages；首次发布后若包为私有，拉取需先登录 GHCR，或由包管理员将其设为公开。原有 AMD64 离线包构建保持不变。
+
 需要在宿主机直接查看数据和持续更新时，使用 [单容器 Compose 与目录挂载](docs/docker-standalone.md#使用宿主机目录与单容器-compose推荐)：统一将场景、模型、运行归档和登录状态保存到项目根目录 `docker-data/`。
 
 ### Compose 多容器部署
