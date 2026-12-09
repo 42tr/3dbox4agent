@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),zlib=require('node:zlib'),{DatabaseSync}=require('node:sqlite');
-const Runtime=require('../src/drone-training/runtime');
+const Runtime=require('../src/drone-training/flight-runtime');
 const {historyFilters,matchesHistory}=require('./drone-history-query');
 const {buildLeaderboard}=require('./drone-leaderboard');
 const {score}=require('../../scene-core/src/training-options');
@@ -19,7 +19,7 @@ function createHistoryStore(directory,{maxAttempts=500,maxBytes=256*1024*1024}={
   if(!UUID.test(id)||checkpoint.format!=='3dbox-drone-checkpoint-v1')fail(400,'invalid_history_record');
   const text=JSON.stringify(checkpoint);if(Buffer.byteLength(text)>RAW_LIMIT)fail(413,'history_record_too_large');const bytes=zlib.gzipSync(text,{level:1});
   const run=checkpoint.runtime,state=Runtime.snapshot(run),mode=run.commands.some(c=>c.type==='baseline'&&c.enabled)?run.commands.some(c=>c.type==='control')?'mixed':'baseline':'manual';
-  const outcome=['completed','failed'].includes(state.status)?state.status:finalized?'interrupted':'paused';
+  const outcome=['completed','failed'].includes(state.status)?state.status:finalized?(reason==='cancelled'?'cancelled':'interrupted'):'paused';
   const summary={courseName:run.config.name,courseId:run.config.id,courseVersion:run.config.version,courseHash:checkpoint.courseHash,courseReference:checkpoint.courseReference,courseSource:checkpoint.courseSource,
    elapsed:state.elapsed,passed:state.next,total:state.progress,collisions:state.collisions,misses:state.misses,wrongDirection:state.wrongDirection,wrongOrder:state.wrongOrder,mode,outcome,reason,engineHash:checkpoint.engineHash,...(run.config.difficulty?{difficulty:run.config.difficulty}:{}),...(run.config.scoring?{score:score(run.config,state)}:{})};
   db.exec('BEGIN IMMEDIATE');

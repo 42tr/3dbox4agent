@@ -1,4 +1,5 @@
 'use strict';
+const {validateExtensions}=require('./training-extensions');
 const PRESETS=[
  {id:'relaxed-v1',name:'舒缓练习',maxSpeed:2,maxAcceleration:4,maxYawRate:1.2,timeLimitSeconds:240},
  {id:'standard-v1',name:'标准练习',maxSpeed:4,maxAcceleration:6,maxYawRate:1.8,timeLimitSeconds:180},
@@ -12,7 +13,7 @@ function normalizeOptions(settings){const next={...settings};const preset=PRESET
 function applyDifficulty(settings,id){const p=PRESETS.find(p=>p.id===id);if(!p)throw Error('未知难度预设');return {...settings,difficulty:p.id,drone:{...settings.drone,maxSpeed:p.maxSpeed,maxAcceleration:p.maxAcceleration,maxYawRate:p.maxYawRate},timeLimitSeconds:p.timeLimitSeconds}}
 function defaultScoring(){return {format:'3dbox-drone-scoring-v1',id:'elapsed-collision-v1',collisionPenaltySeconds:5}}
 function validateOptions(settings){
- const result={};
+ const result=validateExtensions(settings);
  if(settings.difficulty!==undefined){const p=PRESETS.find(p=>p.id===settings.difficulty);if(settings.difficulty!=='custom'&&(!p||!matches(settings,p)))throw Error('难度标签与飞行参数不匹配，请重新选择难度或改为自定义参数');result.difficulty=settings.difficulty}
  if(settings.scoring!==undefined){const rule=settings.scoring;if(!rule||Array.isArray(rule)||Object.keys(rule).some(key=>!['format','id','collisionPenaltySeconds'].includes(key))||rule.format!=='3dbox-drone-scoring-v1'||rule.id!=='elapsed-collision-v1'||!Number.isInteger(rule.collisionPenaltySeconds)||rule.collisionPenaltySeconds<0||rule.collisionPenaltySeconds>60)throw Error('计分规则无效：每次碰撞加时须为 0–60 秒的整数');result.scoring=clone(rule)}
  return result;

@@ -60,7 +60,7 @@ function compileDraft(draft,version=1){
  const fail=message=>{throw Error(message)};
  const finite=(v,min,max)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
  const keys=(v,list)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).every(k=>list.includes(k));
- if(!keys(draft,['format','id','name','sourceAssetSha256','drone','spawn','headingDegrees','takeoffHeight','timeLimitSeconds','countdownSeconds','sequence','gates','difficulty','scoring'])||draft.format!=='3dbox-drone-course-draft-v1')fail('请选择有效的课程草稿文件');
+ if(!keys(draft,['format','id','name','sourceAssetSha256','drone','spawn','headingDegrees','takeoffHeight','timeLimitSeconds','countdownSeconds','sequence','gates','difficulty','scoring','navigation','flightModel','sensors'])||draft.format!=='3dbox-drone-course-draft-v1')fail('请选择有效的课程草稿文件');
  if(!/^custom-[a-f0-9-]{32,40}$/.test(draft.id||'')&&!PRESETS.some(c=>c.id===draft.id))fail('课程标识无效，请另存课程副本');
  if(typeof draft.name!=='string'||!draft.name.trim()||draft.name.length>80)fail('课程名称需要 1–80 个字符');
  if(draft.sourceAssetSha256!==hall.source.assetSha256)fail('场馆模型版本不匹配，请从当前场馆重新创建课程');

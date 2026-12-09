@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "box-agent-sdk"
-version = "0.1.0"
+version = "0.2.0"
 description = "Scoped Python clients for the 3DBox local multi-agent sandbox"
 readme = "SDK-README.md"
 requires-python = ">=3.9"

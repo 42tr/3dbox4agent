@@ -24,7 +24,7 @@ export function sampleBaseline(frames,elapsed){
 }
 export function positionDifference(position,reference){return reference?Math.hypot(...position.map((x,i)=>x-reference.position[i])):null}
 export function validateReference(value,archive){
- if(!value||value.courseHash!==archive.courseHash||value.engineHash!==archive.engineHash||value.physics!=='kinematic-3d-v1'||typeof value.available!=='boolean')throw Error('基准数据与本次记录不匹配，请重试');
+ if(!value||value.courseHash!==archive.courseHash||value.engineHash!==archive.engineHash||value.physics!==(archive.physics||'kinematic-3d-v1')||typeof value.available!=='boolean')throw Error('基准数据与本次记录不匹配，请重试');
  if(!value.available)return value;
  if(!Number.isFinite(value.elapsed)||value.elapsed<0||value.elapsed>240||!Array.isArray(value.frames)||!value.frames.length||value.frames.length>6000)throw Error('基准轨迹数据无效，请重试');
  let previous=-1;

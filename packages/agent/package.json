@@ -4,7 +4,8 @@
   "version": "0.1.0",
   "exports": {
     ".": "./src/agent-runtime.js",
-    "./llm-policy": "./src/llm-policy.js"
+    "./llm-policy": "./src/llm-policy.js",
+    "./drone": "./src/drone-client.js"
   },
   "dependencies": {
     "@42tr/3dbox4agent-control": "0.1.0"

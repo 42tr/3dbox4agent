@@ -2,8 +2,10 @@
 const crypto=require('node:crypto');
 const {engineHash,compatibleEngine}=require('./drone-engine-version');
 const {score}=require('../../scene-core/src/training-options');
+const Sensors=require('../src/drone-training/sensors');
+const {planRoute}=require('../src/drone-training/navigation');
 const Courses=require('../src/drone-training/course');
-const Runtime=require('../src/drone-training/runtime');
+const Runtime=require('../src/drone-training/flight-runtime');
 const {verifyBaseline}=require('../src/drone-training/baseline');
 const {buildBaselineTrajectory}=require('../src/drone-training/baseline-trajectory');
 const {createCourseStore}=require('./drone-course-store');
@@ -49,7 +51,7 @@ function createTrainingService({maxSessions=8,ttlMs=30*60*1000,now=Date.now,cour
  function scoreFields(s){return s.run.config.scoring?{score:score(s.run.config,Runtime.snapshot(s.run))}:{}}
  function report(s){return {...Runtime.report(s.run,s.courseHash),...scoreFields(s),engineHash,courseReference:s.courseReference,courseSource:courseSource(s),...(started(s)?{history:{id:s.attemptId,createdAt:s.createdAt,savedAt:s.savedAt||null}}:{})}}
  function tracking(s){return {enabled:s.recording,id:s.started?s.attemptId:null,savedAt:s.savedAt||null,finalized:!!s.finalSaved,error:s.historyError||null,deleted:!!s.deleted}}
- const describe=s=>({sessionId:s.id,courseHash:s.courseHash,clock:s.clock,baseline:s.baseline,courseReference:s.courseReference,history:tracking(s),state:Runtime.snapshot(s.run),...scoreFields(s),events:s.run.events.slice(-60)});
+ const describe=s=>({engineHash,physics:s.run.config.flightModel||'kinematic-3d-v1',sessionId:s.id,courseHash:s.courseHash,clock:s.clock,baseline:s.baseline,courseReference:s.courseReference,history:tracking(s),state:Runtime.snapshot(s.run),...scoreFields(s),events:s.run.events.slice(-60)});
  function liveAttempt(id){return [...sessions.values()].find(s=>started(s)&&s.attemptId===id&&!s.deleted)}
  function summaryView(value){const s=liveAttempt(value.id);return s?{...value,...memorySummary(s)}:{...value,active:false,resumable:!value.finalized&&compatibleEngine(value.engineHash)}}
  function memorySummary(s){const state=Runtime.snapshot(s.run);return {...scoreFields(s),...(s.run.config.difficulty?{difficulty:s.run.config.difficulty}:{}),id:s.attemptId,courseName:s.run.config.name,courseId:s.run.config.id,courseVersion:s.run.config.version,courseHash:s.courseHash,courseReference:s.courseReference,courseSource:courseSource(s),elapsed:state.elapsed,passed:state.next,total:state.progress,collisions:state.collisions,misses:state.misses,wrongDirection:state.wrongDirection,wrongOrder:state.wrongOrder,mode:s.run.commands.some(c=>c.type==='baseline'&&c.enabled)?s.run.commands.some(c=>c.type==='control')?'mixed':'baseline':'manual',outcome:terminal(s)?state.status:'paused',createdAt:s.createdAt,updatedAt:s.savedAt||s.createdAt,revision:s.historyRevision||0,finalized:!!s.finalSaved,engineHash,active:!terminal(s),resumable:!terminal(s)&&!s.finalSaved,error:s.historyError}}
@@ -78,7 +80,7 @@ function createTrainingService({maxSessions=8,ttlMs=30*60*1000,now=Date.now,cour
     let course;try{course=Courses.validatePresentation(data.course)}catch{fail(422,'invalid_replay_course')}
     const key=courseDigest(course);if(data.courseHash!==key)fail(422,'baseline_course_mismatch');
     if(!trajectoryCache.has(key)){if(trajectoryCache.size>=16)trajectoryCache.delete(trajectoryCache.keys().next().value);trajectoryCache.set(key,buildBaselineTrajectory(course))}
-    json(res,200,{...trajectoryCache.get(key),courseHash:key,engineHash:data.engineHash,generatedEngineHash:engineHash,physics:'kinematic-3d-v1'});return true;
+    json(res,200,{...trajectoryCache.get(key),courseHash:key,engineHash:data.engineHash,generatedEngineHash:engineHash,physics:course.flightModel||'kinematic-3d-v1'});return true;
    }
    if(parts.length===1&&parts[0]==='leaderboard'&&req.method==='GET'){
     privateAccess(req);if([...url.searchParams.keys()].some(k=>!['groupId','attemptId','offset','limit'].includes(k))||[...url.searchParams.keys()].some(k=>url.searchParams.getAll(k).length!==1))fail(400,'invalid_leaderboard_query');
@@ -123,7 +125,7 @@ function createTrainingService({maxSessions=8,ttlMs=30*60*1000,now=Date.now,cour
    }
    if(parts[0]==='course-validation'&&parts.length===1&&req.method==='POST'){
     privateAccess(req);const data=await body(req,768*1024);object(data,['draft']);let course;try{course=Courses.compileDraft(data.draft)}catch(e){fail(422,e.message)}
-    json(res,200,{courseHash:courseDigest(course),baseline:baseline(course)});return true;
+    json(res,200,{courseHash:courseDigest(course),baseline:baseline(course),route:planRoute(course)});return true;
    }
    if(parts[0]==='courses'){
     privateAccess(req);
@@ -175,7 +177,7 @@ function createTrainingService({maxSessions=8,ttlMs=30*60*1000,now=Date.now,cour
     if(req.method==='DELETE'){paused(s);if(!persist(s,{force:true,reason:'suspended'}))fail(503,s.historyError);sessions.delete(s.id);json(res,200,{deleted:true});return true}
    }
    if(parts.length!==3)fail(404,'not_found');
-   if(parts[2]==='observations'&&req.method==='GET'){json(res,200,Runtime.observation(s.run));return true}
+   if(parts[2]==='observations'&&req.method==='GET'){json(res,200,Sensors.observe(s.run));return true}
    if(parts[2]==='report'&&req.method==='GET'){json(res,200,report(s));return true}
    if(parts[2]==='suspend'&&req.method==='POST'){
     const data=await body(req);ownerAccess(req,s);object(data,['episode']);if(data.episode!==s.run.state.episode)fail(409,'stale_episode');paused(s);persist(s,{force:true,reason:'page_hidden'});json(res,200,describe(s));return true;
@@ -216,6 +218,6 @@ function createTrainingService({maxSessions=8,ttlMs=30*60*1000,now=Date.now,cour
   }catch(error){json(res,error.status||500,{error:error.status?error.message:'training_internal_error'})}
   return true;
  }
- return {handle,close(){clearInterval(timer);for(const s of sessions.values()){paused(s);persist(s,{force:true,reason:'shutdown'})}sessions.clear();creations.clear();store?.close();history?.close()}};
+ return {handle,inspect(){return [...sessions.values()].map(s=>({sessionId:s.id,historyId:s.started?s.attemptId:null,courseHash:s.courseHash,courseName:s.run.config.name,status:s.run.state.status,recording:s.recording,started:s.started,savedAt:s.savedAt||null,summary:s.started?memorySummary(s):null}))},manage(id,type){const s=sessions.get(id);if(!s)throw Error('training_session_not_found');if(type==='cancel'){paused(s);if(!persist(s,{force:true,finalize:true,reason:'cancelled'}))throw Error(s.historyError);s.cancelled=true;sessions.delete(id);return {status:'cancelled'}}if(!['pause','resume'].includes(type))throw Error('unsupported_managed_command');Runtime.command(s.run,{type});persist(s,{force:true,reason:type});return {status:s.run.state.status}},close(){clearInterval(timer);for(const s of sessions.values()){paused(s);persist(s,{force:true,reason:'shutdown'})}sessions.clear();creations.clear();store?.close();history?.close()}};
 }
 module.exports={createTrainingService};

@@ -5,6 +5,7 @@ import TrainingBundle from '../../scene-core/src/training-bundle';
 import {inspectGLB} from '../../scene-core/src/glb';
 import {assetBytes,uploadAsset,localScenes} from './scene-editor/storage';
 import {DroneTrainingOptions} from './drone-training-options';
+import {gateKeyboardEdit} from './drone-input';
 import {normalizeOptions} from '../../scene-core/src/training-options';
 import {DroneCourseLibrary} from './drone-course-library';
 import {SceneTrainingSettings} from './scene-editor/training-settings';
@@ -36,6 +37,7 @@ export function DroneCourseEditor({course,reference,onPreview,onApply,onCancel}:
  },[draft,revision,dirty,validation.course]);
  function edit(next:CourseDraft){setDraft(next.scene?next:normalizeOptions(next));setDirty(true);setSaved(null);setBaseline(null);setError('');setMessage('')}
  function resetDraft(next:CourseDraft,nextRevision=0,nextReference:CourseReference|null=null){setDraft(next);setRevision(nextRevision);setSaved(nextReference);setSelected(next.sequence?.[0]||'');setDirty(false);setSceneSelection('');setBaseline(null);setError('');setMessage('');setLocalStatus('修改后自动保存到此浏览器')}
+ const [keyboardEdit,setKeyboardEdit]=useState(false),keyboardRoot=useRef<HTMLElement>(null);
  const equipment=validation.course?.gates||course.gates;
  const gate=draft.gates?.find(g=>g.id===selected)!,original=equipment.find(g=>g.id===selected)||(preset('hall-basic-v1') as TrainingCourse).gates.find(g=>g.id===selected)!;
  function editGate(next:Partial<typeof gate>){edit({...draft,gates:draft.gates.map(g=>g.id===selected?{...g,...next}:g)})}
@@ -50,15 +52,16 @@ export function DroneCourseEditor({course,reference,onPreview,onApply,onCancel}:
   }catch(e){if(alive.current)setError((e as Error).message)}finally{if(alive.current)setPending(false)}
  }
  async function checkBaseline(){
-  setPending(true);setError('');try{const result=await trainingRequest('course-validation',{method:'POST',body:JSON.stringify({draft})},undefined,true);if(alive.current)setBaseline(result.baseline)}catch(e){if(alive.current)setError((e as Error).message)}finally{if(alive.current)setPending(false)}
+  setPending(true);setError('');try{const result=await trainingRequest('course-validation',{method:'POST',body:JSON.stringify({draft})},undefined,true);if(alive.current){setBaseline(result.baseline);setMessage(result.route?.available?'全局净空路线检查通过 · '+result.route.points.length+' 个路点 · '+result.route.length.toFixed(1)+' m':result.route?.reason||'')}}catch(e){if(alive.current)setError((e as Error).message)}finally{if(alive.current)setPending(false)}
  }
  async function importDraft(file:File){
   try{let value:any;if(/\.3dtraining$/i.test(file.name)){if(file.size>104*1024*1024)throw Error('训练工程包超过 104 MiB');const loaded=await TrainingBundle.importTrainingBundle(new Uint8Array(await file.arrayBuffer()));value=loaded.draft;compileDraft(value);for(const [hash,data]of Object.entries(loaded.assets))await localScenes.putAsset(hash,data as Uint8Array,value.scene.assets[hash].name,inspectGLB(data));}else{if(file.size>768*1024)throw Error('课程文件须小于 768 KiB');value=JSON.parse(await file.text())}compileDraft(value);resetDraft({...value,id:freshId()});setDirty(true);setMessage('已导入课程副本，应用后即可训练')}catch(e){setError('无法导入：'+(e as Error).message)}
  }
  const label=(id:string)=>equipment.find(g=>g.id===id)?.name||id;
- return <section className="dt-course-editor" aria-label="课程编辑器">
+ return <section className="dt-course-editor" aria-label="课程编辑器" ref={keyboardRoot} tabIndex={keyboardEdit?0:undefined} onKeyDown={e=>{if(!keyboardEdit||e.target!==keyboardRoot.current)return;if(e.code==='Escape'){e.preventDefault();e.stopPropagation();setKeyboardEdit(false);return}const next=gateKeyboardEdit(draft,draft.scene?sceneSelection:selected,e.code,e.shiftKey,e.altKey);if(next){e.preventDefault();e.stopPropagation();edit(next)}}}>
   <div className="dt-editor-heading"><h2>编辑课程</h2><p>预览中的修改尚未应用到训练。金色器材为当前选中对象。</p></div>
   <fieldset disabled={pending} className="dt-editor-fields">
+   <div className="dt-keyboard-editor"><button type="button" aria-pressed={keyboardEdit} onClick={()=>{setKeyboardEdit(v=>!v);requestAnimationFrame(()=>keyboardRoot.current?.focus())}}>键盘移动当前器材</button>{keyboardEdit&&<p className="dt-field-help" role="status">方向键移动 0.1 m，Shift 加快到 1 m；PageUp / PageDown 升降，Alt＋左右转向 5°，Esc 结束。此时课程编辑区获得键盘焦点。</p>}</div>
    <label className="dt-field">课程名称<input maxLength={80} value={draft.name} onChange={e=>edit({...draft,name:e.target.value})}/></label>
    <p className="dt-save-state" role="status">{saved?'服务器版本 '+saved.version+' · 可直接训练':revision?'已修改 · 保存时将新增版本':'尚未保存到服务器'}<br/>{localStatus}</p>
    {local&&<button className="dt-text-button" onClick={()=>{resetDraft(local.draft,local.revision||0);setDirty(true);setLocal(null);setMessage('已恢复此浏览器的草稿')}}>恢复上次本地草稿</button>}

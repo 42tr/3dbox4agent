@@ -1,4 +1,5 @@
 const errorNames:Record<string,string>={
+ world_worker_limit:'运行进程已满，请在训练历史的运行管理中关闭不用的训练，或结束其他场景。',world_process_exited:'训练进程已退出。已保存的进度可从训练历史恢复。',world_worker_timeout:'训练进程响应超时，其他场景仍可使用；可从历史恢复最近检查点。',
  invalid_leaderboard_query:'成绩查询条件无效，请重新选择分组。',leaderboard_group_not_found:'该成绩分组已没有完成记录，请重新读取现有成绩。',
  course_deleted:'服务器课程已删除。当前配置仍可另存副本，已有训练和回放保留。',invalid_history_filter:'筛选条件无效，请检查课程名称和筛选项。',
  baseline_engine_mismatch:'该记录的引擎版本与当前服务不同，无法生成同版本基准；仍可正常回放与慢放。',baseline_course_mismatch:'记录的课程指纹不匹配，无法生成基准对比。',invalid_replay_course:'记录的课程配置无法生成基准对比。',

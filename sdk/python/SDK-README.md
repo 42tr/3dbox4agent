@@ -1,5 +1,7 @@
 # 3DBox Python SDK
 
+Drone training is available through `from box_agent import DroneClient`, with scoped `reset / step / observe / action`. The stdlib-only `box_agent.px4_offboard` module provides an offline pre-integration contract and MAVLink2 encoding; it does not connect to or arm a vehicle. See [drone training](../../docs/drone-agent-training.md) for examples, sensing limits and batch evaluation.
+
 `box_agent` lets Python agents and coordinators use scoped 3DBox credentials. From the repository root:
 
 ```sh
