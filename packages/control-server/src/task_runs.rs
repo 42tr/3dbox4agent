@@ -371,7 +371,13 @@ impl RunService {
         if let Some(t) = token {
             req = req.bearer_auth(t)
         };
-        if let Some(b) = body {
+        if let Some(mut b) = body {
+            // Internal transport hint, not part of the signed creation payload.
+            if method == "POST" && route == "/sessions" {
+                if b.as_object_mut().and_then(|v| v.remove("creationReplayOnly")) == Some(json!(true)) {
+                    req = req.header("x-3dbox-creation-replay-only", "1");
+                }
+            }
             req = req.json(&b)
         };
         let response = req.send().await.map_err(|_| anyhow!("outcome_unknown"))?;
@@ -755,6 +761,7 @@ impl RunService {
         let deadline = created_at + config["max_wall_seconds"].as_u64().unwrap();
         let creation_expires_at = deadline.min(created_at + 30 * 60) * 1000;
         let mut run = json!({"run_id":Uuid::new_v4().to_string(),"owner_id":p.id,"owner_label":p.scopes["label"],"request_id":request,"executor_kind":executor,"require_maintenance_evidence":input["scene_id"] == PARK_SCENE,"scene_id":input["scene_id"],"objective_hash":hash(&objective.to_string()),"objective":objective,"config":config,"status":"starting","phase":"creating_world","control_epoch":1,"created_at":created_at,"last_active":created_at,"deadline":deadline,"event_cursor":0,"world_revision":0,"tick":0,"last_world_event":0,"creation_key":secret(),"creation_expires_at":creation_expires_at,"credentials":{},"archive_status":"pending"});
+        run["creation_attempted"] = json!(false);
         if let Some(evaluation) = evaluation { run["evaluation"] = evaluation; }
         let (r, _) = self.store.create(
             run,
@@ -789,6 +796,11 @@ impl RunService {
             if let Some(expires_at) = r["creation_expires_at"].as_u64() {
                 creation["creationExpiresAt"] = json!(expires_at);
             }
+            // Persist intent before sending. Missing markers (legacy rows) are
+            // conservatively replay-only: loss of a receipt cannot restart a run.
+            creation["creationReplayOnly"] = json!(r["creation_attempted"] != false);
+            self.store.edit(id, |r| { r["creation_attempted"] = json!(true); Ok(()) },
+                "run.creation_attempted", json!({}))?;
             let v = self
                 .world("POST", "/sessions", None, Some(creation))
                 .await?;
@@ -1427,16 +1439,27 @@ impl RunService {
                 Value::Null,
             )?;
         }
-        let byte_limit = MAX_ARCHIVE_BYTES.saturating_sub(serde_json::to_vec(&report)?.len());
+        // Reserve space for the final coverage/source/fallback metadata too.
+        let byte_limit = MAX_ARCHIVE_BYTES.saturating_sub(serde_json::to_vec(&report)?.len() + 512);
         let persisted = snapshot["journal"]["snapshots"] == true
             && snapshot["journal"]["healthy"] == true
             && through < MAX_ARCHIVE_FRAMES as i64;
+        let mut archive_source = if persisted { "journal" } else { "history" };
+        let mut fallback_reason = if through >= MAX_ARCHIVE_FRAMES as i64 {
+            Some("frame_limit".to_string())
+        } else if !persisted {
+            Some("journal_unavailable".to_string())
+        } else { None };
         let (first, frames) = match self
             .archive_frames(run, through, persisted, byte_limit)
             .await
         {
             Err(error) if persisted => {
                 tracing::warn!(run_id = id, %error, "Full replay unavailable; using retained history");
+                archive_source = "history";
+                fallback_reason = Some(if error.to_string() == "archive_too_large" {
+                    "byte_limit".to_string()
+                } else { "full_replay_unavailable".to_string() });
                 self.archive_frames(run, through, false, byte_limit).await?
             }
             result => result?,
@@ -1445,6 +1468,9 @@ impl RunService {
             report["coverage"]["start"] = json!("complete");
         }
         report["coverage"]["revisionRange"][0] = json!(first);
+        report["coverage"]["source"] = json!(archive_source);
+        report["coverage"]["fallbackReason"] = json!(fallback_reason);
+        report["historyTruncated"] = json!(first > 0);
         report["frames"] = Value::Array(frames);
         let bytes = serde_json::to_vec(&report)?;
         ensure!(bytes.len() <= MAX_ARCHIVE_BYTES, "archive_too_large");

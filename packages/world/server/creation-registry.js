@@ -22,10 +22,13 @@ function createRegistry() {
         }
       }
     },
-    async run(input, create) {
+    async run(input, create, {replayOnly = false} = {}) {
       const key = input?.creationKey;
       const expiresAt = input?.creationExpiresAt;
-      if (key === undefined && expiresAt === undefined) return create();
+      if (key === undefined && expiresAt === undefined) {
+        if (replayOnly) throw Object.assign(Error('creation_receipt_unavailable'), {status: 409});
+        return create();
+      }
       if (typeof key !== 'string' || !/^[a-f0-9]{64}$/.test(key)) {
         throw Object.assign(Error('invalid_creation_key'), {status: 400});
       }
@@ -50,6 +53,8 @@ function createRegistry() {
         if (!prior.result) throw Object.assign(Error('session_not_found'), {status: 404});
         return prior.result;
       }
+      // A retry after loss of the in-memory registry must not create a new world.
+      if (replayOnly) throw Object.assign(Error('creation_receipt_unavailable'), {status: 409});
       // Never evict a key and silently allow it to create a second world.
       const registry = expiresAt === undefined ? operations : temporary;
       if (registry.size >= MAX_OPERATIONS) throw Object.assign(Error('creation_registry_full'), {status: 429});

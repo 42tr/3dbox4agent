@@ -70,7 +70,7 @@ function createSupervisor({maxWorkers=4,maxSessions=32,startTimeoutMs=10000,requ
     if(result.status>=200&&result.status<300){let value;try{value=JSON.parse(result.body)}catch{}if(!value||!UUID.test(value.sessionId)||typeof value.adminToken!=='string'||!TOKEN.test(value.adminToken)||routes.has(value.sessionId)||entry.exited||entry.retiring)throw Object.assign(Error('invalid_world_response'),{status:502});entry.sessionId=value.sessionId;entry.adminHash=crypto.createHash('sha256').update(value.adminToken).digest('hex');entry.state='active';routes.set(entry.sessionId,entry);managedRuns.save({id:entry.sessionId,kind:'world',status:'active',capabilities:['cancel'],reportPath:'/event-journals/'+entry.sessionId+'/replay'});result.sessionId=entry.sessionId}else retire(entry);
     return result;
    }catch(error){retire(entry);throw error}finally{res.removeListener('close',cancel)}
-  });
+  },{replayOnly:req.headers['x-3dbox-creation-replay-only']==='1'});
   if(!res.destroyed){res.writeHead(result.status,result.headers);res.end(result.body)}
  }
  function proxy(req,res,entry){

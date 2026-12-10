@@ -6,6 +6,7 @@ const {mkdirSync}=require('node:fs');
 const {DatabaseSync}=require('node:sqlite');
 const {randomUUID,timingSafeEqual}=require('node:crypto');
 const {Worker}=require('node:worker_threads');
+const {createBlobResponder}=require('./blob-response');
 const Core=require('@42tr/3dbox4agent-scene-core');
 const {MAX_ASSET_BYTES}=require('@42tr/3dbox4agent-scene-core/glb');
 const {exportBundle}=require('@42tr/3dbox4agent-scene-core/bundle');
@@ -21,7 +22,8 @@ async function body(req,limit){
  if(Number(req.headers['content-length'])>limit)throw error(413,'文件或请求超过大小上限');let size=0,chunks=[];
  for await(const part of req){size+=part.length;if(size>limit)throw error(413,'文件或请求超过大小上限');chunks.push(part)}return Buffer.concat(chunks);
 }
-function createSceneServer({dataDir=process.env.BOX_SCENE_DATA_DIR||path.resolve(__dirname,'../../../.3dbox/scenes'),token=process.env.BOX_SCENE_TOKEN||process.env.BOX_RUNNER_OPERATOR_TOKEN||''}={}){
+function createSceneServer({dataDir=process.env.BOX_SCENE_DATA_DIR||path.resolve(__dirname,'../../../.3dbox/scenes'),token=process.env.BOX_SCENE_TOKEN||process.env.BOX_RUNNER_OPERATOR_TOKEN||'',maxAssetDownloads=8}={}){
+ const blobResponder=createBlobResponder({maxConcurrent:maxAssetDownloads});
  mkdirSync(path.join(dataDir,'blobs'),{recursive:true});const db=new DatabaseSync(path.join(dataDir,'scenes.sqlite3'));db.exec(`
  PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
  CREATE TABLE IF NOT EXISTS scenes(id TEXT PRIMARY KEY,name TEXT NOT NULL,revision INTEGER NOT NULL,document TEXT NOT NULL,updated_at TEXT NOT NULL);
@@ -64,7 +66,7 @@ function createSceneServer({dataDir=process.env.BOX_SCENE_DATA_DIR||path.resolve
    }
    if(parts[1]==='blobs'&&parts.length===3&&['GET','HEAD'].includes(method)){
     const hash=parts[2];if(!/^[a-f0-9]{64}$/.test(hash)||!db.prepare('SELECT digest FROM assets WHERE digest=?').get(hash))throw error(404,'资产不存在');
-    const data=await fs.readFile(path.join(dataDir,'blobs',hash+'.glb'));res.writeHead(200,{'content-type':'model/gltf-binary','content-length':data.length,'cache-control':'private, max-age=31536000, immutable','etag':'"'+hash+'"','x-content-type-options':'nosniff'});return res.end(method==='HEAD'?undefined:data);
+    return await blobResponder.serve(req,res,path.join(dataDir,'blobs',hash+'.glb'),hash);
    }
    if(parts[1]==='templates'&&parts.length===2&&method==='GET')return json(res,200,{templates:db.prepare('SELECT * FROM templates ORDER BY created_at DESC,id LIMIT 500').all().map(row=>{const template=JSON.parse(row.body);return {id:row.id,name:row.name,entityCount:template.entities.length,taskCount:template.tasks.length,createdAt:row.created_at}})});
    if(parts[1]==='templates'&&parts.length===2&&method==='POST'){

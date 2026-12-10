@@ -44,4 +44,12 @@ BOX_PHYSICS_BACKEND=rust BOX_TASK_BACKEND=rust BOX_COMM_BACKEND=rust BOX_NAV_BAC
 
 World 活动会话和凭据存在内存中，World 重启会结束这些会话。Control 使用 `control.sqlite3` 持久化 Runner 状态、外部 Agent 运行、凭据哈希、命令回执及事件；Control 重启可重新连接仍存活的 World 会话。Compose 将事件日志和实验目录 SQLite 存在 `world-data` 卷中，Runner 运行记录和回放存放在 `control-data` 卷。源码 Compose 可用 `BOX_REPLAY_JOURNAL=0` 只写事件。本地运行 World 时可用 `BOX_EVENT_JOURNAL_DIR` 启用日志，再设置 `BOX_REPLAY_JOURNAL=1` 保存可分支的快照。
 
+事件日志以 64 MiB 为单段预算自动轮转，旧单文件仍可读取；读取验证跨段哈希链，保留期清理按整组日志及最新段时间处理。真正的存储耗尽和单记录过大仍会使会话安全停机，HTTP 保留 `journal_write_failed` 并附带 `journalFailure` 原因。详见 [分段日志](event-journal-segments.md)。
+
+恢复能力明确分为历史读取、显式快照分支、原任务续跑：前两者可用，World 重启后的原任务自动续跑尚不支持。Control 在首次创建请求发送前持久化尝试标记；之后的创建重试仅允许取回 World 的已有回执（`x-3dbox-creation-replay-only: 1`）。World 重启、回执丢失或旧 Control 记录缺少尝试标记时，不会静默创建新世界，而是返回 `creation_receipt_unavailable`。这是保守保护：发送前崩溃也可能无法继续，需要显式新建任务；不能将它宣传为恢复原会话。已有运行任务失联仍按 `world_session_lost` 进入失败收尾，命令不能跨新世界重放。
+
 实时历史是有限窗口，预算包含相机帧。`/sessions/:id/history` 支持 `after`、`limit`、`through` 分页，`camera=0` 省略派生画面。MCP 任务归档优先读取持久快照，Console 可根据快照渲染相机画面。日志快照不可用，或完整回放超过 v1 格式的 5000 帧或 50 MiB 上限时，归档使用实时历史窗口，并标记实际覆盖范围。新版可以读取受支持格式的旧回放。从持久快照创建可继续推进的分支时，World 会核对运行时指纹，包括源码、依赖和后端。升级后需要继续旧实验时，保留原镜像或对应的运行时版本及日志访问凭据。
+
+Control 归档额外记录来源、回退原因及 `historyTruncated`；Console 明示完整历史、窗口或完整性未知，实验结束不等于历史完整。消费完整结果可调用 `requireCompleteArchive`，拒绝窗口、未知或未结束记录。详见 [归档完整性契约](archive-integrity.md)。
+
+资产 GET 使用 64 KiB 高水位流式读取，处理背压和客户端断连；HEAD 仅获取文件元信息。每个场景服务默认同时允许 8 个资产 GET，超限返回 `503 asset_download_busy` 和 `Retry-After: 1`；可用 `createSceneServer({maxAssetDownloads})` 设置正整数预算。该预算限制应用层在途文件流，不是整个服务的全局内存上限。

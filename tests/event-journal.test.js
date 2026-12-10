@@ -1,6 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net'),{spawn}=require('node:child_process'),{createServer}=require('../server/world-server'),Journal=require('../server/event-journal');
 (async()=>{
+ require('./event-journal-segments.test')();
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-journal-'));
  async function start(options){const s=createServer(options);await new Promise(r=>s.listen(0,'127.0.0.1',r));return s}
  function base(s){return `http://127.0.0.1:${s.address().port}`}

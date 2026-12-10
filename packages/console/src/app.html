@@ -513,7 +513,12 @@ async function loadSceneReplay(input,eventSeq,leaveObserver=false){
  if(packet)SandboxReplay.unwrapArchive(input);
  loadReplay(packet?input.report:input,eventSeq,leaveObserver);park?.setPresentation(release);activeSceneRuntime=packet;render();
 }
-function loadReplay(input,eventSeq,leaveObserver=false){
+function loadReplay(...args){
+ loadReplayContent(...args);
+ const integrity=SandboxReplay.archiveIntegrity(importedArchive.coverage);
+ $('replaystatus').textContent=SandboxReplay.integrityMessage(integrity)+' '+$('replaystatus').textContent;
+}
+function loadReplayContent(input,eventSeq,leaveObserver=false){
  if(remoteId&&!(remoteObserver&&leaveObserver))throw Error('请先切换到浏览器预览');
  const loaded=SandboxReplay.unwrapArchive(input),archive=loaded.archive;
  let initialFrame=0, eventIndex=-1;

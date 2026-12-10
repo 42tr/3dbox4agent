@@ -235,5 +235,19 @@ function locateEvent(frames,eventIndex){if(!Array.isArray(frames)||!frames.lengt
 // A tick can contain several authoritative revisions; tick navigation selects the last retained revision of each tick.
 function step(frames,index,direction,mode){if(!Array.isArray(frames)||!frames.length||!Number.isInteger(index)||index<0||index>=frames.length||![1,-1].includes(direction)||!['frame','tick'].includes(mode)||frames.some(f=>!f||!Number.isSafeInteger(f.tick)||f.tick<0))throw Error('invalid replay position');if(mode==='frame')return Math.max(0,Math.min(frames.length-1,index+direction));const current=frames[index].tick;let i=index;if(direction>0){while(i<frames.length-1&&frames[i].tick===current)i++;if(frames[i].tick===current)return frames.length-1;const target=frames[i].tick;while(i<frames.length-1&&frames[i+1].tick===target)i++;return i}while(i>0&&frames[i].tick===current)i--;return frames[i].tick===current?0:i}
 function escapeHtml(value){return String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-const api={MAX_BYTES,MAX_FRAMES,validateArchive,unwrapArchive,liveCoverage,escapeHtml,step,locateEvent};if(typeof module!=='undefined')module.exports=api;else root.SandboxReplay=api;
+// History extent and outcome completion are independent. A finished window is not a complete result.
+function archiveIntegrity(coverage){
+ const extent=coverage?.start==='partial'?'window':coverage?.start==='complete'&&Array.isArray(coverage.revisionRange)&&coverage.revisionRange[0]===0?'full':'unknown';
+ const finished=coverage?.end==='finished';
+ return {extent,finished,completeResult:extent==='full'&&finished,revisionRange:coverage?.revisionRange??null};
+}
+function loadArchive(input){const loaded=unwrapArchive(input);return {...loaded,integrity:archiveIntegrity(loaded.coverage)}}
+function requireCompleteArchive(input){const loaded=loadArchive(input);if(!loaded.integrity.completeResult)throw Error('完整结果需要从修订 0 到结束的连续归档；窗口、未结束或完整性未知的记录仅可局部回放');return loaded}
+function integrityMessage(integrity){
+ const range=integrity.revisionRange?`（修订 ${integrity.revisionRange[0]}–${integrity.revisionRange[1]}）`:'';
+ if(integrity.extent==='window')return `窗口归档${range}：仅供局部回放，不可作为完整结果；实验结束不代表快照完整。`;
+ if(integrity.extent==='unknown')return '归档完整性未知：缺少可验证的完整修订范围，不可作为完整结果。';
+ return integrity.finished?`完整结果归档${range}：包含起始至结束的连续快照；完整性声明不证明来源。`:`完整历史归档${range}：实验尚未结束，不可作为完整结果。`;
+}
+const api={MAX_BYTES,MAX_FRAMES,validateArchive,unwrapArchive:loadArchive,archiveIntegrity,requireCompleteArchive,integrityMessage,liveCoverage,escapeHtml,step,locateEvent};if(typeof module!=='undefined')module.exports=api;else root.SandboxReplay=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
