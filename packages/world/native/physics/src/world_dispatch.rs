@@ -2,21 +2,28 @@
 //! Coupled event operations derive admission/routes and transport from native
 //! participants and commit assignment, decision/queue state and facts together.
 //! Legacy low-level interfaces remain available for mixed backend configurations.
+use crate::{
+    token,
+    present,
+    world_actions::WorldActions,
+    world_control::WorldControl,
+    world_environment::WorldEnvironment,
+    world_ledger::WorldLedger,
+    world_motion::WorldMotion,
+    world_peer::WorldPeer,
+    world_reports::WorldReports,
+    world_resources::WorldResources,
+    world_tasks::WorldTasks,
+};
 use crate::ordered_map::OrderedMap;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 const MAX_TICK: u64 = 10_000_000;
 const MAX_COUNT: u64 = 9_007_199_254_740_000;
 fn invalid() -> Error {
     Error::from_reason("invalid world dispatch input")
-}
-fn token(s: &str) -> bool {
-    !s.is_empty()
-        && s.len() <= 64
-        && s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 fn task_id(s: &str) -> bool {
     token(s) && !["__proto__", "constructor", "prototype"].contains(&s)
@@ -27,13 +34,6 @@ fn task_id(s: &str) -> bool {
 fn identifier_order(a:&str,b:&str)->std::cmp::Ordering{
     fn weight(c:u8)->u8{match c{b'_'=>0,b'-'=>1,b'0'..=b'9'=>2+c-b'0',_=>12+c.to_ascii_lowercase()-b'a'}}
     a.bytes().map(weight).cmp(b.bytes().map(weight)).then_with(||a.bytes().map(|c|c.is_ascii_uppercase()).cmp(b.bytes().map(|c|c.is_ascii_uppercase())))
-}
-fn present<'de, D, T>(d: D) -> std::result::Result<Option<T>, D::Error>
-where
-    D: Deserializer<'de>,
-    T: Deserialize<'de>,
-{
-    T::deserialize(d).map(Some)
 }
 fn decode<T: for<'de> Deserialize<'de>>(s: &str) -> Result<T> {
     if s.len() > 4 * 1024 * 1024 {
@@ -239,9 +239,9 @@ pub struct WorldDispatch {
     closed: bool,
 }
 impl WorldDispatch {
-    pub(crate) fn bind_coordinator_reads(&mut self,expected:f64,motion:&crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,tasks:&crate::world_tasks::WorldTasks,resources:&crate::world_resources::WorldResources,actions:&crate::world_actions::WorldActions,peer:&crate::world_peer::WorldPeer,reports:&crate::world_reports::WorldReports,control:&crate::world_control::WorldControl,ledger:&crate::world_ledger::WorldLedger)->Result<u64>{let ctx=self.event_context(expected,motion,environment,tasks,resources,actions,peer,reports,control,ledger)?;self.event_binding=Some(ctx.binding);Ok(self.checkpoint_id)}
-    pub(crate) fn coordinator_identity(&self,expected:f64,motion:&crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,tasks:&crate::world_tasks::WorldTasks,resources:&crate::world_resources::WorldResources,actions:&crate::world_actions::WorldActions,peer:&crate::world_peer::WorldPeer,reports:&crate::world_reports::WorldReports,control:&crate::world_control::WorldControl,ledger:&crate::world_ledger::WorldLedger)->Result<u64>{let ctx=self.event_context(expected,motion,environment,tasks,resources,actions,peer,reports,control,ledger)?;if self.event_binding!=Some(ctx.binding){return Err(invalid())}Ok(self.checkpoint_id)}
-    pub(crate) fn coordinator_tasks(&self,expected:f64,motion:&crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,tasks:&crate::world_tasks::WorldTasks,resources:&crate::world_resources::WorldResources,actions:&crate::world_actions::WorldActions,peer:&crate::world_peer::WorldPeer,reports:&crate::world_reports::WorldReports,control:&crate::world_control::WorldControl,ledger:&crate::world_ledger::WorldLedger,statuses:&[serde_json::Value])->Result<Vec<serde_json::Value>>{
+    pub(crate) fn bind_coordinator_reads(&mut self,expected:f64,motion:&WorldMotion,environment:&WorldEnvironment,tasks:&WorldTasks,resources:&WorldResources,actions:&WorldActions,peer:&WorldPeer,reports:&WorldReports,control:&WorldControl,ledger:&WorldLedger)->Result<u64>{let ctx=self.event_context(expected,motion,environment,tasks,resources,actions,peer,reports,control,ledger)?;self.event_binding=Some(ctx.binding);Ok(self.checkpoint_id)}
+    pub(crate) fn coordinator_identity(&self,expected:f64,motion:&WorldMotion,environment:&WorldEnvironment,tasks:&WorldTasks,resources:&WorldResources,actions:&WorldActions,peer:&WorldPeer,reports:&WorldReports,control:&WorldControl,ledger:&WorldLedger)->Result<u64>{let ctx=self.event_context(expected,motion,environment,tasks,resources,actions,peer,reports,control,ledger)?;if self.event_binding!=Some(ctx.binding){return Err(invalid())}Ok(self.checkpoint_id)}
+    pub(crate) fn coordinator_tasks(&self,expected:f64,motion:&WorldMotion,environment:&WorldEnvironment,tasks:&WorldTasks,resources:&WorldResources,actions:&WorldActions,peer:&WorldPeer,reports:&WorldReports,control:&WorldControl,ledger:&WorldLedger,statuses:&[serde_json::Value])->Result<Vec<serde_json::Value>>{
         let ctx=self.event_context(expected,motion,environment,tasks,resources,actions,peer,reports,control,ledger)?;if self.event_binding!=Some(ctx.binding){return Err(invalid())}let mut ready:Vec<_>=ctx.tasks.iter().filter(|t|ctx.ready.contains(&t.id)).collect();ready.sort_by(|a,b|{let(ap,ad)=a.dispatch_order();let(bp,bd)=b.dispatch_order();bp.cmp(&ap).then(ad.cmp(&bd))});let mut result=Vec::new();
         for t in ready{if matches!(ctx.mode,"networked_external"|"networked_reported")&&self.state.dispatch_queue.iter().any(|p|p.actor==Some(Actor::External)&&p.task_id==t.id){continue}
             let target=if t.behavior==crate::world_tasks::Behavior::Deliver&&!ctx.resource["state"]["part"]["position"].is_null(){ctx.resource["state"]["part"]["position"].clone()}else{serde_json::json!(t.target)};let v=serde_json::to_value(t).map_err(|_|invalid())?;let mut candidates=Vec::new();
@@ -250,7 +250,7 @@ impl WorldDispatch {
             let mut row=serde_json::json!({"id":t.id,"capability":t.capability,"target":target,"name":v["name"],"behavior":v["behavior"],"duration":v["duration"],"priority":v.get("priority").cloned().unwrap_or(0.into()),"candidates":candidates});if let Some(deadline)=v.get("deadline"){row["deadline"]=deadline.clone()}result.push(row)
         }Ok(result)
     }
-    fn automatic_candidate(&self,ctx:&DispatchEventContext,task:&crate::world_tasks::Task,environment:&crate::world_environment::WorldEnvironment,policy:&str,networked:bool)->Result<Option<String>>{
+    fn automatic_candidate(&self,ctx:&DispatchEventContext,task:&crate::world_tasks::Task,environment:&WorldEnvironment,policy:&str,networked:bool)->Result<Option<String>>{
         let target=if task.behavior==crate::world_tasks::Behavior::Deliver&&!ctx.resource["state"]["part"]["position"].is_null(){serde_json::from_value(ctx.resource["state"]["part"]["position"].clone()).map_err(|_|invalid())?}else{task.target};
         let mut candidates=Vec::new();
         for (_,a,_) in &ctx.actors{
@@ -267,21 +267,21 @@ impl WorldDispatch {
         });
         Ok(candidates.first().map(|a|a.id.clone()))
     }
-    fn event_context(&self,expected:f64,motion:&crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,tasks:&crate::world_tasks::WorldTasks,resources:&crate::world_resources::WorldResources,actions:&crate::world_actions::WorldActions,peer:&crate::world_peer::WorldPeer,reports:&crate::world_reports::WorldReports,control:&crate::world_control::WorldControl,ledger:&crate::world_ledger::WorldLedger)->Result<DispatchEventContext>{
+    fn event_context(&self,expected:f64,motion:&WorldMotion,environment:&WorldEnvironment,tasks:&WorldTasks,resources:&WorldResources,actions:&WorldActions,peer:&WorldPeer,reports:&WorldReports,control:&WorldControl,ledger:&WorldLedger)->Result<DispatchEventContext>{
         let now=self.now(expected)?;let actors=motion.lifecycle_agents()?;let ids:Vec<_>=actors.iter().map(|(_,a,_)|a.id.clone()).collect();let(all,ready)=tasks.ending_tasks()?;let catalog:Vec<_>=all.iter().map(|t|t.id.clone()).collect();self.proposal_catalog(now,&catalog,&ids)?;let(t,_)=tasks.revocation_context("",&actors,&catalog)?;let(c,l,done,_)=control.proposal_context(now as u32,&ids,&catalog,ledger)?;control.peer_events_context(now,&ids,self.seed,ledger)?;
         let(_,_,_,m)=motion.activation_components(ids.first().ok_or_else(invalid)?)?;let e=environment.dispatch_context(now,&actors)?;let(a,_)=actions.ending_context(now as u32,&ids)?;
         let roster:Vec<_>=actors.iter().map(|(_,a,e)|(a.id.clone(),e.role.clone(),e.capabilities.iter().any(|c|c=="inspect"))).collect();let(r,site)=resources.proposal_catalog(now,&all,&roster)?;let(_,resource)=resources.assignment_context(None,now as u32)?;let(p,link)=peer.dispatch_context(now,&ids,self.seed)?;if serde_json::to_value(&self.config).map_err(|_|invalid())?!=link["config"]{return Err(invalid())}let rp=reports.dispatch_context(now,&actors,site,self.seed,&link["reportsConfig"],ledger)?;
         let binding=[m,e,t,r,a,p,rp,c,l];if self.event_binding.is_some_and(|b|b!=binding){return Err(invalid())}let devices:Vec<_>=actors.iter().map(|(_,a,e)|serde_json::json!({"id":a.id,"disabled":e.disabled})).collect();Ok(DispatchEventContext{binding,actors,tasks:all,ready:ready.into_iter().map(|t|t.id).collect(),resource,done,mode:control.dispatch_mode()?,environment:serde_json::json!({"agents":devices,"outages":link["outages"]})})
     }
-    fn live_route(ctx:&DispatchEventContext,task_id:&str,agent_id:&str,environment:&crate::world_environment::WorldEnvironment)->Result<Option<Vec<[f64;2]>>>{
-        if !ctx.ready.contains(task_id){return Ok(None)}let t=ctx.tasks.iter().find(|t|t.id==task_id).ok_or_else(invalid)?;if crate::world_control::WorldControl::ending_precondition(t,&ctx.resource).is_some(){return Ok(None)}let Some((_,a,e))=ctx.actors.iter().find(|(_,a,_)|a.id==agent_id)else{return Ok(None)};
+    fn live_route(ctx:&DispatchEventContext,task_id:&str,agent_id:&str,environment:&WorldEnvironment)->Result<Option<Vec<[f64;2]>>>{
+        if !ctx.ready.contains(task_id){return Ok(None)}let t=ctx.tasks.iter().find(|t|t.id==task_id).ok_or_else(invalid)?;if WorldControl::ending_precondition(t,&ctx.resource).is_some(){return Ok(None)}let Some((_,a,e))=ctx.actors.iter().find(|(_,a,_)|a.id==agent_id)else{return Ok(None)};
         if e.disabled||e.status!=crate::world_execution::Status::Idle||a.battery<=5.0||(!e.capabilities.contains(&t.capability)||t.behavior==crate::world_tasks::Behavior::Deploy&&e.deployable_relay!=Some(true)){return Ok(None)}
         if t.behavior==crate::world_tasks::Behavior::Deliver{let value=ctx.resource["state"]["part"]["position"].clone();if value.is_null(){return Ok(None)}let from:[f64;2]=serde_json::from_value(value).map_err(|_|invalid())?;let first=environment.ending_route(agent_id,[a.x,a.y],from,false)?;if first.is_none()||environment.ending_route(agent_id,if environment.surface_domain()?.is_some(){*first.as_ref().and_then(|p|p.last()).ok_or_else(invalid)?}else{from},t.target,false)?.is_none(){return Ok(None)}return Ok(first)}environment.ending_route(agent_id,[a.x,a.y],t.target,false)
     }
-    fn candidate(&self,ctx:&DispatchEventContext,task_id:&str,agent_id:&str,environment:&crate::world_environment::WorldEnvironment,reports:&crate::world_reports::WorldReports,reported:bool,reserved:bool,now:u64)->Result<bool>{
-        if reserved&&self.state.dispatch_queue.iter().any(|p|p.agent_id==agent_id){return Ok(false)}if !ctx.ready.contains(task_id){return Ok(false)}let t=ctx.tasks.iter().find(|t|t.id==task_id).ok_or_else(invalid)?;if crate::world_control::WorldControl::ending_precondition(t,&ctx.resource).is_some(){return Ok(false)}if reported{return reports.dispatch_candidate(agent_id,&t.capability,now)}Ok(Self::live_route(ctx,task_id,agent_id,environment)?.is_some())
+    fn candidate(&self,ctx:&DispatchEventContext,task_id:&str,agent_id:&str,environment:&WorldEnvironment,reports:&WorldReports,reported:bool,reserved:bool,now:u64)->Result<bool>{
+        if reserved&&self.state.dispatch_queue.iter().any(|p|p.agent_id==agent_id){return Ok(false)}if !ctx.ready.contains(task_id){return Ok(false)}let t=ctx.tasks.iter().find(|t|t.id==task_id).ok_or_else(invalid)?;if WorldControl::ending_precondition(t,&ctx.resource).is_some(){return Ok(false)}if reported{return reports.dispatch_candidate(agent_id,&t.capability,now)}Ok(Self::live_route(ctx,task_id,agent_id,environment)?.is_some())
     }
-    fn owned_assignment(task_id:&str,agent_id:&str,route:Option<Vec<[f64;2]>>,expected:f64,motion:&mut crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,tasks:&mut crate::world_tasks::WorldTasks,resources:&mut crate::world_resources::WorldResources,control:&mut crate::world_control::WorldControl,ledger:&mut crate::world_ledger::WorldLedger)->Result<bool>{
+    fn owned_assignment(task_id:&str,agent_id:&str,route:Option<Vec<[f64;2]>>,expected:f64,motion:&mut WorldMotion,environment:&WorldEnvironment,tasks:&mut WorldTasks,resources:&mut WorldResources,control:&mut WorldControl,ledger:&mut WorldLedger)->Result<bool>{
         let Some(route)=route else{return Ok(false)};let mut ticket=tasks.prepare_assignment(serde_json::json!({"taskId":task_id,"agentId":agent_id}).to_string(),expected,motion,environment,resources,control,ledger)?;
         let r:serde_json::Value=decode(&tasks.commit_assignment_events(&mut ticket,encode(&route)?,motion,environment,resources,control,ledger)?)?;Ok(r["ok"]==true)
     }
@@ -292,7 +292,7 @@ impl WorldDispatch {
         let label=match reason{Some(Reason::Expired)=>"过期",Some(Reason::Unavailable)=>"设备不可用",Some(Reason::Interrupted)=>"通信中断",Some(Reason::Dropped)=>"丢包",Some(Reason::StaleObservation)=>"观察过时",Some(Reason::NotAvailable)=>"任务或设备不可用",Some(Reason::DecisionLimit)=>"决策数量达到上限",Some(Reason::RunEnded)=>"run_ended",Some(Reason::ModeChanged)=>"mode_changed",None=>""};
         let mut fact=serde_json::json!({"message":if reason.is_some(){format!("任务指令未送达或被拒绝（{label}）")}else{"任务指令已送达并接受".to_owned()},"type":if reason.is_some(){"warning"}else{"success"},"kind":if reason.is_some(){"dispatch_failed"}else{"dispatch_delivered"},"dispatchId":p.id,"taskId":p.task_id,"agentId":p.agent_id});if let Some(r)=reason{fact["reason"]=serde_json::to_value(r).unwrap()}fact
     }
-    fn event_commit(&mut self,next:Self,motion:&mut crate::world_motion::WorldMotion,next_motion:crate::world_motion::WorldMotion,tasks:&mut crate::world_tasks::WorldTasks,next_tasks:crate::world_tasks::WorldTasks,resources:&mut crate::world_resources::WorldResources,next_resources:crate::world_resources::WorldResources,control:&mut crate::world_control::WorldControl,next_control:crate::world_control::WorldControl,ledger:&mut crate::world_ledger::WorldLedger,next_ledger:crate::world_ledger::WorldLedger)->Result<()>{next_control.validate_commit(&next_ledger)?;*self=next;*motion=next_motion;*tasks=next_tasks;*resources=next_resources;*control=next_control;*ledger=next_ledger;Ok(())}
+    fn event_commit(&mut self,next:Self,motion:&mut WorldMotion,next_motion:WorldMotion,tasks:&mut WorldTasks,next_tasks:WorldTasks,resources:&mut WorldResources,next_resources:WorldResources,control:&mut WorldControl,next_control:WorldControl,ledger:&mut WorldLedger,next_ledger:WorldLedger)->Result<()>{next_control.validate_commit(&next_ledger)?;*self=next;*motion=next_motion;*tasks=next_tasks;*resources=next_resources;*control=next_control;*ledger=next_ledger;Ok(())}
     pub(crate) fn proposal_catalog(&self,now:u64,tasks:&[String],agents:&[String])->Result<u64>{
         self.now(now as f64)?;if self.agents!=agents||self.tasks.len()!=tasks.len()||tasks.iter().any(|t|!self.tasks.contains(t)){return Err(invalid())}Ok(self.checkpoint_id)
     }
@@ -570,7 +570,7 @@ impl WorldDispatch {
         Ok(())
     }
     #[napi]
-    pub fn automatic_events(&mut self,expected:f64,motion:&mut crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,tasks:&mut crate::world_tasks::WorldTasks,resources:&mut crate::world_resources::WorldResources,actions:&crate::world_actions::WorldActions,peer:&crate::world_peer::WorldPeer,reports:&crate::world_reports::WorldReports,control:&mut crate::world_control::WorldControl,ledger:&mut crate::world_ledger::WorldLedger)->Result<String>{
+    pub fn automatic_events(&mut self,expected:f64,motion:&mut WorldMotion,environment:&WorldEnvironment,tasks:&mut WorldTasks,resources:&mut WorldResources,actions:&WorldActions,peer:&WorldPeer,reports:&WorldReports,control:&mut WorldControl,ledger:&mut WorldLedger)->Result<String>{
         let ctx=self.event_context(expected,motion,environment,tasks,resources,actions,peer,reports,control,ledger)?;
         if ctx.done||!matches!(ctx.mode,"rule"|"networked"){return Err(invalid())}
         let networked=ctx.mode=="networked";let policy=control.dispatch_policy()?;
@@ -597,7 +597,7 @@ impl WorldDispatch {
         encode(&serde_json::json!({"assigned":assignments>0,"assignments":assignments,"enqueued":enqueued,"decisions":decisions}))
     }
     #[napi]
-    pub fn immediate_events(&mut self,input:String,expected:f64,motion:&mut crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,tasks:&mut crate::world_tasks::WorldTasks,resources:&mut crate::world_resources::WorldResources,actions:&crate::world_actions::WorldActions,peer:&crate::world_peer::WorldPeer,reports:&crate::world_reports::WorldReports,control:&mut crate::world_control::WorldControl,ledger:&mut crate::world_ledger::WorldLedger)->Result<String>{
+    pub fn immediate_events(&mut self,input:String,expected:f64,motion:&mut WorldMotion,environment:&WorldEnvironment,tasks:&mut WorldTasks,resources:&mut WorldResources,actions:&WorldActions,peer:&WorldPeer,reports:&WorldReports,control:&mut WorldControl,ledger:&mut WorldLedger)->Result<String>{
         let ctx=self.event_context(expected,motion,environment,tasks,resources,actions,peer,reports,control,ledger)?;let input:OwnedIntent=decode(&input)?;let mut i=input.intent();let fail=|reason:&str|encode(&serde_json::json!({"ok":false,"reason":reason}));if !self.valid_intent(&i){return fail("invalid_decision")}
         if let Some(d)=self.state.decisions.iter().find(|d|d.actor==i.actor&&d.request_id==i.request_id){return if Self::same(d,&i){encode(&serde_json::json!({"ok":true,"duplicate":true,"decision":d,"assigned":false}))}else{fail("request_id_conflict")}}if ctx.done{return fail("world_finished")}if self.state.decisions.len()>=1000{return fail("decision_limit")}
         let route=if self.stale(i.observed_tick,expected as u64){i.reason=Some(Reason::StaleObservation);None}else{let route=Self::live_route(&ctx,&i.task_id,&i.agent_id,environment)?;if route.is_none(){i.reason=Some(Reason::NotAvailable)}route};
@@ -605,7 +605,7 @@ impl WorldDispatch {
         let mut result:serde_json::Value=decode(&next.immediate(encode(&i)?,expected)?)?;let d=next.state.decisions.last().ok_or_else(invalid)?;next_control.task_event(&mut next_ledger,Self::decision_fact(d,if d.reason.is_some(){"指挥分配被拒绝"}else{"指挥分配已接受"}))?;result["ok"]=true.into();result["assigned"]=assigned.into();next.event_binding=Some(ctx.binding);self.event_commit(next,motion,next_motion,tasks,next_tasks,resources,next_resources,control,next_control,ledger,next_ledger)?;encode(&result)
     }
     #[napi]
-    pub fn external_events(&mut self,input:String,expected:f64,motion:&crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,tasks:&crate::world_tasks::WorldTasks,resources:&crate::world_resources::WorldResources,actions:&crate::world_actions::WorldActions,peer:&crate::world_peer::WorldPeer,reports:&crate::world_reports::WorldReports,control:&mut crate::world_control::WorldControl,ledger:&mut crate::world_ledger::WorldLedger)->Result<String>{
+    pub fn external_events(&mut self,input:String,expected:f64,motion:&WorldMotion,environment:&WorldEnvironment,tasks:&WorldTasks,resources:&WorldResources,actions:&WorldActions,peer:&WorldPeer,reports:&WorldReports,control:&mut WorldControl,ledger:&mut WorldLedger)->Result<String>{
         let ctx=self.event_context(expected,motion,environment,tasks,resources,actions,peer,reports,control,ledger)?;if !matches!(ctx.mode,"networked_external"|"networked_reported"){return Err(invalid())}let input:OwnedIntent=decode(&input)?;let mut i=input.intent();let fail=|reason:&str|encode(&serde_json::json!({"ok":false,"reason":reason}));if i.actor!=Actor::External||!self.valid_intent(&i)||i.task_id.is_empty()||i.agent_id.is_empty(){return fail("invalid_decision")}
         if let Some(d)=self.state.decisions.iter().find(|d|d.actor==i.actor&&d.request_id==i.request_id){return if Self::same(d,&i){encode(&serde_json::json!({"ok":true,"duplicate":true,"decision":d}))}else{fail("request_id_conflict")}}if ctx.done{return fail("world_finished")}if self.state.decisions.len()>=1000{return fail("decision_limit")}if self.state.dispatch_queue.len()>=100{return fail("queue_full")}if self.state.dispatch_queue.iter().any(|p|p.actor==Some(Actor::External)&&p.task_id==i.task_id){return fail("task_in_transit")}
         i.reason=if self.stale(i.observed_tick,expected as u64){Some(Reason::StaleObservation)}else if !self.candidate(&ctx,&i.task_id,&i.agent_id,environment,reports,ctx.mode=="networked_reported",true,expected as u64)?{Some(Reason::NotAvailable)}else{None};
@@ -613,16 +613,16 @@ impl WorldDispatch {
         let event=if i.reason.is_some(){Self::decision_fact(d,"指挥分配被拒绝")}else{let p=next.state.dispatch_queue.last().ok_or_else(invalid)?;let mut fact=serde_json::json!({"message":"外部任务指令已排队","type":"info","kind":"dispatch_sent","dispatchId":p.id,"requestId":d.request_id,"taskId":d.task_id,"agentId":d.agent_id});if let Some(id)=&d.coordinator_id{fact["coordinatorId"]=id.clone().into()}fact};next_control.task_event(&mut next_ledger,event)?;result["ok"]=true.into();next.event_binding=Some(ctx.binding);next_control.validate_commit(&next_ledger)?;*self=next;*control=next_control;*ledger=next_ledger;encode(&result)
     }
     #[napi]
-    pub fn enqueue_events(&mut self,input:String,expected:f64,motion:&crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,tasks:&crate::world_tasks::WorldTasks,resources:&crate::world_resources::WorldResources,actions:&crate::world_actions::WorldActions,peer:&crate::world_peer::WorldPeer,reports:&crate::world_reports::WorldReports,control:&mut crate::world_control::WorldControl,ledger:&mut crate::world_ledger::WorldLedger)->Result<String>{
+    pub fn enqueue_events(&mut self,input:String,expected:f64,motion:&WorldMotion,environment:&WorldEnvironment,tasks:&WorldTasks,resources:&WorldResources,actions:&WorldActions,peer:&WorldPeer,reports:&WorldReports,control:&mut WorldControl,ledger:&mut WorldLedger)->Result<String>{
         let ctx=self.event_context(expected,motion,environment,tasks,resources,actions,peer,reports,control,ledger)?;let i:RulePacket=decode(&input)?;if ctx.done||ctx.mode!="networked"||i.observed_tick!=expected as u64||!self.candidate(&ctx,&i.task_id,&i.agent_id,environment,reports,false,true,expected as u64)?{return Err(invalid())}
         let mut next=self.clone();let mut next_control=control.clone();let mut next_ledger=ledger.clone();let result=next.enqueue(encode(&i)?,expected)?;let p=next.state.dispatch_queue.last().ok_or_else(invalid)?;let t=ctx.tasks.iter().find(|t|t.id==p.task_id).ok_or_else(invalid)?;let name=serde_json::to_value(t).map_err(|_|invalid())?["name"].as_str().ok_or_else(invalid)?.to_owned();next_control.task_event(&mut next_ledger,serde_json::json!({"message":format!("任务「{}」指令发往 {}",name,p.agent_id),"type":"info","kind":"dispatch_sent","dispatchId":p.id,"taskId":p.task_id,"agentId":p.agent_id}))?;next.event_binding=Some(ctx.binding);next_control.validate_commit(&next_ledger)?;*self=next;*control=next_control;*ledger=next_ledger;Ok(result)
     }
     #[napi]
-    pub fn ready_events(&mut self,expected:f64,motion:&crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,tasks:&crate::world_tasks::WorldTasks,resources:&crate::world_resources::WorldResources,actions:&crate::world_actions::WorldActions,peer:&crate::world_peer::WorldPeer,reports:&crate::world_reports::WorldReports,control:&crate::world_control::WorldControl,ledger:&crate::world_ledger::WorldLedger)->Result<String>{
+    pub fn ready_events(&mut self,expected:f64,motion:&WorldMotion,environment:&WorldEnvironment,tasks:&WorldTasks,resources:&WorldResources,actions:&WorldActions,peer:&WorldPeer,reports:&WorldReports,control:&WorldControl,ledger:&WorldLedger)->Result<String>{
         let ctx=self.event_context(expected,motion,environment,tasks,resources,actions,peer,reports,control,ledger)?;if ctx.done||!matches!(ctx.mode,"networked"|"networked_external"|"networked_reported"){return Err(invalid())}let mut next=self.clone();let result=next.ready(encode(&ctx.environment)?,expected)?;next.event_binding=Some(ctx.binding);control.validate_commit(ledger)?;*self=next;Ok(result)
     }
     #[napi]
-    pub fn settle_events(&mut self,id:f64,expected:f64,motion:&mut crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,tasks:&mut crate::world_tasks::WorldTasks,resources:&mut crate::world_resources::WorldResources,actions:&crate::world_actions::WorldActions,peer:&crate::world_peer::WorldPeer,reports:&crate::world_reports::WorldReports,control:&mut crate::world_control::WorldControl,ledger:&mut crate::world_ledger::WorldLedger)->Result<String>{
+    pub fn settle_events(&mut self,id:f64,expected:f64,motion:&mut WorldMotion,environment:&WorldEnvironment,tasks:&mut WorldTasks,resources:&mut WorldResources,actions:&WorldActions,peer:&WorldPeer,reports:&WorldReports,control:&mut WorldControl,ledger:&mut WorldLedger)->Result<String>{
         let ctx=self.event_context(expected,motion,environment,tasks,resources,actions,peer,reports,control,ledger)?;if ctx.done||!id.is_finite()||id.fract()!=0.0||!(1.0..=MAX_COUNT as f64).contains(&id)||expected as u64!=self.last_ready{return Err(invalid())}let id=id as u64;let transport=*self.tickets.get(&id).ok_or_else(invalid)?;if transport==Transport::Waiting{return Err(invalid())}let p=self.state.dispatch_queue.iter().find(|p|p.id==id).cloned().ok_or_else(invalid)?;
         let mut next=self.clone();let mut next_motion=motion.clone();let mut next_tasks=tasks.clone();let mut next_resources=resources.clone();let mut next_control=control.clone();let mut next_ledger=ledger.clone();let mut reason=transport.reason();let mut assigned=false;
         if p.actor==Some(Actor::External){
@@ -639,7 +639,7 @@ impl WorldDispatch {
         next_control.task_event(&mut next_ledger,Self::dispatch_fact(&p,reason))?;next.event_binding=Some(ctx.binding);self.event_commit(next,motion,next_motion,tasks,next_tasks,resources,next_resources,control,next_control,ledger,next_ledger)?;encode(&serde_json::json!({"assigned":assigned,"reason":reason}))
     }
     #[napi]
-    pub fn cancel_events(&mut self,reason:String,expected:f64,motion:&crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,tasks:&crate::world_tasks::WorldTasks,resources:&crate::world_resources::WorldResources,actions:&crate::world_actions::WorldActions,peer:&crate::world_peer::WorldPeer,reports:&crate::world_reports::WorldReports,control:&mut crate::world_control::WorldControl,ledger:&mut crate::world_ledger::WorldLedger)->Result<String>{
+    pub fn cancel_events(&mut self,reason:String,expected:f64,motion:&WorldMotion,environment:&WorldEnvironment,tasks:&WorldTasks,resources:&WorldResources,actions:&WorldActions,peer:&WorldPeer,reports:&WorldReports,control:&mut WorldControl,ledger:&mut WorldLedger)->Result<String>{
         let ctx=self.event_context(expected,motion,environment,tasks,resources,actions,peer,reports,control,ledger)?;if !matches!(reason.as_str(),"mode_changed"|"run_ended")||reason=="run_ended"&&!ctx.done{return Err(invalid())}let mut next=self.clone();let mut next_control=control.clone();let mut next_ledger=ledger.clone();let count=next.state.dispatch_queue.len();let packets=next.state.dispatch_queue.clone();next.cancel(reason.clone(),expected)?;
         for p in &packets{next_control.task_event(&mut next_ledger,serde_json::json!({"message":if reason=="mode_changed"{"任务指令未送达（指挥方式切换）"}else{"任务指令未送达（实验结束）"},"type":"warning","kind":"dispatch_failed","dispatchId":p.id,"taskId":p.task_id,"agentId":p.agent_id,"reason":reason}))?}next.event_binding=Some(ctx.binding);next_control.validate_commit(&next_ledger)?;*self=next;*control=next_control;*ledger=next_ledger;encode(&serde_json::json!({"cancelled":count}))
     }

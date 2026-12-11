@@ -108,7 +108,6 @@ impl ControlTools {
         Extension(parts): Extension<Parts>,
         Parameters(input): Parameters<AgentReference>,
     ) -> CallToolResult {
-        let token = bearer_token(&parts.headers);
         let include = if input.include_device { "?include=device" } else { "" };
         self.request(
             Method::GET,
@@ -117,8 +116,7 @@ impl ControlTools {
                 encode_path(&input.session_id),
                 encode_path(&input.agent_id)
             ),
-            token,
-            parts.headers.get("x-3dbox-geometry-revision"),
+            &parts.headers,
             None,
         )
         .await
@@ -130,19 +128,8 @@ impl ControlTools {
         Extension(parts): Extension<Parts>,
         Parameters(input): Parameters<ActionRequest>,
     ) -> CallToolResult {
-        let token = bearer_token(&parts.headers);
-        self.request(
-            Method::POST,
-            format!(
-                "/sessions/{}/agents/{}/actions",
-                encode_path(&input.session_id),
-                encode_path(&input.agent_id)
-            ),
-            token,
-            parts.headers.get("x-3dbox-geometry-revision"),
-            Some(json!(input.action)),
-        )
-        .await
+        self.post_agent(&parts.headers, &input.session_id, &input.agent_id, "actions",
+                        input.action).await
     }
 
     #[tool(description = "Cancel a previously submitted Agent action by request id")]
@@ -151,19 +138,8 @@ impl ControlTools {
         Extension(parts): Extension<Parts>,
         Parameters(input): Parameters<CancelActionRequest>,
     ) -> CallToolResult {
-        let token = bearer_token(&parts.headers);
-        self.request(
-            Method::POST,
-            format!(
-                "/sessions/{}/agents/{}/actions/cancel",
-                encode_path(&input.session_id),
-                encode_path(&input.agent_id)
-            ),
-            token,
-            parts.headers.get("x-3dbox-geometry-revision"),
-            Some(json!({ "requestId": input.request_id })),
-        )
-        .await
+        self.post_agent(&parts.headers, &input.session_id, &input.agent_id, "actions/cancel",
+                        json!({ "requestId": input.request_id })).await
     }
 
     #[tool(description = "Report a sample collected by this Agent to the coordinator")]
@@ -172,19 +148,8 @@ impl ControlTools {
         Extension(parts): Extension<Parts>,
         Parameters(input): Parameters<SampleReportRequest>,
     ) -> CallToolResult {
-        let token = bearer_token(&parts.headers);
-        self.request(
-            Method::POST,
-            format!(
-                "/sessions/{}/agents/{}/sample-reports",
-                encode_path(&input.session_id),
-                encode_path(&input.agent_id)
-            ),
-            token,
-            parts.headers.get("x-3dbox-geometry-revision"),
-            Some(json!({ "requestId": input.request_id, "taskId": input.task_id })),
-        )
-        .await
+        self.post_agent(&parts.headers, &input.session_id, &input.agent_id, "sample-reports",
+                        json!({ "requestId": input.request_id, "taskId": input.task_id })).await
     }
 
     #[tool(description = "Send a message from one Agent to another through the World service")]
@@ -193,7 +158,6 @@ impl ControlTools {
         Extension(parts): Extension<Parts>,
         Parameters(input): Parameters<MessageRequest>,
     ) -> CallToolResult {
-        let token = bearer_token(&parts.headers);
         let mut payload = json!({ "to": input.to, "text": input.text });
         if let Some(via) = input.via {
             payload["via"] = json!(via);
@@ -201,31 +165,27 @@ impl ControlTools {
         if let Some(request_id) = input.request_id {
             payload["requestId"] = json!(request_id);
         }
-        self.request(
-            Method::POST,
-            format!(
-                "/sessions/{}/agents/{}/messages",
-                encode_path(&input.session_id),
-                encode_path(&input.agent_id)
-            ),
-            token,
-            parts.headers.get("x-3dbox-geometry-revision"),
-            Some(payload),
-        )
-        .await
+        self.post_agent(&parts.headers, &input.session_id, &input.agent_id, "messages",
+                        payload).await
     }
 }
 
 impl ControlTools {
+    async fn post_agent(
+        &self, headers: &HeaderMap, session: &str, agent: &str, endpoint: &str, payload: Value,
+    ) -> CallToolResult {
+        let path = format!("/sessions/{}/agents/{}/{endpoint}", encode_path(session), encode_path(agent));
+        self.request(Method::POST, path, headers, Some(payload)).await
+    }
+
     async fn request(
         &self,
         method: Method,
         path: String,
-        token: Option<&str>,
-        geometry_revision: Option<&axum::http::HeaderValue>,
+        headers: &HeaderMap,
         payload: Option<Value>,
     ) -> CallToolResult {
-        let Some(token) = token.or(self.default_token.as_deref()) else {
+        let Some(token) = bearer_token(headers).or(self.default_token.as_deref()) else {
             return tool_error(StatusCode::UNAUTHORIZED, "missing_agent_token");
         };
 
@@ -233,7 +193,7 @@ impl ControlTools {
             .client
             .request(method, format!("{}{}", self.world_url, path))
             .bearer_auth(token);
-        if let Some(revision) = geometry_revision {
+        if let Some(revision) = headers.get("x-3dbox-geometry-revision") {
             request = request.header("x-3dbox-geometry-revision", revision);
         }
         if let Some(payload) = payload {

@@ -67,7 +67,26 @@ function createServer({trainingDataDir=process.env.BOX_TRAINING_DATA_DIR,trainin
  let catalogWorkers=0;const sessions=new Map(),wss=new WebSocketServer({noServer:true,maxPayload:8192,perMessageDeflate:false});
  // Diagnostic fingerprint, not an attestation: files can change after modules load.
  const runtimeFiles=['packages/world/src/industrial-park-domain.js','packages/world/src/maintenance-order.js','packages/world/scenes/industrial-park-contention-v1.json','packages/world/experiments/transport-interruption-v1.json','packages/world/scenes/industrial-park-v2.json','examples/scenes/shore-surface.json','examples/scenes/shore-sea-state.json','examples/scenes/shore-echelons.json','examples/scenes/shore-rescue.json','packages/world/src/echelons.js','packages/world/src/surface-domain.js','src/operating-power.js','packages/world/src/operating-power.js','src/rescue.js','packages/world/src/rescue.js','src/construction.js','packages/world/src/construction.js','src/relay.js','packages/world/src/relay.js','src/materials.js','packages/world/src/materials.js','src/thermal.js','packages/world/src/thermal.js','src/elevation.js','packages/world/src/elevation.js','src/engine.js','packages/world/src/world-core.js','packages/world/src/scene-edits.js','packages/world/src/device-capabilities.js','packages/world/src/device-telemetry.js','packages/world/src/flight.js','packages/world/src/task-operations.js','packages/world/src/rover-survey.js','packages/world/src/world-runtime.js','packages/world/src/control-api.js','packages/control/src/control-contracts.js','packages/control/schemas/action.v1.schema.json','src/recording-context.js','packages/world/src/recording-context.js','src/navigation.js','packages/world/src/navigation.js','src/sensors.js','packages/world/src/sensors.js','packages/world/src/scene-diagnostics.js','src/replay.js','packages/world/src/replay.js','src/stream-protobuf.js','packages/world/src/stream-protobuf.js','proto/stream.proto','server/physics.js','packages/world/server/physics.js','server/world-server.js','packages/world/server/world-server.js','packages/world/server/world-worker.js','packages/world/server/world-supervisor.js','packages/world/server/public-experiment-assets.js','packages/world/server/event-journal.js','packages/world/server/camera-renderer.js','packages/world/server/world-transaction.js','package-lock.json'],root=path.join(__dirname,'../../..');
- if(physicsBackend==='rust')runtimeFiles.push('server/rust-physics.js','packages/world/server/rust-physics.js');if(taskBackend==='rust')runtimeFiles.push('server/rust-task-rules.js','packages/world/server/rust-task-rules.js','server/rust-world-ledger.js','packages/world/server/rust-world-ledger.js','server/rust-world-control.js','packages/world/server/rust-world-control.js','server/rust-world-motion.js','packages/world/server/rust-world-motion.js','server/rust-world-execution.js','packages/world/server/rust-world-execution.js','server/rust-world-tasks.js','packages/world/server/rust-world-tasks.js','server/rust-world-actions.js','packages/world/server/rust-world-actions.js','server/native-components.js','server/rust-world-dispatch.js','packages/world/server/rust-world-dispatch.js','server/rust-world-resources.js','packages/world/server/rust-world-resources.js','server/rust-world-perceptions.js','packages/world/server/rust-world-perceptions.js','server/rust-world-environment.js','packages/world/server/rust-world-environment.js','server/rust-world-requests.js','packages/world/server/rust-world-requests.js');if(communicationBackend==='rust')runtimeFiles.push('server/rust-communication.js','packages/world/server/rust-communication.js','server/rust-world-peer.js','packages/world/server/rust-world-peer.js','server/rust-world-reports.js','packages/world/server/rust-world-reports.js');if(navigationBackend==='rust')runtimeFiles.push('server/rust-navigation.js','packages/world/server/rust-navigation.js');if(physicsBackend==='rust'||taskBackend==='rust'||communicationBackend==='rust'||navigationBackend==='rust')runtimeFiles.push('rust/physics/Cargo.toml','rust/physics/Cargo.lock','rust/physics/src/lib.rs','rust/physics/src/navigation.rs','rust/physics/src/heightfield.rs','rust/physics/src/surface_domain.rs','rust/physics/src/materials.rs','rust/physics/src/construction.rs','rust/physics/src/relay.rs','rust/physics/src/thermal.rs','rust/physics/src/world_ledger.rs','rust/physics/src/world_control.rs','rust/physics/src/world_checkpoint.rs','rust/physics/src/world_route.rs','rust/physics/src/world_motion.rs','rust/physics/src/world_tasks.rs','rust/physics/src/world_execution.rs','rust/physics/src/world_actions.rs','rust/physics/src/world_peer.rs','rust/physics/src/world_reports.rs','rust/physics/src/ordered_map.rs','rust/physics/src/world_dispatch.rs','rust/physics/src/world_resources.rs','rust/physics/src/world_perceptions.rs','rust/physics/src/world_environment.rs','rust/physics/src/world_observations.rs','rust/physics/src/world_coordinator_observations.rs','rust/physics/src/world_task_advance.rs','rust/physics/src/world_action_advance.rs','rust/physics/src/operating_power.rs','rust/physics/src/world_power.rs','rust/physics/src/world_advance.rs','rust/physics/src/world_initialization.rs','rust/physics/src/camera.rs','server/rust-world-initialization.js','packages/world/server/rust-world-initialization.js','rust/physics/src/world_environment_planning.rs','rust/physics/src/world_requests.rs','rust/physics/target/release/box_physics.node');
+ const serverFiles = names => names.flatMap(name => [`server/${name}.js`, `packages/world/server/${name}.js`]);
+ const rustFiles = names => names.map(name => `rust/physics/src/${name}.rs`);
+ if(physicsBackend==='rust')runtimeFiles.push(...serverFiles(['rust-physics']));
+ if(taskBackend==='rust')runtimeFiles.push(
+  ...serverFiles(['rust-task-rules','rust-world-ledger','rust-world-control','rust-world-motion','rust-world-execution','rust-world-tasks','rust-world-actions']),
+  'server/native-components.js',
+  ...serverFiles(['rust-world-dispatch','rust-world-resources','rust-world-perceptions','rust-world-environment','rust-world-requests'])
+ );
+ if(communicationBackend==='rust')runtimeFiles.push(...serverFiles(['rust-communication','rust-world-peer','rust-world-reports']));
+ if(navigationBackend==='rust')runtimeFiles.push(...serverFiles(['rust-navigation']));
+ if([physicsBackend,taskBackend,communicationBackend,navigationBackend].includes('rust'))runtimeFiles.push(
+  'rust/physics/Cargo.toml','rust/physics/Cargo.lock',
+  ...rustFiles(['lib','navigation','heightfield','surface_domain','materials','construction','relay','thermal',
+   'world_ledger','world_control','world_checkpoint','world_route','world_motion','world_tasks','world_execution',
+   'world_actions','world_peer','world_reports','ordered_map','world_dispatch','world_resources','world_perceptions',
+   'world_environment','world_observations','world_coordinator_observations','world_task_advance','world_action_advance',
+   'operating_power','world_power','world_advance','world_initialization','camera']),
+  ...serverFiles(['rust-world-initialization']),...rustFiles(['world_environment_planning','world_requests']),
+  'rust/physics/target/release/box_physics.node'
+ );
  // Keep legacy digest keys while reading the native package from its canonical location.
  const sourcePath=name=>{
   if(name.startsWith('rust/physics/'))return path.join(__dirname,'../native/physics',name.slice('rust/physics/'.length));
@@ -76,7 +95,7 @@ function createServer({trainingDataDir=process.env.BOX_TRAINING_DATA_DIR,trainin
   if(name.startsWith('server/')){const candidate=path.join(root,'packages/world/server',name.slice('server/'.length));if(fs.existsSync(candidate))return candidate}
   return path.join(root,name)
  };
- const runtime={operatingEnergyVersion:1,eventJournalEnabled:journalDir!==null,replayJournalEnabled:replayJournal,physicsBackend,taskBackend,communicationBackend,navigationBackend,worldLedgerBackend:taskBackend==='rust'?'rust':'js',worldMotionBackend:taskBackend==='rust'?'rust':'js',worldTasksBackend:taskBackend==='rust'?'rust':'js',worldExecutionBackend:taskBackend==='rust'?'rust':'js',worldActionsBackend:taskBackend==='rust'?'rust':'js',worldPeerBackend:communicationBackend==='rust'?'rust':'js',worldReportsBackend:communicationBackend==='rust'?'rust':'js',worldDispatchBackend:taskBackend==='rust'?'rust':'js',worldResourcesBackend:taskBackend==='rust'?'rust':'js',worldPerceptionsBackend:taskBackend==='rust'?'rust':'js',worldEnvironmentBackend:taskBackend==='rust'?'rust':'js',worldRequestsBackend:taskBackend==='rust'?'rust':'js',worldControlBackend:taskBackend==='rust'?'rust':'js',...((NativeLedger||NativePeer||physicsBackend==='rust')?{worldRollbackVersion:1,...(NativeLedger?{worldRouteVersion:1,worldCollisionReplanVersion:1,worldActivationPlanningVersion:1,worldAssignmentPlanningVersion:1,worldStationaryVersion:1,worldWorkVersion:1,worldActivationVersion:1,worldLifecycleVersion:1,worldAssignmentVersion:1,worldInterruptionVersion:1,worldRevocationVersion:1,worldEndingVersion:1,worldTaskEventsVersion:1,worldLifecycleEventsVersion:1,worldActivationEventsVersion:1,...(physicsBackend==='rust'?{worldRouteEventsVersion:1,worldStationaryEventsVersion:1}:{}),...(NativeReports?{worldProposalVersion:1}:{}),...(NativePeer?{worldAgentObservationVersion:1,worldCoordinatorObservationVersion:1,...(physicsBackend==='rust'?{worldTaskAdvanceVersion:1,worldActionAdvanceVersion:1,worldAdvanceVersion:1,worldInitializationVersion:1}:{}),worldEnvironmentPlanningVersion:1,worldTimeVersion:1,worldFinalizationVersion:1,worldPeerEventsVersion:1,worldDispatchEventsVersion:1,worldAutomaticDispatchVersion:1,...(physicsBackend==='rust'?{worldReportEventsVersion:1}:{})}:{})}:{})}:{}),...(physicsBackend==='rust'?{rapierNativeVersion:'0.22.0'}:{}),instanceId:crypto.randomUUID(),node:process.version,platform:process.platform,arch:process.arch,rapierPackage:JSON.parse(fs.readFileSync(path.join(path.dirname(require.resolve('@dimforge/rapier3d-compat')),'package.json'),'utf8')).version,sourceSha256:Object.fromEntries(runtimeFiles.map(name=>[name,crypto.createHash('sha256').update(fs.readFileSync(sourcePath(name))).digest('hex')]))};
+ const runtime={operatingEnergyVersion:1,eventJournalEnabled:journalDir!==null,replayJournalEnabled:replayJournal,physicsBackend,taskBackend,communicationBackend,navigationBackend,worldLedgerBackend:taskBackend,worldMotionBackend:taskBackend,worldTasksBackend:taskBackend,worldExecutionBackend:taskBackend,worldActionsBackend:taskBackend,worldPeerBackend:communicationBackend,worldReportsBackend:communicationBackend,worldDispatchBackend:taskBackend,worldResourcesBackend:taskBackend,worldPerceptionsBackend:taskBackend,worldEnvironmentBackend:taskBackend,worldRequestsBackend:taskBackend,worldControlBackend:taskBackend,...((NativeLedger||NativePeer||physicsBackend==='rust')?{worldRollbackVersion:1,...(NativeLedger?{worldRouteVersion:1,worldCollisionReplanVersion:1,worldActivationPlanningVersion:1,worldAssignmentPlanningVersion:1,worldStationaryVersion:1,worldWorkVersion:1,worldActivationVersion:1,worldLifecycleVersion:1,worldAssignmentVersion:1,worldInterruptionVersion:1,worldRevocationVersion:1,worldEndingVersion:1,worldTaskEventsVersion:1,worldLifecycleEventsVersion:1,worldActivationEventsVersion:1,...(physicsBackend==='rust'?{worldRouteEventsVersion:1,worldStationaryEventsVersion:1}:{}),...(NativeReports?{worldProposalVersion:1}:{}),...(NativePeer?{worldAgentObservationVersion:1,worldCoordinatorObservationVersion:1,...(physicsBackend==='rust'?{worldTaskAdvanceVersion:1,worldActionAdvanceVersion:1,worldAdvanceVersion:1,worldInitializationVersion:1}:{}),worldEnvironmentPlanningVersion:1,worldTimeVersion:1,worldFinalizationVersion:1,worldPeerEventsVersion:1,worldDispatchEventsVersion:1,worldAutomaticDispatchVersion:1,...(physicsBackend==='rust'?{worldReportEventsVersion:1}:{})}:{})}:{})}:{}),...(physicsBackend==='rust'?{rapierNativeVersion:'0.22.0'}:{}),instanceId:crypto.randomUUID(),node:process.version,platform:process.platform,arch:process.arch,rapierPackage:JSON.parse(fs.readFileSync(path.join(path.dirname(require.resolve('@dimforge/rapier3d-compat')),'package.json'),'utf8')).version,sourceSha256:Object.fromEntries(runtimeFiles.map(name=>[name,crypto.createHash('sha256').update(fs.readFileSync(sourcePath(name))).digest('hex')]))};
  function json(res,status,data,observationMetric){const dataString=JSON.stringify(data);if(observationMetric){observationMetric.httpResponses++;observationMetric.httpBodyBytes+=Buffer.byteLength(dataString)}res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});res.end(dataString)}
  function body(req,limit=MAX_BODY){return new Promise((resolve,reject)=>{let size=0,chunks=[];req.on('data',chunk=>{size+=chunk.length;if(size>limit){reject(Object.assign(Error('body too large'),{status:413}));req.destroy()}else chunks.push(chunk)});req.on('end',()=>{try{resolve(chunks.length?JSON.parse(Buffer.concat(chunks).toString('utf8')):{})}catch{reject(Object.assign(Error('invalid JSON'),{status:400}))}});req.on('error',reject)})}
  // Bounded raw JSON upload: preserve original bytes for content-addressed storage.
@@ -172,7 +191,6 @@ function createServer({trainingDataDir=process.env.BOX_TRAINING_DATA_DIR,trainin
   E.bindWorldAgentObservations(world);E.bindWorldCoordinatorObservations(world);if(physicsBackend==='rust'){E.bindWorldTaskAdvance(world,physics);E.bindWorldActionAdvance(world,physics);E.bindWorldAdvance(world,physics)}
   if(participants.length){if(physics)participants.push(physics);E.bindWorldTransaction(world,require('./world-transaction').create(world,participants,worldRuntime.snapshot,E.restoreHostState))}
  }
- function matchingRuntime(source){return !!source&&['physicsBackend','taskBackend','communicationBackend','navigationBackend','worldLedgerBackend','worldMotionBackend','worldTasksBackend','worldExecutionBackend','worldActionsBackend','worldPeerBackend','worldReportsBackend','worldDispatchBackend','worldResourcesBackend','worldPerceptionsBackend','worldEnvironmentBackend','worldRequestsBackend','worldControlBackend','worldRollbackVersion','worldRouteVersion','worldStationaryVersion','worldWorkVersion','worldActivationVersion','worldLifecycleVersion','worldAssignmentVersion','worldInterruptionVersion','worldRevocationVersion','worldProposalVersion','worldTimeVersion','worldEndingVersion','worldFinalizationVersion','worldTaskEventsVersion','worldRouteEventsVersion','worldStationaryEventsVersion','worldLifecycleEventsVersion','worldActivationEventsVersion','worldPeerEventsVersion','worldReportEventsVersion','worldDispatchEventsVersion','worldAutomaticDispatchVersion','worldCollisionReplanVersion','worldActivationPlanningVersion','worldAssignmentPlanningVersion','worldEnvironmentPlanningVersion','worldAgentObservationVersion','worldCoordinatorObservationVersion','worldTaskAdvanceVersion','worldActionAdvanceVersion','worldAdvanceVersion','worldInitializationVersion','node','platform','arch','rapierPackage'].every(k=>source[k]===runtime[k])&&JSON.stringify(source.sourceSha256)===JSON.stringify(runtime.sourceSha256)}
  function record(session){const previous=session.frames[session.frames.length-1];session.revision++;session.cameraFrames=captureCameraFrames(session.world,session.cameraFrames);let journalFailed=false;
   const world=worldRuntime.snapshot(session.world),frame=historyFrame(session.revision,world,session.cameraFrames);
   if(session.journal){try{const count=session.journal.info().eventCount;if(previous.world.events.length!==count||!isDeepStrictEqual(previous.world.events,world.events.slice(0,count)))throw Error('journal_event_history_changed');session.journal.append(session.revision,world.events.slice(count),world)}catch(error){session.journalFailure={code:error.code||'journal_io_error',status:error.status||503};session.journal.invalidate?.();journalFailed=true;session.journalFailed=true;stop(session);session.statusRevision++}}
@@ -250,7 +268,7 @@ function createServer({trainingDataDir=process.env.BOX_TRAINING_DATA_DIR,trainin
     if(sessions.size>=maxSessions)return json(res,429,{error:'session_limit'});
     let saved;try{saved=journalApi.replay(journalDir,parts[1],digest(match[1]),input.revision-1,1,input.revision)}catch(error){return json(res,error.status||500,{error:error.status?error.message:'journal_read_failed'})}
     if(saved.frames.length!==1||saved.frames[0].revision!==input.revision)return json(res,409,{error:'snapshot_not_available'});
-    if(!matchingRuntime(saved.metadata?.runtime))return json(res,409,{error:'fork_runtime_mismatch'});
+    if(!Recording.matchesRuntime(saved.metadata?.runtime,runtime))return json(res,409,{error:'fork_runtime_mismatch'});
     let world=saved.frames[0].world;
     const scene=saved.metadata?.scene;
     if(!scene)return json(res,409,{error:'fork_scene_missing'});
@@ -294,7 +312,16 @@ function createServer({trainingDataDir=process.env.BOX_TRAINING_DATA_DIR,trainin
    if(session.journalFailed&&!revokingObserver&&((req.method==='POST'&&parts[2]!=='pause')||(req.method==='DELETE'&&parts.length!==2)))return json(res,503,{error:'journal_write_failed',journalFailure:session.journalFailure});
    if(session.simulationError&&!revokingObserver&&((req.method==='POST'&&parts[2]!=='pause')||(req.method==='DELETE'&&parts.length!==2)))return json(res,503,{error:session.simulationError});
    // Re-check after reading asynchronous bodies: credentials may be rotated or the session deleted.
-   const stillAuthorized=()=>{const geometry=session.world.geometryEdits?.revision??0;const harmless=parts[4]==='lidar'||parts[4]==='memory'||parts.at(-1)==='cancel';if(geometry&&identity.role!=='admin'&&req.method==='POST'&&!harmless&&req.headers['x-3dbox-geometry-revision']!==String(geometry))throw Object.assign(Error('geometry_revision_changed'),{status:409});if(session.journalFailed&&req.method==='POST'&&parts[2]!=='pause')throw Object.assign(Error('journal_write_failed'),{status:503});if(session.simulationError&&req.method==='POST'&&parts[2]!=='pause')throw Object.assign(Error(session.simulationError),{status:503});const now=identify(session,req);return sessions.get(session.id)===session&&now&&now.role===identity.role&&now.agent===identity.agent&&now.coordinator===identity.coordinator};
+   function requireAuthorization(){
+    const geometry=session.world.geometryEdits?.revision??0;
+    const harmless=parts[4]==='lidar'||parts[4]==='memory'||parts.at(-1)==='cancel';
+    if(geometry&&identity.role!=='admin'&&req.method==='POST'&&!harmless&&req.headers['x-3dbox-geometry-revision']!==String(geometry))throw Object.assign(Error('geometry_revision_changed'),{status:409});
+    if(session.journalFailed&&req.method==='POST'&&parts[2]!=='pause')throw Object.assign(Error('journal_write_failed'),{status:503});
+    if(session.simulationError&&req.method==='POST'&&parts[2]!=='pause')throw Object.assign(Error(session.simulationError),{status:503});
+    const now=identify(session,req);
+    if(sessions.get(session.id)!==session||!now||now.role!==identity.role||now.agent!==identity.agent||now.coordinator!==identity.coordinator)
+     throw Object.assign(Error('unauthorized'),{status:401});
+   }
    if(parts.length===5&&parts[2]==='agents'&&parts[4]==='equipment-commands'&&['GET','POST'].includes(req.method)){
     const actorId=parts[3];
     if(identity.role!=='admin'&&(identity.role!=='agent'||identity.agent!==actorId))return json(res,403,{error:'forbidden'});
@@ -302,7 +329,7 @@ function createServer({trainingDataDir=process.env.BOX_TRAINING_DATA_DIR,trainin
     if(!session.world.agents.some(a=>a.id===actorId))return json(res,404,{error:'agent_not_found'});
     const domain=IndustrialParkDomain.bindSessionWorld(session.world,controlApi);
     if(req.method==='GET')return json(res,200,domain.commandsForAgent(actorId));
-    const input=await body(req);if(!stillAuthorized())return json(res,401,{error:'unauthorized'});
+    const input=await body(req);requireAuthorization();
     if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>
       !['objectId','operation','params','requestId','assignmentId','targetTick','expiresTick'].includes(k)))return json(res,400,{error:'invalid_equipment_command'});
     const result=domain.execute(input.objectId,input.operation,input.params,{...input,actorId});
@@ -313,7 +340,7 @@ function createServer({trainingDataDir=process.env.BOX_TRAINING_DATA_DIR,trainin
    // Instantaneous local range scan; this reads the physical scene but never advances the world.
    if(req.method==='POST'&&parts.length===5&&parts[2]==='agents'&&parts[4]==='lidar'){
     if(identity.role!=='admin'&&(identity.role!=='agent'||identity.agent!==parts[3]))return json(res,403,{error:'forbidden'});
-    const input=await body(req);if(!stillAuthorized())return json(res,401,{error:'unauthorized'});
+    const input=await body(req);requireAuthorization();
     const world=session.world;
     const agent=world.agents.find(a=>a.id===parts[3]);if(!agent)return json(res,404,{error:'agent_not_found'});
     if(agent.disabled)return json(res,409,{error:'agent_unavailable'});
@@ -343,12 +370,30 @@ function createServer({trainingDataDir=process.env.BOX_TRAINING_DATA_DIR,trainin
     if(!frame)frame=Camera.renderCameraFrame(source,agent,options);if(!frame)return json(res,404,{error:'camera_unavailable'});
     res.writeHead(200,{'content-type':frame.mimeType,'cache-control':'no-store','x-content-type-options':'nosniff','x-camera-agent':frame.agentId,'x-camera-tick':String(frame.tick),'x-camera-revision':String(worldRevision)});return res.end(frame.svg);
    }
+   function commandResponse(result, field) {
+    if (!result.ok) return json(res,409,{error:result.reason});
+    if (!result.duplicate) record(session);
+    return json(res,200,{[field]:result[field],duplicate:result.duplicate});
+   }
+   if(req.method==='POST' && parts[2]==='agents' &&
+      (identity.role==='admin' || (identity.role==='agent' && parts[3]===identity.agent))){
+    const cancel=parts.length===6 && parts[4]==='actions' && parts[5]==='cancel';
+    if(cancel || (parts.length===5 && ['actions','sample-reports','evidence'].includes(parts[4]))){
+     const input=await body(req);requireAuthorization();
+     const agentId=parts[3], claimed=cancel?input?.agentId:input.agentId;
+     if(claimed!==undefined && claimed!==agentId)return json(res,403,{error:'forbidden'});
+     if(cancel)return commandResponse(controlApi.cancelAction(session.world,agentId,input?.requestId),'action');
+     if(parts[4]==='actions')return commandResponse(controlApi.submitAction(session.world,agentId,input),'action');
+     const report=parts[4]==='evidence'?controlApi.submitEvidence:controlApi.submitSampleReport;
+     return commandResponse(report(session.world,agentId,input),'report');
+    }
+   }
    if(identity.role==='agent'){
     if(parts.length===5&&parts[2]==='agents'&&parts[3]===identity.agent&&parts[4]==='memory'){
      const current=session.agentMemory.get(identity.agent)||{revision:0,value:{}};
      if(req.method==='GET')return json(res,200,current);
      if(req.method==='POST'){
-      const input=await body(req);if(!stillAuthorized())return json(res,401,{error:'unauthorized'});
+      const input=await body(req);requireAuthorization();
       if(!input||typeof input!=='object'||Array.isArray(input)||!Number.isSafeInteger(input.expectedRevision)||input.expectedRevision<0||!input.value||typeof input.value!=='object'||Array.isArray(input.value))return json(res,400,{error:'invalid_memory'});
       if(Buffer.byteLength(JSON.stringify(input.value),'utf8')>8192)return json(res,413,{error:'memory_too_large'});
       const latest=session.agentMemory.get(identity.agent)||{revision:0,value:{}};
@@ -358,21 +403,8 @@ function createServer({trainingDataDir=process.env.BOX_TRAINING_DATA_DIR,trainin
     }
     if(req.method==='GET'&&parts.length===4&&parts[2]==='observations'&&parts[3]===identity.agent)return json(res,200,readAgentObservation(session,identity.agent,url.searchParams.get('include')==='device'),session.observationTransport.agent);
     if(req.method==='POST'&&parts.length===5&&parts[2]==='agents'&&parts[3]===identity.agent&&parts[4]==='messages'){
-     const input=await body(req);if(!stillAuthorized())return json(res,401,{error:'unauthorized'});if(input.from!==undefined&&input.from!==identity.agent)return json(res,403,{error:'forbidden'});
+     const input=await body(req);requireAuthorization();if(input.from!==undefined&&input.from!==identity.agent)return json(res,403,{error:'forbidden'});
      const result=controlApi.sendMessage(session.world,identity.agent,input.to,input.text,input.via,input.requestId);if(!result.ok)return json(res,409,{error:result.reason});if(!result.duplicate)record(session);return json(res,200,{messageId:result.messageId,...(result.duplicate!==undefined?{duplicate:result.duplicate}:{})});
-    }
-    if(req.method==='POST'&&parts.length===5&&parts[2]==='agents'&&parts[3]===identity.agent&&parts[4]==='sample-reports'){
-     const input=await body(req);if(!stillAuthorized())return json(res,401,{error:'unauthorized'});if(input.agentId!==undefined&&input.agentId!==identity.agent)return json(res,403,{error:'forbidden'});const result=controlApi.submitSampleReport(session.world,identity.agent,input);if(!result.ok)return json(res,409,{error:result.reason});if(!result.duplicate)record(session);return json(res,200,{report:result.report,duplicate:result.duplicate});
-    }
-    if(req.method==='POST'&&parts.length===5&&parts[2]==='agents'&&parts[3]===identity.agent&&parts[4]==='evidence'){
-     const input=await body(req);if(!stillAuthorized())return json(res,401,{error:'unauthorized'});if(input.agentId!==undefined&&input.agentId!==identity.agent)return json(res,403,{error:'forbidden'});const result=controlApi.submitEvidence(session.world,identity.agent,input);if(!result.ok)return json(res,409,{error:result.reason});if(!result.duplicate)record(session);return json(res,200,{report:result.report,duplicate:result.duplicate});
-    }
-    if(req.method==='POST'&&parts.length===6&&parts[2]==='agents'&&parts[3]===identity.agent&&parts[4]==='actions'&&parts[5]==='cancel'){
-     const input=await body(req);if(!stillAuthorized())return json(res,401,{error:'unauthorized'});if(input?.agentId!==undefined&&input.agentId!==identity.agent)return json(res,403,{error:'forbidden'});const result=controlApi.cancelAction(session.world,identity.agent,input?.requestId);if(!result.ok)return json(res,409,{error:result.reason});if(!result.duplicate)record(session);return json(res,200,{action:result.action,duplicate:result.duplicate});
-    }
-    if(req.method==='POST'&&parts.length===5&&parts[2]==='agents'&&parts[3]===identity.agent&&parts[4]==='actions'){
-     const input=await body(req);if(!stillAuthorized())return json(res,401,{error:'unauthorized'});if(input.agentId!==undefined&&input.agentId!==identity.agent)return json(res,403,{error:'forbidden'});
-     const result=controlApi.submitAction(session.world,identity.agent,input);if(!result.ok)return json(res,409,{error:result.reason});if(!result.duplicate)record(session);return json(res,200,{action:result.action,duplicate:result.duplicate});
     }
     return json(res,403,{error:'forbidden'});
    }
@@ -384,60 +416,43 @@ function createServer({trainingDataDir=process.env.BOX_TRAINING_DATA_DIR,trainin
      const instruments=url.searchParams.get('include')==='device'?{fixedSensors:DeviceTelemetry.fixedSensorSnapshots(session.frames.at(-1).world)}:{};
      return json(res,200,{...coordinatorObservation(session,identity.coordinator),...instruments,worldRevision:session.revision},identity.role==='coordinator'?session.observationTransport.coordinator:null);
     }
-    if(req.method==='POST'&&parts.length===4&&parts[2]==='coordinator'&&parts[3]==='proposals'){
-     const input=await body(req);if(!stillAuthorized())return json(res,401,{error:'unauthorized'});if(!['external','networked_external','networked_reported'].includes(session.world.dispatchMode))return json(res,409,{error:'external_mode_required'});
-     if(!requestOwnerAllowed('proposals',input))return json(res,409,{error:'request_id_conflict'});const result=controlApi.withCoordinator(session.world,identity.coordinator,input?.requestId,()=>controlApi.proposeSurvey(session.world,input));if(!result.ok)return json(res,409,{error:result.reason});if(!result.duplicate)record(session);return json(res,200,{proposal:result.proposal,duplicate:result.duplicate});
-    }
-    if(req.method==='POST'&&parts.length===4&&parts[2]==='coordinator'&&parts[3]==='revocations'){
-     const input=await body(req);if(!stillAuthorized())return json(res,401,{error:'unauthorized'});if(!['external','networked_external','networked_reported'].includes(session.world.dispatchMode))return json(res,409,{error:'external_mode_required'});
-     if(!requestOwnerAllowed('revocations',input))return json(res,409,{error:'request_id_conflict'});const result=controlApi.withCoordinator(session.world,identity.coordinator,input?.requestId,()=>controlApi.revokeTask(session.world,input));if(!result.ok)return json(res,409,{error:result.reason});if(!result.duplicate)record(session);return json(res,200,{revocation:result.revocation,duplicate:result.duplicate});
-    }
-    if(req.method==='POST'&&parts.length===4&&parts[2]==='coordinator'&&parts[3]==='decisions'){
-     const input=await body(req);if(!stillAuthorized())return json(res,401,{error:'unauthorized'});if(!['external','networked_external','networked_reported'].includes(session.world.dispatchMode))return json(res,409,{error:'external_mode_required'});
-     if(!requestOwnerAllowed('decisions',input))return json(res,409,{error:'request_id_conflict'});
+    if(req.method==='POST'&&parts.length===4&&parts[2]==='coordinator'&&['proposals','revocations','decisions'].includes(parts[3])){
+     const input=await body(req);requireAuthorization();
+     if(!['external','networked_external','networked_reported'].includes(session.world.dispatchMode))return json(res,409,{error:'external_mode_required'});
+     if(!requestOwnerAllowed(parts[3],input))return json(res,409,{error:'request_id_conflict'});
+     const submit=(method,field)=>commandResponse(controlApi.withCoordinator(session.world,identity.coordinator,input?.requestId,()=>method(session.world,input)),field);
+     if(parts[3]==='proposals')return submit(controlApi.proposeSurvey,'proposal');
+     if(parts[3]==='revocations')return submit(controlApi.revokeTask,'revocation');
      const priorDecision=session.world.decisions.some(d=>d.actor==='external'&&d.requestId===input?.requestId);
      if(input&&Object.hasOwn(input,'expectedRevision')){if(!Number.isSafeInteger(input.expectedRevision)||input.expectedRevision<0)return json(res,400,{error:'invalid_revision'});if(!priorDecision&&input.expectedRevision!==session.revision)return json(res,409,{error:'world_revision_changed'})}
      if(input&&Object.hasOwn(input,'requirePaused')){if(typeof input.requirePaused!=='boolean')return json(res,400,{error:'invalid_pause_guard'});if(input.requirePaused&&session.running&&!priorDecision)return json(res,409,{error:'world_running'})}
-     const result=controlApi.withCoordinator(session.world,identity.coordinator,input?.requestId,()=>controlApi.submitExternalDecision(session.world,input));if(!result.ok)return json(res,409,{error:result.reason});if(!result.duplicate)record(session);return json(res,200,{decision:result.decision,duplicate:result.duplicate});
+     return submit(controlApi.submitExternalDecision,'decision');
     }
    }
    if(identity.role==='coordinator')return json(res,403,{error:'forbidden'});
    if(req.method==='GET'&&parts.length===4&&parts[2]==='step-receipts'){const receipt=session.stepReceipts.get(parts[3]);return json(res,receipt?200:404,receipt||{error:'step_receipt_not_found'})}
    if(parts.length===4&&parts[2]==='observer'&&parts[3]==='credentials'&&['POST','DELETE'].includes(req.method)){
-    if(req.method==='POST')await body(req);if(!stillAuthorized())return json(res,401,{error:'unauthorized'});
+    if(req.method==='POST')await body(req);requireAuthorization();
     if(req.method==='DELETE'){session.observerHash=null;revokeChanged(session);return json(res,200,{revoked:true})}
     const observerToken=newToken();session.observerHash=digest(observerToken);revokeChanged(session);return json(res,201,{sessionId:session.id,observerToken});
    }
    if(req.method==='GET'&&parts.length===3&&parts[2]==='observation-transport')return json(res,200,session.observationTransport);
    if(req.method==='GET'&&parts.length===3&&parts[2]==='coordinators')return json(res,200,coordinatorRoster(session));
    if(req.method==='POST'&&parts.length===4&&parts[2]==='coordinator'&&parts[3]==='credentials'){
-    await body(req);if(!stillAuthorized())return json(res,401,{error:'unauthorized'});const coordinatorToken=newToken();session.coordinatorHash=digest(coordinatorToken);session.rosterRevision++;revokeChanged(session);return json(res,201,{coordinatorToken});
+    await body(req);requireAuthorization();const coordinatorToken=newToken();session.coordinatorHash=digest(coordinatorToken);session.rosterRevision++;revokeChanged(session);return json(res,201,{coordinatorToken});
    }
    if(parts.length===5&&parts[2]==='coordinators'&&parts[4]==='credentials'&&['POST','DELETE'].includes(req.method)){
-    const input=await body(req);if(!stillAuthorized())return json(res,401,{error:'unauthorized'});const coordinatorId=parts[3];if(!/^[A-Za-z0-9_-]{1,40}$/.test(coordinatorId))return json(res,400,{error:'invalid_coordinator_id'});
+    const input=await body(req);requireAuthorization();const coordinatorId=parts[3];if(!/^[A-Za-z0-9_-]{1,40}$/.test(coordinatorId))return json(res,400,{error:'invalid_coordinator_id'});
     if(input&&Object.hasOwn(input,'expectedRosterRevision')){if(!Number.isSafeInteger(input.expectedRosterRevision)||input.expectedRosterRevision<0)return json(res,400,{error:'invalid_roster_revision'});if(input.expectedRosterRevision!==session.rosterRevision)return json(res,409,{error:'coordinator_roster_changed'})}
     const existing=[...session.coordinatorTokens].find(([,id])=>id===coordinatorId);if(req.method==='DELETE'){if(!existing)return json(res,404,{error:'coordinator_not_found'});session.coordinatorTokens.delete(existing[0]);session.rosterRevision++;revokeChanged(session);return json(res,200,{coordinatorId,revoked:true,rosterRevision:session.rosterRevision})}
     if(!existing&&session.coordinatorTokens.size>=16)return json(res,409,{error:'coordinator_limit'});if(existing)session.coordinatorTokens.delete(existing[0]);const coordinatorToken=newToken();session.coordinatorTokens.set(digest(coordinatorToken),coordinatorId);session.rosterRevision++;revokeChanged(session);return json(res,201,{coordinatorId,coordinatorToken,rosterRevision:session.rosterRevision});
    }
    if(req.method==='POST'&&parts.length===5&&parts[2]==='agents'&&parts[4]==='credentials'){
-    await body(req);if(!stillAuthorized())return json(res,401,{error:'unauthorized'});if(!session.world.agents.some(a=>a.id===parts[3]))return json(res,404,{error:'agent_not_found'});
+    await body(req);requireAuthorization();if(!session.world.agents.some(a=>a.id===parts[3]))return json(res,404,{error:'agent_not_found'});
     for(const [key,agent] of session.agentTokens)if(agent===parts[3])session.agentTokens.delete(key);
     const agentToken=newToken();session.agentTokens.set(digest(agentToken),parts[3]);revokeChanged(session);return json(res,201,{agentId:parts[3],agentToken});
    }
 
-   if(req.method==='POST'&&parts.length===5&&parts[2]==='agents'&&parts[4]==='sample-reports'){
-    const input=await body(req);if(!stillAuthorized())return json(res,401,{error:'unauthorized'});if(input.agentId!==undefined&&input.agentId!==parts[3])return json(res,403,{error:'forbidden'});const result=controlApi.submitSampleReport(session.world,parts[3],input);if(!result.ok)return json(res,409,{error:result.reason});if(!result.duplicate)record(session);return json(res,200,{report:result.report,duplicate:result.duplicate});
-   }
-   if(req.method==='POST'&&parts.length===5&&parts[2]==='agents'&&parts[4]==='evidence'){
-    const input=await body(req);if(!stillAuthorized())return json(res,401,{error:'unauthorized'});if(input.agentId!==undefined&&input.agentId!==parts[3])return json(res,403,{error:'forbidden'});const result=controlApi.submitEvidence(session.world,parts[3],input);if(!result.ok)return json(res,409,{error:result.reason});if(!result.duplicate)record(session);return json(res,200,{report:result.report,duplicate:result.duplicate});
-   }
-   if(req.method==='POST'&&parts.length===6&&parts[2]==='agents'&&parts[4]==='actions'&&parts[5]==='cancel'){
-    const input=await body(req);if(!stillAuthorized())return json(res,401,{error:'unauthorized'});if(input?.agentId!==undefined&&input.agentId!==parts[3])return json(res,403,{error:'forbidden'});const result=controlApi.cancelAction(session.world,parts[3],input?.requestId);if(!result.ok)return json(res,409,{error:result.reason});if(!result.duplicate)record(session);return json(res,200,{action:result.action,duplicate:result.duplicate});
-   }
-   if(req.method==='POST'&&parts.length===5&&parts[2]==='agents'&&parts[4]==='actions'){
-    const input=await body(req);if(!stillAuthorized())return json(res,401,{error:'unauthorized'});if(input.agentId!==undefined&&input.agentId!==parts[3])return json(res,403,{error:'forbidden'});
-    const result=controlApi.submitAction(session.world,parts[3],input);if(!result.ok)return json(res,409,{error:result.reason});if(!result.duplicate)record(session);return json(res,200,{action:result.action,duplicate:result.duplicate});
-   }
    if(req.method==='DELETE'&&parts.length===2){destroySession(session,'deleted');return json(res,200,{ok:true})}
    if(req.method==='GET'&&parts.length===2)return json(res,200,state(session));
    if(req.method==='GET'&&parts.length===3&&parts[2]==='recording-context')return json(res,200,{sessionId:session.id,recordingContext:session.recordingContext});
@@ -461,17 +476,17 @@ function createServer({trainingDataDir=process.env.BOX_TRAINING_DATA_DIR,trainin
    if(req.method==='GET'&&parts.length===4&&parts[2]==='observations'){const obs=readAgentObservation(session,parts[3],url.searchParams.get('include')==='device');return obs?json(res,200,obs):json(res,404,{error:'agent_not_found'})}
    if(parts[2]==='catalog'&&parts.length===3&&req.method==='GET'){
     const limit=Number(url.searchParams.get('limit')??50),sceneFilter=url.searchParams.get('scene'),formatFilter=url.searchParams.get('format'),labelFilter=url.searchParams.get('label'),beforeTime=url.searchParams.get('beforeCreatedAt'),beforeId=url.searchParams.get('beforeId');if(!Number.isInteger(limit)||limit<1||limit>500||[sceneFilter,formatFilter].some(x=>x!==null&&(x.length>100||/[\x00-\x1f]/.test(x)))||labelFilter!==null&&(labelFilter.length>200||/[\x00-\x1f]/.test(labelFilter))||(beforeTime===null)!==(beforeId===null)||beforeTime!==null&&(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$/.test(beforeTime)||!/^[0-9a-f]{64}$/.test(beforeId)))return json(res,400,{error:'invalid_catalog_filter'});
-    if(!fs.existsSync(catalogPath))return json(res,200,{reports:[],nextCursor:null});const args=['list','--limit',String(limit+1)];if(sceneFilter!==null)args.push('--scene='+sceneFilter);if(formatFilter!==null)args.push('--format='+formatFilter);if(labelFilter!==null)args.push('--label='+labelFilter);if(beforeTime!==null)args.push('--before-created-at='+beforeTime,'--before-id='+beforeId);const output=await catalog(args);if(!stillAuthorized())return json(res,401,{error:'unauthorized'});const rows=JSON.parse(output.toString('utf8')),reports=rows.slice(0,limit),last=reports.at(-1),nextCursor=rows.length>limit?{createdAt:last.created_at,id:last.id}:null;return json(res,200,{reports,nextCursor});
+    if(!fs.existsSync(catalogPath))return json(res,200,{reports:[],nextCursor:null});const args=['list','--limit',String(limit+1)];if(sceneFilter!==null)args.push('--scene='+sceneFilter);if(formatFilter!==null)args.push('--format='+formatFilter);if(labelFilter!==null)args.push('--label='+labelFilter);if(beforeTime!==null)args.push('--before-created-at='+beforeTime,'--before-id='+beforeId);const output=await catalog(args);requireAuthorization();const rows=JSON.parse(output.toString('utf8')),reports=rows.slice(0,limit),last=reports.at(-1),nextCursor=rows.length>limit?{createdAt:last.created_at,id:last.id}:null;return json(res,200,{reports,nextCursor});
    }
    if(parts[2]==='catalog'&&parts.length===4&&req.method==='GET'){
-    if(!/^[0-9a-f]{64}$/.test(parts[3]))return json(res,400,{error:'invalid_catalog_id'});if(!fs.existsSync(catalogPath))return json(res,404,{error:'catalog_not_found'});const output=await catalog(['read',parts[3]]);if(!stillAuthorized())return json(res,401,{error:'unauthorized'});res.writeHead(200,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});return res.end(output);
+    if(!/^[0-9a-f]{64}$/.test(parts[3]))return json(res,400,{error:'invalid_catalog_id'});if(!fs.existsSync(catalogPath))return json(res,404,{error:'catalog_not_found'});const output=await catalog(['read',parts[3]]);requireAuthorization();res.writeHead(200,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});return res.end(output);
    }
    if(parts[2]==='catalog'&&parts[3]==='import'&&parts.length===4&&req.method==='POST'){
     const label=url.searchParams.get('label')??'';if(label.length>200||/[\x00-\x1f]/.test(label))return json(res,400,{error:'invalid_catalog_label'});if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))return json(res,415,{error:'catalog_json_required'});
-    const data=await rawReport(req,50*1024*1024);if(!stillAuthorized())return json(res,401,{error:'unauthorized'});const output=await catalog(['add','-','--label='+label],data);if(!stillAuthorized())return json(res,401,{error:'unauthorized'});return json(res,200,JSON.parse(output.toString('utf8')));
+    const data=await rawReport(req,50*1024*1024);requireAuthorization();const output=await catalog(['add','-','--label='+label],data);requireAuthorization();return json(res,200,JSON.parse(output.toString('utf8')));
    }
    if(parts[2]==='catalog'&&parts.length===3&&req.method==='POST'){
-    const input=await body(req);if(!stillAuthorized())return json(res,401,{error:'unauthorized'});if(!input||typeof input.label!=='string'||input.label.length>200||/[\x00-\x1f]/.test(input.label))return json(res,400,{error:'invalid_catalog_label'});
+    const input=await body(req);requireAuthorization();if(!input||typeof input.label!=='string'||input.label.length>200||/[\x00-\x1f]/.test(input.label))return json(res,400,{error:'invalid_catalog_label'});
     const first=session.frames[0].revision,last=session.frames.at(-1),world=last.world;
     const order=maintenanceOrder(world),contention=maintenanceContention(world);
     const archive={format:session.world.geometryEdits?'3dbox-prototype-v2':'3dbox-prototype-v1',source:'server',recordingContext:session.recordingContext,
@@ -480,10 +495,10 @@ function createServer({trainingDataDir=process.env.BOX_TRAINING_DATA_DIR,trainin
      coverage:{start:first===0&&!session.forkedFrom?'complete':'partial',end:world.done?'finished':'unfinished',revisionRange:[first,last.revision]},
      frames:session.frames.map(f=>withCameraFrames(f.world,f.cameraFrames))};
     const data=Buffer.from(JSON.stringify(archive));
-    if(data.length>50*1024*1024)return json(res,413,{error:'catalog_report_too_large'});const output=await catalog(['add','-','--label='+input.label],data);if(!stillAuthorized())return json(res,401,{error:'unauthorized'});return json(res,200,{...JSON.parse(output.toString('utf8')),revision:last.revision,coverage:archive.coverage});
+    if(data.length>50*1024*1024)return json(res,413,{error:'catalog_report_too_large'});const output=await catalog(['add','-','--label='+input.label],data);requireAuthorization();return json(res,200,{...JSON.parse(output.toString('utf8')),revision:last.revision,coverage:archive.coverage});
    }
    if(req.method==='POST'&&parts.length===3){
-    const input=await body(req);if(!stillAuthorized())return json(res,401,{error:'unauthorized'});
+    const input=await body(req);requireAuthorization();
     if(['scene-geometry','scene-geometry-preview'].includes(parts[2])){
      const Edits=require('../src/scene-edits');if(!Edits.validRequest(input,session.world.worldSize??100))return json(res,400,{error:'invalid_geometry_edit'});
      const signature=JSON.stringify(Edits.canonical?Edits.canonical(input):input),prior=session.geometryEditReceipts.get(input.requestId);

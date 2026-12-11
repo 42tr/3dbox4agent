@@ -4,7 +4,6 @@ use napi_derive::napi;
 use serde::{Deserialize,Serialize};
 use std::collections::HashSet;
 fn invalid()->Error{Error::from_reason("invalid surface domain")}
-pub(crate) fn present<'de,D:serde::Deserializer<'de>>(d:D)->std::result::Result<Option<Profile>,D::Error>{Profile::deserialize(d).map(Some)}
 #[derive(Clone,Debug,PartialEq,Deserialize,Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Region{pub id:String,pub name:String,pub x:f64,pub y:f64,pub w:f64,pub h:f64}

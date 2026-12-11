@@ -1,16 +1,19 @@
 'use strict';
+const {restoreViews, checkpoints, guard, freeze, expose} = require('./native-components');
 const {WorldActions}=require('../native/physics/target/release/box_physics.node');
 const runtimeFields=new Set(['status','updatedTick','reason','resumeTaskId','progress','phase','energyAdded','result']);
-function freeze(value){if(value&&typeof value==='object'){Object.values(value).forEach(freeze);Object.freeze(value)}return value}
-function guarded(operation){try{return operation()}catch{throw Object.assign(Error('world_step_failed'),{status:503,worldActionsFailure:true})}}
+const guarded = guard('worldActionsFailure');
 function create(world){
  const native=new WorldActions(JSON.stringify({tick:world.tick,worldSize:world.worldSize,agents:world.agents.map(a=>a.id),actions:world.actions}));
  let cache=JSON.parse(native.snapshot()).map(freeze),closed=false;
  function view(index){const projection=Object.fromEntries(Object.entries(cache[index]).filter(([key])=>!runtimeFields.has(key)));for(const key of runtimeFields)Object.defineProperty(projection,key,{enumerable:true,get:()=>guarded(()=>{if(closed)throw Error('world actions is closed');return cache[index][key]})});return Object.freeze(projection)}
  let views=Object.freeze(cache.map((_,index)=>view(index)));
- return require('./native-components').expose({
-  checkpoint(){return guarded(()=>native.checkpoint())},
-  rollback(point){guarded(()=>{native.rollback(point);cache=JSON.parse(native.snapshot()).map(freeze);views=Object.freeze(cache.map((row,i)=>views[i]&&Object.keys(row).filter(k=>!runtimeFields.has(k)).every(k=>JSON.stringify(views[i][k])===JSON.stringify(row[k]))?views[i]:view(i)))})},
+ function refreshCache() {
+  cache = JSON.parse(native.snapshot()).map(freeze);
+  views = restoreViews(cache, views, runtimeFields, (_, i) => view(i));
+ }
+ return expose({
+  ...checkpoints(native, guarded, refreshCache),
   get views(){return guarded(()=>{if(closed)throw Error('world actions is closed');return views})},
   append(action,tick){return guarded(()=>{const result=JSON.parse(native.submit(JSON.stringify(action),tick));if(!result.duplicate){cache.push(freeze(JSON.parse(native.action(result.index))));views=Object.freeze([...views,view(result.index)])}return views[result.index]})},
   activate(index,execution,environment,resources,tasks,control,ledger,tick){return guarded(()=>{

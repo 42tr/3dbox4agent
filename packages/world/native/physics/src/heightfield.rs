@@ -1,9 +1,8 @@
 //! A bounded piecewise planar map, shared by navigation, kinematic grounding and rays.
 use napi::bindgen_prelude::*;
-use serde::{Deserialize,Deserializer,Serialize};
+use serde::{Deserialize,Serialize};
 
 fn default_slope()->f64{20.0}
-pub(crate) fn present<'de,D>(d:D)->std::result::Result<Option<Heightfield>,D::Error>where D:Deserializer<'de>{Heightfield::deserialize(d).map(Some)}
 #[derive(Clone,Debug,PartialEq,Deserialize,Serialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 pub(crate) struct Heightfield{

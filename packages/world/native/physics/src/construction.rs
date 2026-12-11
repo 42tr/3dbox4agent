@@ -1,7 +1,6 @@
-use serde::{Deserialize, Deserializer, Serialize};
+use crate::{present, object_key as token};
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-fn present<'de,D,T>(d:D)->Result<Option<T>,D::Error> where D:Deserializer<'de>,T:Deserialize<'de>{T::deserialize(d).map(Some)}
-fn token(s:&str)->bool{!s.is_empty()&&s.len()<=64&&!matches!(s,"__proto__"|"constructor"|"prototype")&&s.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'||b==b'-')}
 #[derive(Clone,PartialEq,Deserialize,Serialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 pub(crate) struct Profile {pub id:String,pub name:String,pub obstacle_id:String}

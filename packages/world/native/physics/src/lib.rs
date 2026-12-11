@@ -44,11 +44,30 @@ struct Agent {
     flight_z: Option<f64>,
 }
 #[derive(Clone, Deserialize)]
-struct State { #[serde(default="default_world_size",rename="worldSize")] world_size:f64, #[serde(default,rename="surfaceDomain",deserialize_with="surface_domain::present")] surface_domain:Option<surface_domain::Profile>, obstacles: Vec<Block>, agents: Vec<Agent>, #[serde(default)] roadblocks: Vec<Block>, #[serde(default,deserialize_with="heightfield::present")] heightfield:Option<heightfield::Heightfield> }
+struct State { #[serde(default="default_world_size",rename="worldSize")] world_size:f64, #[serde(default,rename="surfaceDomain",deserialize_with="crate::present")] surface_domain:Option<surface_domain::Profile>, obstacles: Vec<Block>, agents: Vec<Agent>, #[serde(default)] roadblocks: Vec<Block>, #[serde(default,deserialize_with="crate::present")] heightfield:Option<heightfield::Heightfield> }
 
 pub(crate) const MAX_WORLD_SIZE:f64=256.0;
 pub(crate) fn default_world_size()->f64{100.0}
 pub(crate) fn valid_world_size(size:f64)->bool{(100.0..=MAX_WORLD_SIZE).contains(&size)&&size.fract()==0.0}
+
+// A missing optional field uses its serde default. An explicit null must still
+// deserialize as T, and is rejected for non-nullable fields.
+fn present<'de, D, T>(d: D) -> std::result::Result<Option<T>, D::Error>
+where D: serde::Deserializer<'de>, T: Deserialize<'de> {
+    T::deserialize(d).map(Some)
+}
+
+fn bounded_token(s: &str, max: usize) -> bool {
+    !s.is_empty() && s.len() <= max
+        && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+fn token(s: &str) -> bool { bounded_token(s, 64) }
+fn object_key(s: &str) -> bool {
+    token(s) && !matches!(s, "__proto__" | "constructor" | "prototype")
+}
+fn world_point(p: &[f64; 2]) -> bool {
+    p.iter().all(|n| (0.0..=MAX_WORLD_SIZE).contains(n))
+}
 
 fn parse<T: for<'a> Deserialize<'a>>(value: &str) -> Result<T> {
     serde_json::from_str(value).map_err(|_| Error::from_reason("invalid physics input"))

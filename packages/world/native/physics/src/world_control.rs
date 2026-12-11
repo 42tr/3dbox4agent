@@ -1,4 +1,13 @@
 //! Owned immutable world identity/options, event-derived counters and control state.
+use crate::{
+    token,
+    world_actions::WorldActions,
+    world_environment::WorldEnvironment,
+    world_motion::WorldMotion,
+    world_peer::WorldPeer,
+    world_resources::WorldResources,
+    world_tasks::WorldTasks,
+};
 use crate::world_ledger::WorldLedger;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
@@ -19,7 +28,6 @@ mod world_advance;
 mod world_power;
 const MAX_TICK:u64=10_000_000;
 fn invalid()->Error{Error::from_reason("invalid world control input")}
-fn token(s:&str)->bool{!s.is_empty()&&s.len()<=64&&s.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'||b==b'-')}
 fn decode<T:for<'a> Deserialize<'a>>(s:&str)->Result<T>{if s.len()>2*1024*1024{return Err(invalid())}serde_json::from_str(s).map_err(|_|invalid())}
 fn encode<T:Serialize>(s:&T)->Result<String>{serde_json::to_string(s).map_err(|_|invalid())}
 #[derive(Clone,Copy,PartialEq,Deserialize,Serialize)]
@@ -66,7 +74,7 @@ struct RecoveryInput{agent_ids:Vec<String>,agents:Vec<Agent>}
 #[napi]
 pub struct WorldTimeTicket{
  owner:u64,identity:u64,tick:u32,binding:[u64;5],phase:u8,used:bool,road_routes:bool,terrain_routes:bool,plan:String,environment:String,peer:String,execution:Option<String>,
- control_before:Option<WorldControl>,ledger_before:Option<WorldLedger>,motion_before:Option<crate::world_motion::WorldMotion>,environment_before:Option<crate::world_environment::WorldEnvironment>,tasks_before:Option<crate::world_tasks::WorldTasks>,peer_before:Option<crate::world_peer::WorldPeer>,
+ control_before:Option<WorldControl>,ledger_before:Option<WorldLedger>,motion_before:Option<WorldMotion>,environment_before:Option<WorldEnvironment>,tasks_before:Option<WorldTasks>,peer_before:Option<WorldPeer>,
 }
 #[napi]
 impl WorldTimeTicket{
@@ -83,7 +91,7 @@ pub struct WorldControl{
  faulted:HashSet<String>,pending_mode:Option<(Mode,Mode)>,pending_recovery:bool,time_binding:Option<[u64;5]>,pending_time:Option<u64>,ending_binding:Option<[u64;6]>,ending_tick:Option<u64>,finalization_binding:Option<[u64;9]>,observation_binding:Option<[u64;9]>,coordinator_binding:Option<[u64;11]>,task_advance_binding:Option<[u64;12]>,task_advance_tick:Option<u64>,action_advance_binding:Option<[u64;12]>,action_advance_tick:Option<u64>,world_advance_binding:Option<[u64;12]>,world_advance_tick:Option<u64>,closed:bool,
 }
 impl WorldControl{
- pub(crate) fn validate_initial_physics(physics:&crate::PhysicsWorld,motion:&crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment)->Result<()>{task_advance::validate_physics(physics,motion,environment).map(|_|())}
+ pub(crate) fn validate_initial_physics(physics:&crate::PhysicsWorld,motion:&WorldMotion,environment:&WorldEnvironment)->Result<()>{task_advance::validate_physics(physics,motion,environment).map(|_|())}
  pub(crate) fn environment_context(&self,now:u64,agents:&[String],tasks:&[String],ledger:&WorldLedger,pending:bool)->Result<(u64,u64,bool,bool)>{
   self.active()?;if now>MAX_TICK||agents!=self.agents||tasks!=self.tasks||self.linked(ledger)?!=now||self.last_event!=ledger.entries()?.len()||self.pending_mode.is_some()||self.pending_recovery{return Err(invalid())}
   if pending{if self.pending_time.is_none(){return Err(invalid())}}else{self.validate_commit(ledger)?}
@@ -99,7 +107,7 @@ impl WorldControl{
  pub(crate) fn task_events_context(&self,now:u32,agents:&[String],tasks:&[String],ledger:&WorldLedger)->Result<(u64,u64,bool)>{let(c,l,done,_)=self.proposal_context(now,agents,tasks,ledger)?;if done{return Err(invalid())}Ok((c,l,self.state.recovery_events_version==Some(1)))}
  pub(crate) fn scene_id(&self)->&str{&self.state.scene_id}
  pub(crate) fn task_event(&mut self,ledger:&mut WorldLedger,event:Value)->Result<()>{self.time_event(ledger,event)}
- fn settle_tick_inner(&mut self,expected:f64,motion:&crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,tasks:&crate::world_tasks::WorldTasks,actions:&crate::world_actions::WorldActions,resources:&crate::world_resources::WorldResources,ledger:&mut WorldLedger)->Result<String>{
+ fn settle_tick_inner(&mut self,expected:f64,motion:&WorldMotion,environment:&WorldEnvironment,tasks:&WorldTasks,actions:&WorldActions,resources:&WorldResources,ledger:&mut WorldLedger)->Result<String>{
   self.validate_commit(ledger)?;let now=self.linked(ledger)?;if now==0||expected!=now as f64||self.ending_tick.is_some_and(|tick|tick>=now){return Err(invalid())}
   let actors=motion.lifecycle_agents()?;let ids:Vec<_>=actors.iter().map(|(_,a,_)|a.id.clone()).collect();if ids!=self.agents{return Err(invalid())}
   let(_,_,_,m)=motion.activation_components(ids.first().ok_or_else(invalid)?)?;let(e,_)=environment.time_context(now,&ids)?;let(t,_)=tasks.revocation_context("",&actors,&self.tasks)?;let(a,busy_actions)=actions.ending_context(now as u32,&ids)?;let(all,ready)=tasks.ending_tasks()?;
@@ -133,15 +141,15 @@ impl WorldControl{
   let reason=match task.behavior{B::Deliver if !matches!(part["location"].as_str(),Some("warehouse"|"ground"))||!part["reservedBy"].is_null()=>Some("part_unavailable"),B::Repair if asset["diagnosis"]!="confirmed"=>Some("anomaly_unconfirmed"),B::Repair if part["location"]!="site"||!part["reservedBy"].is_null()=>Some("part_unavailable"),B::Verify if asset["condition"]!="repaired"=>Some("repair_required"),_=>None};if reason.is_some(){return reason}
   if task.material_cost.as_ref().is_some_and(|cost|resources["state"].get("materials").and_then(|v|serde_json::from_value::<crate::materials::State>(v.clone()).ok()).is_none_or(|m|!m.available(cost))){return Some("materials_unavailable")}None
  }
- fn ending_task_route(task:&crate::world_tasks::Task,agent:&crate::world_motion::Motion,environment:&crate::world_environment::WorldEnvironment,resources:&Value)->Result<bool>{
+ fn ending_task_route(task:&crate::world_tasks::Task,agent:&crate::world_motion::Motion,environment:&WorldEnvironment,resources:&Value)->Result<bool>{
   let start=[agent.x,agent.y];if task.behavior==crate::world_tasks::Behavior::Deliver{let position=resources["state"]["part"]["position"].clone();if position.is_null(){return Ok(false)}let from:[f64;2]=serde_json::from_value(position).map_err(|_|invalid())?;let Some(first)=environment.ending_route(&agent.id,start,from,false)?else{return Ok(false)};return Ok(environment.ending_route(&agent.id,if environment.surface_domain()?.is_some(){*first.last().ok_or_else(invalid)?}else{from},task.target,false)?.is_some())}Ok(environment.ending_route(&agent.id,start,task.target,false)?.is_some())
  }
  fn time_event(&mut self,ledger:&mut WorldLedger,event:Value)->Result<()>{let row:Value=decode(&ledger.append(encode(&event)?)?)?;self.observe(row["seq"].as_f64().ok_or_else(invalid)?,ledger)}
- fn time_binding_for(&self,tick:u64,step:u64,motion:&crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,tasks:&crate::world_tasks::WorldTasks,peer:&crate::world_peer::WorldPeer,ledger:&WorldLedger)->Result<[u64;5]>{
+ fn time_binding_for(&self,tick:u64,step:u64,motion:&WorldMotion,environment:&WorldEnvironment,tasks:&WorldTasks,peer:&WorldPeer,ledger:&WorldLedger)->Result<[u64;5]>{
   let actors=motion.lifecycle_agents()?;let ids:Vec<_>=actors.iter().map(|(_,a,_)|a.id.clone()).collect();if ids!=self.agents{return Err(invalid())}
   let(_,_,_,m)=motion.activation_components(ids.first().ok_or_else(invalid)?)?;let(e,_)=environment.time_context(tick,&ids)?;let(t,_)=tasks.revocation_context("",&actors,&self.tasks)?;let(p,_)=peer.time_context(tick,step,&ids)?;let l=ledger.identity()?;if l!=self.ledger_id{return Err(invalid())}Ok([m,e,t,p,l])
  }
- fn time_phase(&self,ticket:&WorldTimeTicket,phase:u8,motion:&crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,tasks:&crate::world_tasks::WorldTasks,peer:&crate::world_peer::WorldPeer,ledger:&WorldLedger)->Result<()>{
+ fn time_phase(&self,ticket:&WorldTimeTicket,phase:u8,motion:&WorldMotion,environment:&WorldEnvironment,tasks:&WorldTasks,peer:&WorldPeer,ledger:&WorldLedger)->Result<()>{
   self.active()?;if ticket.used||ticket.owner!=self.checkpoint_id||ticket.phase!=phase||self.pending_time!=Some(ticket.identity)||self.time_binding!=Some(ticket.binding)||self.linked(ledger)?!=ticket.tick as u64||self.last_event!=ledger.entries()?.len()||self.pending_mode.is_some()||self.pending_recovery{return Err(invalid())}
   let binding=self.time_binding_for(ticket.tick as u64,ticket.tick as u64-1,motion,environment,tasks,peer,ledger)?;if binding!=ticket.binding{return Err(invalid())}
   if self.snapshot()?!=ticket.control_before.as_ref().ok_or_else(invalid)?.snapshot()?||tasks.snapshot()?!=ticket.tasks_before.as_ref().ok_or_else(invalid)?.snapshot()?||motion.snapshot()?!=ticket.motion_before.as_ref().ok_or_else(invalid)?.snapshot()?||environment.snapshot()?!=ticket.environment||peer.snapshot()?!=ticket.peer||phase==2&&ticket.execution.as_ref()!=Some(&motion.snapshot_execution()?){return Err(invalid())}Ok(())
@@ -211,11 +219,11 @@ impl WorldControl{
  #[napi]
  pub fn snapshot(&self)->Result<String>{self.active()?;encode(&self.state)}
  #[napi]
- pub fn settle_tick(&mut self,expected:f64,motion:&crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,tasks:&crate::world_tasks::WorldTasks,actions:&crate::world_actions::WorldActions,resources:&crate::world_resources::WorldResources,ledger:&mut WorldLedger)->Result<String>{
+ pub fn settle_tick(&mut self,expected:f64,motion:&WorldMotion,environment:&WorldEnvironment,tasks:&WorldTasks,actions:&WorldActions,resources:&WorldResources,ledger:&mut WorldLedger)->Result<String>{
   let mut next=self.clone();let mut next_ledger=ledger.clone();let outcome=next.settle_tick_inner(expected,motion,environment,tasks,actions,resources,&mut next_ledger)?;*self=next;*ledger=next_ledger;Ok(outcome)
  }
  #[napi]
- pub fn settle_world(&mut self,expected:f64,motion:&mut crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,tasks:&crate::world_tasks::WorldTasks,actions:&mut crate::world_actions::WorldActions,resources:&crate::world_resources::WorldResources,peer:&mut crate::world_peer::WorldPeer,reports:&mut crate::world_reports::WorldReports,dispatch:&mut crate::world_dispatch::WorldDispatch,ledger:&mut WorldLedger)->Result<String>{
+ pub fn settle_world(&mut self,expected:f64,motion:&mut WorldMotion,environment:&WorldEnvironment,tasks:&WorldTasks,actions:&mut WorldActions,resources:&WorldResources,peer:&mut WorldPeer,reports:&mut crate::world_reports::WorldReports,dispatch:&mut crate::world_dispatch::WorldDispatch,ledger:&mut WorldLedger)->Result<String>{
   // All writes, including the result flags/event, remain on native copies until
   // the last channel and last associated event have validated successfully.
   let mut next=self.clone();let mut next_ledger=ledger.clone();let mut next_motion=motion.clone();
@@ -237,7 +245,7 @@ impl WorldControl{
   *motion=next_motion;*actions=next_actions;*peer=next_peer;*reports=next_reports;*dispatch=next_dispatch;*ledger=next_ledger;*self=next;Ok(outcome)
  }
  #[napi]
- pub fn begin_time(&mut self,expected:f64,motion:&crate::world_motion::WorldMotion,environment:&mut crate::world_environment::WorldEnvironment,tasks:&crate::world_tasks::WorldTasks,peer:&crate::world_peer::WorldPeer,ledger:&mut WorldLedger)->Result<WorldTimeTicket>{
+ pub fn begin_time(&mut self,expected:f64,motion:&WorldMotion,environment:&mut WorldEnvironment,tasks:&WorldTasks,peer:&WorldPeer,ledger:&mut WorldLedger)->Result<WorldTimeTicket>{
   self.validate_commit(ledger)?;let old=self.linked(ledger)?;if expected!=old as f64||old>=MAX_TICK||ledger.done()?{return Err(invalid())}
   let binding=self.time_binding_for(old,old,motion,environment,tasks,peer,ledger)?;if self.time_binding.is_some_and(|b|b!=binding){return Err(invalid())}let tick=(old+1)as u32;let(_,due)=environment.time_context(old,&self.agents)?;let(_,outages)=peer.time_context(old,old,&self.agents)?;
   let plan=encode(&serde_json::json!({"tick":tick,"roadblocks":due["roadblocks"],"terrain":due["terrain"],"deadlines":tasks.time_deadlines(tick)?,"outages":outages}))?;
@@ -249,34 +257,34 @@ impl WorldControl{
   Ok(WorldTimeTicket{owner:self.checkpoint_id,identity,tick,binding,phase:0,used:false,road_routes:false,terrain_routes:false,plan,environment:environment_state,peer:peer_state,execution:None,control_before:Some(control_before),ledger_before:Some(ledger_before),motion_before:Some(motion_before),environment_before:Some(environment_before),tasks_before:Some(tasks_before),peer_before:Some(peer_before)})
  }
  #[napi]
- pub fn plan_time_road_routes(&mut self,ticket:&mut WorldTimeTicket,motion:&mut crate::world_motion::WorldMotion,environment:&mut crate::world_environment::WorldEnvironment,tasks:&crate::world_tasks::WorldTasks,actions:&crate::world_actions::WorldActions,resources:&crate::world_resources::WorldResources,peer:&crate::world_peer::WorldPeer,ledger:&mut WorldLedger)->Result<()>{
+ pub fn plan_time_road_routes(&mut self,ticket:&mut WorldTimeTicket,motion:&mut WorldMotion,environment:&mut WorldEnvironment,tasks:&WorldTasks,actions:&WorldActions,resources:&WorldResources,peer:&WorldPeer,ledger:&mut WorldLedger)->Result<()>{
   self.time_phase(ticket,0,motion,environment,tasks,peer,ledger)?;if ticket.road_routes{return Err(invalid())}let plan:Value=decode(&ticket.plan)?;let expired=!plan["roadblocks"].as_array().ok_or_else(invalid)?.is_empty();
   environment.restored_road_routes(ticket.tick as u64,expired,motion,tasks,actions,resources,self,ledger)?;ticket.road_routes=true;Ok(())
  }
  #[napi]
- pub fn plan_time_terrain_routes(&mut self,ticket:&mut WorldTimeTicket,motion:&mut crate::world_motion::WorldMotion,environment:&mut crate::world_environment::WorldEnvironment,tasks:&crate::world_tasks::WorldTasks,actions:&crate::world_actions::WorldActions,resources:&crate::world_resources::WorldResources,peer:&crate::world_peer::WorldPeer,ledger:&mut WorldLedger)->Result<()>{
+ pub fn plan_time_terrain_routes(&mut self,ticket:&mut WorldTimeTicket,motion:&mut WorldMotion,environment:&mut WorldEnvironment,tasks:&WorldTasks,actions:&WorldActions,resources:&WorldResources,peer:&WorldPeer,ledger:&mut WorldLedger)->Result<()>{
   self.time_phase(ticket,1,motion,environment,tasks,peer,ledger)?;if !ticket.road_routes||ticket.terrain_routes{return Err(invalid())}let plan:Value=decode(&ticket.plan)?;let zones:Vec<_>=plan["terrain"].as_array().ok_or_else(invalid)?.iter().map(|e|e["zoneId"].as_str().map(str::to_owned).ok_or_else(invalid)).collect::<Result<_>>()?;
   environment.restored_terrain_routes(ticket.tick as u64,&zones,motion,tasks,actions,resources,self,ledger)?;ticket.terrain_routes=true;Ok(())
  }
  #[napi]
- pub fn time_terrain(&mut self,ticket:&mut WorldTimeTicket,motion:&crate::world_motion::WorldMotion,environment:&mut crate::world_environment::WorldEnvironment,tasks:&crate::world_tasks::WorldTasks,peer:&crate::world_peer::WorldPeer,ledger:&mut WorldLedger)->Result<()>{
+ pub fn time_terrain(&mut self,ticket:&mut WorldTimeTicket,motion:&WorldMotion,environment:&mut WorldEnvironment,tasks:&WorldTasks,peer:&WorldPeer,ledger:&mut WorldLedger)->Result<()>{
   self.time_phase(ticket,0,motion,environment,tasks,peer,ledger)?;let mut next=self.clone();let mut next_environment=environment.clone();let mut next_ledger=ledger.clone();let ended:Value=decode(&next_environment.expire_terrain(ticket.tick as f64)?)?;
   for e in ended.as_array().ok_or_else(invalid)?{let name=environment.time_zone_name(e["zoneId"].as_str().ok_or_else(invalid)?)?;next.time_event(&mut next_ledger,serde_json::json!({"message":format!("{} 通行条件恢复",name),"type":"success","kind":"terrain_effect_ended","zoneId":e["zoneId"],"startedTick":e["startedTick"],"untilTick":e["untilTick"]}))?}
   let expected=next_environment.snapshot()?;*environment=next_environment;*ledger=next_ledger;*self=next;ticket.environment=expected;ticket.phase=1;Ok(())
  }
  #[napi]
- pub fn finish_time(&mut self,ticket:&mut WorldTimeTicket,motion:&crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,tasks:&crate::world_tasks::WorldTasks,peer:&mut crate::world_peer::WorldPeer,ledger:&mut WorldLedger)->Result<()>{
+ pub fn finish_time(&mut self,ticket:&mut WorldTimeTicket,motion:&WorldMotion,environment:&WorldEnvironment,tasks:&WorldTasks,peer:&mut WorldPeer,ledger:&mut WorldLedger)->Result<()>{
   self.time_phase(ticket,1,motion,environment,tasks,peer,ledger)?;let plan:Value=decode(&ticket.plan)?;let mut next=self.clone();let mut next_peer=peer.clone();let mut next_ledger=ledger.clone();
   for t in plan["deadlines"].as_array().ok_or_else(invalid)?{next.time_event(&mut next_ledger,serde_json::json!({"message":format!("「{}」超过截止时间",t["name"].as_str().ok_or_else(invalid)?),"type":"warning","kind":"deadline_missed","taskId":t["id"],"deadline":t["deadline"]}))?}
   let actors=motion.lifecycle_agents()?;for o in plan["outages"].as_array().ok_or_else(invalid)?{let agent=o["agentId"].as_str().ok_or_else(invalid)?;let(_,_,e)=actors.iter().find(|(_,a,_)|a.id==agent).ok_or_else(invalid)?;next.time_event(&mut next_ledger,serde_json::json!({"message":format!("{} 通信恢复",e.name),"type":"success","kind":"communication_restored","agentId":agent}))?}
   next_peer.restore(ticket.tick as f64)?;let expected=next_peer.snapshot()?;let execution=motion.snapshot_execution()?;*peer=next_peer;*ledger=next_ledger;*self=next;ticket.peer=expected;ticket.execution=Some(execution);ticket.phase=2;Ok(())
  }
  #[napi]
- pub fn commit_time(&mut self,ticket:&mut WorldTimeTicket,motion:&crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,tasks:&crate::world_tasks::WorldTasks,peer:&crate::world_peer::WorldPeer,ledger:&WorldLedger)->Result<()>{
+ pub fn commit_time(&mut self,ticket:&mut WorldTimeTicket,motion:&WorldMotion,environment:&WorldEnvironment,tasks:&WorldTasks,peer:&WorldPeer,ledger:&WorldLedger)->Result<()>{
   self.time_phase(ticket,2,motion,environment,tasks,peer,ledger)?;self.pending_time=None;ticket.phase=3;ticket.used=true;Ok(())
  }
  #[napi]
- pub fn abort_time(&mut self,ticket:&mut WorldTimeTicket,motion:&mut crate::world_motion::WorldMotion,environment:&mut crate::world_environment::WorldEnvironment,tasks:&mut crate::world_tasks::WorldTasks,peer:&mut crate::world_peer::WorldPeer,ledger:&mut WorldLedger)->Result<()>{
+ pub fn abort_time(&mut self,ticket:&mut WorldTimeTicket,motion:&mut WorldMotion,environment:&mut WorldEnvironment,tasks:&mut WorldTasks,peer:&mut WorldPeer,ledger:&mut WorldLedger)->Result<()>{
   self.active()?;if ticket.used||ticket.owner!=self.checkpoint_id||self.pending_time!=Some(ticket.identity)||self.time_binding!=Some(ticket.binding){return Err(invalid())}
   let actors=motion.lifecycle_agents()?;let ids:Vec<_>=actors.iter().map(|(_,a,_)|a.id.clone()).collect();let(_,_,_,m)=motion.activation_components(ids.first().ok_or_else(invalid)?)?;let e=environment.time_identity(&ids)?;let t=tasks.time_identity()?;let p=peer.time_identity(&ids)?;
   if [m,e,t,p,ledger.identity()?]!=ticket.binding{return Err(invalid())}

@@ -107,25 +107,20 @@ impl Store {
         Ok(())
     }
     pub fn run(&self, id: &str) -> Result<Value> {
-        let raw: String = self
-            .0
-            .lock()
-            .unwrap()
-            .query_row("SELECT body FROM task_runs WHERE id=?", [id], |r| r.get(0))
-            .context("run_not_found")?;
+        let raw = run_body(&self.0.lock().unwrap(), id).context("run_not_found")?;
         Ok(serde_json::from_str(&raw)?)
     }
-    pub fn runs(&self) -> Result<Vec<Value>> {
+    fn query_values(&self, sql: &str, params: impl rusqlite::Params) -> Result<Vec<Value>> {
         let db = self.0.lock().unwrap();
-        let mut query = db.prepare("SELECT body FROM task_runs ORDER BY rowid DESC")?;
-        let rows = query.query_map([], |r| r.get::<_, String>(0))?;
+        let mut query = db.prepare(sql)?;
+        let rows = query.query_map(params, |r| r.get::<_, String>(0))?;
         rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
     }
+    pub fn runs(&self) -> Result<Vec<Value>> {
+        self.query_values("SELECT body FROM task_runs ORDER BY rowid DESC", [])
+    }
     pub fn active_runs(&self) -> Result<Vec<Value>> {
-        let db = self.0.lock().unwrap();
-        let mut query = db.prepare("SELECT body FROM task_runs WHERE json_extract(body,'$.status') IN ('starting','running','stopping') ORDER BY rowid DESC")?;
-        let rows = query.query_map([], |r| r.get::<_, String>(0))?;
-        rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+        self.query_values("SELECT body FROM task_runs WHERE json_extract(body,'$.status') IN ('starting','running','stopping') ORDER BY rowid DESC", [])
     }
     pub fn create(
         &self,
@@ -177,32 +172,17 @@ impl Store {
     ) -> Result<Value> {
         let mut db = self.0.lock().unwrap();
         let tx = db.transaction()?;
-        let raw: String =
-            tx.query_row("SELECT body FROM task_runs WHERE id=?", [id], |r| r.get(0))?;
-        let mut run: Value = serde_json::from_str(&raw)?;
+        let mut run = serde_json::from_str(&run_body(&tx, id)?)?;
         change(&mut run)?;
         if !kind.is_empty() {
             append(&tx, &mut run, kind, payload)?;
         }
-        tx.execute(
-            "UPDATE task_runs SET body=? WHERE id=?",
-            params![run.to_string(), id],
-        )?;
+        save_run(&tx, id, &run)?;
         tx.commit()?;
         Ok(run)
     }
     pub fn command(&self, id: &str, tool: &str, request: &str) -> Result<Option<Value>> {
-        let raw: Option<String> = self
-            .0
-            .lock()
-            .unwrap()
-            .query_row(
-                "SELECT body FROM run_commands WHERE run=? AND tool=? AND request=?",
-                params![id, tool, request],
-                |r| r.get(0),
-            )
-            .optional()?;
-        raw.map(|s| Ok(serde_json::from_str(&s)?)).transpose()
+        read_command(&self.0.lock().unwrap(), id, tool, request)
     }
     pub fn pending(&self, id: &str) -> Result<Vec<Value>> {
         let db = self.0.lock().unwrap();
@@ -236,43 +216,21 @@ impl Store {
         } = command;
         let mut db = self.0.lock().unwrap();
         let tx = db.transaction()?;
-        let old: Option<String> = tx
-            .query_row(
-                "SELECT body FROM run_commands WHERE run=? AND tool=? AND request=?",
-                params![id, tool, request],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if let Some(old) = old {
-            let c: Value = serde_json::from_str(&old)?;
+        if let Some(c) = read_command(&tx, id, tool, request)? {
             anyhow::ensure!(c["signature"] == signature, "request_id_conflict");
             if c["status"] == "completed" {
                 return Ok(c["result"].clone());
             }
         }
-        let raw: String =
-            tx.query_row("SELECT body FROM task_runs WHERE id=?", [id], |r| r.get(0))?;
-        let mut run: Value = serde_json::from_str(&raw)?;
+        let mut run = serde_json::from_str(&run_body(&tx, id)?)?;
         change(&mut run)?;
-        append(
-            &tx,
-            &mut run,
-            "run.interrupted",
-            json!({"tool":tool,"request_id":request,"actor_id":actor}),
-        )?;
-        append(
-            &tx,
-            &mut run,
-            "tool.completed",
-            json!({"tool":tool,"request_id":request,"actor_id":actor}),
-        )?;
+        for kind in ["run.interrupted", "tool.completed"] {
+            append(&tx, &mut run, kind, json!({"tool":tool,"request_id":request,"actor_id":actor}))?;
+        }
         let result = project(&run);
         let cmd = json!({"signature":signature,"status":"completed","result":result});
         tx.execute("INSERT INTO run_commands VALUES(?,?,?,?,?) ON CONFLICT(run,tool,request) DO UPDATE SET body=excluded.body",params![id,tool,request,signature,cmd.to_string()])?;
-        tx.execute(
-            "UPDATE task_runs SET body=? WHERE id=?",
-            params![run.to_string(), id],
-        )?;
+        save_run(&tx, id, &run)?;
         tx.commit()?;
         Ok(result)
     }
@@ -287,15 +245,7 @@ impl Store {
     ) -> Result<()> {
         let mut db = self.0.lock().unwrap();
         let tx = db.transaction()?;
-        let previous: Option<String> = tx
-            .query_row(
-                "SELECT body FROM run_commands WHERE run=? AND tool=? AND request=?",
-                params![id, tool, request],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if let Some(raw) = previous {
-            let previous: Value = serde_json::from_str(&raw)?;
+        if let Some(previous) = read_command(&tx, id, tool, request)? {
             anyhow::ensure!(
                 previous["signature"] == command["signature"],
                 "request_id_conflict"
@@ -305,9 +255,7 @@ impl Store {
             }
         }
         tx.execute("INSERT INTO run_commands VALUES(?,?,?,?,?) ON CONFLICT(run,tool,request) DO UPDATE SET body=excluded.body",params![id,tool,request,command["signature"].as_str(),command.to_string()])?;
-        let raw: String =
-            tx.query_row("SELECT body FROM task_runs WHERE id=?", [id], |r| r.get(0))?;
-        let mut run: Value = serde_json::from_str(&raw)?;
+        let mut run = serde_json::from_str(&run_body(&tx, id)?)?;
         if kind == "tool.completed" {
             if tool == "box_record_note" {
                 append(
@@ -329,19 +277,12 @@ impl Store {
         if !kind.is_empty() {
             append(&tx, &mut run, kind, payload)?;
         }
-        tx.execute(
-            "UPDATE task_runs SET body=? WHERE id=?",
-            params![run.to_string(), id],
-        )?;
+        save_run(&tx, id, &run)?;
         tx.commit()?;
         Ok(())
     }
     pub fn events(&self, id: &str, after: u64, limit: u64) -> Result<Vec<Value>> {
-        let db = self.0.lock().unwrap();
-        let mut q =
-            db.prepare("SELECT body FROM run_events WHERE run=? AND seq>? ORDER BY seq LIMIT ?")?;
-        let rows = q.query_map(params![id, after, limit], |r| r.get::<_, String>(0))?;
-        rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
+        self.query_values("SELECT body FROM run_events WHERE run=? AND seq>? ORDER BY seq LIMIT ?", params![id, after, limit])
     }
     pub fn put_integration(&self, id: &str, hash: &str, body: &Value) -> Result<()> {
         self.0.lock().unwrap().execute("INSERT INTO integrations VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET hash=excluded.hash,body=excluded.body",params![id,hash,body.to_string()])?;
@@ -357,6 +298,23 @@ impl Store {
         })
         .collect()
     }
+}
+
+fn run_body(db: &Connection, id: &str) -> rusqlite::Result<String> {
+    db.query_row("SELECT body FROM task_runs WHERE id=?", [id], |r| r.get(0))
+}
+
+fn save_run(tx: &Transaction<'_>, id: &str, run: &Value) -> Result<()> {
+    tx.execute("UPDATE task_runs SET body=? WHERE id=?", params![run.to_string(), id])?;
+    Ok(())
+}
+
+fn read_command(db: &Connection, id: &str, tool: &str, request: &str) -> Result<Option<Value>> {
+    let raw = db.query_row(
+        "SELECT body FROM run_commands WHERE run=? AND tool=? AND request=?",
+        params![id, tool, request], |r| r.get::<_, String>(0),
+    ).optional()?;
+    raw.map(|s| Ok(serde_json::from_str(&s)?)).transpose()
 }
 
 fn append(tx: &Transaction<'_>, run: &mut Value, kind: &str, payload: Value) -> Result<()> {

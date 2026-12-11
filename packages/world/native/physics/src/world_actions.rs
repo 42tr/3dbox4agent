@@ -1,13 +1,21 @@
 //! Owned intent registry, immutable request identity, guarded action lifecycle.
+use crate::{
+    token,
+    present,
+    world_control::WorldControl,
+    world_environment::WorldEnvironment,
+    world_ledger::WorldLedger,
+    world_motion::WorldMotion,
+    world_resources::WorldResources,
+    world_tasks::WorldTasks,
+};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
 const MAX_TICK: u32=10_000_000;
 fn invalid() -> Error {Error::from_reason("invalid world actions input")}
-fn token(s: &str) -> bool {!s.is_empty()&&s.len()<=64&&s.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'||b==b'_')}
-fn present<'de,D,T>(d:D)->std::result::Result<Option<T>,D::Error> where D:Deserializer<'de>,T:Deserialize<'de>{T::deserialize(d).map(Some)}
 fn tick(value:f64)->Result<u32>{if !value.is_finite()||value<0.0||value>MAX_TICK as f64||value.fract()!=0.0{return Err(invalid());}Ok(value as u32)}
 fn index(value:f64)->Result<usize>{if !value.is_finite()||value<0.0||value>=1000.0||value.fract()!=0.0{return Err(invalid());}Ok(value as usize)}
 
@@ -155,7 +163,7 @@ impl WorldActions {
  }
  // Cancellation, travel settlement and run-end cleanup stage their actual
  // state and ordered ledger facts together, including cargo/requeue counters.
- fn lifecycle_events(&mut self,operation:LifecycleEvent,expected:f64,motion:&mut crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,resources:&mut crate::world_resources::WorldResources,tasks:&mut crate::world_tasks::WorldTasks,control:&mut crate::world_control::WorldControl,ledger:&mut crate::world_ledger::WorldLedger)->Result<String>{
+ fn lifecycle_events(&mut self,operation:LifecycleEvent,expected:f64,motion:&mut WorldMotion,environment:&WorldEnvironment,resources:&mut WorldResources,tasks:&mut WorldTasks,control:&mut WorldControl,ledger:&mut WorldLedger)->Result<String>{
   self.active()?;let now=tick(expected)?;let actors=motion.lifecycle_agents()?;let ids:Vec<_>=actors.iter().map(|(_,a,_)|a.id.clone()).collect();let(all,_)=tasks.ending_tasks()?;let catalog:Vec<_>=all.iter().map(|t|t.id.clone()).collect();
   let(t,_)=tasks.revocation_context("",&actors,&catalog)?;let(c,l,_,_)=control.proposal_context(now,&ids,&catalog,ledger)?;self.ending_context(now,&ids)?;
   let(_,_,_,m)=motion.activation_components(ids.first().ok_or_else(invalid)?)?;let(e,_)=environment.time_context(now as u64,&ids)?;let roster:Vec<_>=actors.iter().map(|(_,a,e)|(a.id.clone(),e.role.clone(),e.capabilities.iter().any(|c|c=="inspect"))).collect();let(r,_)=resources.proposal_catalog(now as u64,&all,&roster)?;
@@ -189,7 +197,7 @@ impl WorldActions {
  }
  // Stationary state and its ordered terminal events share one native commit.
  // Execution mode, sensing mode and the clock come from the owned controller.
- fn stationary_events(&mut self,action_index:f64,expected:f64,motion:&mut crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,resources:&crate::world_resources::WorldResources,tasks:&crate::world_tasks::WorldTasks,control:&mut crate::world_control::WorldControl,ledger:&mut crate::world_ledger::WorldLedger,physics:Option<&crate::PhysicsWorld>)->Result<String>{
+ fn stationary_events(&mut self,action_index:f64,expected:f64,motion:&mut WorldMotion,environment:&WorldEnvironment,resources:&WorldResources,tasks:&WorldTasks,control:&mut WorldControl,ledger:&mut WorldLedger,physics:Option<&crate::PhysicsWorld>)->Result<String>{
   self.active()?;let i=index(action_index)?;let current=self.actions.get(i).ok_or_else(invalid)?;
   let actors=motion.lifecycle_agents()?;let ids:Vec<_>=actors.iter().map(|(_,a,_)|a.id.clone()).collect();let(all,_)=tasks.ending_tasks()?;let catalog:Vec<_>=all.iter().map(|t|t.id.clone()).collect();
   let(t,_)=tasks.revocation_context("",&actors,&catalog)?;let(c,l,mode,ray)=control.stationary_events_context(expected,&ids,&catalog,ledger)?;let now=expected as u32;
@@ -248,7 +256,7 @@ impl WorldActions {
   }
   self.last_tick=now;self.lifecycle_binding=Some(binding);self.activation_ticket=None;Ok(events)
  }
- fn lifecycle_state(&self,agent:&str,task:Option<&str>,now:u32,motion:&crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,resources:&crate::world_resources::WorldResources,tasks:&crate::world_tasks::WorldTasks,control:&crate::world_control::WorldControl,ledger:&crate::world_ledger::WorldLedger)->Result<LifecycleState>{
+ fn lifecycle_state(&self,agent:&str,task:Option<&str>,now:u32,motion:&WorldMotion,environment:&WorldEnvironment,resources:&WorldResources,tasks:&WorldTasks,control:&WorldControl,ledger:&WorldLedger)->Result<LifecycleState>{
   self.active()?;if now>MAX_TICK||now<self.last_tick||!self.agents.contains(agent){return Err(invalid())}
   let(agent_index,agent,execution,motion_id)=motion.activation_components(agent)?;
   let environment_id=environment.stationary_identity(agent_index,&agent.id,now as u64)?;
@@ -259,7 +267,7 @@ impl WorldActions {
   let task=task.filter(|t|t.status==crate::world_tasks::Status::Active&&t.assignee.as_deref()==Some(&agent.id));
   Ok(LifecycleState{agent_index,agent,execution,task,mode,done,binding})
  }
- fn activation_state(&self,i:usize,now:u32,motion:&crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,resources:&crate::world_resources::WorldResources,tasks:&crate::world_tasks::WorldTasks,control:&crate::world_control::WorldControl,ledger:&crate::world_ledger::WorldLedger)->Result<ActivationState>{
+ fn activation_state(&self,i:usize,now:u32,motion:&WorldMotion,environment:&WorldEnvironment,resources:&WorldResources,tasks:&WorldTasks,control:&WorldControl,ledger:&WorldLedger)->Result<ActivationState>{
   self.active()?;if now>MAX_TICK||now<self.last_tick{return Err(invalid())}
   let action=self.actions.get(i).ok_or_else(invalid)?;if action.status!=Status::Pending||now<action.target_tick{return Err(invalid())}
   let(agent_index,agent,execution,motion_id)=motion.activation_components(&action.agent_id)?;
@@ -311,7 +319,7 @@ impl WorldActions {
   if let Some(i)=found{let mut next=self.actions[i].clone();next.status=if depleted{Status::Failed}else{Status::Completed};next.updated_tick=Some(now);next.reason=if depleted{Some("energy_depleted".into())}else{None};if !next.valid(now,self.world_size){return Err(invalid())}self.actions[i]=next;}
   self.last_tick=now;Ok(found)
  }
- fn rescue_reason(&self,action:&Action,motion:&crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,ledger:Option<&crate::world_ledger::WorldLedger>,index:usize)->Result<Option<String>>{
+ fn rescue_reason(&self,action:&Action,motion:&WorldMotion,environment:&WorldEnvironment,ledger:Option<&WorldLedger>,index:usize)->Result<Option<String>>{
   let(_,helper,execution,_)=motion.activation_components(&action.agent_id)?;
   if execution.rescue.is_none()||!execution.capabilities.iter().any(|c|c=="rescue"){return Ok(Some("missing_capability".into()))}
   let target_id=action.target_agent_id.as_deref().ok_or_else(invalid)?;
@@ -325,7 +333,7 @@ impl WorldActions {
   Ok(None)
  }
  fn active(&self)->Result<()>{if self.closed{Err(Error::from_reason("world actions is closed"))}else{Ok(())}}
- fn stationary(&mut self,action_index:f64,input:String,motion:&mut crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,resources:&crate::world_resources::WorldResources,tasks:&crate::world_tasks::WorldTasks,physics:Option<&crate::PhysicsWorld>,certified_rescue:bool)->Result<String>{
+ fn stationary(&mut self,action_index:f64,input:String,motion:&mut WorldMotion,environment:&WorldEnvironment,resources:&WorldResources,tasks:&WorldTasks,physics:Option<&crate::PhysicsWorld>,certified_rescue:bool)->Result<String>{
   self.active()?;let i=index(action_index)?;
   if input.len()>512{return Err(invalid())}
   let context:StationaryContext=serde_json::from_str(&input).map_err(|_|invalid())?;let now=context.tick;
@@ -472,7 +480,7 @@ impl WorldActions {
     #[napi]
     pub fn snapshot(&self)->Result<String>{self.active()?;serde_json::to_string(&self.actions).map_err(|_|invalid())}
     #[napi]
-    pub fn cancel_intent(&mut self,action_index:f64,now:f64,motion:&mut crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,resources:&crate::world_resources::WorldResources,tasks:&crate::world_tasks::WorldTasks,control:&crate::world_control::WorldControl,ledger:&crate::world_ledger::WorldLedger)->Result<String>{
+    pub fn cancel_intent(&mut self,action_index:f64,now:f64,motion:&mut WorldMotion,environment:&WorldEnvironment,resources:&WorldResources,tasks:&WorldTasks,control:&WorldControl,ledger:&WorldLedger)->Result<String>{
         let i=index(action_index)?;let now=tick(now)?;self.active()?;let current=self.actions.get(i).ok_or_else(invalid)?;
         let task=if matches!(current.kind,Kind::ExecuteTask|Kind::WorkTask){current.task_id.as_deref()}else{current.resume_task_id.as_deref()};
         let mut state=self.lifecycle_state(&current.agent_id,task,now,motion,environment,resources,tasks,control,ledger)?;
@@ -498,7 +506,7 @@ impl WorldActions {
         self.actions[i]=next;self.last_tick=now;self.lifecycle_binding=Some(state.binding);self.activation_ticket=None;Ok(encoded)
     }
     #[napi]
-    pub fn settle_travel(&mut self,action_index:f64,now:f64,motion:&mut crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,resources:&mut crate::world_resources::WorldResources,tasks:&mut crate::world_tasks::WorldTasks,control:&crate::world_control::WorldControl,ledger:&crate::world_ledger::WorldLedger)->Result<String>{
+    pub fn settle_travel(&mut self,action_index:f64,now:f64,motion:&mut WorldMotion,environment:&WorldEnvironment,resources:&mut WorldResources,tasks:&mut WorldTasks,control:&WorldControl,ledger:&WorldLedger)->Result<String>{
         let i=index(action_index)?;let now=tick(now)?;self.active()?;let current=self.actions.get(i).ok_or_else(invalid)?;
         if current.status!=Status::Accepted{return Err(invalid())}
         let mut state=self.lifecycle_state(&current.agent_id,current.resume_task_id.as_deref(),now,motion,environment,resources,tasks,control,ledger)?;
@@ -543,7 +551,7 @@ impl WorldActions {
         self.actions[i]=next;self.last_tick=now;self.lifecycle_binding=Some(state.binding);self.activation_ticket=None;Ok(encoded)
     }
     #[napi]
-    pub fn cancel_run(&mut self,now:f64,motion:&mut crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,resources:&crate::world_resources::WorldResources,tasks:&crate::world_tasks::WorldTasks,control:&crate::world_control::WorldControl,ledger:&crate::world_ledger::WorldLedger)->Result<String>{
+    pub fn cancel_run(&mut self,now:f64,motion:&mut WorldMotion,environment:&WorldEnvironment,resources:&WorldResources,tasks:&WorldTasks,control:&WorldControl,ledger:&WorldLedger)->Result<String>{
         let now=tick(now)?;self.active()?;let agents=motion.lifecycle_agents()?;if agents.len()!=self.agents.len(){return Err(invalid())}
         let mut binding=None;
         for(_,agent,_)in &agents{let state=self.lifecycle_state(&agent.id,None,now,motion,environment,resources,tasks,control,ledger)?;if !state.done{return Err(invalid())}if binding.is_some_and(|b|b!=state.binding){return Err(invalid())}binding=Some(state.binding);}
@@ -559,13 +567,13 @@ impl WorldActions {
         *motion=next_motion;self.actions=next;self.last_tick=now;self.lifecycle_binding=binding;self.activation_ticket=None;Ok(encoded)
     }
     #[napi]
-    pub fn cancel_intent_events(&mut self,action_index:f64,expected:f64,motion:&mut crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,resources:&mut crate::world_resources::WorldResources,tasks:&mut crate::world_tasks::WorldTasks,control:&mut crate::world_control::WorldControl,ledger:&mut crate::world_ledger::WorldLedger)->Result<String>{self.lifecycle_events(LifecycleEvent::Cancel(action_index),expected,motion,environment,resources,tasks,control,ledger)}
+    pub fn cancel_intent_events(&mut self,action_index:f64,expected:f64,motion:&mut WorldMotion,environment:&WorldEnvironment,resources:&mut WorldResources,tasks:&mut WorldTasks,control:&mut WorldControl,ledger:&mut WorldLedger)->Result<String>{self.lifecycle_events(LifecycleEvent::Cancel(action_index),expected,motion,environment,resources,tasks,control,ledger)}
     #[napi]
-    pub fn settle_travel_events(&mut self,action_index:f64,expected:f64,motion:&mut crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,resources:&mut crate::world_resources::WorldResources,tasks:&mut crate::world_tasks::WorldTasks,control:&mut crate::world_control::WorldControl,ledger:&mut crate::world_ledger::WorldLedger)->Result<String>{self.lifecycle_events(LifecycleEvent::Travel(action_index),expected,motion,environment,resources,tasks,control,ledger)}
+    pub fn settle_travel_events(&mut self,action_index:f64,expected:f64,motion:&mut WorldMotion,environment:&WorldEnvironment,resources:&mut WorldResources,tasks:&mut WorldTasks,control:&mut WorldControl,ledger:&mut WorldLedger)->Result<String>{self.lifecycle_events(LifecycleEvent::Travel(action_index),expected,motion,environment,resources,tasks,control,ledger)}
     #[napi]
-    pub fn cancel_run_events(&mut self,expected:f64,motion:&mut crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,resources:&mut crate::world_resources::WorldResources,tasks:&mut crate::world_tasks::WorldTasks,control:&mut crate::world_control::WorldControl,ledger:&mut crate::world_ledger::WorldLedger)->Result<String>{self.lifecycle_events(LifecycleEvent::Run,expected,motion,environment,resources,tasks,control,ledger)}
+    pub fn cancel_run_events(&mut self,expected:f64,motion:&mut WorldMotion,environment:&WorldEnvironment,resources:&mut WorldResources,tasks:&mut WorldTasks,control:&mut WorldControl,ledger:&mut WorldLedger)->Result<String>{self.lifecycle_events(LifecycleEvent::Run,expected,motion,environment,resources,tasks,control,ledger)}
     #[napi]
-    pub fn activate_planned_events(&mut self,action_index:f64,expected:f64,motion:&mut crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,resources:&crate::world_resources::WorldResources,tasks:&crate::world_tasks::WorldTasks,control:&mut crate::world_control::WorldControl,ledger:&mut crate::world_ledger::WorldLedger)->Result<String>{
+    pub fn activate_planned_events(&mut self,action_index:f64,expected:f64,motion:&mut WorldMotion,environment:&WorldEnvironment,resources:&WorldResources,tasks:&WorldTasks,control:&mut WorldControl,ledger:&mut WorldLedger)->Result<String>{
         let i=index(action_index)?;let now=tick(expected)?;
         // Preparation and planning stay private until the state/event commit.
         // A refused route or ledger append must not even replace a live lease.
@@ -586,13 +594,13 @@ impl WorldActions {
         *self=next;Ok(encoded)
     }
     #[napi]
-    pub fn prepare_activation(&mut self,action_index:f64,now:f64,motion:&crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,resources:&crate::world_resources::WorldResources,tasks:&crate::world_tasks::WorldTasks,control:&crate::world_control::WorldControl,ledger:&crate::world_ledger::WorldLedger)->Result<WorldActivationTicket>{
+    pub fn prepare_activation(&mut self,action_index:f64,now:f64,motion:&WorldMotion,environment:&WorldEnvironment,resources:&WorldResources,tasks:&WorldTasks,control:&WorldControl,ledger:&WorldLedger)->Result<WorldActivationTicket>{
         let i=index(action_index)?;let now=tick(now)?;let state=self.activation_state(i,now,motion,environment,resources,tasks,control,ledger)?;
         let plan=serde_json::json!({"reason":state.reason,"goal":state.goal,"routeKind":state.route_kind}).to_string();let identity=crate::world_checkpoint::identity();
         self.activation_ticket=Some(identity);Ok(WorldActivationTicket{owner:self.checkpoint_id,identity,index:i,tick:now,binding:state.binding,fingerprint:state.fingerprint,plan,used:false})
     }
     #[napi]
-    pub fn commit_activation(&mut self,ticket:&mut WorldActivationTicket,input:String,motion:&mut crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,resources:&crate::world_resources::WorldResources,tasks:&crate::world_tasks::WorldTasks,control:&crate::world_control::WorldControl,ledger:&crate::world_ledger::WorldLedger)->Result<String>{
+    pub fn commit_activation(&mut self,ticket:&mut WorldActivationTicket,input:String,motion:&mut WorldMotion,environment:&WorldEnvironment,resources:&WorldResources,tasks:&WorldTasks,control:&WorldControl,ledger:&WorldLedger)->Result<String>{
         self.active()?;if ticket.used||ticket.owner!=self.checkpoint_id||self.activation_ticket!=Some(ticket.identity)||input.len()>256*1024{return Err(invalid())}
         let route:ActivationRoute=serde_json::from_str(&input).map_err(|_|invalid())?;
         let mut state=self.activation_state(ticket.index,ticket.tick,motion,environment,resources,tasks,control,ledger)?;
@@ -626,7 +634,7 @@ impl WorldActions {
         self.actions[ticket.index]=next;self.last_tick=ticket.tick;self.activation_binding=Some(state.binding);self.activation_ticket=None;ticket.used=true;Ok(encoded)
     }
     #[napi]
-    pub fn commit_activation_events(&mut self,ticket:&mut WorldActivationTicket,input:String,motion:&mut crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,resources:&crate::world_resources::WorldResources,tasks:&crate::world_tasks::WorldTasks,control:&mut crate::world_control::WorldControl,ledger:&mut crate::world_ledger::WorldLedger)->Result<String>{
+    pub fn commit_activation_events(&mut self,ticket:&mut WorldActivationTicket,input:String,motion:&mut WorldMotion,environment:&WorldEnvironment,resources:&WorldResources,tasks:&WorldTasks,control:&mut WorldControl,ledger:&mut WorldLedger)->Result<String>{
         self.active()?;let actors=motion.lifecycle_agents()?;let ids:Vec<_>=actors.iter().map(|(_,a,_)|a.id.clone()).collect();let(all,_)=tasks.ending_tasks()?;let catalog:Vec<_>=all.iter().map(|t|t.id.clone()).collect();let(t,_)=tasks.revocation_context("",&actors,&catalog)?;
         let(c,l,_)=control.task_events_context(ticket.tick,&ids,&catalog,ledger)?;self.ending_context(ticket.tick,&ids)?;let(_,_,_,m)=motion.activation_components(ids.first().ok_or_else(invalid)?)?;let(e,_)=environment.time_context(ticket.tick as u64,&ids)?;
         let roster:Vec<_>=actors.iter().map(|(_,a,e)|(a.id.clone(),e.role.clone(),e.capabilities.iter().any(|c|c=="inspect"))).collect();let(r,_)=resources.proposal_catalog(ticket.tick as u64,&all,&roster)?;
@@ -641,13 +649,13 @@ impl WorldActions {
         next_control.validate_commit(&next_ledger)?;*self=next;*motion=next_motion;*control=next_control;*ledger=next_ledger;ticket.used=staged_ticket.used;Ok(encoded)
     }
     #[napi]
-    pub fn advance_stationary(&mut self,action_index:f64,input:String,motion:&mut crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,resources:&crate::world_resources::WorldResources,tasks:&crate::world_tasks::WorldTasks)->Result<String>{self.stationary(action_index,input,motion,environment,resources,tasks,None,false)}
+    pub fn advance_stationary(&mut self,action_index:f64,input:String,motion:&mut WorldMotion,environment:&WorldEnvironment,resources:&WorldResources,tasks:&WorldTasks)->Result<String>{self.stationary(action_index,input,motion,environment,resources,tasks,None,false)}
     #[napi]
-    pub fn advance_stationary_ray(&mut self,action_index:f64,input:String,motion:&mut crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,resources:&crate::world_resources::WorldResources,tasks:&crate::world_tasks::WorldTasks,physics:&crate::PhysicsWorld)->Result<String>{self.stationary(action_index,input,motion,environment,resources,tasks,Some(physics),false)}
+    pub fn advance_stationary_ray(&mut self,action_index:f64,input:String,motion:&mut WorldMotion,environment:&WorldEnvironment,resources:&WorldResources,tasks:&WorldTasks,physics:&crate::PhysicsWorld)->Result<String>{self.stationary(action_index,input,motion,environment,resources,tasks,Some(physics),false)}
     #[napi]
-    pub fn advance_stationary_events(&mut self,action_index:f64,expected:f64,motion:&mut crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,resources:&crate::world_resources::WorldResources,tasks:&crate::world_tasks::WorldTasks,control:&mut crate::world_control::WorldControl,ledger:&mut crate::world_ledger::WorldLedger)->Result<String>{self.stationary_events(action_index,expected,motion,environment,resources,tasks,control,ledger,None)}
+    pub fn advance_stationary_events(&mut self,action_index:f64,expected:f64,motion:&mut WorldMotion,environment:&WorldEnvironment,resources:&WorldResources,tasks:&WorldTasks,control:&mut WorldControl,ledger:&mut WorldLedger)->Result<String>{self.stationary_events(action_index,expected,motion,environment,resources,tasks,control,ledger,None)}
     #[napi]
-    pub fn advance_stationary_events_ray(&mut self,action_index:f64,expected:f64,motion:&mut crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,resources:&crate::world_resources::WorldResources,tasks:&crate::world_tasks::WorldTasks,control:&mut crate::world_control::WorldControl,ledger:&mut crate::world_ledger::WorldLedger,physics:&crate::PhysicsWorld)->Result<String>{self.stationary_events(action_index,expected,motion,environment,resources,tasks,control,ledger,Some(physics))}
+    pub fn advance_stationary_events_ray(&mut self,action_index:f64,expected:f64,motion:&mut WorldMotion,environment:&WorldEnvironment,resources:&WorldResources,tasks:&WorldTasks,control:&mut WorldControl,ledger:&mut WorldLedger,physics:&crate::PhysicsWorld)->Result<String>{self.stationary_events(action_index,expected,motion,environment,resources,tasks,control,ledger,Some(physics))}
     #[napi]
     pub fn free(&mut self){self.closed=true;self.actions.clear();self.actions.shrink_to_fit();self.agents.clear();self.agents.shrink_to_fit();self.indices.clear();self.indices.shrink_to_fit();self.stationary_ticks.clear();self.stationary_binding=None;self.activation_binding=None;self.activation_ticket=None;self.lifecycle_binding=None;}
 }

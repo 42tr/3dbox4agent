@@ -1,5 +1,13 @@
 //! Per-world typed motion/energy components. The host issues atomic updates;
 //! numeric component values live here, rather than in a mutable JS shadow.
+use crate::{
+    world_actions::WorldActions,
+    world_control::WorldControl,
+    world_environment::WorldEnvironment,
+    world_ledger::WorldLedger,
+    world_resources::WorldResources,
+    world_tasks::WorldTasks,
+};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use serde::{Deserialize, Serialize};
@@ -90,7 +98,7 @@ impl WorldMotion {
     }
     // Derive route facts from the owned participants. Movement, physical state,
     // monitoring flags, deduplication and event counters share a single commit.
-    fn route_events_phase(&mut self,agent_index:f64,expected:f64,environment:&crate::world_environment::WorldEnvironment,resources:&crate::world_resources::WorldResources,tasks:&crate::world_tasks::WorldTasks,actions:&crate::world_actions::WorldActions,control:&mut crate::world_control::WorldControl,ledger:&mut crate::world_ledger::WorldLedger,mut physics:Option<&mut crate::PhysicsWorld>)->Result<String>{
+    fn route_events_phase(&mut self,agent_index:f64,expected:f64,environment:&WorldEnvironment,resources:&WorldResources,tasks:&WorldTasks,actions:&WorldActions,control:&mut WorldControl,ledger:&mut WorldLedger,mut physics:Option<&mut crate::PhysicsWorld>)->Result<String>{
         use crate::world_execution::Status as S;
         use crate::world_tasks::{Status as T,Behavior};
         let actors=self.lifecycle_agents()?;let i=index(agent_index)?;
@@ -267,7 +275,7 @@ impl WorldMotion {
         serde_json::to_string(agents).map_err(|_|invalid())
     }
 
-    fn route_phase(&mut self,agent_index:f64,input:String,environment:&crate::world_environment::WorldEnvironment,mut physics:Option<&mut crate::PhysicsWorld>)->Result<String>{
+    fn route_phase(&mut self,agent_index:f64,input:String,environment:&WorldEnvironment,mut physics:Option<&mut crate::PhysicsWorld>)->Result<String>{
         self.active()?;let i=index(agent_index)?;
         let current=self.agents.get(i).ok_or_else(invalid)?;
         let execution=self.execution.as_ref().and_then(|a|a.get(i)).ok_or_else(invalid)?;
@@ -285,14 +293,14 @@ impl WorldMotion {
         Ok(encoded)
     }
     #[napi]
-    pub fn advance_route(&mut self,agent_index:f64,input:String,environment:&crate::world_environment::WorldEnvironment)->Result<String>{self.route_phase(agent_index,input,environment,None)}
+    pub fn advance_route(&mut self,agent_index:f64,input:String,environment:&WorldEnvironment)->Result<String>{self.route_phase(agent_index,input,environment,None)}
     #[napi]
-    pub fn advance_route_rapier(&mut self,agent_index:f64,input:String,environment:&crate::world_environment::WorldEnvironment,physics:&mut crate::PhysicsWorld)->Result<String>{self.route_phase(agent_index,input,environment,Some(physics))}
+    pub fn advance_route_rapier(&mut self,agent_index:f64,input:String,environment:&WorldEnvironment,physics:&mut crate::PhysicsWorld)->Result<String>{self.route_phase(agent_index,input,environment,Some(physics))}
 
     // Actual task/action ownership determines the recovery goal and work reach;
     // callers supply only the actor index, clock and owned component references.
     #[napi]
-    pub fn replan_collision_events(&mut self,agent_index:f64,expected:f64,environment:&crate::world_environment::WorldEnvironment,resources:&crate::world_resources::WorldResources,tasks:&crate::world_tasks::WorldTasks,actions:&crate::world_actions::WorldActions,control:&mut crate::world_control::WorldControl,ledger:&mut crate::world_ledger::WorldLedger)->Result<String>{
+    pub fn replan_collision_events(&mut self,agent_index:f64,expected:f64,environment:&WorldEnvironment,resources:&WorldResources,tasks:&WorldTasks,actions:&WorldActions,control:&mut WorldControl,ledger:&mut WorldLedger)->Result<String>{
         use crate::world_execution::Status as S;
         use crate::world_tasks::{Status as T,Behavior as B,Phase as P};
         let actors=self.lifecycle_agents()?;let i=index(agent_index)?;let(_,current,execution)=actors.get(i).ok_or_else(invalid)?;
@@ -321,9 +329,9 @@ impl WorldMotion {
     }
 
     #[napi]
-    pub fn advance_route_events(&mut self,agent_index:f64,expected:f64,environment:&crate::world_environment::WorldEnvironment,resources:&crate::world_resources::WorldResources,tasks:&crate::world_tasks::WorldTasks,actions:&crate::world_actions::WorldActions,control:&mut crate::world_control::WorldControl,ledger:&mut crate::world_ledger::WorldLedger)->Result<String>{self.route_events_phase(agent_index,expected,environment,resources,tasks,actions,control,ledger,None)}
+    pub fn advance_route_events(&mut self,agent_index:f64,expected:f64,environment:&WorldEnvironment,resources:&WorldResources,tasks:&WorldTasks,actions:&WorldActions,control:&mut WorldControl,ledger:&mut WorldLedger)->Result<String>{self.route_events_phase(agent_index,expected,environment,resources,tasks,actions,control,ledger,None)}
     #[napi]
-    pub fn advance_route_events_rapier(&mut self,agent_index:f64,expected:f64,environment:&crate::world_environment::WorldEnvironment,resources:&crate::world_resources::WorldResources,tasks:&crate::world_tasks::WorldTasks,actions:&crate::world_actions::WorldActions,control:&mut crate::world_control::WorldControl,ledger:&mut crate::world_ledger::WorldLedger,physics:&mut crate::PhysicsWorld)->Result<String>{self.route_events_phase(agent_index,expected,environment,resources,tasks,actions,control,ledger,Some(physics))}
+    pub fn advance_route_events_rapier(&mut self,agent_index:f64,expected:f64,environment:&WorldEnvironment,resources:&WorldResources,tasks:&WorldTasks,actions:&WorldActions,control:&mut WorldControl,ledger:&mut WorldLedger,physics:&mut crate::PhysicsWorld)->Result<String>{self.route_events_phase(agent_index,expected,environment,resources,tasks,actions,control,ledger,Some(physics))}
 
     #[napi]
     pub fn free_execution(&mut self) {self.execution=None;self.route_event_ticks.clear();self.collision_event_ticks.clear();}

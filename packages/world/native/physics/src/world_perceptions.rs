@@ -1,4 +1,5 @@
 //! Owned local sensor observations and bounded, last-seen memory.
+use crate::{token, world_environment::WorldEnvironment, world_motion::WorldMotion};
 use crate::{ordered_map::OrderedMap, PhysicsWorld};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
@@ -12,7 +13,6 @@ fn decode<T: for<'a> Deserialize<'a>>(input: &str) -> Result<T> {
     serde_json::from_str(input).map_err(|_| invalid())
 }
 fn encode<T: Serialize>(value: &T) -> Result<String> { serde_json::to_string(value).map_err(|_| invalid()) }
-fn token(s: &str) -> bool { !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') }
 fn xy(x: f64, y: f64,size:f64) -> bool { [x,y].iter().all(|n| n.is_finite() && (0.0..=size).contains(n)) }
 // Match the existing Node/V8 two-number Math.hypot rounding at the exact
 // range boundary. Inputs here are finite, bounded world coordinates.
@@ -64,7 +64,7 @@ struct Initial {
     #[serde(default="crate::default_world_size",rename="worldSize")]world_size:f64,
     tick: u32, agents: Vec<AgentSpec>, targets: Vec<Target>, obstacles: Vec<Block>,
     ray: bool, perceptions: OrderedMap<Perception>,
-    #[serde(default,deserialize_with="crate::heightfield::present")]heightfield:Option<crate::heightfield::Heightfield>,
+    #[serde(default,deserialize_with="crate::present")]heightfield:Option<crate::heightfield::Heightfield>,
 }
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -134,14 +134,14 @@ impl WorldPerceptions {
             Kind::Target=>item.role.is_none() && item.status.is_none() && self.targets.iter().any(|t| t.id==item.id && t.target==[item.x,item.y]),
         }
     }
-    fn owned_frame(&self,now:u32,motion:&crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,ray:bool)->Result<Frame>{
+    fn owned_frame(&self,now:u32,motion:&WorldMotion,environment:&WorldEnvironment,ray:bool)->Result<Frame>{
         self.check()?;let actors=motion.lifecycle_agents()?;let(range,obstacles,roadblocks)=environment.perception_map(now as u64,&actors)?;
         if self.world_size!=environment.world_size()||self.heightfield.as_ref()!=environment.heightfield()?||self.ray!=ray||self.obstacles!=obstacles||actors.len()!=self.agents.len(){return Err(invalid())}let mut agents=Vec::new();
         for((_,a,e),spec)in actors.into_iter().zip(&self.agents){let air=e.mobility.as_deref().map_or(e.role=="drone",|m|m=="air");if spec.id!=a.id||spec.role!=e.role||spec.height!=(if air{16.0}else{1.5})||spec.range!=e.sensor_range.unwrap_or(range){return Err(invalid())}use crate::world_execution::Status as S;let status=match e.status{S::Idle=>Status::Idle,S::Assigned=>Status::Assigned,S::Working=>Status::Working,S::Manual=>Status::Manual,S::Fault=>Status::Fault,S::Deployed=>Status::Deployed};agents.push(AgentState{id:a.id,x:a.x,y:a.y,status,disabled:e.disabled,fault_generation:e.fault_generation})}
         Ok(Frame{tick:now,agents,roadblocks})
     }
-    pub(crate) fn validate_owned(&self,now:u32,motion:&crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,ray:bool)->Result<()>{self.owned_frame(now,motion,environment,ray)?;Ok(())}
-    pub(crate) fn refresh_owned(&mut self,now:u32,motion:&crate::world_motion::WorldMotion,environment:&crate::world_environment::WorldEnvironment,ray:bool,physics:Option<&PhysicsWorld>)->Result<()>{let frame=self.owned_frame(now,motion,environment,ray)?;self.update_frame(frame,if ray{physics}else{None})}
+    pub(crate) fn validate_owned(&self,now:u32,motion:&WorldMotion,environment:&WorldEnvironment,ray:bool)->Result<()>{self.owned_frame(now,motion,environment,ray)?;Ok(())}
+    pub(crate) fn refresh_owned(&mut self,now:u32,motion:&WorldMotion,environment:&WorldEnvironment,ray:bool,physics:Option<&PhysicsWorld>)->Result<()>{let frame=self.owned_frame(now,motion,environment,ray)?;self.update_frame(frame,if ray{physics}else{None})}
     fn update(&mut self, input: &str, physics: Option<&PhysicsWorld>) -> Result<()> {let frame:Frame=decode(input)?;self.update_frame(frame,physics)}
     fn update_frame(&mut self,frame:Frame,physics:Option<&PhysicsWorld>)->Result<()>{
         self.check()?;

@@ -1,15 +1,14 @@
 //! Deterministic world creation from configuration and a seed, never a host frame.
+use crate::{present, bounded_token as token};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
-use serde::{Deserialize,Deserializer,Serialize};
+use serde::{Deserialize,Serialize};
 use serde_json::{json,Value,Map};
 use std::collections::HashSet;
 use crate::{PhysicsWorld,ordered_map::OrderedMap,world_perceptions::WorldPerceptions,world_reports::WorldReports,world_tasks::WorldTasks,world_motion::WorldMotion,world_environment::WorldEnvironment,world_control::WorldControl};
 fn invalid()->Error{Error::from_reason("invalid world initialization input")}
 fn encode<T:Serialize>(v:&T)->Result<String>{serde_json::to_string(v).map_err(|_|invalid())}
 fn value(s:String)->Result<Value>{serde_json::from_str(&s).map_err(|_|invalid())}
-fn present<'de,D,T>(d:D)->std::result::Result<Option<T>,D::Error>where D:Deserializer<'de>,T:Deserialize<'de>{T::deserialize(d).map(Some)}
-fn token(s:&str,n:usize)->bool{!s.is_empty()&&s.len()<=n&&s.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'||b==b'-')}
 fn name(s:&str)->bool{!s.is_empty()&&s.encode_utf16().count()<=100}
 fn range(n:f64,min:f64,max:f64)->bool{n.is_finite()&&(min..=max).contains(&n)}
 fn positive(n:f64,max:f64)->bool{range(n,0.0,max)&&n>0.0}
@@ -71,7 +70,7 @@ struct Echelon{id:String,name:String,task_ids:Vec<String>}
 struct Scene{
  #[serde(default,deserialize_with="present")]world_size:Option<f64>,
  #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")]echelons:Option<Vec<Echelon>>,
- #[serde(default,deserialize_with="crate::surface_domain::present",skip_serializing_if="Option::is_none")]surface_domain:Option<crate::surface_domain::Profile>,
+ #[serde(default,deserialize_with="crate::present",skip_serializing_if="Option::is_none")]surface_domain:Option<crate::surface_domain::Profile>,
  #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")]construction_sites:Option<Vec<crate::construction::Profile>>,
  #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")]heightfield:Option<crate::heightfield::Heightfield>,
  #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")]materials:Option<Vec<crate::materials::Profile>>,

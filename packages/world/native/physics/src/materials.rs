@@ -1,11 +1,11 @@
 //! Discrete optional task consumables; held units remain part of physical stock.
+use crate::{object_key as token};
 use napi::{Error,Result};
 use serde::{Deserialize,Serialize};
 use std::collections::HashSet;
 const MAX:u32=1_000_000;
 const MAX_ID:u64=9_007_199_254_740_991;
 fn invalid()->Error{Error::from_reason("invalid materials")}
-fn token(s:&str)->bool{!s.is_empty()&&s.len()<=64&&!matches!(s,"__proto__"|"constructor"|"prototype")&&s.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'||b==b'-')}
 fn name(s:&str)->bool{!s.is_empty()&&s.encode_utf16().count()<=100}
 #[derive(Clone,Deserialize,Serialize)]
 #[serde(deny_unknown_fields)]

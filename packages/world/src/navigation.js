@@ -14,18 +14,6 @@ function clearSegment(a,b,obstacles,radius=RADIUS,worldSize=100){
  }return true;
 }
 class Heap{constructor(){this.a=[]} push(v){let i=this.a.push(v)-1;while(i){let p=(i-1)>>1;if(this.less(this.a[p],v))break;this.a[i]=this.a[p];i=p}this.a[i]=v} pop(){if(!this.a.length)return null;const top=this.a[0],last=this.a.pop();if(this.a.length){let i=0;while(true){let l=i*2+1,r=l+1;if(l>=this.a.length)break;let c=r<this.a.length&&this.less(this.a[r],this.a[l])?r:l;if(this.less(last,this.a[c]))break;this.a[i]=this.a[c];i=c}this.a[i]=last}return top}less(a,b){return a.f<b.f||(a.f===b.f&&(a.h<b.h||(a.h===b.h&&a.id<b.id)))}}
-function planDistance(start,target,obstacles,worldSize){
- if(!free(...start,obstacles,RADIUS,worldSize)||!free(...target,obstacles,RADIUS,worldSize))return null;if(clearSegment(start,target,obstacles,RADIUS,worldSize))return [target.slice()];
- const side=Math.floor(worldSize/GRID)+1,key=(x,y)=>y*side+x,open=new Heap(),costs=new Map(),parents=new Map(),heuristic=(x,y)=>Math.hypot(target[0]-x*GRID,target[1]-y*GRID);
- function anchors(point){const cx=Math.round(point[0]/GRID),cy=Math.round(point[1]/GRID),out=[];for(let dx=-2;dx<=2;dx++)for(let dy=-2;dy<=2;dy++){const x=cx+dx,y=cy+dy,p=[x*GRID,y*GRID];if(x>=0&&y>=0&&x<side&&y<side&&clearSegment(point,p,obstacles,RADIUS,worldSize))out.push({x,y,id:key(x,y),cost:Math.hypot(point[0]-p[0],point[1]-p[1])})}return out}
- const starts=anchors(start),ends=anchors(target),goalCosts=new Map(ends.map(x=>[x.id,x.cost]));if(!starts.length||!ends.length)return null;
- for(const item of starts){const old=costs.get(item.id);if(old===undefined||item.cost<old){const h=heuristic(item.x,item.y);costs.set(item.id,item.cost);parents.set(item.id,null);open.push({...item,g:item.cost,h,f:item.cost+h})}}
- const dirs=[[1,0],[0,1],[-1,0],[0,-1],[1,1],[-1,1],[-1,-1],[1,-1]];let bestGoal=null,bestCost=Infinity;
- while(open.a.length){const cur=open.pop();if(cur.g!==costs.get(cur.id))continue;if(cur.f>bestCost+1e-9)break;if(goalCosts.has(cur.id)){const total=cur.g+goalCosts.get(cur.id);if(total<bestCost-1e-9||(Math.abs(total-bestCost)<1e-9&&(bestGoal===null||cur.id<bestGoal))){bestCost=total;bestGoal=cur.id}}
-  for(const [dx,dy] of dirs){const nx=cur.x+dx,ny=cur.y+dy;if(nx<0||nx>=side||ny<0||ny>=side||!clearSegment([cur.x*GRID,cur.y*GRID],[nx*GRID,ny*GRID],obstacles,RADIUS,worldSize))continue;const id=key(nx,ny),ng=cur.g+GRID*Math.hypot(dx,dy);if(ng+1e-9>=(costs.get(id)??Infinity))continue;costs.set(id,ng);parents.set(id,cur.id);const h=heuristic(nx,ny);open.push({x:nx,y:ny,id,g:ng,h,f:ng+h})}
- }
- if(bestGoal===null)return null;const reverse=[];let id=bestGoal;while(id!==null){reverse.push([(id%side)*GRID,Math.floor(id/side)*GRID]);id=parents.get(id)}reverse.reverse();const path=[...reverse,target.slice()],out=[];let from=start,index=0;while(index<path.length){let far=index;for(let j=index+1;j<path.length;j++)if(clearSegment(from,path[j],obstacles,RADIUS,worldSize))far=j;if(Math.hypot(from[0]-path[far][0],from[1]-path[far][1])>1e-9)out.push(path[far]);from=path[far];index=far+1}return out.length?out:[target.slice()];
-}
 // Integrate time or energy along a straight segment through rectangular terrain zones.
 function segmentCost(a,b,zones=[],metric='distance',heightfield=null){
  const dx=b[0]-a[0],dy=b[1]-a[1],length=Math.hypot(dx,dy);if(!length||metric==='distance'||(!zones.length&&!Elevation.hasCosts(heightfield)))return length;if(!['time','energy'].includes(metric))throw Error('invalid navigation metric');
@@ -34,18 +22,67 @@ function segmentCost(a,b,zones=[],metric='distance',heightfield=null){
 }
 function plan(start,target,obstacles,zones=[],metric='distance',heightfield=null,worldSize=100){
  if(heightfield){Elevation.validate(heightfield);const added=Elevation.blockedCells(heightfield).filter(b=>!obstacles.some(o=>o.x===b.x&&o.y===b.y&&o.w===b.w&&o.h===b.h&&(o.padding??RADIUS)===RADIUS));obstacles=obstacles.concat(added)}
- if(!['distance','time','energy'].includes(metric))throw Error('invalid navigation metric');if(metric==='distance'||(!zones.length&&!Elevation.hasCosts(heightfield)))return planDistance(start,target,obstacles,worldSize);
+ if(!['distance','time','energy'].includes(metric))throw Error('invalid navigation metric');
+ const weighted=metric!=='distance'&&(zones.length>0||Elevation.hasCosts(heightfield));
  if(!free(...start,obstacles,RADIUS,worldSize)||!free(...target,obstacles,RADIUS,worldSize))return null;
- const edge=(a,b)=>segmentCost(a,b,zones,metric,heightfield),direct=clearSegment(start,target,obstacles,RADIUS,worldSize)?edge(start,target):Infinity;
- const side=Math.floor(worldSize/GRID)+1,key=(x,y)=>y*side+x,open=new Heap(),costs=new Map(),parents=new Map(),heuristic=(x,y)=>Math.hypot(target[0]-x*GRID,target[1]-y*GRID);
- function anchors(point){const cx=Math.round(point[0]/GRID),cy=Math.round(point[1]/GRID),out=[];for(let dx=-2;dx<=2;dx++)for(let dy=-2;dy<=2;dy++){const x=cx+dx,y=cy+dy,p=[x*GRID,y*GRID];if(x>=0&&y>=0&&x<side&&y<side&&clearSegment(point,p,obstacles,RADIUS,worldSize))out.push({x,y,id:key(x,y),cost:edge(point,p)})}return out}
- const starts=anchors(start),ends=anchors(target),goalCosts=new Map(ends.map(x=>[x.id,x.cost]));if(!starts.length||!ends.length)return Number.isFinite(direct)?[target.slice()]:null;
- for(const item of starts){const old=costs.get(item.id);if(old===undefined||item.cost<old){const h=heuristic(item.x,item.y);costs.set(item.id,item.cost);parents.set(item.id,null);open.push({...item,g:item.cost,h,f:item.cost+h})}}
- const dirs=[[1,0],[0,1],[-1,0],[0,-1],[1,1],[-1,1],[-1,-1],[1,-1]];let bestGoal=null,bestCost=direct;
- while(open.a.length){const cur=open.pop();if(cur.g!==costs.get(cur.id))continue;if(cur.f>bestCost+1e-9)break;if(goalCosts.has(cur.id)){const total=cur.g+goalCosts.get(cur.id);if(total<bestCost-1e-9||(Math.abs(total-bestCost)<1e-9&&bestGoal!==null&&cur.id<bestGoal)){bestCost=total;bestGoal=cur.id}}
-  for(const [dx,dy] of dirs){const nx=cur.x+dx,ny=cur.y+dy,p=[cur.x*GRID,cur.y*GRID],q=[nx*GRID,ny*GRID];if(nx<0||nx>=side||ny<0||ny>=side||!clearSegment(p,q,obstacles,RADIUS,worldSize))continue;const id=key(nx,ny),ng=cur.g+edge(p,q);if(ng+1e-9>=(costs.get(id)??Infinity))continue;costs.set(id,ng);parents.set(id,cur.id);const h=heuristic(nx,ny);open.push({x:nx,y:ny,id,g:ng,h,f:ng+h})}
+ const clear=(a,b)=>clearSegment(a,b,obstacles,RADIUS,worldSize);
+ const edge=weighted?(a,b)=>segmentCost(a,b,zones,metric,heightfield):(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+ let bestCost=Infinity,bestGoal=null;
+ if(clear(start,target)){
+  if(!weighted)return [target.slice()];
+  bestCost=edge(start,target);
  }
- if(bestGoal===null)return Number.isFinite(direct)?[target.slice()]:null;const reverse=[];for(let id=bestGoal;id!==null;id=parents.get(id))reverse.push([(id%side)*GRID,Math.floor(id/side)*GRID]);reverse.reverse();const path=[...reverse,target.slice()],out=[];let from=start,index=0;while(index<path.length){let far=index,routed=edge(from,path[index]);for(let j=index+1;j<path.length;j++){routed+=edge(path[j-1],path[j]);if(clearSegment(from,path[j],obstacles,RADIUS,worldSize)&&edge(from,path[j])<=routed+1e-8)far=j}if(Math.hypot(from[0]-path[far][0],from[1]-path[far][1])>1e-9)out.push(path[far]);from=path[far];index=far+1}return out.length?out:[target.slice()];
+ const side=Math.floor(worldSize/GRID)+1,key=(x,y)=>y*side+x,open=new Heap(),costs=new Map(),parents=new Map();
+ const heuristic=(x,y)=>Math.hypot(target[0]-x*GRID,target[1]-y*GRID);
+ function anchors(point){
+  const cx=Math.round(point[0]/GRID),cy=Math.round(point[1]/GRID),out=[];
+  for(let dx=-2;dx<=2;dx++)for(let dy=-2;dy<=2;dy++){
+   const x=cx+dx,y=cy+dy,p=[x*GRID,y*GRID];
+   if(x>=0&&y>=0&&x<side&&y<side&&clear(point,p))out.push({x,y,id:key(x,y),cost:edge(point,p)});
+  }
+  return out;
+ }
+ const starts=anchors(start),ends=anchors(target),goalCosts=new Map(ends.map(x=>[x.id,x.cost]));
+ if(!starts.length||!ends.length)return Number.isFinite(bestCost)?[target.slice()]:null;
+ function enqueue(x,y,id,g,parent){
+  const h=heuristic(x,y);
+  costs.set(id,g);parents.set(id,parent);open.push({x,y,id,g,h,f:g+h});
+ }
+ for(const item of starts)enqueue(item.x,item.y,item.id,item.cost,null);
+ const dirs=[[1,0],[0,1],[-1,0],[0,-1],[1,1],[-1,1],[-1,-1],[1,-1]];
+ while(open.a.length){
+  const cur=open.pop();
+  if(cur.g!==costs.get(cur.id))continue;
+  if(cur.f>bestCost+1e-9)break;
+  if(goalCosts.has(cur.id)){
+   const total=cur.g+goalCosts.get(cur.id);
+   if(total<bestCost-1e-9||(Math.abs(total-bestCost)<1e-9&&bestGoal!==null&&cur.id<bestGoal)){bestCost=total;bestGoal=cur.id}
+  }
+  const p=[cur.x*GRID,cur.y*GRID];
+  for(const [dx,dy] of dirs){
+   const x=cur.x+dx,y=cur.y+dy,q=[x*GRID,y*GRID];
+   if(x<0||x>=side||y<0||y>=side||!clear(p,q))continue;
+   const id=key(x,y),g=cur.g+(weighted?edge(p,q):GRID*Math.hypot(dx,dy));
+   if(g+1e-9>=(costs.get(id)??Infinity))continue;
+   enqueue(x,y,id,g,cur.id);
+  }
+ }
+ if(bestGoal===null)return Number.isFinite(bestCost)?[target.slice()]:null;
+ const path=[target.slice()];
+ for(let id=bestGoal;id!==null;id=parents.get(id))path.push([(id%side)*GRID,Math.floor(id/side)*GRID]);
+ path.reverse();
+ const out=[];
+ let from=start;
+ for(let i=0;i<path.length;){
+  let far=i,routed=weighted?edge(from,path[i]):0;
+  for(let j=i+1;j<path.length;j++){
+   if(weighted)routed+=edge(path[j-1],path[j]);
+   if(clear(from,path[j])&&(!weighted||edge(from,path[j])<=routed+1e-8))far=j;
+  }
+  if(Math.hypot(from[0]-path[far][0],from[1]-path[far][1])>1e-9)out.push(path[far]);
+  from=path[far];i=far+1;
+ }
+ return out.length?out:[target.slice()];
 }
 const api={GRID,RADIUS,free,clearSegment,segmentCost,plan};if(typeof module!=='undefined')module.exports=api;else root.SandboxNavigation=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

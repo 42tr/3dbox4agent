@@ -1,22 +1,13 @@
 //! Owned abstract asset and single-part lifecycle, fenced by task assignment.
+use crate::{present, token, world_point as point};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 const MAX_TICK: u64 = 10_000_000;
 const MAX_ID: u64 = 9_007_199_254_740_991;
-fn present<'de,D,T>(d:D)->std::result::Result<Option<T>,D::Error>where D:Deserializer<'de>,T:Deserialize<'de>{T::deserialize(d).map(Some)}
 fn invalid() -> Error {
     Error::from_reason("invalid world resources input")
-}
-fn token(s: &str) -> bool {
-    !s.is_empty()
-        && s.len() <= 64
-        && s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-}
-fn point(p: &[f64; 2]) -> bool {
-    p.iter().all(|n| n.is_finite() && (0.0..=crate::MAX_WORLD_SIZE).contains(n))
 }
 fn decode<T: for<'de> Deserialize<'de>>(s: &str) -> Result<T> {
     if s.len() > 2 * 1024 * 1024 {

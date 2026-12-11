@@ -1,20 +1,20 @@
 'use strict';
+const {restoreViews, checkpoints, guard, freeze, expose} = require('./native-components');
 const {WorldTasks}=require('../native/physics/target/release/box_physics.node');
-const runtimeFields=Object.freeze(['status','assignee','assignmentId','startedAssignmentId','phase']);
-function freeze(value){if(value&&typeof value==='object'){Object.values(value).forEach(freeze);Object.freeze(value)}return value}
-function guarded(operation){try{return operation()}catch{throw Object.assign(Error('world_step_failed'),{status:503,worldTasksFailure:true})}}
+const runtimeFields=new Set(['status','assignee','assignmentId','startedAssignmentId','phase']);
+const guarded = guard('worldTasksFailure');
 function create(world){
  const native=new WorldTasks(JSON.stringify({tick:world.tick,worldSize:world.worldSize,tasks:world.tasks,agents:world.agents.map(a=>({id:a.id,role:a.role,capabilities:a.capabilities}))}));
  function view(task){
   const taskId=task.id;
-  const projection=Object.fromEntries(Object.entries(task).filter(([key])=>!runtimeFields.includes(key)).map(([key,value])=>[key,freeze(value)]));
+  const projection=Object.fromEntries(Object.entries(task).filter(([key])=>!runtimeFields.has(key)).map(([key,value])=>[key,freeze(value)]));
   for(const key of runtimeFields)Object.defineProperty(projection,key,{enumerable:true,get:()=>guarded(()=>{const encoded=native.read(taskId,key);return encoded==null?undefined:JSON.parse(encoded)})});
   return Object.freeze(projection);
  }
  let views=Object.freeze(JSON.parse(native.snapshot()).map(view)),closed=false;
- return require('./native-components').expose({
-  checkpoint(){return guarded(()=>native.checkpoint())},
-  rollback(point){guarded(()=>{native.rollback(point);views=Object.freeze(JSON.parse(native.snapshot()).map((row,i)=>views[i]&&Object.keys(row).filter(k=>!runtimeFields.includes(k)).every(k=>JSON.stringify(views[i][k])===JSON.stringify(row[k]))?views[i]:view(row)))})},
+ function refreshCache() { views = restoreViews(JSON.parse(native.snapshot()), views, runtimeFields, view); }
+ return expose({
+  ...checkpoints(native, guarded, refreshCache),
   get views(){return guarded(()=>{if(closed)throw Error('world tasks is closed');return views})},
   command(taskId,kind,detail={}){guarded(()=>native.command(JSON.stringify({kind,taskId,...detail})))},
   interrupt(input,execution,environment,resources,actions,control,ledger,tick){return guarded(()=>{
@@ -34,6 +34,6 @@ function create(world){
   append(task){guarded(()=>{native.append(JSON.stringify(task));const saved=JSON.parse(native.snapshot()).at(-1);views=Object.freeze([...views,view(saved)])})},
   snapshot(){return guarded(()=>JSON.parse(native.snapshot()))},
   free(){native.free();closed=true;views=Object.freeze([])}
- },'tasks',native,()=>{views=Object.freeze(JSON.parse(native.snapshot()).map((row,i)=>views[i]&&Object.keys(row).filter(k=>!runtimeFields.includes(k)).every(k=>JSON.stringify(views[i][k])===JSON.stringify(row[k]))?views[i]:view(row)))});
+ },'tasks',native,refreshCache);
 }
 module.exports={create};

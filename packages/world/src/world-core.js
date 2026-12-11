@@ -67,84 +67,98 @@ function restoreHostState(s,before){
  }
  restore(s,before);groundRouteCaches.delete(s);thermalQueues.delete(s);
 }
-const worldLedgers=new WeakMap(),boundWorldLedgers=new WeakSet();
-const worldControls=new WeakMap(),boundWorldControls=new WeakSet();
+// Each native store may be bound only once, even after its world is disposed.
+class ComponentBindings extends WeakMap {
+ used=new WeakSet();
+ available(world,store,methods){
+  return !this.has(world)&&store&&!this.used.has(store)&&hasMethods(store,methods);
+ }
+ bind(world,store,binding=store){this.set(world,binding);this.used.add(store)}
+}
+function hasMethods(store,methods){return methods.every(key=>typeof store[key]==='function')}
+function selectFields(object,fields){return Object.fromEntries(fields.map(key=>[key,object[key]]))}
+function hasLockedField(object,fields){return fields.some(key=>Object.getOwnPropertyDescriptor(object,key)?.configurable===false)}
+function bindGetter(object,key,get){Object.defineProperty(object,key,{enumerable:true,configurable:false,get})}
+function bindValue(object,key,value){Object.defineProperty(object,key,{enumerable:true,configurable:false,writable:false,value})}
+function bindReadFields(object,fields,store){for(const key of fields)bindGetter(object,key,()=>store.read(key))}
+const worldLedgers=new ComponentBindings();
+const worldControls=new ComponentBindings();
 const controlFields=['version','sceneId','seed','policy','physicsMode','executionMode','sensorModel','peerMessageMetricsVersion','boundaryMonitoringVersion','footprintMonitoringVersion','riskMonitoringVersion','recoveryEventsVersion','terrainRouteAssessmentsVersion','dispatchMode','faults','replans','collisionContacts','chargeRecovery'];
 function bindWorldControl(s,store){
- if(!worldLedgers.has(s)||worldControls.has(s)||!store||store.owner!==worldLedgers.get(s)||boundWorldControls.has(store)||['read','observe','mode','recover','registerTask','snapshot','free'].some(k=>typeof store[k]!=='function')||controlFields.some(k=>Object.getOwnPropertyDescriptor(s,k)?.configurable===false)||componentEncoding(Object.fromEntries(controlFields.map(k=>[k,s[k]])))!==componentEncoding(store.snapshot())||controlFields.some(k=>componentEncoding(s[k])!==componentEncoding(store.read(k))))throw Error('world control unavailable');
- for(const key of controlFields)Object.defineProperty(s,key,{enumerable:true,configurable:false,get:()=>store.read(key)});worldControls.set(s,store);boundWorldControls.add(store);
+ if(!worldLedgers.has(s)||worldControls.has(s)||!store||store.owner!==worldLedgers.get(s)||worldControls.used.has(store)||!hasMethods(store,['read','observe','mode','recover','registerTask','snapshot','free'])||hasLockedField(s,controlFields)||componentEncoding(selectFields(s,controlFields))!==componentEncoding(store.snapshot())||controlFields.some(k=>componentEncoding(s[k])!==componentEncoding(store.read(k))))throw Error('world control unavailable');
+ bindReadFields(s,controlFields,store);worldControls.bind(s,store);
 }
 function incrementWorldCounter(s,key){if(!worldControls.has(s))s[key]++}
-const worldMotions=new WeakMap(),boundWorldMotions=new WeakSet();
+const worldMotions=new ComponentBindings();
 const motionFields=['x','y','battery','initialBattery','distance'];
-const worldExecutions=new WeakMap(),boundWorldExecutions=new WeakSet();
+const worldExecutions=new ComponentBindings();
 const executionFields=['operatingState','faultGeneration','relayState','thermalState','status','disabled','work','route','deliveryTravel','activity','roadblockWaitTicks','taskNeedsRoute','roadblockWait','boundaryActive','boundaryLastTick','collisionActive','collisionReplans','blockedTicks','progressWaypoint','bestWaypointDistance','terrainDistance','terrainEffectDistance'];
-const worldActions=new WeakMap(),boundWorldActions=new WeakSet();
+const worldActions=new ComponentBindings();
 function bindWorldActions(s,store){
- if(worldActions.has(s)||!store||boundWorldActions.has(store)||['append','update','snapshot','free'].some(key=>typeof store[key]!=='function')||!Object.getOwnPropertyDescriptor(s,'actions')?.configurable||!Array.isArray(store.views)||componentEncoding(store.snapshot())!==componentEncoding(s.actions)||componentEncoding(store.views)!==componentEncoding(s.actions))throw Error('world actions unavailable');
- const indices=new WeakMap();store.views.forEach((a,i)=>indices.set(a,i));Object.defineProperty(s,'actions',{enumerable:true,configurable:false,get:()=>store.views});worldActions.set(s,{store,indices});boundWorldActions.add(store);
+ if(!worldActions.available(s,store,['append','update','snapshot','free'])||!Object.getOwnPropertyDescriptor(s,'actions')?.configurable||!Array.isArray(store.views)||componentEncoding(store.snapshot())!==componentEncoding(s.actions)||componentEncoding(store.views)!==componentEncoding(s.actions))throw Error('world actions unavailable');
+ const indices=new WeakMap();store.views.forEach((a,i)=>indices.set(a,i));bindGetter(s,'actions',()=>store.views);worldActions.bind(s,store,{store,indices});
 }
 function appendAction(s,action){const binding=worldActions.get(s);if(binding){const value=binding.store.append(action,s.tick);binding.indices.set(value,s.actions.indexOf(value));return value}s.actions.push(action);return action}
 function setAction(s,action,patch){const binding=worldActions.get(s);if(binding){const index=binding.indices.get(action);if(index===undefined)throw Error('world action unavailable');binding.store.update(index,patch,s.tick)}else Object.assign(action,patch)}
-const worldPeers=new WeakMap(),boundWorldPeers=new WeakSet();
+const worldPeers=new ComponentBindings();
 const peerFields=['config','nextId','queue','inboxes','sentTick','sentBy','outages','messageRequests'];
 function bindWorldPeer(s,store){
- if(worldPeers.has(s)||!store||boundWorldPeers.has(store)||['read','send','interrupt','restore','advance','cancel','snapshot','free'].some(key=>typeof store[key]!=='function')||!Object.getOwnPropertyDescriptor(s,'communication')?.configurable||peerFields.some(key=>Object.getOwnPropertyDescriptor(s.communication,key)?.configurable===false))throw Error('world peer communication unavailable');
- const initial=Object.fromEntries(peerFields.map(key=>[key,s.communication[key]]));if(componentEncoding(store.snapshot())!==componentEncoding(initial)||peerFields.some(key=>componentEncoding(store.read(key))!==componentEncoding(initial[key])))throw Error('world peer communication unavailable');
- for(const key of peerFields)Object.defineProperty(s.communication,key,{enumerable:true,configurable:false,get:()=>store.read(key)});Object.defineProperty(s,'communication',{value:s.communication,enumerable:true,writable:false,configurable:false});worldPeers.set(s,store);boundWorldPeers.add(store);
+ if(!worldPeers.available(s,store,['read','send','interrupt','restore','advance','cancel','snapshot','free'])||!Object.getOwnPropertyDescriptor(s,'communication')?.configurable||hasLockedField(s.communication,peerFields))throw Error('world peer communication unavailable');
+ const initial=selectFields(s.communication,peerFields);if(componentEncoding(store.snapshot())!==componentEncoding(initial)||peerFields.some(key=>componentEncoding(store.read(key))!==componentEncoding(initial[key])))throw Error('world peer communication unavailable');
+ bindReadFields(s.communication,peerFields,store);bindValue(s,'communication',s.communication);worldPeers.bind(s,store);
 }
-const worldReports=new WeakMap(),boundWorldReports=new WeakSet();
+const worldReports=new ComponentBindings();
 const reportFields=['fixedSensors','fixedSensorState','evidenceReports','sampleReports'];
 function bindWorldReports(s,store){
- if(worldReports.has(s)||!store||boundWorldReports.has(store)||['read','evidence','sample','schedule','advance','fixed','cancel','snapshot','free'].some(key=>typeof store[key]!=='function')||reportFields.some(key=>Object.getOwnPropertyDescriptor(s,key)?.configurable===false)||Object.getOwnPropertyDescriptor(s.communication,'reporting')?.configurable===false)throw Error('world reports unavailable');
- const initial={...Object.fromEntries(reportFields.map(key=>[key,s[key]])),reporting:s.communication.reporting};if(componentEncoding(initial)!==componentEncoding(store.snapshot())||Object.keys(initial).some(key=>componentEncoding(initial[key])!==componentEncoding(store.read(key))))throw Error('world reports unavailable');
- for(const key of reportFields)Object.defineProperty(s,key,{enumerable:true,configurable:false,get:()=>store.read(key)});Object.defineProperty(s.communication,'reporting',{enumerable:true,configurable:false,get:()=>store.read('reporting')});worldReports.set(s,store);boundWorldReports.add(store);
+ if(!worldReports.available(s,store,['read','evidence','sample','schedule','advance','fixed','cancel','snapshot','free'])||hasLockedField(s,reportFields)||Object.getOwnPropertyDescriptor(s.communication,'reporting')?.configurable===false)throw Error('world reports unavailable');
+ const initial={...selectFields(s,reportFields),reporting:s.communication.reporting};if(componentEncoding(initial)!==componentEncoding(store.snapshot())||Object.keys(initial).some(key=>componentEncoding(initial[key])!==componentEncoding(store.read(key))))throw Error('world reports unavailable');
+ bindReadFields(s,reportFields,store);bindGetter(s.communication,'reporting',()=>store.read('reporting'));worldReports.bind(s,store);
 }
-const worldDispatches=new WeakMap(),boundWorldDispatches=new WeakSet();
+const worldDispatches=new ComponentBindings();
 function bindWorldDispatch(s,store){
- const fields=['dispatchQueue','dispatchAvoid','nextDispatchId'];if(worldDispatches.has(s)||!store||boundWorldDispatches.has(store)||['read','immediate','external','enqueue','registerTask','ready','settle','cancel','snapshot','free'].some(key=>typeof store[key]!=='function')||!Object.getOwnPropertyDescriptor(s,'decisions')?.configurable||fields.some(key=>Object.getOwnPropertyDescriptor(s.communication,key)?.configurable===false)||!Array.isArray(store.views))throw Error('world dispatch unavailable');
- const initial={decisions:s.decisions,...Object.fromEntries(fields.map(key=>[key,s.communication[key]]))};if(componentEncoding(initial)!==componentEncoding(store.snapshot())||componentEncoding(store.views)!==componentEncoding(s.decisions)||fields.some(key=>componentEncoding(store.read(key))!==componentEncoding(initial[key])))throw Error('world dispatch unavailable');
- for(const key of fields)Object.defineProperty(s.communication,key,{enumerable:true,configurable:false,get:()=>store.read(key)});Object.defineProperty(s,'decisions',{enumerable:true,configurable:false,get:()=>store.views});worldDispatches.set(s,store);boundWorldDispatches.add(store);
+ const fields=['dispatchQueue','dispatchAvoid','nextDispatchId'];if(!worldDispatches.available(s,store,['read','immediate','external','enqueue','registerTask','ready','settle','cancel','snapshot','free'])||!Object.getOwnPropertyDescriptor(s,'decisions')?.configurable||hasLockedField(s.communication,fields)||!Array.isArray(store.views))throw Error('world dispatch unavailable');
+ const initial={decisions:s.decisions,...selectFields(s.communication,fields)};if(componentEncoding(initial)!==componentEncoding(store.snapshot())||componentEncoding(store.views)!==componentEncoding(s.decisions)||fields.some(key=>componentEncoding(store.read(key))!==componentEncoding(initial[key])))throw Error('world dispatch unavailable');
+ bindReadFields(s.communication,fields,store);bindGetter(s,'decisions',()=>store.views);worldDispatches.bind(s,store);
 }
-const worldResources=new WeakMap(),boundWorldResources=new WeakSet();
-const worldRequests=new WeakMap(),boundWorldRequests=new WeakSet();
+const worldResources=new ComponentBindings();
+const worldRequests=new ComponentBindings();
+const requestFields=['proposals','revocations'];
 function bindWorldRequests(s,store){
- if(worldRequests.has(s)||!store||boundWorldRequests.has(store)||['read','propose','prepareRevocation','commitRevocation','snapshot','free'].some(k=>typeof store[k]!=='function')||['proposals','revocations'].some(k=>Object.getOwnPropertyDescriptor(s,k)?.configurable===false)||componentEncoding({proposals:s.proposals,revocations:s.revocations})!==componentEncoding(store.snapshot())||['proposals','revocations'].some(k=>componentEncoding(s[k])!==componentEncoding(store.read(k))))throw Error('world coordinator requests unavailable');
- for(const key of ['proposals','revocations'])Object.defineProperty(s,key,{enumerable:true,configurable:false,get:()=>store.read(key)});worldRequests.set(s,store);boundWorldRequests.add(store);
+ if(!worldRequests.available(s,store,['read','propose','prepareRevocation','commitRevocation','snapshot','free'])||hasLockedField(s,requestFields)||componentEncoding({proposals:s.proposals,revocations:s.revocations})!==componentEncoding(store.snapshot())||requestFields.some(k=>componentEncoding(s[k])!==componentEncoding(store.read(k))))throw Error('world coordinator requests unavailable');
+ bindReadFields(s,requestFields,store);worldRequests.bind(s,store);
 }
 function requestMutation(s,fn){try{return fn()}catch(error){if(worldRequests.has(s))throw Object.assign(Error('world_step_failed'),{status:503,worldRequestsFailure:true});throw error}}
-const worldEnvironments=new WeakMap(),boundWorldEnvironments=new WeakSet();
+const worldEnvironments=new ComponentBindings();
 const environmentFields=['surfaceDomain','obstacles','riskZones','terrain','heightfield','navigation','riskNavigation','chargingStation','sensorRange','roadblocks','terrainEffects'];
 function bindWorldEnvironment(s,store){
- if(worldEnvironments.has(s)||!store||boundWorldEnvironments.has(store)||['read','effectiveTerrain','due','roadblock','effect','expireRoadblocks','expireTerrain','snapshot','free'].some(k=>typeof store[k]!=='function')||environmentFields.some(k=>Object.getOwnPropertyDescriptor(s,k)?.configurable===false))throw Error('world environment unavailable');
+ if(!worldEnvironments.available(s,store,['read','effectiveTerrain','due','roadblock','effect','expireRoadblocks','expireTerrain','snapshot','free'])||hasLockedField(s,environmentFields))throw Error('world environment unavailable');
  const fields=s.worldSize===undefined?environmentFields:[...environmentFields,'worldSize'];
- const initial=Object.fromEntries(fields.map(k=>[k,s[k]]));if(componentEncoding(initial)!==componentEncoding(store.snapshot())||fields.some(k=>componentEncoding(initial[k])!==componentEncoding(store.read(k))))throw Error('world environment unavailable');
- for(const key of fields)Object.defineProperty(s,key,{enumerable:true,configurable:false,get:()=>store.read(key)});worldEnvironments.set(s,store);boundWorldEnvironments.add(store);
+ const initial=selectFields(s,fields);if(componentEncoding(initial)!==componentEncoding(store.snapshot())||fields.some(k=>componentEncoding(initial[k])!==componentEncoding(store.read(k))))throw Error('world environment unavailable');
+ bindReadFields(s,fields,store);worldEnvironments.bind(s,store);
 }
-const worldPerceptions=new WeakMap(),boundWorldPerceptions=new WeakSet();
+const worldPerceptions=new ComponentBindings();
 function bindWorldPerceptions(s,store){
- if(worldPerceptions.has(s)||!store||boundWorldPerceptions.has(store)||['read','refresh','register','snapshot','free'].some(key=>typeof store[key]!=='function')||!Object.getOwnPropertyDescriptor(s,'perceptions')?.configurable||componentEncoding(s.perceptions)!==componentEncoding(store.snapshot())||componentEncoding(s.perceptions)!==componentEncoding(store.read()))throw Error('world perceptions unavailable');
- Object.defineProperty(s,'perceptions',{enumerable:true,configurable:false,get:()=>store.read()});worldPerceptions.set(s,store);boundWorldPerceptions.add(store);
+ if(!worldPerceptions.available(s,store,['read','refresh','register','snapshot','free'])||!Object.getOwnPropertyDescriptor(s,'perceptions')?.configurable||componentEncoding(s.perceptions)!==componentEncoding(store.snapshot())||componentEncoding(s.perceptions)!==componentEncoding(store.read()))throw Error('world perceptions unavailable');
+ bindGetter(s,'perceptions',()=>store.read());worldPerceptions.bind(s,store);
 }
 function bindWorldResources(s,store){
- const fields=['asset','part',...(s.construction!==undefined?['construction']:[]),...(s.materials!==undefined?['materials']:[])],state=Object.fromEntries(fields.map(k=>[k,s[k]]));
- if(worldResources.has(s)||!store||boundWorldResources.has(store)||['command','register','snapshot','free'].some(key=>typeof store[key]!=='function')||!fields.every(key=>Object.getOwnPropertyDescriptor(s,key)?.configurable)||componentEncoding(state)!==componentEncoding(store.snapshot())||componentEncoding({asset:store.asset,part:store.part,...(s.construction!==undefined?{construction:store.readConstruction?.()}:{}),...(s.materials!==undefined?{materials:store.readMaterials?.()}: {})})!==componentEncoding(store.snapshot()))throw Error('world resources unavailable');
- for(const key of ['asset','part'])Object.defineProperty(s,key,{value:store[key],enumerable:true,writable:false,configurable:false});if(s.construction!==undefined)Object.defineProperty(s,'construction',{enumerable:true,configurable:false,get:()=>store.readConstruction()});if(s.materials!==undefined)Object.defineProperty(s,'materials',{enumerable:true,configurable:false,get:()=>store.readMaterials()});worldResources.set(s,store);boundWorldResources.add(store);
+ const fields=['asset','part',...(s.construction!==undefined?['construction']:[]),...(s.materials!==undefined?['materials']:[])],state=selectFields(s,fields);
+ if(!worldResources.available(s,store,['command','register','snapshot','free'])||!fields.every(key=>Object.getOwnPropertyDescriptor(s,key)?.configurable)||componentEncoding(state)!==componentEncoding(store.snapshot())||componentEncoding({asset:store.asset,part:store.part,...(s.construction!==undefined?{construction:store.readConstruction?.()}:{}),...(s.materials!==undefined?{materials:store.readMaterials?.()}: {})})!==componentEncoding(store.snapshot()))throw Error('world resources unavailable');
+ for(const key of ['asset','part'])bindValue(s,key,store[key]);if(s.construction!==undefined)bindGetter(s,'construction',()=>store.readConstruction());if(s.materials!==undefined)bindGetter(s,'materials',()=>store.readMaterials());worldResources.bind(s,store);
 }
 function componentEncoding(value){const ordered=v=>Array.isArray(v)?v.map(ordered):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).filter(key=>v[key]!==undefined).sort().map(key=>[key,ordered(v[key])])):v;return JSON.stringify(ordered(value))}
 function bindWorldExecution(s,store){
- if(!worldMotions.has(s)||worldExecutions.has(s)||!store||boundWorldExecutions.has(store)||['read','update','snapshot','free'].some(key=>typeof store[key]!=='function'))throw Error('world execution unavailable');
- const initial=store.snapshot(),current=s.agents.map(a=>Object.fromEntries(Object.entries(a).filter(([key])=>!motionFields.includes(key))));if(componentEncoding(initial)!==componentEncoding(current)||s.agents.some(a=>executionFields.some(key=>Object.getOwnPropertyDescriptor(a,key)?.configurable===false)))throw Error('world execution unavailable');
- const indices=new WeakMap();s.agents.forEach((a,index)=>{indices.set(a,index);for(const key of Object.keys(initial[index]))if(!executionFields.includes(key)&&key!=='id')Object.defineProperty(a,key,{value:store.read(index,key),enumerable:true,writable:false,configurable:false});for(const key of executionFields)Object.defineProperty(a,key,{enumerable:true,configurable:false,get:()=>store.read(index,key)});Object.freeze(a)});
- worldExecutions.set(s,{store,indices});boundWorldExecutions.add(store);
+ if(!worldMotions.has(s)||!worldExecutions.available(s,store,['read','update','snapshot','free']))throw Error('world execution unavailable');
+ const initial=store.snapshot(),current=s.agents.map(a=>Object.fromEntries(Object.entries(a).filter(([key])=>!motionFields.includes(key))));if(componentEncoding(initial)!==componentEncoding(current)||s.agents.some(a=>hasLockedField(a,executionFields)))throw Error('world execution unavailable');
+ const indices=new WeakMap();s.agents.forEach((a,index)=>{indices.set(a,index);for(const key of Object.keys(initial[index]))if(!executionFields.includes(key)&&key!=='id')bindValue(a,key,store.read(index,key));for(const key of executionFields)bindGetter(a,key,()=>store.read(index,key));Object.freeze(a)});
+ worldExecutions.bind(s,store,{store,indices});
 }
 function setAgentExecution(s,a,patch){const binding=worldExecutions.get(s);if(binding){const index=binding.indices.get(a);if(index===undefined)throw Error('world execution agent unavailable');binding.store.update(index,patch)}else for(const [key,value] of Object.entries(patch)){if(value===null&&['taskNeedsRoute','roadblockWait'].includes(key))delete a[key];else a[key]=value}}
-const worldTasks=new WeakMap(),boundWorldTasks=new WeakSet();
-function taskEncoding(t){return componentEncoding(t)}
+const worldTasks=new ComponentBindings();
 function bindWorldTasks(s,store){
- if(worldTasks.has(s)||!store||boundWorldTasks.has(store)||['command','append','snapshot','free'].some(key=>typeof store[key]!=='function')||!Object.getOwnPropertyDescriptor(s,'tasks')?.configurable||!Array.isArray(s.tasks)||!Array.isArray(store.views))throw Error('world tasks unavailable');
- const initial=store.snapshot();if(!Array.isArray(initial)||initial.length!==s.tasks.length||store.views.length!==initial.length||initial.some((t,i)=>taskEncoding(t)!==taskEncoding(s.tasks[i])||taskEncoding(t)!==taskEncoding(store.views[i])))throw Error('world tasks unavailable');
- Object.defineProperty(s,'tasks',{enumerable:true,configurable:false,get:()=>store.views});worldTasks.set(s,store);boundWorldTasks.add(store);
+ if(!worldTasks.available(s,store,['command','append','snapshot','free'])||!Object.getOwnPropertyDescriptor(s,'tasks')?.configurable||!Array.isArray(s.tasks)||!Array.isArray(store.views))throw Error('world tasks unavailable');
+ const initial=store.snapshot();if(!Array.isArray(initial)||initial.length!==s.tasks.length||store.views.length!==initial.length||initial.some((t,i)=>componentEncoding(t)!==componentEncoding(s.tasks[i])||componentEncoding(t)!==componentEncoding(store.views[i])))throw Error('world tasks unavailable');
+ bindGetter(s,'tasks',()=>store.views);worldTasks.bind(s,store);
 }
 function changeTask(s,t,kind,detail={}){
  const store=worldTasks.get(s);if(store){store.command(t.id,kind,{...(kind==='assign'?{}:{assignmentId:t.assignmentId}),...detail});return}
@@ -158,23 +172,27 @@ function requeueTask(s,t,clearPhase=false){changeTask(s,t,'requeue',{clearPhase}
 function setTaskPhase(s,t,phase){changeTask(s,t,'phase',{phase})}
 function appendTask(s,t){const store=worldTasks.get(s);if(store)store.append(t);else s.tasks.push(t);const dispatch=worldDispatches.get(s);if(dispatch)dispatch.registerTask(t.id,s.tick);const resources=worldResources.get(s);if(resources)resources.register(t,s.tick);const perceptions=worldPerceptions.get(s);if(perceptions)perceptions.register(t,s.tick);const control=worldControls.get(s);if(control)control.registerTask(t.id)}
 function bindWorldMotion(s,store){
- if(worldMotions.has(s)||!store||boundWorldMotions.has(store)||['read','apply','snapshot','free'].some(key=>typeof store[key]!=='function')||!Object.getOwnPropertyDescriptor(s,'agents')?.configurable||!Array.isArray(s.agents)||s.agents.some(a=>['id',...motionFields].some(key=>!Object.getOwnPropertyDescriptor(a,key)?.configurable)))throw Error('world motion unavailable');
+ if(!worldMotions.available(s,store,['read','apply','snapshot','free'])||!Object.getOwnPropertyDescriptor(s,'agents')?.configurable||!Array.isArray(s.agents)||s.agents.some(a=>['id',...motionFields].some(key=>!Object.getOwnPropertyDescriptor(a,key)?.configurable)))throw Error('world motion unavailable');
  const initial=store.snapshot();if(initial.length!==s.agents.length||initial.some((a,i)=>['id',...motionFields].some(key=>a[key]!==s.agents[i][key])))throw Error('world motion unavailable');
- const indices=new WeakMap();s.agents.forEach((a,index)=>{indices.set(a,index);Object.defineProperty(a,'id',{value:a.id,enumerable:true,writable:false,configurable:false});for(const key of motionFields)Object.defineProperty(a,key,{enumerable:true,configurable:false,get:()=>store.read(index,key)})});
- Object.defineProperty(s,'agents',{value:Object.freeze(s.agents),enumerable:true,writable:false,configurable:false});worldMotions.set(s,{store,indices});boundWorldMotions.add(store);
+ const indices=new WeakMap();s.agents.forEach((a,index)=>{indices.set(a,index);bindValue(a,'id',a.id);for(const key of motionFields)bindGetter(a,key,()=>store.read(index,key))});
+ bindValue(s,'agents',Object.freeze(s.agents));worldMotions.bind(s,store,{store,indices});
 }
 function setAgentMotion(s,a,patch){const binding=worldMotions.get(s);if(binding){const index=binding.indices.get(a);if(index===undefined)throw Error('world motion agent unavailable');binding.store.apply(index,patch)}else Object.assign(a,patch)}
 function bindWorldLedger(s,ledger){
- if(worldLedgers.has(s)||boundWorldLedgers.has(ledger)||!['tick','done','failed','events'].every(key=>Object.getOwnPropertyDescriptor(s,key)?.configurable)||!ledger||['advance','finish','append','free'].some(key=>typeof ledger[key]!=='function')||ledger.tick!==s.tick||ledger.done!==s.done||ledger.failed!==s.failed||JSON.stringify(ledger.events)!==JSON.stringify(s.events))throw Error('world ledger unavailable');
- worldLedgers.set(s,ledger);boundWorldLedgers.add(ledger);for(const key of ['tick','done','failed','events'])Object.defineProperty(s,key,{enumerable:true,configurable:false,get:()=>ledger[key]});
+ if(worldLedgers.has(s)||worldLedgers.used.has(ledger)||!['tick','done','failed','events'].every(key=>Object.getOwnPropertyDescriptor(s,key)?.configurable)||!ledger||!hasMethods(ledger,['advance','finish','append','free'])||ledger.tick!==s.tick||ledger.done!==s.done||ledger.failed!==s.failed||JSON.stringify(ledger.events)!==JSON.stringify(s.events))throw Error('world ledger unavailable');
+ worldLedgers.bind(s,ledger);for(const key of ['tick','done','failed','events'])bindGetter(s,key,()=>ledger[key]);
 }
 function disposeWorld(s){worldTransactions.delete(s);worldPhysicsProviders.delete(s);sensorProviders.delete(s);let failure;for(const map of [worldLedgers,worldActions,worldExecutions,worldMotions,worldTasks,worldPeers,worldReports,worldDispatches,worldResources,worldPerceptions,worldEnvironments,worldRequests,worldControls]){const binding=map.get(s);if(!binding)continue;try{(binding.store||binding).free()}catch(error){failure??=error}finally{map.delete(s)}}if(failure)throw failure}
 function finishWorld(s,failed=false){const ledger=worldLedgers.get(s);if(ledger)ledger.finish(failed);else{s.done=true;s.failed=failed}}
 const communicationRuleProviders=new WeakMap();
 const navigationProviders=new WeakMap();
+function bindRuleProvider(s,provider,restored,registry,name,methods){
+ if(!s||(!restored&&s.tick!==0)||!Number.isSafeInteger(s.tick)||s.tick<0||!provider||!hasMethods(provider,methods))
+  throw Error(name+' backend unavailable');
+ registry.set(s,provider);
+}
 function bindNavigation(s,provider,restored=false){
- if(!s||(!restored&&s.tick!==0)||!Number.isSafeInteger(s.tick)||s.tick<0||!provider||typeof provider.plan!=='function')throw Error('navigation backend unavailable');
- navigationProviders.set(s,provider);groundRouteCaches.delete(s);
+ bindRuleProvider(s,provider,restored,navigationProviders,'navigation',['plan']);groundRouteCaches.delete(s);
 }
 function planNavigation(s,start,target,obstacles,zones=[],metric='distance',heightfield=s.heightfield){
  const provider=navigationProviders.get(s);if(!provider)return Nav.plan(start,target,obstacles,zones,metric,heightfield,s.worldSize??100);
@@ -187,8 +205,8 @@ function planNavigation(s,start,target,obstacles,zones=[],metric='distance',heig
  if(from[0]!==target[0]||from[1]!==target[1])throw Error('invalid native navigation result');
  return path.map(p=>p.slice());
 }
-function bindCommunicationRules(s,provider,restored=false){if(!s||(!restored&&s.tick!==0)||!Number.isSafeInteger(s.tick)||s.tick<0||!provider||typeof provider.tick!=='function'||typeof provider.central!=='function')throw Error('communication backend unavailable');communicationRuleProviders.set(s,provider)}
-function bindTaskRules(s,provider,restored=false){if(!s||(!restored&&s.tick!==0)||!Number.isSafeInteger(s.tick)||s.tick<0||!provider||typeof provider.check!=='function'||typeof provider.transition!=='function'||typeof provider.checkRevocation!=='function'||typeof provider.revokeTransition!=='function'||typeof provider.workTick!=='function'||typeof provider.checkAction!=='function'||typeof provider.stationaryTick!=='function'||typeof provider.termination!=='function'||typeof provider.timed!=='function'||typeof provider.terrain!=='function'||typeof provider.movementBudget!=='function'||typeof provider.movementAccounting!=='function'||typeof provider.movementGuard!=='function')throw Error('task rule backend unavailable');taskRuleProviders.set(s,provider)}
+function bindCommunicationRules(s,provider,restored=false){bindRuleProvider(s,provider,restored,communicationRuleProviders,'communication',['tick', 'central'])}
+function bindTaskRules(s,provider,restored=false){bindRuleProvider(s,provider,restored,taskRuleProviders,'task rule',['check', 'transition', 'checkRevocation', 'revokeTransition', 'workTick', 'checkAction', 'stationaryTick', 'termination', 'timed', 'terrain', 'movementBudget', 'movementAccounting', 'movementGuard'])}
 function bindRaySensors(s,physics,restored=false){
  if(worldControls.has(s))throw Error('ray sensors must be bound before native world control');
  if(worldPerceptions.has(s))throw Error('ray sensors must be bound before native perceptions');
@@ -213,6 +231,7 @@ const SCENE={id:'industrial-park-v1',name:'工业园区',sensorRange:22,communic
  {id:'verify',behavior:'verify',name:'复核设备状态',role:'drone',capability:'confirm',target:[75,37],duration:5,dependsOn:['repair']}
 ]};
 function clone(x){return JSON.parse(JSON.stringify(x))}
+function sceneVariant(base,id,name){return Object.assign(clone(base),{id,name})}
 function validCamera(camera){
  if(!camera||typeof camera!=='object'||Array.isArray(camera)||typeof camera.enabled!=='boolean')return false;
  if(!Array.isArray(camera.mount)||camera.mount.length!==3||camera.mount.some(n=>!Number.isFinite(n)||n<-100||n>100))return false;
@@ -222,9 +241,9 @@ function validCamera(camera){
  return Array.isArray(camera.resolution)&&camera.resolution.length===2&&camera.resolution.every(Number.isInteger)&&camera.resolution[0]>=160&&camera.resolution[0]<=640&&camera.resolution[1]>=90&&camera.resolution[1]<=360;
 }
 function normalizeCamera(camera){return camera===undefined?undefined:{enabled:camera.enabled,mount:camera.mount.slice(),yaw:camera.yaw,pitch:camera.pitch,fov:camera.fov,range:camera.range,updateTicks:camera.updateTicks,resolution:camera.resolution.slice()}}
-const FIXED_SENSOR_SCENE=clone(SCENE);FIXED_SENSOR_SCENE.id='industrial-park-fixed-sensor-v1';FIXED_SENSOR_SCENE.name='园区固定传感器演示';FIXED_SENSOR_SCENE.fixedSensors=[{id:'sensor-1',name:'设备区固定传感器',x:70,y:42,height:3,range:25,interval:10}];
-const PARALLEL_SCENE=clone(SCENE);PARALLEL_SCENE.id='industrial-park-parallel-v1';PARALLEL_SCENE.name='工业园区并行巡检';PARALLEL_SCENE.tasks.splice(1,0,{id:'survey',behavior:'survey',name:'巡检第二片区域',role:'drone',capability:'inspect',target:[77,58],duration:8,dependsOn:[]});PARALLEL_SCENE.tasks.find(t=>t.behavior==='confirm').dependsOn=['inspect','survey'];
-const DEADLINE_SCENE=clone(PARALLEL_SCENE);DEADLINE_SCENE.id='industrial-park-priority-v1';DEADLINE_SCENE.name='工业园区限时巡检';DEADLINE_SCENE.agents.find(a=>Sensors.isAir(a)).count=1;Object.assign(DEADLINE_SCENE.tasks.find(t=>t.id==='inspect'),{priority:1,deadline:45});Object.assign(DEADLINE_SCENE.tasks.find(t=>t.id==='survey'),{priority:10,deadline:30});
+const FIXED_SENSOR_SCENE=sceneVariant(SCENE,'industrial-park-fixed-sensor-v1','园区固定传感器演示');FIXED_SENSOR_SCENE.fixedSensors=[{id:'sensor-1',name:'设备区固定传感器',x:70,y:42,height:3,range:25,interval:10}];
+const PARALLEL_SCENE=sceneVariant(SCENE,'industrial-park-parallel-v1','工业园区并行巡检');PARALLEL_SCENE.tasks.splice(1,0,{id:'survey',behavior:'survey',name:'巡检第二片区域',role:'drone',capability:'inspect',target:[77,58],duration:8,dependsOn:[]});PARALLEL_SCENE.tasks.find(t=>t.behavior==='confirm').dependsOn=['inspect','survey'];
+const DEADLINE_SCENE=sceneVariant(PARALLEL_SCENE,'industrial-park-priority-v1','工业园区限时巡检');DEADLINE_SCENE.agents.find(a=>Sensors.isAir(a)).count=1;Object.assign(DEADLINE_SCENE.tasks.find(t=>t.id==='inspect'),{priority:1,deadline:45});Object.assign(DEADLINE_SCENE.tasks.find(t=>t.id==='survey'),{priority:10,deadline:30});
 // Lunar prototype reuses the task/resource engine with ground rovers and an abstract long-delay link.
 const LUNAR_SCENE={id:'lunar-base-v1',name:'月球基地抽象原型',sensorRange:25,communication:{range:50,delay:12,lossRate:.1,ttl:40,maxPerTick:4,maxBytes:256,statusInterval:10,statusMaxAge:60,decisionMaxAge:40},resource:{warehouse:[30,50],site:[75,40]},obstacles:[{id:'habitat',x:8,y:6,w:21,h:10,height:6},{id:'ridge',x:43,y:20,w:8,h:25,height:4},{id:'crater',x:46,y:65,w:9,h:14,height:3},{id:'power',x:65,y:70,w:21,h:11,height:5}],agents:[
  {role:'rover',label:'勘察车',count:4,capabilities:['inspect','confirm'],speed:1.5,camera:{enabled:true,mount:[0,1.4,.9],yaw:0,pitch:-6,fov:70,range:50,updateTicks:10,resolution:[320,180]}},
@@ -238,11 +257,11 @@ const LUNAR_SCENE={id:'lunar-base-v1',name:'月球基地抽象原型',sensorRang
  {id:'repair',behavior:'repair',name:'修复供能设施',role:'robot',capability:'repair',target:[75,40],duration:12,dependsOn:['deliver']},
  {id:'verify',behavior:'verify',name:'复核供能设施',role:'rover',capability:'confirm',target:[75,40],duration:5,dependsOn:['repair']}
 ]};
-const LUNAR_TERRAIN_SCENE=clone(LUNAR_SCENE);LUNAR_TERRAIN_SCENE.id='lunar-terrain-v1';LUNAR_TERRAIN_SCENE.name='月球基地地表通行原型';LUNAR_TERRAIN_SCENE.terrain=[{id:'soft-regolith',name:'松软月壤',x:32,y:42,w:28,h:20,speedFactor:.55,energyFactor:1.8},{id:'rough-ground',name:'碎石地带',x:56,y:16,w:30,h:20,speedFactor:.7,energyFactor:1.4}];
+const LUNAR_TERRAIN_SCENE=sceneVariant(LUNAR_SCENE,'lunar-terrain-v1','月球基地地表通行原型');LUNAR_TERRAIN_SCENE.terrain=[{id:'soft-regolith',name:'松软月壤',x:32,y:42,w:28,h:20,speedFactor:.55,energyFactor:1.8},{id:'rough-ground',name:'碎石地带',x:56,y:16,w:30,h:20,speedFactor:.7,energyFactor:1.4}];
 // Sampling is recorded as an event; physical storage and transport are not simulated.
-const LUNAR_SAMPLING_SCENE=clone(LUNAR_TERRAIN_SCENE);LUNAR_SAMPLING_SCENE.id='lunar-sampling-v1';LUNAR_SAMPLING_SCENE.name='月球基地勘察采样原型';LUNAR_SAMPLING_SCENE.agents.find(a=>a.role==='rover').capabilities.push('sample');LUNAR_SAMPLING_SCENE.tasks.splice(2,0,{id:'sample',behavior:'sample',name:'采集月壤样本',role:'rover',capability:'sample',target:[80,55],duration:8,dependsOn:['survey']});LUNAR_SAMPLING_SCENE.tasks.find(t=>t.id==='confirm').dependsOn=['inspect','sample'];
+const LUNAR_SAMPLING_SCENE=sceneVariant(LUNAR_TERRAIN_SCENE,'lunar-sampling-v1','月球基地勘察采样原型');LUNAR_SAMPLING_SCENE.agents.find(a=>a.role==='rover').capabilities.push('sample');LUNAR_SAMPLING_SCENE.tasks.splice(2,0,{id:'sample',behavior:'sample',name:'采集月壤样本',role:'rover',capability:'sample',target:[80,55],duration:8,dependsOn:['survey']});LUNAR_SAMPLING_SCENE.tasks.find(t=>t.id==='confirm').dependsOn=['inspect','sample'];
 // Reference-aligned outpost is a separate version: old task layouts and archives stay stable.
-const LUNAR_OUTPOST_SCENE=clone(LUNAR_SAMPLING_SCENE);LUNAR_OUTPOST_SCENE.id='lunar-outpost-v1';LUNAR_OUTPOST_SCENE.name='月面基地设施协作';
+const LUNAR_OUTPOST_SCENE=sceneVariant(LUNAR_SAMPLING_SCENE,'lunar-outpost-v1','月面基地设施协作');
 LUNAR_OUTPOST_SCENE.resource={warehouse:[20,74],site:[60,52]};
 LUNAR_OUTPOST_SCENE.obstacles=[
  {id:'habitat',x:46,y:27,w:18,h:18,height:9},
@@ -256,20 +275,20 @@ LUNAR_OUTPOST_SCENE.obstacles=[
 LUNAR_OUTPOST_SCENE.terrain=[{id:'soft-regolith',name:'松软月壤',x:68,y:40,w:25,h:13,speedFactor:.55,energyFactor:1.8},{id:'rough-ground',name:'碎石地带',x:35,y:76,w:24,h:14,speedFactor:.7,energyFactor:1.4}];
 for(const t of LUNAR_OUTPOST_SCENE.tasks)t.target=t.id==='survey'?[85,45]:t.id==='sample'?[90,46]:[60,52];
 // An optional heightfield scenario keeps all older layouts and archives stable.
-const LUNAR_HEIGHTFIELD_SCENE=clone(LUNAR_OUTPOST_SCENE);LUNAR_HEIGHTFIELD_SCENE.id='lunar-heightfield-v1';LUNAR_HEIGHTFIELD_SCENE.name='月面基地高度地形';
+const LUNAR_HEIGHTFIELD_SCENE=sceneVariant(LUNAR_OUTPOST_SCENE,'lunar-heightfield-v1','月面基地高度地形');
 LUNAR_HEIGHTFIELD_SCENE.heightfield={rows:13,cols:13,maxSlopeDegrees:20,heights:Array.from({length:169},(_,i)=>{const x=i%13*100/12,y=Math.floor(i/13)*100/12;return Math.round((.025*x+7*Math.exp(-((x-83)**2+(y-87)**2)/150))*1000)/1000})};
 LUNAR_HEIGHTFIELD_SCENE.navigation='energy';
-const LUNAR_THERMAL_SCENE=clone(LUNAR_HEIGHTFIELD_SCENE);LUNAR_THERMAL_SCENE.id='lunar-thermal-v1';LUNAR_THERMAL_SCENE.name='月面基地热控约束';
+const LUNAR_THERMAL_SCENE=sceneVariant(LUNAR_HEIGHTFIELD_SCENE,'lunar-thermal-v1','月面基地热控约束');
 for(const a of LUNAR_THERMAL_SCENE.agents)a.thermal={ambientC:-20,initialC:15,limitC:55,resumeC:30,coolingCPerTick:1.2,heatCPerEnergy:30};
 // Abstract shore scenario: shared survey, transport and repair semantics; no maritime physics.
-const LUNAR_MATERIALS_SCENE=clone(LUNAR_THERMAL_SCENE);LUNAR_MATERIALS_SCENE.id='lunar-materials-v1';LUNAR_MATERIALS_SCENE.name='月面基地耗材约束';LUNAR_MATERIALS_SCENE.materials=[{id:'sample-case',name:'采样容器',quantity:1},{id:'repair-kit',name:'维修耗材',quantity:2}];
+const LUNAR_MATERIALS_SCENE=sceneVariant(LUNAR_THERMAL_SCENE,'lunar-materials-v1','月面基地耗材约束');LUNAR_MATERIALS_SCENE.materials=[{id:'sample-case',name:'采样容器',quantity:1},{id:'repair-kit',name:'维修耗材',quantity:2}];
 LUNAR_MATERIALS_SCENE.tasks.find(t=>t.behavior==='sample').materialCost=[{id:'sample-case',amount:1}];LUNAR_MATERIALS_SCENE.tasks.find(t=>t.behavior==='repair').materialCost=[{id:'repair-kit',amount:2}];
-const LUNAR_RELAY_SCENE=clone(LUNAR_MATERIALS_SCENE);LUNAR_RELAY_SCENE.id='lunar-relay-v1';LUNAR_RELAY_SCENE.name='月面基地中继部署';LUNAR_RELAY_SCENE.materials.push({id:'relay-kit',name:'中继部署套件',quantity:2});LUNAR_RELAY_SCENE.agents.push({role:'relay',label:'中继车',count:3,mobility:'ground',capabilities:['relay'],speed:1.4,deployableRelay:true,communicationRange:50});LUNAR_RELAY_SCENE.tasks.unshift({id:'deploy-west',behavior:'deploy',name:'部署西侧通信中继',role:'relay',capability:'relay',target:[40,24],duration:8,dependsOn:[],materialCost:[{id:'relay-kit',amount:1}]},{id:'deploy-east',behavior:'deploy',name:'部署东侧通信中继',role:'relay',capability:'relay',target:[76,46],duration:8,dependsOn:[],materialCost:[{id:'relay-kit',amount:1}]});LUNAR_RELAY_SCENE.tasks.find(t=>t.id==='inspect').dependsOn=['deploy-west'];LUNAR_RELAY_SCENE.tasks.find(t=>t.id==='survey').dependsOn=['deploy-east'];
-const LUNAR_CONSTRUCTION_SCENE=clone(LUNAR_RELAY_SCENE);LUNAR_CONSTRUCTION_SCENE.id='lunar-construction-v1';LUNAR_CONSTRUCTION_SCENE.name='月面基地建设';LUNAR_CONSTRUCTION_SCENE.constructionSites=[{id:'greenhouse',name:'月面温室',obstacleId:'greenhouse'},{id:'generator',name:'供能设施',obstacleId:'generator'}];LUNAR_CONSTRUCTION_SCENE.materials.push({id:'construction-kit',name:'设施建造材料',quantity:2});LUNAR_CONSTRUCTION_SCENE.agents.find(a=>a.role==='robot').capabilities.push('build');LUNAR_CONSTRUCTION_SCENE.tasks.push({id:'build-greenhouse',name:'建设月面温室',behavior:'build',buildSite:'greenhouse',role:'robot',capability:'build',target:[78,42],duration:14,dependsOn:['sample'],materialCost:[{id:'construction-kit',amount:1}]},{id:'build-generator',name:'建设供能设施',behavior:'build',buildSite:'generator',role:'robot',capability:'build',target:[60,60],duration:12,dependsOn:['deliver'],materialCost:[{id:'construction-kit',amount:1}]});LUNAR_CONSTRUCTION_SCENE.tasks.find(t=>t.id==='repair').dependsOn=['deliver','build-generator'];
+const LUNAR_RELAY_SCENE=sceneVariant(LUNAR_MATERIALS_SCENE,'lunar-relay-v1','月面基地中继部署');LUNAR_RELAY_SCENE.materials.push({id:'relay-kit',name:'中继部署套件',quantity:2});LUNAR_RELAY_SCENE.agents.push({role:'relay',label:'中继车',count:3,mobility:'ground',capabilities:['relay'],speed:1.4,deployableRelay:true,communicationRange:50});LUNAR_RELAY_SCENE.tasks.unshift({id:'deploy-west',behavior:'deploy',name:'部署西侧通信中继',role:'relay',capability:'relay',target:[40,24],duration:8,dependsOn:[],materialCost:[{id:'relay-kit',amount:1}]},{id:'deploy-east',behavior:'deploy',name:'部署东侧通信中继',role:'relay',capability:'relay',target:[76,46],duration:8,dependsOn:[],materialCost:[{id:'relay-kit',amount:1}]});LUNAR_RELAY_SCENE.tasks.find(t=>t.id==='inspect').dependsOn=['deploy-west'];LUNAR_RELAY_SCENE.tasks.find(t=>t.id==='survey').dependsOn=['deploy-east'];
+const LUNAR_CONSTRUCTION_SCENE=sceneVariant(LUNAR_RELAY_SCENE,'lunar-construction-v1','月面基地建设');LUNAR_CONSTRUCTION_SCENE.constructionSites=[{id:'greenhouse',name:'月面温室',obstacleId:'greenhouse'},{id:'generator',name:'供能设施',obstacleId:'generator'}];LUNAR_CONSTRUCTION_SCENE.materials.push({id:'construction-kit',name:'设施建造材料',quantity:2});LUNAR_CONSTRUCTION_SCENE.agents.find(a=>a.role==='robot').capabilities.push('build');LUNAR_CONSTRUCTION_SCENE.tasks.push({id:'build-greenhouse',name:'建设月面温室',behavior:'build',buildSite:'greenhouse',role:'robot',capability:'build',target:[78,42],duration:14,dependsOn:['sample'],materialCost:[{id:'construction-kit',amount:1}]},{id:'build-generator',name:'建设供能设施',behavior:'build',buildSite:'generator',role:'robot',capability:'build',target:[60,60],duration:12,dependsOn:['deliver'],materialCost:[{id:'construction-kit',amount:1}]});LUNAR_CONSTRUCTION_SCENE.tasks.find(t=>t.id==='repair').dependsOn=['deliver','build-generator'];
 
-const LUNAR_RESCUE_SCENE=clone(LUNAR_CONSTRUCTION_SCENE);LUNAR_RESCUE_SCENE.id='lunar-rescue-v1';LUNAR_RESCUE_SCENE.name='月面设备协同救援';for(const a of LUNAR_RESCUE_SCENE.agents)if(!Sensors.isAir(a))a.recoverableFault=true;const rescueRobots=LUNAR_RESCUE_SCENE.agents.find(a=>a.role==='robot');rescueRobots.count=5;rescueRobots.capabilities.push('rescue');rescueRobots.rescue={workTicks:6};LUNAR_RESCUE_SCENE.agents.find(a=>a.role==='relay').count=2;
+const LUNAR_RESCUE_SCENE=sceneVariant(LUNAR_CONSTRUCTION_SCENE,'lunar-rescue-v1','月面设备协同救援');for(const a of LUNAR_RESCUE_SCENE.agents)if(!Sensors.isAir(a))a.recoverableFault=true;const rescueRobots=LUNAR_RESCUE_SCENE.agents.find(a=>a.role==='robot');rescueRobots.count=5;rescueRobots.capabilities.push('rescue');rescueRobots.rescue={workTicks:6};LUNAR_RESCUE_SCENE.agents.find(a=>a.role==='relay').count=2;
 
-const LUNAR_POWER_SCENE=clone(LUNAR_RESCUE_SCENE);LUNAR_POWER_SCENE.id='lunar-power-v1';LUNAR_POWER_SCENE.name='月面基础运行耗电';for(const a of LUNAR_POWER_SCENE.agents)a.operatingEnergyPerTick=a.role==='relay'?.4:.01;
+const LUNAR_POWER_SCENE=sceneVariant(LUNAR_RESCUE_SCENE,'lunar-power-v1','月面基础运行耗电');for(const a of LUNAR_POWER_SCENE.agents)a.operatingEnergyPerTick=a.role==='relay'?.4:.01;
 
 const SHORE_SCENE={id:'shore-coordination-v1',name:'海岸协同演练原型',sensorRange:24,communication:{range:55,delay:6,lossRate:.1,ttl:24,maxPerTick:4,maxBytes:256,statusInterval:6,statusMaxAge:30,decisionMaxAge:12},resource:{warehouse:[25,50],site:[78,48]},obstacles:[{id:'reef',x:38,y:10,w:10,h:22,height:3},{id:'coastal-debris',x:58,y:66,w:15,h:12,height:4},{id:'shelter',x:80,y:12,w:13,h:13,height:5}],terrain:[{id:'shore-crossing',name:'浅滩通行区',x:35,y:0,w:20,h:100,speedFactor:.6,energyFactor:1.6}],agents:[
  {role:'drone',label:'侦察无人机',count:4,capabilities:['inspect','confirm'],speed:2.8,camera:{enabled:true,mount:[0,1.6,.8],yaw:0,pitch:-8,fov:72,range:60,updateTicks:10,resolution:[320,180]}},
@@ -283,15 +302,27 @@ const SHORE_SCENE={id:'shore-coordination-v1',name:'海岸协同演练原型',se
  {id:'repair',behavior:'repair',name:'恢复现场通信设施',role:'robot',capability:'repair',target:[78,48],duration:12,dependsOn:['deliver']},
  {id:'verify',behavior:'verify',name:'复核设施运行',role:'drone',capability:'confirm',target:[78,48],duration:5,dependsOn:['repair']}
 ]};
-const RISK_SCENE=clone(SCENE);RISK_SCENE.id='industrial-park-risk-v1';RISK_SCENE.name='园区风险区域演示';RISK_SCENE.riskZones=[{id:'restricted-strip',name:'风险通行带',x:35,y:0,w:15,h:100}];
-const RISK_DETOUR_SCENE=clone(RISK_SCENE);RISK_DETOUR_SCENE.id='industrial-park-risk-detour-v1';RISK_DETOUR_SCENE.name='园区避险绕行演示';RISK_DETOUR_SCENE.riskZones=[{id:'risk-area',name:'风险作业区',x:40,y:34,w:12,h:32}];RISK_DETOUR_SCENE.riskNavigation='avoid';
+const RISK_SCENE=sceneVariant(SCENE,'industrial-park-risk-v1','园区风险区域演示');RISK_SCENE.riskZones=[{id:'restricted-strip',name:'风险通行带',x:35,y:0,w:15,h:100}];
+const RISK_DETOUR_SCENE=sceneVariant(RISK_SCENE,'industrial-park-risk-detour-v1','园区避险绕行演示');RISK_DETOUR_SCENE.riskZones=[{id:'risk-area',name:'风险作业区',x:40,y:34,w:12,h:32}];RISK_DETOUR_SCENE.riskNavigation='avoid';
 const SHORE_SURFACE_SCENE=typeof module!=='undefined'?require('../scenes/shore-surface.json'):/* SHORE_SURFACE_SCENE */ null;
 const SHORE_SEA_STATE_SCENE=typeof module!=='undefined'?require('../scenes/shore-sea-state.json'):/* SHORE_SEA_STATE_SCENE */ null;
 const SHORE_ECHELONS_SCENE=typeof module!=='undefined'?require('../scenes/shore-echelons.json'):/* SHORE_ECHELONS_SCENE */ null;
 const SHORE_RESCUE_SCENE=typeof module!=='undefined'?require('../scenes/shore-rescue.json'):/* SHORE_RESCUE_SCENE */ null;
 const INDUSTRIAL_SCENE=typeof module!=='undefined'?require('../scenes/industrial-park-v2.json'):/* INDUSTRIAL_SCENE */ null;
 const CONTENTION_SCENE=typeof module!=='undefined'?require('../scenes/industrial-park-contention-v1.json'):/* CONTENTION_SCENE */ null;
-function getScene(id=SCENE.id){if(id===CONTENTION_SCENE.id)return clone(CONTENTION_SCENE);if(id===INDUSTRIAL_SCENE.id)return clone(INDUSTRIAL_SCENE);if(id===SHORE_RESCUE_SCENE.id)return clone(SHORE_RESCUE_SCENE);if(id===SHORE_ECHELONS_SCENE.id)return clone(SHORE_ECHELONS_SCENE);if(id===SHORE_SEA_STATE_SCENE.id)return clone(SHORE_SEA_STATE_SCENE);if(id===SHORE_SURFACE_SCENE.id)return clone(SHORE_SURFACE_SCENE);if(id===FIXED_SENSOR_SCENE.id)return clone(FIXED_SENSOR_SCENE);if(id===RISK_DETOUR_SCENE.id)return clone(RISK_DETOUR_SCENE);if(id===RISK_SCENE.id)return clone(RISK_SCENE);if(id===SCENE.id)return clone(SCENE);if(id===PARALLEL_SCENE.id)return clone(PARALLEL_SCENE);if(id===DEADLINE_SCENE.id)return clone(DEADLINE_SCENE);if(id===LUNAR_SCENE.id)return clone(LUNAR_SCENE);if(id===LUNAR_TERRAIN_SCENE.id)return clone(LUNAR_TERRAIN_SCENE);if(id===LUNAR_SAMPLING_SCENE.id)return clone(LUNAR_SAMPLING_SCENE);if(id===LUNAR_RELAY_SCENE.id)return clone(LUNAR_RELAY_SCENE);if(id===LUNAR_RESCUE_SCENE.id)return clone(LUNAR_RESCUE_SCENE);if(id===LUNAR_POWER_SCENE.id)return clone(LUNAR_POWER_SCENE);if(id===LUNAR_CONSTRUCTION_SCENE.id)return clone(LUNAR_CONSTRUCTION_SCENE);if(id===LUNAR_MATERIALS_SCENE.id)return clone(LUNAR_MATERIALS_SCENE);if(id===LUNAR_THERMAL_SCENE.id)return clone(LUNAR_THERMAL_SCENE);if(id===LUNAR_HEIGHTFIELD_SCENE.id)return clone(LUNAR_HEIGHTFIELD_SCENE);if(id===LUNAR_OUTPOST_SCENE.id)return clone(LUNAR_OUTPOST_SCENE);if(id===SHORE_SCENE.id)return clone(SHORE_SCENE);throw Error('unknown scene')}
+const builtInScenes=[
+ CONTENTION_SCENE,INDUSTRIAL_SCENE,SHORE_RESCUE_SCENE,SHORE_ECHELONS_SCENE,
+ SHORE_SEA_STATE_SCENE,SHORE_SURFACE_SCENE,FIXED_SENSOR_SCENE,RISK_DETOUR_SCENE,
+ RISK_SCENE,SCENE,PARALLEL_SCENE,DEADLINE_SCENE,
+ LUNAR_SCENE,LUNAR_TERRAIN_SCENE,LUNAR_SAMPLING_SCENE,LUNAR_RELAY_SCENE,
+ LUNAR_RESCUE_SCENE,LUNAR_POWER_SCENE,LUNAR_CONSTRUCTION_SCENE,LUNAR_MATERIALS_SCENE,
+ LUNAR_THERMAL_SCENE,LUNAR_HEIGHTFIELD_SCENE,LUNAR_OUTPOST_SCENE,SHORE_SCENE,
+];
+function getScene(id=SCENE.id){
+ const scene=builtInScenes.find(scene=>scene.id===id);
+ if(!scene)throw Error('unknown scene');
+ return clone(scene);
+}
 function validateScene(scene){
  const size=scene?.worldSize??100;
  if((scene?.worldSize!==undefined&&(!Number.isSafeInteger(scene.worldSize)||size<100||size>256))||(size!==100&&(scene?.heightfield!==undefined||scene?.surfaceDomain!==undefined)))throw Error('invalid world size');
@@ -1267,6 +1298,38 @@ function logRepairCompletion(s,t,a){
   ?{selfTestPassed:s.asset.diagnosis==='confirmed'&&s.asset.condition==='repaired'&&s.part.location==='consumed'}:{};
  log(s,'备件已使用，设备完成维修','success',{kind:'asset_repaired',agentId:a.id,taskId:t.id,...receipt});
 }
+function loadPartForDelivery(s,t,a,load){
+ const route=routeBetween(s,a,t.target,3.7);
+ if(!route){
+  if(s.roadblocks?.length){startRoadblockWait(s,a,t.target,s.roadblocks[0].id,'loading');return}
+  settleTaskAction(s,t,a,'failed','unreachable_target');
+  releaseTaskResource(s,t,a);
+  setAgentExecution(s,a,{status:'idle'});setAgentExecution(s,a,{work:0});
+  requeueTask(s,t);finishWorld(s,true);
+  log(s,'备件到维修点的路径不可达','warning',{kind:'run_failed',reason:'unreachable_target',agentId:a.id,taskId:t.id});
+  return;
+ }
+ if(load)load(route);
+ else{
+  applyTaskResource(s,t,a,'load');setAgentExecution(s,a,{work:0});
+  setTaskPhase(s,t,'to_site');setAgentExecution(s,a,{route});
+ }
+ log(s,`${a.name} 已装载备件`,'info',{kind:'part_loaded',agentId:a.id,taskId:t.id});
+}
+function logTaskEffect(s,t,a,effect){
+ if(effect==='delivered')log(s,'备件已送至维修点','success',{kind:'part_delivered',agentId:a.id,taskId:t.id});
+ else if(effect==='build'){const site=s.construction.sites.find(v=>v.id===t.buildSite);log(s,`设施「${site.name}」建设完成`,'success',{kind:'construction_completed',siteId:site.id,obstacleId:site.obstacleId,agentId:a.id,taskId:t.id,assignmentId:t.assignmentId})}
+ else if(effect==='deploy')log(s,`${a.name} 已部署通信中继`,'success',{kind:'relay_deployed',agentId:a.id,taskId:t.id,assignmentId:t.assignmentId,position:[a.x,a.y]});
+ else if(effect==='sample')log(s,`${a.name} 已完成采样`,'success',{kind:'sample_collected',agentId:a.id,taskId:t.id,position:t.target.slice()});
+ else if(effect==='repair')logRepairCompletion(s,t,a);
+ else if(effect==='verify')log(s,'复核通过，设备恢复运行','success',{kind:'asset_verified',agentId:a.id,taskId:t.id});
+}
+function finishTaskEffect(s,t,a,effect,completion){
+ if(effect==='delivered')applyTaskResource(s,t,a,'deliver');
+ else if(['detect','confirm','repair','verify'].includes(effect))applyTaskResource(s,t,a,'effect');
+ logTaskEffect(s,t,a,effect);
+ completeTask(s,t,a,completion);
+}
 function nativeWorkTask(s,t,a,rules){
  const result=rules.workTick(s,t,a),effects=['none','route_to_site','delivered','sample','detect','confirm','repair','verify','complete','deploy','build'];
  if(!result||result.taskId!==t.id||result.agentId!==a.id||typeof result.setPhase!=='boolean'||!(result.phase===null||['to_pickup','loading','to_site','unloading','repairing'].includes(result.phase))||!Number.isSafeInteger(result.work)||result.work!==a.work+1||!Number.isFinite(result.battery)||result.battery<0||result.battery>a.battery||!effects.includes(result.effect))throw Error('invalid native work result');
@@ -1274,13 +1337,8 @@ function nativeWorkTask(s,t,a,rules){
  if(completed?(!c||c.taskStatus!=='done'||c.agentStatus!==(t.behavior==='deploy'?'deployed':'idle')||c.work!==0||c.phase!==null):c!==null)throw Error('invalid native completion result');
  if(result.setPhase)setTaskPhase(s,t,result.phase);setAgentExecution(s,a,{work:result.work});setAgentMotion(s,a,{battery:result.battery});
  if(result.effect==='none')return;
- if(result.effect==='route_to_site'){const route=routeBetween(s,a,t.target,3.7);if(!route){if(s.roadblocks?.length){startRoadblockWait(s,a,t.target,s.roadblocks[0].id,'loading');return}settleTaskAction(s,t,a,'failed','unreachable_target');releaseTaskResource(s,t,a);setAgentExecution(s,a,{status:'idle'});setAgentExecution(s,a,{work:0});requeueTask(s,t);finishWorld(s,true);log(s,'备件到维修点的路径不可达','warning',{kind:'run_failed',reason:'unreachable_target',agentId:a.id,taskId:t.id});return}applyTaskResource(s,t,a,'load');setAgentExecution(s,a,{work:0});setTaskPhase(s,t,'to_site');setAgentExecution(s,a,{route:route});log(s,`${a.name} 已装载备件`,'info',{kind:'part_loaded',agentId:a.id,taskId:t.id});return}
- if(result.effect==='delivered'){applyTaskResource(s,t,a,'deliver');log(s,'备件已送至维修点','success',{kind:'part_delivered',agentId:a.id,taskId:t.id})}
- else if(result.effect==='build'){const site=s.construction.sites.find(v=>v.id===t.buildSite);log(s,`设施「${site.name}」建设完成`,'success',{kind:'construction_completed',siteId:site.id,obstacleId:site.obstacleId,agentId:a.id,taskId:t.id,assignmentId:t.assignmentId})}
- else if(result.effect==='deploy')log(s,`${a.name} 已部署通信中继`,'success',{kind:'relay_deployed',agentId:a.id,taskId:t.id,assignmentId:t.assignmentId,position:[a.x,a.y]});
- else if(result.effect==='sample')log(s,`${a.name} 已完成采样`,'success',{kind:'sample_collected',agentId:a.id,taskId:t.id,position:t.target.slice()});
- else if(result.effect==='detect')applyTaskResource(s,t,a,'effect');else if(result.effect==='confirm')applyTaskResource(s,t,a,'effect');else if(result.effect==='repair'){applyTaskResource(s,t,a,'effect');logRepairCompletion(s,t,a)}else if(result.effect==='verify'){applyTaskResource(s,t,a,'effect');log(s,'复核通过，设备恢复运行','success',{kind:'asset_verified',agentId:a.id,taskId:t.id})}
- completeTask(s,t,a,c);
+ if(result.effect==='route_to_site')loadPartForDelivery(s,t,a);
+ else finishTaskEffect(s,t,a,result.effect,c);
 }
 function ownedWorkTask(s,t,a){
  const tasks=worldTasks.get(s),execution=worldExecutions.get(s),environment=worldEnvironments.get(s),resources=worldResources.get(s),actions=worldActions.get(s)?.store;
@@ -1291,21 +1349,15 @@ function ownedWorkTask(s,t,a){
  const terminalAction=result.actionIndex===null?null:s.actions[result.actionIndex];
  if(result.effect==='none')return true;
  if(result.effect==='route_to_site'){
-  const route=routeBetween(s,a,t.target,3.7);
-  if(!route){if(s.roadblocks?.length){startRoadblockWait(s,a,t.target,s.roadblocks[0].id,'loading');return true}settleTaskAction(s,t,a,'failed','unreachable_target');releaseTaskResource(s,t,a);setAgentExecution(s,a,{status:'idle'});setAgentExecution(s,a,{work:0});requeueTask(s,t);finishWorld(s,true);log(s,'备件到维修点的路径不可达','warning',{kind:'run_failed',reason:'unreachable_target',agentId:a.id,taskId:t.id});return true}
-  tasks.work(t.id,execution.store,environment,resources,actions,context,route);log(s,`${a.name} 已装载备件`,'info',{kind:'part_loaded',agentId:a.id,taskId:t.id});return true;
+  loadPartForDelivery(s,t,a,route=>tasks.work(t.id,execution.store,environment,resources,actions,context,route));
+  return true;
  }
  if(result.effect==='energy_depleted'){
   if(terminalAction)logActionStatus(s,terminalAction,'failed','energy_depleted');
   if(result.dropped)log(s,'运输中断，备件留在当前位置','warning',{kind:'part_dropped',agentId:a.id,taskId:t.id});
   incrementWorldCounter(s,'replans');log(s,`${a.name} 电量耗尽，任务重新分配`,'warning',{kind:'energy_depleted',agentId:a.id,taskId:t.id});return true;
  }
- if(result.effect==='delivered')log(s,'备件已送至维修点','success',{kind:'part_delivered',agentId:a.id,taskId:t.id});
- else if(result.effect==='build'){const site=s.construction.sites.find(v=>v.id===t.buildSite);log(s,`设施「${site.name}」建设完成`,'success',{kind:'construction_completed',siteId:site.id,obstacleId:site.obstacleId,agentId:a.id,taskId:t.id,assignmentId:t.assignmentId})}
- else if(result.effect==='deploy')log(s,`${a.name} 已部署通信中继`,'success',{kind:'relay_deployed',agentId:a.id,taskId:t.id,assignmentId:t.assignmentId,position:[a.x,a.y]});
- else if(result.effect==='sample')log(s,`${a.name} 已完成采样`,'success',{kind:'sample_collected',agentId:a.id,taskId:t.id,position:t.target.slice()});
- else if(result.effect==='repair')logRepairCompletion(s,t,a);
- else if(result.effect==='verify')log(s,'复核通过，设备恢复运行','success',{kind:'asset_verified',agentId:a.id,taskId:t.id});
+ logTaskEffect(s,t,a,result.effect);
  if(terminalAction)logActionStatus(s,terminalAction,'completed');log(s,`「${t.name}」完成`,'success',{kind:'task_completed',taskId:t.id,agentId:a.id});return true;
 }
 function finishOperation(s,t,a,action){
@@ -1378,12 +1430,20 @@ function workTask(s,t,a){
  if(action){advanceTaskOperation(s,t,a,action);return}
  if(t.behavior==='deliver'){
   if(t.phase==='to_pickup')setTaskPhase(s,t,'loading');
-  if(t.phase==='loading'){setAgentExecution(s,a,{work:a.work+1});thermalSpent(s,a,Math.min(a.battery,a.workEnergyPerTick??.08));setAgentMotion(s,a,{battery:Math.max(0,a.battery-(a.workEnergyPerTick??.08))});if(a.battery<=0)return;if(a.work>=4){const route=routeBetween(s,a,t.target,3.7);if(!route){if(s.roadblocks?.length){startRoadblockWait(s,a,t.target,s.roadblocks[0].id,'loading');return}settleTaskAction(s,t,a,'failed','unreachable_target');releaseTaskResource(s,t,a);setAgentExecution(s,a,{status:'idle'});setAgentExecution(s,a,{work:0});requeueTask(s,t);finishWorld(s,true);log(s,'备件到维修点的路径不可达','warning',{kind:'run_failed',reason:'unreachable_target',agentId:a.id,taskId:t.id});return}applyTaskResource(s,t,a,'load');setAgentExecution(s,a,{work:0});setTaskPhase(s,t,'to_site');setAgentExecution(s,a,{route:route});log(s,`${a.name} 已装载备件`,'info',{kind:'part_loaded',agentId:a.id,taskId:t.id})}return}
   if(t.phase==='to_site')setTaskPhase(s,t,'unloading');
-  if(t.phase==='unloading'){setAgentExecution(s,a,{work:a.work+1});thermalSpent(s,a,Math.min(a.battery,a.workEnergyPerTick??.08));setAgentMotion(s,a,{battery:Math.max(0,a.battery-(a.workEnergyPerTick??.08))});if(a.battery<=0)return;if(a.work>=5){applyTaskResource(s,t,a,'deliver');log(s,'备件已送至维修点','success',{kind:'part_delivered',agentId:a.id,taskId:t.id});completeTask(s,t,a)}return}
  }
- setAgentExecution(s,a,{work:a.work+1});thermalSpent(s,a,Math.min(a.battery,a.workEnergyPerTick??.08));setAgentMotion(s,a,{battery:Math.max(0,a.battery-(a.workEnergyPerTick??.08))});if(a.battery<=0)return;if(a.work<t.duration)return;
- if(t.behavior==='build'){const site=s.construction.sites.find(v=>v.id===t.buildSite);log(s,`设施「${site.name}」建设完成`,'success',{kind:'construction_completed',siteId:site.id,obstacleId:site.obstacleId,agentId:a.id,taskId:t.id,assignmentId:t.assignmentId})}else if(t.behavior==='deploy')log(s,`${a.name} 已部署通信中继`,'success',{kind:'relay_deployed',agentId:a.id,taskId:t.id,assignmentId:t.assignmentId,position:[a.x,a.y]});else if(t.behavior==='sample')log(s,`${a.name} 已完成采样`,'success',{kind:'sample_collected',agentId:a.id,taskId:t.id,position:t.target.slice()});else if(t.behavior==='detect')applyTaskResource(s,t,a,'effect');else if(t.behavior==='confirm')applyTaskResource(s,t,a,'effect');else if(t.behavior==='repair'){applyTaskResource(s,t,a,'effect');logRepairCompletion(s,t,a)}else if(t.behavior==='verify'){applyTaskResource(s,t,a,'effect');log(s,'复核通过，设备恢复运行','success',{kind:'asset_verified',agentId:a.id,taskId:t.id})}completeTask(s,t,a);
+ setAgentExecution(s,a,{work:a.work+1});
+ thermalSpent(s,a,Math.min(a.battery,a.workEnergyPerTick??.08));
+ setAgentMotion(s,a,{battery:Math.max(0,a.battery-(a.workEnergyPerTick??.08))});
+ if(a.battery<=0)return;
+ if(t.behavior==='deliver'&&t.phase==='loading'){
+  if(a.work>=4)loadPartForDelivery(s,t,a);
+ }else if(t.behavior==='deliver'&&t.phase==='unloading'){
+  if(a.work>=5)finishTaskEffect(s,t,a,'delivered');
+ }else{
+  if(a.work<t.duration)return;
+  finishTaskEffect(s,t,a,t.behavior);
+ }
 }
 function ownedEnding(s){const control=worldControls.get(s),execution=worldExecutions.get(s),environment=worldEnvironments.get(s),tasks=worldTasks.get(s),actions=worldActions.get(s),resources=worldResources.get(s);if(typeof control?.settleTick!=='function'||!execution||!environment||!tasks||!actions||!resources)return false;const peer=worldPeers.get(s),reports=worldReports.get(s),dispatch=worldDispatches.get(s),finalized=control.finalizationVersion===1&&peer&&reports&&dispatch;const outcome=control.settleTick(execution.store,environment,tasks,actions.store,resources,s.tick,...(finalized?[peer,reports,dispatch]:[]));if(!['already_done','completed','continue','wait_charge','wait_roadblock','failed'].includes(outcome))throw Error('invalid native ending result');return finalized?'finalized':true}
 function step(s,physics=null){

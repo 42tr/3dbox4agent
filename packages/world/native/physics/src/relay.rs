@@ -1,5 +1,5 @@
-use serde::{Deserialize,Serialize,Deserializer};
-fn present<'de,D,T>(d:D)->Result<Option<T>,D::Error>where D:Deserializer<'de>,T:Deserialize<'de>{T::deserialize(d).map(Some)}
+use crate::{present};
+use serde::{Deserialize,Serialize};
 #[derive(Clone,PartialEq,Deserialize,Serialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 pub(crate) struct State{

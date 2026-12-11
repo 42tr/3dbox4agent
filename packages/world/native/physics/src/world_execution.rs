@@ -1,14 +1,11 @@
 //! Typed execution components share the owning WorldMotion object and its
 //! native travel distance; the host cannot overwrite the stored agent record.
+use crate::{present, bounded_token as token, world_point as point, world_actions::WorldActions};
 use napi::{Error, Result};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 
 fn invalid() -> Error { Error::from_reason("invalid world execution input") }
-fn present<'de, D, T>(d: D) -> std::result::Result<Option<T>, D::Error>
-where D: Deserializer<'de>, T: Deserialize<'de> { T::deserialize(d).map(Some) }
-fn token(s: &str, max: usize) -> bool { !s.is_empty() && s.len() <= max && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') }
 fn finite(n: f64) -> bool { n.is_finite() && n >= 0.0 }
-fn point(p: &[f64; 2]) -> bool { p.iter().all(|n| n.is_finite() && (0.0..=crate::MAX_WORLD_SIZE).contains(n)) }
 const MAX_TICK: u32 = 10_000_000;
 
 #[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
@@ -103,16 +100,16 @@ impl Execution {
         if let Some(a)=self.activity.as_mut(){let counter=if self.disabled{&mut a.unavailable}else if waiting||self.status==Status::Assigned{&mut a.task_waiting}else if self.status==Status::Working{&mut a.task}else if self.status==Status::Manual&&waiting_charge{&mut a.charge_waiting}else if self.status==Status::Manual{&mut a.manual}else{&mut a.idle};*counter=counter.checked_add(1).filter(|n|*n<=MAX_TICK).ok_or_else(invalid)?}Ok(())
     }
 
-    pub(crate) fn environment_owner(&self,tasks:&[crate::world_tasks::Task],actions:&crate::world_actions::WorldActions)->Result<Option<(String,Option<(String,u32)>)>>{
+    pub(crate) fn environment_owner(&self,tasks:&[crate::world_tasks::Task],actions:&WorldActions)->Result<Option<(String,Option<(String,u32)>)>>{
         if self.status==Status::Manual{return Ok(actions.environment_owner(&self.id,None).map(|r|(r,None)))}
         tasks.iter().find(|t|t.status==crate::world_tasks::Status::Active&&t.assignee.as_deref()==Some(self.id.as_str())).map(|t|Ok((String::new(),Some((t.id.clone(),t.assignment_id.ok_or_else(invalid)?))))).transpose()
     }
-    pub(crate) fn environment_wait(&self,tasks:&[crate::world_tasks::Task],actions:&crate::world_actions::WorldActions)->Result<Option<(serde_json::Value,bool,bool)>>{
+    pub(crate) fn environment_wait(&self,tasks:&[crate::world_tasks::Task],actions:&WorldActions)->Result<Option<(serde_json::Value,bool,bool)>>{
         let Some(wait)=self.roadblock_wait.as_ref()else{return Ok(None)};
         let valid=!self.disabled&&match &wait.owner{Owner::Action{request_id}=>self.status==Status::Manual&&actions.environment_owner(&self.id,Some(request_id)).is_some(),Owner::Task{task_id,assignment_id}=>matches!(self.status,Status::Working|Status::Assigned)&&tasks.iter().any(|t|t.id==*task_id&&t.status==crate::world_tasks::Status::Active&&t.assignee.as_deref()==Some(self.id.as_str())&&t.assignment_id==Some(*assignment_id))};
         Ok(Some((serde_json::to_value(wait).map_err(|_|invalid())?,valid,matches!(wait.mode,WaitMode::Route))))
     }
-    pub(crate) fn task_blocked_since(&self,task:&crate::world_tasks::Task,actions:&crate::world_actions::WorldActions)->Option<u32>{
+    pub(crate) fn task_blocked_since(&self,task:&crate::world_tasks::Task,actions:&WorldActions)->Option<u32>{
         let wait=self.roadblock_wait.as_ref()?;let owns=match &wait.owner{Owner::Task{task_id,assignment_id}=>task_id==&task.id&&Some(*assignment_id)==task.assignment_id,Owner::Action{request_id}=>actions.resumes_task(&self.id,request_id,&task.id)};
         owns.then_some(wait.started_tick)
     }

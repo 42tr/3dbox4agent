@@ -1,4 +1,5 @@
 //! Owned map configuration and bounded, timed physical/terrain disturbances.
+use crate::{token};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use serde::{Deserialize, Serialize};
@@ -17,7 +18,6 @@ fn decode<T: for<'a> Deserialize<'a>>(s: &str) -> Result<T> {
     serde_json::from_str(s).map_err(|_|invalid())
 }
 fn encode<T: Serialize>(v: &T) -> Result<String> {serde_json::to_string(v).map_err(|_|invalid())}
-fn token(s: &str) -> bool {!s.is_empty() && s.len()<=64 && s.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'||b==b'-')}
 fn name(s: &str) -> bool {!s.is_empty() && s.encode_utf16().count()<=100}
 fn point(x: f64,y: f64,size:f64) -> bool {[x,y].iter().all(|n|n.is_finite()&&(0.0..=size).contains(n))}
 fn rect(x: f64,y: f64,w: f64,h: f64,min: f64,size:f64) -> bool {
@@ -53,10 +53,10 @@ enum RiskNavigation {Monitor,Avoid}
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 struct State {
     #[serde(default,skip_serializing_if="Option::is_none")]world_size:Option<f64>,
-    #[serde(default,deserialize_with="crate::surface_domain::present",skip_serializing_if="Option::is_none")]surface_domain:Option<crate::surface_domain::Profile>,
+    #[serde(default,deserialize_with="crate::present",skip_serializing_if="Option::is_none")]surface_domain:Option<crate::surface_domain::Profile>,
     obstacles:Vec<Obstacle>,risk_zones:Vec<Zone>,sensor_range:f64,charging_station:[f64;2],
     #[serde(skip_serializing_if="Option::is_none")]terrain:Option<Vec<Terrain>>,
-    #[serde(default,deserialize_with="crate::heightfield::present",skip_serializing_if="Option::is_none")]heightfield:Option<crate::heightfield::Heightfield>,
+    #[serde(default,deserialize_with="crate::present",skip_serializing_if="Option::is_none")]heightfield:Option<crate::heightfield::Heightfield>,
     #[serde(skip_serializing_if="Option::is_none")]navigation:Option<Navigation>,
     #[serde(skip_serializing_if="Option::is_none")]risk_navigation:Option<RiskNavigation>,
     #[serde(skip_serializing_if="Option::is_none")]roadblocks:Option<Vec<Roadblock>>,

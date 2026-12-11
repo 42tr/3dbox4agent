@@ -42,6 +42,10 @@ class AgentClient:
         self._timeout = timeout
         self._geometry_revision = None
 
+    @property
+    def _agent_path(self):
+        return f'/sessions/{self._session}/agents/{self._agent}'
+
     def accept_observation(self, observation):
         revision = observation.get('geometryRevision')
         if type(revision) is int and revision >= 0:
@@ -65,9 +69,7 @@ class AgentClient:
             except (ValueError, AttributeError):
                 code = 'http_error'
             raise SandboxError(error.code, code) from None
-        except URLError as error:
-            raise SandboxError(0, 'connection_error') from error
-        except (TimeoutError, ConnectionError) as error:
+        except (URLError, TimeoutError, ConnectionError) as error:
             raise SandboxError(0, 'connection_error') from error
 
     def observe(self, *, include_device=False):
@@ -87,15 +89,15 @@ class AgentClient:
         payload = {'count': count}
         if max_range is not None:
             payload['range'] = max_range
-        return self._request(f'/sessions/{self._session}/agents/{self._agent}/lidar', payload)
+        return self._request(f'{self._agent_path}/lidar', payload)
 
     def read_memory(self):
         """Read this agent's private, session-scoped JSON memory and its revision."""
-        return self._request(f'/sessions/{self._session}/agents/{self._agent}/memory')
+        return self._request(f'{self._agent_path}/memory')
 
     def write_memory(self, value, expected_revision):
         """Replace private memory if its revision matches; conflicts raise SandboxError."""
-        return self._request(f'/sessions/{self._session}/agents/{self._agent}/memory', {
+        return self._request(f'{self._agent_path}/memory', {
             'value': value, 'expectedRevision': expected_revision,
         })
 
@@ -106,42 +108,36 @@ class AgentClient:
             payload['via'] = via
         if request_id is not None:
             payload['requestId'] = request_id
-        return self._request(f'/sessions/{self._session}/agents/{self._agent}/messages', payload)
+        return self._request(f'{self._agent_path}/messages', payload)
 
     def cancel_action(self, request_id):
         """Cancel this agent's pending or active action; retrying a cancellation is safe."""
-        return self._request(f'/sessions/{self._session}/agents/{self._agent}/actions/cancel', {
+        return self._request(f'{self._agent_path}/actions/cancel', {
             'requestId': request_id,
+        })
+
+    def _action(self, request_id, kind, target_tick, expires_tick, **fields):
+        return self._request(f'{self._agent_path}/actions', {
+            'requestId': request_id, 'type': kind, **fields,
+            'targetTick': target_tick, 'expiresTick': expires_tick,
         })
 
     def move_to(self, request_id, x, y, target_tick, expires_tick):
         """Submit an intention; inspect observe()['actions'] for its lifecycle."""
-        return self._request(f'/sessions/{self._session}/agents/{self._agent}/actions', {
-            'requestId': request_id, 'type': 'move', 'target': {'x': x, 'y': y},
-            'targetTick': target_tick, 'expiresTick': expires_tick,
-        })
+        return self._action(request_id, 'move', target_tick, expires_tick, target={'x': x, 'y': y})
 
     def move_direction(self, request_id, bearing_deg, distance_m, target_tick, expires_tick):
         """Move along a world bearing in the plane. North is 0 degrees, east is 90."""
-        return self._request(f'/sessions/{self._session}/agents/{self._agent}/actions', {
-            'requestId': request_id, 'type': 'move',
-            'direction': {'bearingDeg': bearing_deg, 'distanceM': distance_m},
-            'targetTick': target_tick, 'expiresTick': expires_tick,
-        })
+        return self._action(request_id, 'move', target_tick, expires_tick,
+                            direction={'bearingDeg': bearing_deg, 'distanceM': distance_m})
 
     def change_altitude(self, request_id, delta_m, target_tick, expires_tick):
         """Move vertically by delta_m. Positive values climb and negative values descend."""
-        return self._request(f'/sessions/{self._session}/agents/{self._agent}/actions', {
-            'requestId': request_id, 'type': 'move', 'vertical': {'deltaM': delta_m},
-            'targetTick': target_tick, 'expiresTick': expires_tick,
-        })
+        return self._action(request_id, 'move', target_tick, expires_tick, vertical={'deltaM': delta_m})
 
     def move_to_3d(self, request_id, x, y, z, target_tick, expires_tick):
         """Fly to a world position whose z is measured from the scene datum."""
-        return self._request(f'/sessions/{self._session}/agents/{self._agent}/actions', {
-            'requestId': request_id, 'type': 'move', 'target': {'x': x, 'y': y, 'z': z},
-            'targetTick': target_tick, 'expiresTick': expires_tick,
-        })
+        return self._action(request_id, 'move', target_tick, expires_tick, target={'x': x, 'y': y, 'z': z})
 
     def takeoff(self, request_id, target_tick, expires_tick, *, height_m=8):
         """Rise vertically to a height above the local ground."""
@@ -156,35 +152,27 @@ class AgentClient:
         return self._flight_control(request_id, {'mode': 'hover', 'durationTicks': duration_ticks}, target_tick, expires_tick)
 
     def _flight_control(self, request_id, control, target_tick, expires_tick):
-        return self._request(f'/sessions/{self._session}/agents/{self._agent}/actions', {
-            'requestId': request_id, 'type': 'move', 'flightControl': control,
-            'targetTick': target_tick, 'expiresTick': expires_tick,
-        })
+        return self._action(request_id, 'move', target_tick, expires_tick, flightControl=control)
 
     def rescue(self, request_id, target_agent_id, observed_tick, target_tick, expires_tick, fault_generation):
         """Reset one observed mechanical fault after reaching the target on site."""
-        return self._request(f'/sessions/{self._session}/agents/{self._agent}/actions', {
-            'requestId': request_id, 'type': 'rescue', 'targetAgentId': target_agent_id,
-            'observedTick': observed_tick, 'faultGeneration': fault_generation, 'targetTick': target_tick, 'expiresTick': expires_tick,
-        })
+        return self._action(request_id, 'rescue', target_tick, expires_tick,
+                            targetAgentId=target_agent_id, observedTick=observed_tick, faultGeneration=fault_generation)
 
     def execute_task(self, request_id, task_id, target_tick, expires_tick):
         """Start a task assigned to this agent when agent execution mode is enabled."""
-        return self._request(f'/sessions/{self._session}/agents/{self._agent}/actions', {
-            'requestId': request_id, 'type': 'execute_task', 'taskId': task_id,
-            'targetTick': target_tick, 'expiresTick': expires_tick,
-        })
+        return self._action(request_id, 'execute_task', target_tick, expires_tick, taskId=task_id)
 
     def equipment_commands(self):
         """Read active maintenance assignments, handover and waypoint details, executable offers and own receipts."""
-        return self._request(f'/sessions/{self._session}/agents/{self._agent}/equipment-commands')
+        return self._request(f'{self._agent_path}/equipment-commands')
 
     def execute_equipment(self, request_id, object_id, stage, assignment_id, target_tick, expires_tick, *, work_operation=None):
         """Queue an offered maintenance stage or its current primitive work operation."""
         params = {'stage': stage}
         if work_operation is not None:
             params['workOperation'] = work_operation
-        return self._request(f'/sessions/{self._session}/agents/{self._agent}/equipment-commands', {
+        return self._request(f'{self._agent_path}/equipment-commands', {
             'objectId': object_id, 'operation': 'execute', 'params': params,
             'requestId': request_id, 'assignmentId': assignment_id,
             'targetTick': target_tick, 'expiresTick': expires_tick,
@@ -192,55 +180,41 @@ class AgentClient:
 
     def work_task(self, request_id, task_id, target_tick, expires_tick, *, operation=None):
         """Perform an assigned task phase or select an explicit work operation."""
-        payload = {
-            'requestId': request_id, 'type': 'work_task', 'taskId': task_id,
-            'targetTick': target_tick, 'expiresTick': expires_tick,
-        }
+        payload = {'requestId': request_id, 'type': 'work_task', 'taskId': task_id,
+                   'targetTick': target_tick, 'expiresTick': expires_tick}
         if operation is not None:
             payload['operation'] = operation
-        return self._request(f'/sessions/{self._session}/agents/{self._agent}/actions', payload)
+        return self._request(f'{self._agent_path}/actions', payload)
 
     def report_scan(self, request_id, scan_request_id):
         """Send a completed own scan through the simulated coordinator link."""
-        return self._request(f'/sessions/{self._session}/agents/{self._agent}/evidence', {
+        return self._request(f'{self._agent_path}/evidence', {
             'requestId': request_id, 'scanRequestId': scan_request_id,
         })
 
     def report_sample(self, request_id, task_id):
         """Report an own completed sampling task through the simulated coordinator link."""
-        return self._request(f'/sessions/{self._session}/agents/{self._agent}/sample-reports', {
+        return self._request(f'{self._agent_path}/sample-reports', {
             'requestId': request_id, 'taskId': task_id,
         })
 
     def charge(self, request_id, target_tick, expires_tick):
         """Travel to the shared charging point and recharge to 80 percent."""
-        return self._request(f'/sessions/{self._session}/agents/{self._agent}/actions', {
-            'requestId': request_id, 'type': 'charge',
-            'targetTick': target_tick, 'expiresTick': expires_tick,
-        })
+        return self._action(request_id, 'charge', target_tick, expires_tick)
 
     def scan(self, request_id, target_tick, expires_tick):
         """Scan from the current position; inspect observe()['actions'] for the result."""
-        return self._request(f'/sessions/{self._session}/agents/{self._agent}/actions', {
-            'requestId': request_id, 'type': 'scan',
-            'targetTick': target_tick, 'expiresTick': expires_tick,
-        })
+        return self._action(request_id, 'scan', target_tick, expires_tick)
 
     def scan_terrain(self, request_id, bearing_deg, radius_m, target_tick, expires_tick):
         """Scan a sector from a stationary ground rover. North is 0 degrees."""
-        return self._request(f'/sessions/{self._session}/agents/{self._agent}/actions', {
-            'requestId': request_id, 'type': 'scan',
-            'survey': {'mode': 'terrain_scan', 'bearingDeg': bearing_deg, 'radiusM': radius_m},
-            'targetTick': target_tick, 'expiresTick': expires_tick,
-        })
+        return self._action(request_id, 'scan', target_tick, expires_tick,
+                            survey={'mode': 'terrain_scan', 'bearingDeg': bearing_deg, 'radiusM': radius_m})
 
     def mark_access_point(self, request_id, scan_request_id, point_index, target_tick, expires_tick):
         """Mark a traversable point by its zero-based index in an own terrain scan."""
-        return self._request(f'/sessions/{self._session}/agents/{self._agent}/actions', {
-            'requestId': request_id, 'type': 'scan',
-            'survey': {'mode': 'mark_access_point', 'scanRequestId': scan_request_id, 'pointIndex': point_index},
-            'targetTick': target_tick, 'expiresTick': expires_tick,
-        })
+        return self._action(request_id, 'scan', target_tick, expires_tick,
+                            survey={'mode': 'mark_access_point', 'scanRequestId': scan_request_id, 'pointIndex': point_index})
 
 
 class CoordinatorClient:
