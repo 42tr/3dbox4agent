@@ -153,7 +153,7 @@ function validateArchive(archive,{createWorld=typeof module!=='undefined'?E.crea
  const first=archive.frames[0];if(!first||!['rule','networked','external','networked_external','networked_reported'].includes(first.dispatchMode))fail();if(config.sceneId!==undefined&&config.sceneId!==first.sceneId)fail();let scene;try{scene=archiveScene(config,first)}catch{fail()}
  if(!Array.isArray(first.agents)||!Array.isArray(first.tasks)||!first.communication?.config)fail();
  if(createWorld===null){
-  const ids=scene.agents.flatMap(a=>Array.from({length:a.count},(_,i)=>a.role+'-'+(i+1)));
+  const ids=scene.agents.flatMap(a=>Array.from({length:a.count},(_,i)=>a.spawns?.[i]?.id??a.role+'-'+(i+1)));
   if(first.sceneId!==scene.id||ids.length!==first.agents.length||ids.some(id=>!first.agents.some(a=>a.id===id)))fail();
  }
  const expected=createWorld?createWorld(config.seed,config.policy,scene,{dispatchMode:first.dispatchMode,physicsMode:first.physicsMode,executionMode:first.executionMode??'auto'}):first;

@@ -368,8 +368,8 @@ function restoreWorldSessionAfterReload(){
    creation.config&&typeof creation.config.sceneId==='string')pendingWorldCreation=creation;
  void closeRetiredSessions();
 }
-async function connectRemote(config=draftRunConfig()){
- if(importedArchive||remoteObserver||busy||catalogBusy||(!remoteId&&savedServerSession))return false;
+async function connectRemote(config=draftRunConfig(),leaveReplay=false){
+ if((importedArchive&&!leaveReplay)||remoteObserver||busy||catalogBusy||(!remoteId&&savedServerSession))return false;
  const previous={id:remoteId,credential:remoteToken};
  let token=epoch,created=null;
  if(pendingWorldCreation&&JSON.stringify(config)!==JSON.stringify(pendingWorldCreation.config)){
@@ -559,7 +559,7 @@ async function readDeviceLidar(agentId,signal){
  return scan;
 }
 async function connectFromWorkbench(){
- if(remoteId||busy||healthChecking||importedArchive)return;
+ if(remoteId||busy||healthChecking)return;
  if(!serverSettingsAvailable){
   const generation=epoch;await checkWorldHealth();
   if(!serverSettingsAvailable||generation!==epoch||importedArchive)return;
@@ -568,7 +568,7 @@ async function connectFromWorkbench(){
  if(pendingWorldCreation)return connectRemote(pendingWorldCreation.config);
  const invalid=window.SandboxWorldSettings.validateSettings(worldSettingsContext());
  if(invalid){connectionError=window.SandboxWorldSettings.settingsMessage(invalid);render();return}
- return connectRemote(draftRunConfig());
+ return connectRemote(draftRunConfig(),true);
 }
 $('connect').onclick=connectFromWorkbench;
 $('linktoggle').onclick=()=>{showLinks=!showLinks;$('linktoggle').textContent=showLinks?'隐藏在途链路':'显示在途链路';$('linktoggle').setAttribute('aria-pressed',String(showLinks));render()};
@@ -965,7 +965,7 @@ window.SandboxMissionUI?.setActions({
   if(!remoteId)park?.setPresentation(release);
   customScene=scene;customSceneLabel='自定义：'+scene.name;worldConfig.scenario='_custom';for(const key of ['linkProfile','radioVisibility','bandwidthProfile','routePolicy','riskPolicy'])worldConfig[key]='default';worldSettingsNotice='场景已保存到下次连接配置；当前世界未改变。';render();return {ok:true};
  },
- openRunnerObserver:(access,sceneRuntime)=>joinObserver(access,undefined,undefined,sceneRuntime),
+ openRunnerObserver:(access,options={})=>joinObserver(access,options.signal,options.runId,options.sceneRuntime),
  followAgent(id){park?.setTrackedAgent(id)},
  async openRunnerReplay(load,signal,eventSeq){
   if(remoteId&&!remoteObserver){

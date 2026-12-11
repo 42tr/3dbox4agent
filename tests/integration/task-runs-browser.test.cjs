@@ -97,7 +97,7 @@ async function verifyRunnerEquipmentForm(context, url, base) {
   const page = await context.newPage();
   let worker;
   try {
-    await page.goto(url);
+    await page.goto(url+'/#runner');
     const registry = base + '/runners/v1/runners';
     const issued = await context.request.post(registry, {
       headers: {Authorization:'Bearer '+operator}, data:{label:'工单测试 Runner'},
@@ -111,8 +111,7 @@ async function verifyRunnerEquipmentForm(context, url, base) {
       }},
     });
     assert((await register()).ok());
-    await page.locator('summary[aria-label="实验"]').click();
-    await page.getByRole('button',{name:'Runner 实验',exact:true}).click();
+    await page.reload();
     const panel = page.getByRole('region',{name:'Runner 实验',exact:true});
     const mode = panel.getByRole('combobox',{name:/设备执行方式/});
     const scene = panel.getByRole('combobox',{name:/场景/});
@@ -233,7 +232,8 @@ async function verifyRunnerEquipmentForm(context, url, base) {
     const settings = page.getByRole('dialog',{name:'场景与世界设置'});
     await settings.getByRole('button',{name:'连接世界服务',exact:true}).click();
     await page.getByRole('button',{name:'确认切换',exact:true}).click();
-    await settings.getByRole('button',{name:'切换浏览器预览',exact:true}).waitFor();
+    await page.locator('.mc-source').filter({hasText:/^世界服务$/}).waitFor();
+    assert.equal(await page.evaluate(()=>remoteObserver), false);
     await settings.getByRole('button',{name:'关闭实验工具'}).click();
     const liveSession = await page.evaluate(()=>remoteId);
     assert(liveSession);
@@ -260,9 +260,10 @@ async function verifyRunnerEquipmentForm(context, url, base) {
     assert.equal(await page.evaluate(()=>remoteId),liveSession);
     await page.getByRole('button',{name:'关闭实验工具'}).click();
     await page.locator('.mc-source').filter({hasText:/^世界服务$/}).waitFor();
-    await page.getByRole('button',{name:'运行设置',exact:true}).click();
-    await settings.getByRole('button',{name:'切换浏览器预览',exact:true}).click();
-    await settings.getByRole('button',{name:'连接世界服务',exact:true}).waitFor();
+    await page.locator('summary[aria-label="运行选项"]').click();
+    await page.getByRole('button',{name:'断开连接',exact:true}).click();
+    await page.locator('.mc-source').filter({hasText:/^世界服务未连接$/}).waitFor();
+    assert.equal(await page.evaluate(()=>remoteId),null);
   } finally {
     if (worker && worker.exitCode === null && worker.signalCode === null) {
       const closed = once(worker,'close');
@@ -563,9 +564,56 @@ async function verifyContentionResults(page,url,base,token) {
     await page.locator('.mc-feed').getByText(other.objective.instruction,{exact:true}).waitFor();
     await page.locator(`${cameraSelector}[data-rendered-tick="0"]`).waitFor();
     await stageView.getByText('全局观察', {exact: true}).waitFor();
+    assert.equal(await page.evaluate(()=>observerRunId),other.run_id);
+    const otherSession = await page.evaluate(()=>remoteId);
     await page.goto(observationUrl);
     await page.locator(latestCamera).waitFor();
     await secondFollow.waitFor();
+    const originalSession = await page.evaluate(()=>remoteId);
+    assert.notEqual(originalSession,otherSession);
+    assert.equal(await page.evaluate(()=>observerRunId),run.run_id);
+    // Hold a real history response, then cancel this navigation before it can commit.
+    let historyHeld, releaseHistory, historyFinished;
+    const heldHistory = new Promise(resolve=>{historyHeld=resolve});
+    const releasedHistory = new Promise(resolve=>{releaseHistory=resolve});
+    const finishedHistory = new Promise(resolve=>{historyFinished=resolve});
+    const waitForHistory = async (operation,label)=>{
+      let timeout;
+      try {
+        await Promise.race([operation,new Promise((_,reject)=>{
+          timeout=setTimeout(()=>reject(new Error('Timed out: '+label)),30000);
+        })]);
+      } finally {clearTimeout(timeout)}
+    };
+    const historyRoute = '**/control/sessions/'+otherSession+'/history?**';
+    const holdHistory = async route=>{
+      const response = await route.fetch();
+      historyHeld();
+      await releasedHistory;
+      try {await route.fulfill({response})} catch { /* navigation aborted the request */ }
+      finally {historyFinished()}
+    };
+    const staleStreams = [];
+    const trackStream = socket=>{if(socket.url().includes(otherSession))staleStreams.push(socket.url())};
+    page.on('websocket',trackStream);
+    await page.route(historyRoute,holdHistory);
+    try {
+      await page.goto(new URL(new URL(other.console_url).hash,url).href);
+      await waitForHistory(heldHistory,'hold observer history');
+      assert.equal(await page.evaluate(()=>remoteId),originalSession);
+      await page.goto(observationUrl);
+      releaseHistory();
+      await waitForHistory(finishedHistory,'release cancelled observer history');
+      await page.locator('.mc-feed').getByText(note,{exact:true}).waitFor();
+      await page.locator(latestCamera).waitFor();
+      assert.equal(await page.evaluate(()=>observerRunId),run.run_id);
+      assert.equal(await page.evaluate(()=>remoteId),originalSession);
+      assert.deepEqual(staleStreams,[]);
+    } finally {
+      releaseHistory();
+      await page.unroute(historyRoute,holdHistory);
+      page.off('websocket',trackStream);
+    }
     await api('/tools/box_cancel_run', token, {
       run_id: other.run_id, control_epoch: other.control_epoch, request_id: 'cleanup-other',
     });
@@ -653,8 +701,8 @@ async function verifyContentionResults(page,url,base,token) {
     assert.equal(receipt.status(), 201);
     const editableSession = await receipt.json();
     assert.equal(receipt.request().postDataJSON().seed, 77);
-    await settings.getByText('当前运行', {exact: true}).waitFor();
-    await settings.getByRole('button', {name: '切换浏览器预览', exact: true}).waitFor();
+    await settings.getByRole('heading', {name: '当前查看的世界', exact: true}).waitFor();
+    await replayPage.locator('.mc-source').filter({hasText:/^世界服务$/}).waitFor();
     assert.match(await settings.locator('.mc-settings-current').innerText(), /种子\s+77/);
     await settings.getByRole('button', {name: '关闭实验工具'}).click();
     await replayPage.locator('.mc-header .mc-source').getByText('世界服务', {exact: true}).waitFor();
@@ -743,6 +791,8 @@ async function verifyContentionResults(page,url,base,token) {
     const local=await browser.newPage({viewport:{width:1440,height:1000}});
     local.on('pageerror',error=>errors.push(error.message));
     await local.goto(url+'/');
+    await local.locator('.mc-source').filter({hasText:/^世界服务$/}).waitFor();
+    assert.equal(await local.evaluate(()=>running),false);
     await verifyIdleViewport(local);
     const localDrone=local.getByRole('list',{name:'设备列表'}).getByRole('button',{name:/^无人机 1\b/});
     await local.getByRole('region',{name:'无人机 1 详情',exact:true}).waitFor();
