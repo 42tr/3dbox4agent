@@ -229,7 +229,7 @@ async function verifyRunnerEquipmentForm(context, url, base) {
     await timeline.fill(await timeline.getAttribute('max'));
     await page.locator('.mc-maintenance-record summary').filter({hasText:'主设备维修工单 · 已验收'}).waitFor();
     await page.locator('.mc-maintenance-record summary').filter({hasText:'辅助设备维修工单 · 已验收'}).waitFor();
-    await page.getByRole('button',{name:'场景',exact:true}).click();
+    await page.getByRole('button',{name:'运行设置',exact:true}).click();
     const settings = page.getByRole('dialog',{name:'场景与世界设置'});
     await settings.getByRole('button',{name:'连接世界服务',exact:true}).click();
     await page.getByRole('button',{name:'确认切换',exact:true}).click();
@@ -260,7 +260,7 @@ async function verifyRunnerEquipmentForm(context, url, base) {
     assert.equal(await page.evaluate(()=>remoteId),liveSession);
     await page.getByRole('button',{name:'关闭实验工具'}).click();
     await page.locator('.mc-source').filter({hasText:/^世界服务$/}).waitFor();
-    await page.getByRole('button',{name:'场景',exact:true}).click();
+    await page.getByRole('button',{name:'运行设置',exact:true}).click();
     await settings.getByRole('button',{name:'切换浏览器预览',exact:true}).click();
     await settings.getByRole('button',{name:'连接世界服务',exact:true}).waitFor();
   } finally {
@@ -642,12 +642,13 @@ async function verifyContentionResults(page,url,base,token) {
     await replayPage.getByLabel('密码',{exact:true}).fill('browser-test-password');
     await replayPage.getByRole('button',{name:'登录',exact:true}).click();
     await replayPage.waitForURL(url+'/');
-    await replayPage.getByRole('button', {name: '场景', exact: true}).click();
+    await replayPage.waitForFunction(()=>remoteId&&!busy);
+    await replayPage.getByRole('button', {name: '运行设置', exact: true}).click();
     const settings = replayPage.getByRole('dialog', {name: '场景与世界设置'});
     await settings.getByLabel('随机种子').fill('77');
     const created = replayPage.waitForResponse(response => response.request().method()==='POST' &&
       new URL(response.url()).pathname==='/control/sessions');
-    await settings.getByRole('button', {name: '连接世界服务', exact: true}).click();
+    await settings.getByRole('button', {name: '应用并重新开始', exact: true}).click();
     const receipt = await created;
     assert.equal(receipt.status(), 201);
     const editableSession = await receipt.json();

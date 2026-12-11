@@ -29,10 +29,12 @@ const close=s=>new Promise(r=>{s.closeAllConnections();s.close(r)});
   page.on('pageerror',error=>{errors.push(error.message);console.error('browser error:',error.message)});
   page.on('console',message=>{if(message.type()==='error')console.error('console:',message.text())});
   await page.goto(base);
-  try{await page.getByRole('button',{name:'连接世界服务',exact:true}).first().waitFor()}
-  catch(error){console.error(await page.evaluate(()=>({buttons:[...document.querySelectorAll('button')].filter(el=>el.offsetParent).map(el=>el.textContent).slice(0,24),connectionError,serverSettingsAvailable,healthChecking,connect:document.querySelector('#connect')?.outerHTML})),requests);throw error}
+  await page.waitForFunction(()=>remoteId!==null&&frames.length>0&&!busy);
+  const firstId=await page.evaluate(()=>remoteId);
+  await page.reload();
+  await page.waitForFunction(id=>remoteId===id&&!busy,firstId);
+  assert.equal(requests.filter(r=>r.method==='POST'&&r.path==='/sessions').length,1,'refresh reuses the first world');
   assert.deepEqual(await page.evaluate(()=>['create','step','submitAction','assign','sendMessage'].filter(k=>typeof SandboxEngine[k]==='function')),[]);
-  assert.equal(requests.filter(r=>r.method==='POST').length,0,'startup must not create a world');
   async function checkEmptyAccess(){
    assert.deepEqual(await page.evaluate(()=>({observer:$('observerjoin').disabled,journal:$('journalimport').disabled})),{observer:false,journal:false});
    for(const id of ['observerjoin','journalimport']){
@@ -40,18 +42,21 @@ const close=s=>new Promise(r=>{s.closeAllConnections();s.close(r)});
     await page.evaluate(id=>$(id).click(),id);await chooser;
    }
   }
-  await checkEmptyAccess();
-  await page.getByRole('button',{name:'连接世界服务',exact:true}).first().click();
-  await page.waitForFunction(()=>remoteId!==null&&frames.length>0);
   const session=await page.evaluate(()=>({id:remoteId,token:remoteToken}));
   assert.equal(await page.evaluate(()=>running),false,'creation must stay paused');
+  await page.getByRole('button',{name:'展开全部 15 台设备'}).click();
+  await page.getByRole('searchbox',{name:'筛选设备'}).fill('维修机器人');
+  assert.equal(await page.locator('.mc-device-row').count(),5);
+  await page.locator('.mc-device-row').filter({hasText:'维修机器人 3'}).click();
+  assert.equal(await page.getByRole('button',{name:'展开全部 15 台设备'}).getAttribute('aria-expanded'),'false');
+  await page.getByRole('region',{name:'维修机器人 3 详情'}).waitFor();
   const archive=await page.evaluate(()=>({format:'3dbox-prototype-v1',source:'server',...recordingExportFields(),config:currentRunConfig(),frames}));
   // Import and play existing frames while connected: no pause, delete, create or step.
   const beforeReplay=requests.length;
   await page.evaluate(input=>loadReplay(input),archive);
   assert.equal(await page.evaluate(()=>!!importedArchive),true);
   assert.equal(await page.evaluate(()=>remoteAction('run')),false);
-  await page.getByRole('button',{name:'场景',exact:true}).click();
+  await page.getByRole('button',{name:'运行设置',exact:true}).click();
   const restartButton=page.getByRole('button',{name:'应用并重新开始',exact:true});
   await restartButton.waitFor();assert.equal(await restartButton.isDisabled(),true);
   await page.keyboard.press('Escape');
@@ -71,6 +76,15 @@ const close=s=>new Promise(r=>{s.closeAllConnections();s.close(r)});
   assert.equal(await page.evaluate(()=>!!importedArchive),false);
   const beforeDisconnect=requests.length;
   await page.evaluate(()=>disconnectWorld());
+  await page.reload();
+  await page.waitForFunction(()=>serverSettingsAvailable&&!healthChecking);
+  assert.equal(await page.evaluate(()=>remoteId),null,'explicit disconnect survives refresh');
+  await page.locator('summary[aria-label="任务工具"]').click();
+  await page.getByRole('button',{name:'输入控制指令'}).click();
+  await page.getByRole('textbox',{name:'控制指令',exact:true}).fill('开始');
+  await page.getByRole('button',{name:'执行控制指令'}).click();
+  assert.match(await page.locator('.mc-command-response').innerText(),/请先连接世界服务/);
+  assert.equal(await page.locator('.mc-device-count').innerText(),'待连接');
   await checkEmptyAccess();
   assert.equal(await page.evaluate(()=>$('map3d').hidden&&$('map').hidden),true,'disconnect hides stale world canvases');
   assert.equal(requests.slice(beforeDisconnect).filter(r=>r.method!=='GET').length,0,'disconnect is not pause/delete');
@@ -150,6 +164,9 @@ const close=s=>new Promise(r=>{s.closeAllConnections();s.close(r)});
   await page.route('**/control/world/health',route=>route.fulfill({json:{protocol:99,features:{},runtime:{}}}));
   await page.getByRole('button',{name:'重试世界服务',exact:true}).first().click();
   await page.getByRole('alert').filter({hasText:'协议不兼容'}).waitFor();
+  await page.unroute('**/control/world/health');
+  await page.getByRole('button',{name:'重试世界服务',exact:true}).first().click();
+  await page.waitForFunction(()=>remoteId!==null&&!busy&&!running);
   assert.deepEqual(errors,[]);
   console.log('world-service-only browser: startup, engine boundary, paused create, replay isolation, disconnect, resume, confirmed end, health errors passed');
  }finally{await browser?.close();await close(server);await close(world);fs.rmSync(journalDir,{recursive:true,force:true})}

@@ -866,7 +866,7 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 .mc-device-content { flex: 1; padding: 2px 3px 14px; }
 .mc-device-list {
  --device-row-height: clamp(36px,4.4vh,44px);
- max-height: calc(2 * var(--device-row-height));
+ max-height: calc(4 * var(--device-row-height));
  margin: 0;
  padding: 0;
  list-style: none;
@@ -1061,7 +1061,8 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 }
 @media (max-width: 480px) {
  .mc-tick { display: none; }
- .mc-navigation { justify-content: flex-start; gap: 5px; }
+ .mc-navigation { justify-content: space-between; gap: 2px; }
+ .mc-navigation > button, .mc-navigation > .mc-menu > summary { padding-inline: clamp(2px, .9vw, 4px); }
  .mc-minimap { width: 84px; }
  .mc-scene-camera { display: none; }
  .mc-trace-list li { grid-template-columns: 64px minmax(0,1fr); gap: 8px; padding-inline: 6px; }
@@ -1087,3 +1088,19 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 @media(max-width:700px){.mc-geometry-map{grid-column:1;grid-row:2}.mc-geometry-confirm{grid-row:3}.mc-geometry-feedback{grid-row:4}}
 
 .mc-live-geometry .mc-pill{font-size:12px;padding-inline:12px}
+
+.mc-stage-empty {
+ position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column;
+ align-items: center; justify-content: center; gap: 12px; background: var(--surface, #20262d);
+}
+.mc-stage-empty p { margin: 0; color: var(--ink); font-size: 14px; }
+.mc-stage-empty .mc-pill { min-height: 40px; padding: 0 18px; font-size: 14px; border-radius: 6px; }
+.mc-stage [hidden].mc-view-toggle, .mc-stage [hidden].mc-minimap { display: none; }
+.mc-device-list[data-expanded=true] { max-height: none; overflow: visible; }
+.mc-list-toggle {
+ background: #272c3b; color: #cbd0ff; border: 1px solid #515972; border-radius: 5px;
+ margin-bottom: 6px; padding: 5px 10px; min-height: 32px; cursor: pointer;
+}
+.mc-list-toggle:hover { background: #32394d; }
+.mc-list-filter { display: flex; align-items: center; gap: 10px; padding: 4px 0 10px; }
+.mc-list-filter input { min-width: 0; flex: 1; min-height: 32px; padding: 4px 8px; color: var(--ink); background: #222833; border: 1px solid #515972; border-radius: 4px; }

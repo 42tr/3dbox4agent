@@ -18,7 +18,7 @@ async function until(check,label){const end=Date.now()+30000;while(Date.now()<en
    const context=await browser.newContext({viewport:{width:1600,height:1000},acceptDownloads:true});
    try{
     const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
-    await page.goto(base);await page.getByRole('button',{name:'场景搭建',exact:true}).click();
+    await page.goto(base);await page.getByRole('button',{name:'场景编辑器',exact:true}).click();
     const editor=page.getByRole('region',{name:'场景搭建'});
     await editor.getByRole('tab',{name:'本地',exact:true}).click();
     await editor.getByRole('button',{name:'新建空白场景',exact:true}).click();
@@ -53,7 +53,7 @@ async function until(check,label){const end=Date.now()+30000;while(Date.now()<en
     const download=await event,{importBundle}=require('../packages/scene-core/src/bundle');
     const exported=await importBundle(fs.readFileSync(await download.path()));
     assert.equal(exported.document.entities.length,spec.importedNodes);assert.equal(exported.document.tasks.length,5);
-    await page.reload();await page.getByRole('button',{name:'场景搭建',exact:true}).click();
+    await page.reload();await page.getByRole('button',{name:'场景编辑器',exact:true}).click();
     await until(()=>page.getByLabel('场景名称',{exact:true}).inputValue().then(value=>value===spec.name),'draft recovery');
     assert.deepEqual(errors,[]);
     results.push({id:spec.id,result:'PASS',rawGLBNodes:spec.importedNodes,semanticPositions:true,sourceUpdate:true,bundleImport:true,completedTasks:5,bundleExport:true,reload:true,pageErrors:errors});
