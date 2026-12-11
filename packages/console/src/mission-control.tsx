@@ -518,7 +518,7 @@ function App(){
   <option value="1">1×</option><option value="2">2×</option><option value="5">5×</option>
  </select>;
  return <div className={'mission-control'+(!toolsOpen&&serviceFeedback?' has-service-feedback':'')}>
-  {sceneEditorOpen&&<SceneEditor onTrain={draft=>{setTrainingLaunchDraft(draft);setTrainingOpen(true)}} onClose={closeSceneEditor} onShowRuns={()=>{closeSceneEditor();openTools('Runner 实验')}} sourceScene={()=>actions.sceneTemplate?.()??(window as any).SandboxEngine.getScene()} onApply={release=>{const result=actions.applySceneRelease?.(release);if(!result?.ok)throw Error(result?.reason||'工作台尚未准备好');closeSceneEditor();if(s.remoteSession)openTools('场景与世界设置')}}/>}
+  {sceneEditorOpen&&<SceneEditor covered={trainingOpen} onTrain={draft=>{setTrainingLaunchDraft(draft);setTrainingOpen(true)}} onClose={closeSceneEditor} onShowRuns={()=>{closeSceneEditor();openTools('Runner 实验')}} sourceScene={()=>actions.sceneTemplate?.()??(window as any).SandboxEngine.getScene()} onApply={release=>{const result=actions.applySceneRelease?.(release);if(!result?.ok)throw Error(result?.reason||'工作台尚未准备好');closeSceneEditor();if(s.remoteSession)openTools('场景与世界设置')}}/>}
   {trainingOpen&&<DroneTrainingPanel initialDraft={trainingLaunchDraft} returnLabel={sceneEditorOpen?'返回场景搭建':undefined} onClose={()=>{setTrainingOpen(false);setTrainingLaunchDraft(null)}}/>}
   <div className="mc-workbench" style={{display:'contents'}} inert={sceneEditorOpen||trainingOpen?true:undefined} aria-hidden={sceneEditorOpen||trainingOpen?true:undefined}>
   <header className="mc-header">

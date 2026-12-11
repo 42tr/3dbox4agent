@@ -17,6 +17,18 @@ async function until(check,label,ms=15000){const end=Date.now()+ms;while(Date.no
   const page=await context.newPage(),errors=[];let created;page.on('pageerror',error=>errors.push(error.message));page.on('response',async response=>{if(response.request().method()==='POST'&&/\/training\/v1\/sessions$/.test(response.url())&&response.ok())created=await response.json()});
   await page.goto(base);await page.getByRole('button',{name:'穿环训练',exact:true}).click();const panel=page.getByRole('dialog',{name:'穿环训练'}),stage=panel.getByRole('region',{name:'训练视图'});
   await panel.locator('.dt-canvas[data-ready=true]').waitFor({timeout:20000});await until(()=>!!created,'training session');assert.equal(created.course.gates.length,13);assert.equal(await panel.getByRole('button',{name:'开始手动训练',exact:true}).isEnabled(),true);
+  const canvas=panel.locator('.dt-canvas canvas');
+  await canvas.evaluate(el=>{
+   const gl=el.getContext('webgl2'),clear=gl.clear.bind(gl);
+   window.trainingRedraws=0;gl.clear=(mask)=>{window.trainingRedraws++;clear(mask)};
+  });
+  const redraws=()=>page.evaluate(()=>window.trainingRedraws);
+  await panel.getByRole('button',{name:'第一人称',exact:true}).click();
+  await until(async()=>await redraws()>0,'view change redraws the stationary scene');
+  const settled=await redraws();
+  await page.waitForTimeout(400);
+  assert.equal(await redraws(),settled,'idle session polls leave the last frame on screen');
+  await panel.getByRole('button',{name:'跟随',exact:true}).click();
   const remote=async()=>{const res=await context.request.get(base+'/training/v1/sessions/'+created.sessionId,{headers:{authorization:'Bearer '+created.token}});assert(res.ok());return res.json()};
   await panel.getByRole('button',{name:'开始手动训练',exact:true}).click();await until(async()=>await stage.getAttribute('data-training-status')==='running','takeoff',7000);
   await panel.getByRole('button',{name:'启用键盘操控',exact:true}).click();await until(()=>panel.getByRole('button',{name:'停止键盘操控',exact:true}).count(),'keyboard armed');

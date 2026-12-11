@@ -586,7 +586,7 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
   function animate(now){
     if(graphicsLost)return;
     requestAnimationFrame(animate);
-    if(document.hidden)return;
+    if(document.hidden||canvas.closest('[inert]'))return;
     if(now+1<nextRenderAt)return;
     const interval=1000/quality.profile(qualityName).frameRate;
     nextRenderAt=(now>=nextRenderAt+interval?now:nextRenderAt)+interval;

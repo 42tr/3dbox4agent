@@ -39,7 +39,20 @@ export function DroneTrainingPanel({onClose,initialDraft,returnLabel='返回工�
  const previewCourse=useCallback((next:Course,selected:string)=>{setPreview(next);setSelectedEquipment(selected)},[]);
  const visualCourse=editing?(preview||course):course;
  function cancelEditor(){setEditing(false);setPreview(null)}
- const accept=(data:Partial<Session>)=>{if(!alive.current||!session.current)return;const old=session.current.state,next=data.state;if(!next||next.episode<old.episode||(next.episode===old.episode&&next.revision<old.revision))return;session.current.state=next;setState(next);if(data.events)setEvents(data.events);if(data.history){session.current.history=data.history;remember(data.history)}};
+ function accept(data:Partial<Session>){
+  const current=session.current,next=data.state;
+  if(!alive.current||!current||!next)return;
+  const old=current.state;
+  if(next.episode<old.episode||(next.episode===old.episode&&next.revision<old.revision))return;
+  if(next.episode!==old.episode||next.revision!==old.revision){
+   current.state=next;setState(next);if(data.events)setEvents(data.events);
+  }
+  // A checkpoint can finish without changing the simulation revision.
+  const history=data.history;
+  if(history&&JSON.stringify(history)!==JSON.stringify(current.history)){
+   current.history=history;remember(history);
+  }
+ }
  function remember(value:HistoryTracking){
   setTracking(value);if(value.enabled&&value.id&&!value.deleted)writeTrainingPointer({id:value.id,mode:'session',open:true});else writeTrainingPointer(null);
  }
