@@ -57,6 +57,7 @@ export function createTrainingView(host,initialCourse,onReady,onError){
  let disposed=false,raf=null,selectedGate=null,mode='follow',showRoof=true,latest=null,receivedAt=0,previousNext=-1,models=[],gateMaterials=new Map(),pathTick=-1,interpolationMs=100;
  const from=new THREE.Vector3(),to=new THREE.Vector3(),direction=new THREE.Vector3();
  const right=new THREE.Vector3(),up=new THREE.Vector3(),back=new THREE.Vector3(),lookTarget=new THREE.Vector3(),basis=new THREE.Matrix4();
+ const rotationFrom=new THREE.Quaternion(),rotationTo=new THREE.Quaternion(),nextRotation=new THREE.Quaternion();
  let fromElapsed=0,interpolating=false;
  function blend(now){return interpolating?Math.min(1,(now-receivedAt)/interpolationMs):1}
  function invalidate(){if(!disposed&&raf===null)raf=requestAnimationFrame(draw)}
@@ -83,11 +84,28 @@ export function createTrainingView(host,initialCourse,onReady,onError){
   const end=new THREE.Vector3(...gate.center),start=end.clone().addScaledVector(new THREE.Vector3(...gate.normal),-2);
   nextGroup.add(new THREE.ArrowHelper(new THREE.Vector3(...gate.normal),start,2.5,0xf4c96b,.45,.24));
  }
+ let flightScale=1,flying=false,measurementFrame=null,sampleMs=0,sampleFrames=0;
  function size(){
   const w=Math.max(1,host.clientWidth),h=Math.max(1,host.clientHeight);
   // Bound fragment work on large and high-density displays.
   const ratio=Math.min(window.devicePixelRatio||1,1.5,Math.sqrt(1200000/(w*h)));
-  renderer.setDrawingBufferSize(w,h,ratio);camera.aspect=w/h;camera.updateProjectionMatrix();invalidate();
+  renderer.setDrawingBufferSize(w,h,ratio*(flying?flightScale:1));camera.aspect=w/h;camera.updateProjectionMatrix();invalidate();
+ }
+ // Sample the next animation opportunity after a draw, excluding time spent
+ // waiting for World snapshots. Limit the weight of isolated long stalls.
+ function adaptFlightResolution(dt){
+  if(!flying||document.hidden||dt<=0)return;
+  sampleMs+=Math.min(250,dt);sampleFrames++;
+  if(sampleMs<750||sampleFrames<6)return;
+  const average=sampleMs/sampleFrames;
+  let scale=flightScale;
+  if(average>34)scale=Math.max(.45,flightScale*Math.sqrt(24/average));
+  else if(average<19&&flightScale<1){
+   if(sampleMs<3000)return;
+   scale=Math.min(1,flightScale+.08);
+  }
+  sampleMs=0;sampleFrames=0;
+  if(scale!==flightScale){flightScale=scale;size()}
  }
  const observer=new ResizeObserver(size);observer.observe(host);size();
  function resetCamera(){const points=[course.spawn,...course.gates.map(g=>g.center),...(course.finish?[course.finish.center]:[]),...(recordedFrames?recordedFrames.map(f=>f.position):[])],box=new THREE.Box3().setFromPoints(points.map(p=>new THREE.Vector3(...p))),at=box.getCenter(new THREE.Vector3()),span=Math.max(15,box.getSize(new THREE.Vector3()).length());camera.position.copy(at).add(new THREE.Vector3(span*.7,span*.8,span));controls.target.copy(at);controls.maxDistance=Math.max(105,span*4);controls.update()}
@@ -120,11 +138,20 @@ export function createTrainingView(host,initialCourse,onReady,onError){
   }
   Promise.all(pending).then(()=>{if(!disposed&&epoch===environmentGeneration){environmentReady=true;invalidate();if(course.sceneDocument)onReady()}}).catch(error=>{if(!disposed&&epoch===environmentGeneration&&course.sceneDocument)onError('场景模型加载失败，请导入训练工程包，或登录后重试：'+error.message)});
  }
- function draw(){
+ function draw(now){
   raf=null;
+  if(flying&&measurementFrame===null){
+   measurementFrame=requestAnimationFrame(next=>{
+    measurementFrame=null;
+    adaptFlightResolution(next-now);
+   });
+  }
   if(latest){
    const alpha=blend(performance.now());
    body.position.lerpVectors(from,to,alpha);
+   body.quaternion.slerpQuaternions(rotationFrom,rotationTo,alpha);
+   direction.set(0,0,-1).applyQuaternion(body.quaternion);
+   up.set(0,1,0).applyQuaternion(body.quaternion);
    if(alpha<1)invalidate();
    if(ghost.visible&&referenceFrames){
     const elapsed=fromElapsed+(latest.elapsed-fromElapsed)*alpha;
@@ -168,30 +195,40 @@ export function createTrainingView(host,initialCourse,onReady,onError){
   update(state,options={}){
    const now=performance.now();
    const reset=options.instant||!latest||state.episode!==latest.episode||state.tick<latest.tick||(recordedFrames&&Math.abs(state.tick-latest.tick)>1);
+   const active=state.status==='running'&&!options.instant;
+   if(active!==flying){
+    cancelAnimationFrame(measurementFrame);measurementFrame=null;flying=active;sampleMs=0;sampleFrames=0;
+    if(flightScale!==1)size();
+   }
+   const pose=cameraPose(state,{mount:[0,0,0],yaw:0,pitch:0});
+   nextRotation.setFromRotationMatrix(basis.makeBasis(right.fromArray(pose.right),up.fromArray(pose.up),back.fromArray(pose.forward).negate()));
    if(reset){
+    rotationFrom.copy(nextRotation);rotationTo.copy(nextRotation);
     trailWrite=trailLength=0;pathTick=-1;previousNext=-1;
     to.fromArray(state.position);from.copy(to);fromElapsed=state.elapsed;interpolating=false;
-   }else if(state.tick!==latest.tick||state.position.some((v,i)=>v!==latest.position[i])){
+   }else if(state.tick!==latest.tick||state.position.some((v,i)=>v!==latest.position[i])||!rotationTo.equals(nextRotation)){
     // A command response can arrive between polls. Continue from the current
     // interpolated pose instead of jumping ahead to the previous target.
     const alpha=blend(now);
     from.lerp(to,alpha);fromElapsed+=(latest.elapsed-fromElapsed)*alpha;
     to.fromArray(state.position);
-    interpolating=!from.equals(to)||(ghost.visible&&fromElapsed!==state.elapsed);
+    rotationFrom.slerp(rotationTo,alpha);rotationTo.copy(nextRotation);
+    interpolating=!from.equals(to)||rotationFrom.angleTo(rotationTo)>1e-5||(ghost.visible&&fromElapsed!==state.elapsed);
+    interpolationMs=options.intervalMs||100;
+    // A remote baseline may deliver several 50 ms simulation ticks together.
+    if(state.baseline&&active&&!recordedFrames&&latest.status==='running'){
+     interpolationMs=Math.max(100,Math.min(350,(state.tick-latest.tick)*50));
+    }
     receivedAt=now;
    }
-   interpolationMs=options.intervalMs||100;
    latest=state;invalidate();
-   const pose=cameraPose(state,{mount:[0,0,0],yaw:0,pitch:0});
-   direction.fromArray(pose.forward);up.fromArray(pose.up);
-   body.quaternion.setFromRotationMatrix(basis.makeBasis(right.fromArray(pose.right),up,back.copy(direction).negate()));
    if(!recordedFrames&&state.tick!==pathTick){pathTick=state.tick;appendTrail(state.position)}
   },
   view(value){invalidate();mode=value;controls.enabled=value==='orbit';roofVisible();if(value==='orbit')resetCamera()},
   roof(value){invalidate();showRoof=value;roofVisible()},
   envelope(value){invalidate();envelope.visible=value},
   resetCamera,
-  dispose(){disposed=true;cancelAnimationFrame(raf);observer.disconnect();controls.dispose();environmentGeneration++;scene.remove(environment);for(const child of [...environment.children])if(!child.userData.sharedEnvironment)disposeObject(child);library.dispose();if(recordedFrames)trailGeometry.dispose();disposeObject(scene);renderer.domElement.removeEventListener('webglcontextrestored',invalidate);renderer.dispose();renderer.domElement.remove()}
+  dispose(){disposed=true;cancelAnimationFrame(raf);cancelAnimationFrame(measurementFrame);observer.disconnect();controls.dispose();environmentGeneration++;scene.remove(environment);for(const child of [...environment.children])if(!child.userData.sharedEnvironment)disposeObject(child);library.dispose();if(recordedFrames)trailGeometry.dispose();disposeObject(scene);renderer.domElement.removeEventListener('webglcontextrestored',invalidate);renderer.dispose();renderer.domElement.remove()}
  };
 }
 function disposeObject(object){object.traverse(node=>{node.geometry?.dispose();const mats=Array.isArray(node.material)?node.material:[node.material];for(const material of mats)if(material){for(const value of Object.values(material))if(value?.isTexture)value.dispose();material.dispose()}})}
