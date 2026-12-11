@@ -32,6 +32,21 @@ async function until(check,label,ms=15000){const end=Date.now()+ms;while(Date.no
   const remote=async()=>{const res=await context.request.get(base+'/training/v1/sessions/'+created.sessionId,{headers:{authorization:'Bearer '+created.token}});assert(res.ok());return res.json()};
   await panel.getByRole('button',{name:'开始手动训练',exact:true}).click();await until(async()=>await stage.getAttribute('data-training-status')==='running','takeoff',7000);
   await panel.getByRole('button',{name:'启用键盘操控',exact:true}).click();await until(()=>panel.getByRole('button',{name:'停止键盘操控',exact:true}).count(),'keyboard armed');
+  // A press and release between timer ticks must reach World in order, even
+  // when the release occurs before the first HTTP response.
+  const controlEdges=[];
+  function observeControl(req){
+   if(req.method()==='POST'&&req.url().endsWith('/commands')){
+    const body=req.postDataJSON();if(body.type==='control')controlEdges.push(body.input.forward);
+   }
+  }
+  page.on('request',observeControl);
+  await panel.evaluate(el=>{
+   for(const type of ['keydown','keydown','keyup'])el.dispatchEvent(new KeyboardEvent(type,{code:'KeyW',bubbles:true}));
+  });
+  await until(()=>controlEdges.length>=2,'short key press and release delivered');
+  assert.deepEqual(controlEdges,[1,0],'key repeat is coalesced and the release follows the pending press');
+  page.off('request',observeControl);
   const before=(await remote()).state.position;await page.keyboard.down('KeyW');await page.waitForTimeout(750);await page.keyboard.up('KeyW');await page.waitForTimeout(500);const moved=(await remote()).state;assert(moved.position[2]<before[2]-.4,'keyboard changes authoritative pose');
   await panel.getByRole('button',{name:'第一人称',exact:true}).click();const heightBefore=(await remote()).state.position[1];await page.keyboard.down('KeyR');await page.waitForTimeout(600);await page.keyboard.up('KeyR');await page.keyboard.press('Space');await page.waitForTimeout(200);assert((await remote()).state.position[1]>heightBefore+.2,'view button focus preserves flight keys');assert.equal((await remote()).state.speed,0,'space hovers without activating the focused view button');assert.equal(await panel.getByRole('button',{name:'第一人称',exact:true}).getAttribute('aria-pressed'),'true');fs.mkdirSync('.impeccable/review',{recursive:true});await capture(page,'drone-training-first');
   await panel.getByRole('button',{name:'暂停训练',exact:true}).click();const paused=(await remote()).state;await page.waitForTimeout(250);assert.equal((await remote()).state.elapsed,paused.elapsed);assert.equal(await panel.getByRole('button',{name:'启用键盘操控',exact:true}).isDisabled(),true);

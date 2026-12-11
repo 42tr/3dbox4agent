@@ -18,6 +18,7 @@ import {readTrainingPointer,writeTrainingPointer} from './drone-history-client';
 import type {TrainingSession as Session,TrainingPose as Pose,TrainingEvent,TrainingArchive as Archive,HistoryTracking} from './drone-training-types';
 import type {TrainingCourse as Course,CourseDraft,CourseReference,BaselineCheck} from './drone-course-types';
 
+const manualFrameMs=50; // One World simulation tick.
 const statuses:Record<string,string>={ready:'待起飞',countdown:'起飞倒计时',running:'训练中',paused:'已暂停',completed:'课程完成',failed:'时间已到'};
 const eventNames:Record<string,string>={gate_passed:'通过器材',collision:'发生碰撞',miss:'偏离开口',wrong_direction:'逆向穿越',wrong_order:'顺序错误',completed:'完成课程',time_limit:'超过时限',takeoff:'完成起飞',start:'开始训练',pause:'暂停',resume:'继续',baseline:'基准飞行',hover:'悬停',recovered:'恢复练习',finish_reached:'到达终点'};
 async function releaseSession(s:Session){try{return await request('sessions/'+s.sessionId,{method:'DELETE',keepalive:true},s.token)}catch(e){if(e instanceof TrainingRequestError&&[401,404].includes(e.status))return;throw e}}
@@ -25,12 +26,16 @@ function disposeSession(s:Session){return releaseSession(s).catch(()=>{})}
 function download(value:unknown){const url=URL.createObjectURL(new Blob([JSON.stringify(value)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='drone-training-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 export function DroneTrainingPanel({onClose,initialDraft,returnLabel='返回工作台'}:{onClose:()=>void;initialDraft?:CourseDraft|null;returnLabel?:string}){
  const account=useConsoleSession();
- const dialog=useRef<HTMLDialogElement>(null),host=useRef<HTMLDivElement>(null),file=useRef<HTMLInputElement>(null),viewRef=useRef<ReturnType<typeof createTrainingView>|null>(null),session=useRef<Session|null>(null),alive=useRef(true),keys=useRef(new Set<string>()),sequence=useRef(0),controlBusy=useRef(false),busyRef=useRef(false),keyboardRef=useRef(false),generation=useRef(0);
+ const dialog=useRef<HTMLDialogElement>(null),host=useRef<HTMLDivElement>(null),file=useRef<HTMLInputElement>(null),viewRef=useRef<ReturnType<typeof createTrainingView>|null>(null),session=useRef<Session|null>(null),alive=useRef(true),keys=useRef(new Set<string>()),sequence=useRef(0),controlPending=useRef<Promise<void>|null>(null),busyRef=useRef(false),keyboardRef=useRef(false),generation=useRef(0);
  const [presets,setPresets]=useState<{id:string;name:string;gates:number}[]>([]),[presetId,setPresetId]=useState('hall-basic-v1'),[course,setCourse]=useState<Course|null>(null),[state,setState]=useState<Pose|null>(null),[events,setEvents]=useState<TrainingEvent[]>([]),[error,setError]=useState(''),[busy,setBusy]=useState(false),[ready,setReady]=useState(false),[view,setView]=useState('follow'),[roof,setRoof]=useState(true),[envelope,setEnvelope]=useState(false),[keyboard,setKeyboard]=useState(false),[archive,setArchive]=useState<Archive|null>(null),[frame,setFrame]=useState(0),[playing,setPlaying]=useState(false);
  const [editing,setEditing]=useState(false),[preview,setPreview]=useState<Course|null>(null),[selectedEquipment,setSelectedEquipment]=useState(''),[courseReference,setCourseReference]=useState<CourseReference|null>(null),[baseline,setBaseline]=useState<BaselineCheck|null>(null);
  const [tracking,setTracking]=useState<HistoryTracking|null>(null),[historyOpen,setHistoryOpen]=useState(false),[notice,setNotice]=useState(''),[archiveOrigin,setArchiveOrigin]=useState<'local'|'server'|'deleted'>('local'),[archiveId,setArchiveId]=useState<string|null>(null);
  const [bindings,setBindings]=useState(loadBindings),[touchArmed,setTouchArmed]=useState(false),touchArmedRef=useRef(false),touchInput=useRef(zeroInput());
- const acceptTouch=useCallback((input:ReturnType<typeof zeroInput>)=>{touchInput.current=input},[]);
+ const inputChanged=useRef<(()=>void)|null>(null),inputQueued=useRef(false);
+ const acceptTouch=useCallback((input:ReturnType<typeof zeroInput>)=>{
+  touchInput.current=input;
+  if(touchArmedRef.current)inputChanged.current?.();
+ },[]);
  function enableTouch(value:boolean){touchArmedRef.current=value;touchInput.current=zeroInput();setTouchArmed(value)}
  useEffect(()=>{if(state?.status!=='running'||state?.baseline||archive||editing||historyOpen)enableTouch(false)},[state?.status,state?.baseline,archive,editing,historyOpen]);
  const replay=useDroneReplay({archive,frame,playing,setFrame,setPlaying});
@@ -109,15 +114,17 @@ export function DroneTrainingPanel({onClose,initialDraft,returnLabel='返回工�
   return ()=>{cancelled=true;viewRef.current?.dispose();viewRef.current=null};
  },[course]);
  useEffect(()=>{if(visualCourse)viewRef.current?.configure(visualCourse,editing?selectedEquipment:null)},[visualCourse,editing,selectedEquipment,course]);
- useEffect(()=>{if(state&&visualCourse)viewRef.current?.update(editing?{...state,position:visualCourse.spawn,velocity:[0,0,0],yaw:visualCourse.spawnYaw||0,tick:0,next:0,status:'ready',speed:0}:state,{instant:!!archive&&!playing,intervalMs:archive?50/replay.speed:100})},[state,editing,visualCourse,archive,playing,replay.speed]);
+ useEffect(()=>{if(state&&visualCourse)viewRef.current?.update(editing?{...state,position:visualCourse.spawn,velocity:[0,0,0],yaw:visualCourse.spawnYaw||0,tick:0,next:0,status:'ready',speed:0}:state,{instant:!!archive&&!playing,intervalMs:archive?50/replay.speed:(keyboardRef.current||touchArmedRef.current)?manualFrameMs:100})},[state,editing,visualCourse,archive,playing,replay.speed]);
  useEffect(()=>{viewRef.current?.view(view)},[view]);
  useEffect(()=>{viewRef.current?.roof(roof)},[roof]);
  useEffect(()=>{viewRef.current?.envelope(envelope)},[envelope]);
- useEffect(()=>{keyboardRef.current=keyboard;keys.current.clear()},[keyboard]);
  async function command(type:string,extra:Record<string,unknown>={}){
   const s=session.current;if(!s&&type==='resume'&&tracking?.id)return recoverAttempt(tracking.id);if(!s||busyRef.current||archive||editing||(historyOpen&&type!=='save'))return;busyRef.current=true;setBusy(true);setError('');keys.current.clear();
   if(type==='pause'||type==='reset'||type==='hover'){keyboardRef.current=false;setKeyboard(false)}
   try{
+   // Apply hover, pause and reset after any input already on the wire.
+   if(controlPending.current)await controlPending.current;
+   if(!alive.current||session.current!==s)return false;
    const payload=JSON.stringify({requestId:randomUUID(),episode:s.state.episode,type,...extra});
    let data;try{data=await request('sessions/'+s.sessionId+'/commands',{method:'POST',body:payload},s.token)}catch{data=await request('sessions/'+s.sessionId+'/commands',{method:'POST',body:payload},s.token)}
    if(session.current===s){accept(data);if(type==='reset')sequence.current=0}if(['start','resume','reset'].includes(type))setNotice('');return true
@@ -125,23 +132,48 @@ export function DroneTrainingPanel({onClose,initialDraft,returnLabel='返回工�
  }
  useEffect(()=>{
   let cancelled=false,timer:ReturnType<typeof setTimeout>;
-  async function poll(){const s=session.current;if(s&&!archive){try{const data=await request('sessions/'+s.sessionId,{},s.token);if(!cancelled&&session.current===s)accept(data)}catch(e){if(!cancelled&&session.current===s){keyboardRef.current=false;setKeyboard(false);keys.current.clear();if(e instanceof TrainingRequestError&&['world_process_exited','world_process_unavailable','world_worker_timeout'].includes(e.code)){session.current=null;enableTouch(false);setState({...s.state,status:'paused',velocity:[0,0,0],speed:0});if(s.history?.enabled)setNotice('运行进程已关闭。已保存的练习可在训练历史中恢复或回放。');else setError('临时训练已结束，请重新载入课程。')}else setError((e as Error).message)}}}if(!cancelled)timer=setTimeout(poll,100)}
+  async function poll(){const s=session.current;if(s&&!archive){try{const data=await request('sessions/'+s.sessionId,{},s.token);if(!cancelled&&session.current===s)accept(data)}catch(e){if(!cancelled&&session.current===s){keyboardRef.current=false;setKeyboard(false);keys.current.clear();if(e instanceof TrainingRequestError&&['world_process_exited','world_process_unavailable','world_worker_timeout'].includes(e.code)){session.current=null;enableTouch(false);setState({...s.state,status:'paused',velocity:[0,0,0],speed:0});if(s.history?.enabled)setNotice('运行进程已关闭。已保存的练习可在训练历史中恢复或回放。');else setError('临时训练已结束，请重新载入课程。')}else setError((e as Error).message)}}}if(!cancelled)timer=setTimeout(poll,s?.state.status==='running'&&(keyboardRef.current||touchArmedRef.current)?manualFrameMs:100)}
   void poll();return ()=>{cancelled=true;clearTimeout(timer)};
  },[archive]);
  useEffect(()=>{
   const controlled=new Set([...Object.values(bindings),...slowKeyCodes(bindings)]);
-  function down(e:KeyboardEvent){if(!keyboardRef.current||session.current?.state.status!=='running'||!(e.target instanceof Element)||e.target.closest('input,select,textarea,[contenteditable=true]'))return;if(controlled.has(e.code)){e.preventDefault();if(e.code===bindings.hover){keys.current.clear();void command('hover');return}keys.current.add(e.code)}}
-  function up(e:KeyboardEvent){keys.current.delete(e.code)}
+  function down(e:KeyboardEvent){
+   if(!keyboardRef.current||session.current?.state.status!=='running'||!(e.target instanceof Element)||e.target.closest('input,select,textarea,[contenteditable=true]')||!controlled.has(e.code))return;
+   e.preventDefault();
+   if(e.code===bindings.hover){keys.current.clear();void command('hover');return}
+   if(!keys.current.has(e.code)){keys.current.add(e.code);control(true)}
+  }
+  function up(e:KeyboardEvent){if(keys.current.delete(e.code))control(true)}
   function blur(){const manual=keyboardRef.current||keys.current.size>0||touchArmedRef.current;enableTouch(false);keys.current.clear();keyboardRef.current=false;setKeyboard(false);const s=session.current;if(manual&&s?.state.status==='running'&&!s.state.baseline)void command('hover')}
   function visibility(){if(document.hidden)blur()}
-  async function control(){
-   const s=session.current;if(!s||s.state.status!=='running'||s.state.baseline||controlBusy.current||busyRef.current||(!keyboardRef.current&&!touchArmedRef.current))return;
-   const k=keys.current,t=touchArmedRef.current?touchInput.current:zeroInput(),axis=(a:string,b:string)=>Number(k.has(a))-Number(k.has(b));
-   controlBusy.current=true;
-   try{const data=await request('sessions/'+s.sessionId+'/commands',{method:'POST',body:JSON.stringify({requestId:randomUUID(),episode:s.state.episode,sequence:++sequence.current,type:'control',input:flightInput(k,bindings,t)})},s.token);if(session.current===s)accept(data)}catch(e){keys.current.clear();keyboardRef.current=false;if(alive.current){setKeyboard(false);setError((e as Error).message)}}finally{controlBusy.current=false}
+  function control(changed:boolean){
+   const s=session.current;
+   if(!alive.current||!s||s.state.status!=='running'||s.state.baseline||busyRef.current||(!keyboardRef.current&&!touchArmedRef.current))return;
+   if(controlPending.current){
+    if(changed)inputQueued.current=true;
+    return;
+   }
+   const input=flightInput(keys.current,bindings,touchArmedRef.current?touchInput.current:zeroInput());
+   // Held input expires on the server, so refresh it even without a new event.
+   if(!changed&&!input.forward&&!input.right&&!input.up&&!input.yaw)return;
+   const episode=s.state.episode;
+   const payload={requestId:randomUUID(),episode,sequence:++sequence.current,type:'control',input};
+   controlPending.current=request('sessions/'+s.sessionId+'/commands',{method:'POST',body:JSON.stringify(payload)},s.token)
+    .then(data=>{if(session.current===s)accept(data)})
+    .catch(e=>{
+     if(!alive.current||session.current!==s||s.state.episode!==episode)return;
+     keys.current.clear();keyboardRef.current=false;setKeyboard(false);enableTouch(false);setError((e as Error).message);
+    })
+    .finally(()=>{
+     controlPending.current=null;
+     if(inputQueued.current){
+      inputQueued.current=false;inputChanged.current?.();
+     }
+    });
   }
-  const timer=setInterval(()=>void control(),120);window.addEventListener('keydown',down);window.addEventListener('keyup',up);window.addEventListener('blur',blur);document.addEventListener('visibilitychange',visibility);
-  return ()=>{clearInterval(timer);window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('blur',blur);document.removeEventListener('visibilitychange',visibility)};
+  inputChanged.current=()=>control(true);
+  const timer=setInterval(()=>control(false),120);window.addEventListener('keydown',down);window.addEventListener('keyup',up);window.addEventListener('blur',blur);document.addEventListener('visibilitychange',visibility);
+  return ()=>{inputChanged.current=null;inputQueued.current=false;clearInterval(timer);window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('blur',blur);document.removeEventListener('visibilitychange',visibility)};
  },[archive,bindings]);
  useEffect(()=>{if(archive){setState(archive.frames[frame]);setEvents(archive.events.filter(e=>e.tick<=archive.frames[frame].tick));if(archiveOrigin==='server'&&archiveId)writeTrainingPointer({id:archiveId,mode:'replay',open:true,frame})}viewRef.current?.trajectory(archive?.frames||null,frame)},[archive,frame,archiveOrigin,archiveId,course]);
  useEffect(()=>{viewRef.current?.reference(replay.showReference&&replay.reference?.available?replay.reference.frames:null,replay.ghost?.position||null);viewRef.current?.collision(replay.collisionPosition)},[replay.showReference,replay.reference,replay.ghost?.position,replay.collisionPosition,course]);
