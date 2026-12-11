@@ -97,7 +97,7 @@ async function verifyRunnerEquipmentForm(context, url, base) {
   const page = await context.newPage();
   let worker;
   try {
-    await page.goto(url);
+    await page.goto(url+'/#runner');
     const registry = base + '/runners/v1/runners';
     const issued = await context.request.post(registry, {
       headers: {Authorization:'Bearer '+operator}, data:{label:'工单测试 Runner'},
@@ -111,8 +111,7 @@ async function verifyRunnerEquipmentForm(context, url, base) {
       }},
     });
     assert((await register()).ok());
-    await page.locator('summary[aria-label="实验"]').click();
-    await page.getByRole('button',{name:'Runner 实验',exact:true}).click();
+    await page.reload();
     const panel = page.getByRole('region',{name:'Runner 实验',exact:true});
     const mode = panel.getByRole('combobox',{name:/设备执行方式/});
     const scene = panel.getByRole('combobox',{name:/场景/});
@@ -229,7 +228,7 @@ async function verifyRunnerEquipmentForm(context, url, base) {
     await timeline.fill(await timeline.getAttribute('max'));
     await page.locator('.mc-maintenance-record summary').filter({hasText:'主设备维修工单 · 已验收'}).waitFor();
     await page.locator('.mc-maintenance-record summary').filter({hasText:'辅助设备维修工单 · 已验收'}).waitFor();
-    await page.getByRole('button',{name:'场景',exact:true}).click();
+    await page.getByRole('button',{name:'运行设置',exact:true}).click();
     const settings = page.getByRole('dialog',{name:'场景与世界设置'});
     await settings.getByRole('button',{name:'连接世界服务',exact:true}).click();
     await page.getByRole('button',{name:'确认切换',exact:true}).click();
@@ -691,12 +690,13 @@ async function verifyContentionResults(page,url,base,token) {
     await replayPage.getByLabel('密码',{exact:true}).fill('browser-test-password');
     await replayPage.getByRole('button',{name:'登录',exact:true}).click();
     await replayPage.waitForURL(url+'/');
-    await replayPage.getByRole('button', {name: '场景', exact: true}).click();
+    await replayPage.waitForFunction(()=>remoteId&&!busy);
+    await replayPage.getByRole('button', {name: '运行设置', exact: true}).click();
     const settings = replayPage.getByRole('dialog', {name: '场景与世界设置'});
     await settings.getByLabel('随机种子').fill('77');
     const created = replayPage.waitForResponse(response => response.request().method()==='POST' &&
       new URL(response.url()).pathname==='/control/sessions');
-    await settings.getByRole('button', {name: '连接世界服务', exact: true}).click();
+    await settings.getByRole('button', {name: '应用并重新开始', exact: true}).click();
     const receipt = await created;
     assert.equal(receipt.status(), 201);
     const editableSession = await receipt.json();
@@ -791,13 +791,8 @@ async function verifyContentionResults(page,url,base,token) {
     const local=await browser.newPage({viewport:{width:1440,height:1000}});
     local.on('pageerror',error=>errors.push(error.message));
     await local.goto(url+'/');
-    // A fresh tab no longer runs an implicit browser-local simulation.
-    await local.locator('.mc-source').filter({hasText:/^世界服务未连接$/}).waitFor();
-    await local.getByRole('button',{name:'场景',exact:true}).click();
-    const freshSettings=local.getByRole('dialog',{name:'场景与世界设置'});
-    await freshSettings.getByRole('button',{name:'连接世界服务',exact:true}).click();
     await local.locator('.mc-source').filter({hasText:/^世界服务$/}).waitFor();
-    await freshSettings.getByRole('button',{name:'关闭实验工具'}).click();
+    assert.equal(await local.evaluate(()=>running),false);
     await verifyIdleViewport(local);
     const localDrone=local.getByRole('list',{name:'设备列表'}).getByRole('button',{name:/^无人机 1\b/});
     await local.getByRole('region',{name:'无人机 1 详情',exact:true}).waitFor();

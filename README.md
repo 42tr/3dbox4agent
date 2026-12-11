@@ -47,7 +47,7 @@ docker compose up --build --wait
 
 保存这些配置到服务器私有的 `.env`（权限 `0600`）；密码至少 12 位，服务器只保存 scrypt 哈希。Console 与 Control 使用同一份 operator token，浏览器通过账号密码登录，不再输入管理令牌。未配置登录账号时管理页面不可用，普通本地世界预览仍可使用。已有部署的登录配置见[Console 登录指南](docs/console-login.md)。
 
-打开 `http://127.0.0.1:8787/`，点击 **连接世界服务**。在左侧打开 **Runner 实验** 可以配置、启动、停止实验和打开回放。Control 的 HTTP 和 MCP 入口在 `127.0.0.1:8789`。用 `BOX_HTTP_PORT` 或 `BOX_CONTROL_PORT` 调整宿主机端口。服务默认仅监听回环地址；使用域名访问时还需设置逗号分隔的 `BOX_ALLOWED_HOSTS`，详见[部署指南](deploy/README.md#端口与-https)。
+打开 `http://127.0.0.1:8787/`。工作台会自动连接世界服务，新世界就绪后点击 **开始运行**。从 **实验** 菜单打开 **Runner 实验** 可以配置、启动、停止实验和打开回放。Control 的 HTTP 和 MCP 入口在 `127.0.0.1:8789`。用 `BOX_HTTP_PORT` 或 `BOX_CONTROL_PORT` 调整宿主机端口。服务默认仅监听回环地址；使用域名访问时还需设置逗号分隔的 `BOX_ALLOWED_HOSTS`，详见[部署指南](deploy/README.md#端口与-https)。
 
 默认 World 使用 JavaScript 规则，选择 Rapier 物理时使用 WASM。需要原生 Rust 后端时运行 `BOX_IMAGE_TARGET=world-rust docker compose up --build --wait`。
 
@@ -71,9 +71,9 @@ npm run build
 | Console | `npm start --workspace @42tr/3dbox4agent-console` | `127.0.0.1:8780` |
 | Scene（场景服务器保存） | `npm run start:scene` | `127.0.0.1:8791` |
 
-工作台顶部的 **场景搭建** 支持 GLB 单模型及整场景导入、按稳定标识增量更新、可复用对象模板、对象摆放、任务配置、工程包、试运行及发布版本的 Runner 托管运行；服务器保存还需启动 Scene 服务并复用 Console 的服务端令牌，详见[使用说明](docs/scene-builder.md)。
+工作台顶部的 **场景编辑器** 支持 GLB 单模型及整场景导入、按稳定标识增量更新、可复用对象模板、对象摆放、任务配置、工程包、试运行及发布版本的 Runner 托管运行；服务器保存还需启动 Scene 服务并复用 Console 的服务端令牌，详见[使用说明](docs/scene-builder.md)。
 
-打开 Console 地址并连接世界。Agent runner 可另开终端启动：
+打开 Console 地址即可自动连接世界。Agent runner 可另开终端启动：
 
 ```sh
 npm run start:python --workspace @42tr/3dbox4agent-agent -- --fault none --archive

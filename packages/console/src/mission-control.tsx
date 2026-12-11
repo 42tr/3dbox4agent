@@ -172,9 +172,13 @@ function deviceTitle(agent:Agent) {
  return agent.name||type||agent.id;
 }
 
+function deviceStatus(agent:Agent) {
+ return agent.disabled?'已退出':agent.thermalState?.protected?'热保护':agent.battery<=5?'低电量':statusName[agent.status]||'状态未知';
+}
+
 function DeviceRow({agent,selected,onSelect}:{agent:Agent;selected:boolean;onSelect:()=>void}) {
  const DeviceIcon=agent.role==='drone'?Drone:agent.role==='robot'?Robot:['vehicle','rover','relay'].includes(agent.role)?Truck:Cube;
- const status=agent.disabled?'已退出':agent.thermalState?.protected?'热保护':agent.battery<=5?'低电量':statusName[agent.status]||'状态未知';
+ const status=deviceStatus(agent);
  const alert=agent.disabled||agent.thermalState?.protected||agent.battery<=5;
  return <li><button type="button" className="mc-device-row" aria-pressed={selected} onClick={onSelect}>
   <span className="mc-device-row-name"><DeviceIcon size={19} aria-hidden="true"/><span title={agent.id}>{deviceTitle(agent)}</span></span>
@@ -283,6 +287,8 @@ function App(){
  const [inspected,setInspected]=useState<{world:string;id:string;kind:'device'|'sensor'}|null>(null);
  const [command,setCommand]=useState('');
  const [response,setResponse]=useState('');
+ const [listExpanded,setListExpanded]=useState(false);
+ const [deviceFilter,setDeviceFilter]=useState('');
  const [showCommand,setShowCommand]=useState(false);
  const [toolRoute,setToolRoute]=useState(readToolRoute);
  const [viewTools,setViewTools]=useState(false);
@@ -387,6 +393,12 @@ function App(){
  const inspectorWorld=s.manual?.key||s.sceneId;
  const pinned=inspected?.world===inspectorWorld?inspected:null;
  const fixedSensors=focused?[]:s.fixedSensors??[];
+ const deviceCount=orderedAgents.length+fixedSensors.length;
+ const filter=listExpanded?deviceFilter.trim().toLowerCase():'';
+ const visibleAgents=!filter?orderedAgents:orderedAgents.filter(agent=>[deviceTitle(agent),agent.name,agent.id,deviceStatus(agent)].join(' ').toLowerCase().includes(filter));
+ const visibleSensors=!filter?fixedSensors:fixedSensors.filter(sensor=>[sensor.name,sensor.id,'固定传感器',sensor.reading?'已采集':'等待读数'].join(' ').toLowerCase().includes(filter));
+ const collapseDevices=()=>{setListExpanded(false);setDeviceFilter('')};
+ useLayoutEffect(()=>{collapseDevices()},[inspectorWorld,s.selected]);
  const inspectedSensor=pinned?.kind==='sensor'?fixedSensors.find(sensor=>sensor.id===pinned.id):undefined;
  const inspectedAgent=inspectedSensor?undefined:s.agents.find(a=>a.id===(focused?s.selected:pinned?.kind==='device'?pinned.id:undefined))
   ||taskAgent||orderedAgents[0];
@@ -396,13 +408,14 @@ function App(){
  useLayoutEffect(()=>{
   const list=deviceList.current;
   const row=list?.querySelector('[aria-pressed="true"]');
-  if(!list||!row)return;
+  if(!list||!row||listExpanded)return;
   const bounds=list.getBoundingClientRect();
   const target=row.getBoundingClientRect();
   if(target.top<bounds.top)list.scrollTop+=target.top-bounds.top;
   else if(target.bottom>bounds.bottom)list.scrollTop+=target.bottom-bounds.bottom;
- },[inspectedId,inspectedIndex,tab]);
+ },[inspectedId,inspectedIndex,tab,listExpanded]);
  const inspectDevice=(id:string,kind:'device'|'sensor'='device')=>{
+  collapseDevices();
   setInspected({world:inspectorWorld,id,kind});
   setTab('devices');
  };
@@ -475,7 +488,28 @@ function App(){
     onClick={()=>actions.closeRetiredSessions?.()}>重试关闭旧会话</button>}
   </div>}
  </div>;
- const commandSubmit=(e:React.FormEvent)=>{e.preventDefault();const text=command.trim();if(!text)return;if(['开始','运行','继续'].includes(text)){if(!s.running&&!s.playDisabled)act('play');setResponse('已请求开始运行。')}else if(['暂停','停止'].includes(text)){actions.pause?.();setResponse('已请求暂停世界。')}else if(text==='重置'){requestRunChange('reset');setResponse('')}else{const a=s.agents.find(a=>a.id===text||a.name===text);if(a){select('view',a.id);setResponse('已切换至 '+a.name+' 的有限观察。')}else setResponse('支持：开始、暂停、重置，或输入设备 ID。更多任务操作请打开实验工具。')}setCommand('')};
+ const waitingForWorld=s.frames===0&&!s.remoteSession;
+ const commandSubmit=(event:React.FormEvent)=>{
+  event.preventDefault();
+  const text=command.trim();
+  if(!text)return;
+  setCommand('');
+  if(['开始','运行','继续','暂停','停止'].includes(text)){
+   const wantsRun=['开始','运行','继续'].includes(text);
+   const playing=!!(s.running||s.manualExecuting);
+   if(waitingForWorld)setResponse(s.connectDisabled?status:'请先连接世界服务。');
+   else if(s.playDisabled)setResponse('当前状态无法执行该指令。');
+   else if(wantsRun===playing)setResponse(playing?'已在运行中。':'当前已暂停。');
+   else {act('play');setResponse(wantsRun?'已请求开始运行。':'已请求暂停。')}
+  }else if(text==='重置'){
+   if(canChangeRun('reset',s)){requestRunChange('reset');setResponse('')}
+   else setResponse('当前状态无法重新开始。');
+  }else{
+   const agent=s.agents.find(agent=>agent.id===text||agent.name===text);
+   if(agent){select('view',agent.id);setResponse('已切换至 '+agent.name+' 的有限观察。')}
+   else setResponse('支持开始、暂停、重置，或输入设备 ID。');
+  }
+ };
  const connectControl=s.connectAvailable&&!s.remoteSession&&<button type="button" className={'mc-pill'+(worldSettingsOpen?'':' violet')}
   title={s.connectLabel==='连接世界服务'?'在世界服务中应用下次运行配置':undefined}
   disabled={s.connectDisabled} onClick={()=>requestRunChange('connect')}>{s.connectLabel||'连接世界服务'}</button>;
@@ -484,15 +518,15 @@ function App(){
   <option value="1">1×</option><option value="2">2×</option><option value="5">5×</option>
  </select>;
  return <div className={'mission-control'+(!toolsOpen&&serviceFeedback?' has-service-feedback':'')}>
-  {sceneEditorOpen&&<SceneEditor onTrain={draft=>{setTrainingLaunchDraft(draft);setTrainingOpen(true)}} onClose={closeSceneEditor} onShowRuns={()=>{closeSceneEditor();openTools('Runner 实验')}} sourceScene={()=>actions.sceneTemplate?.()??(window as any).SandboxEngine.getScene()} onApply={release=>{const result=actions.applySceneRelease?.(release);if(!result?.ok)throw Error(result?.reason||'工作台尚未准备好');closeSceneEditor()}}/>}
+  {sceneEditorOpen&&<SceneEditor onTrain={draft=>{setTrainingLaunchDraft(draft);setTrainingOpen(true)}} onClose={closeSceneEditor} onShowRuns={()=>{closeSceneEditor();openTools('Runner 实验')}} sourceScene={()=>actions.sceneTemplate?.()??(window as any).SandboxEngine.getScene()} onApply={release=>{const result=actions.applySceneRelease?.(release);if(!result?.ok)throw Error(result?.reason||'工作台尚未准备好');closeSceneEditor();if(s.remoteSession)openTools('场景与世界设置')}}/>}
   {trainingOpen&&<DroneTrainingPanel initialDraft={trainingLaunchDraft} returnLabel={sceneEditorOpen?'返回场景搭建':undefined} onClose={()=>{setTrainingOpen(false);setTrainingLaunchDraft(null)}}/>}
   <div className="mc-workbench" style={{display:'contents'}} inert={sceneEditorOpen||trainingOpen?true:undefined} aria-hidden={sceneEditorOpen||trainingOpen?true:undefined}>
   <header className="mc-header">
    <h1 className="mc-brand"><Planet size={26} aria-hidden="true"/><span>3DBOX</span></h1>
    <nav className="mc-navigation" aria-label="主导航">
     <button type="button" aria-current={!toolsOpen?'page':undefined} onClick={()=>{closeTools();selectTrace('trace');setTab('devices')}}>工作台</button>
-    <button type="button" onClick={()=>openTools('场景与世界设置')}>场景</button>
-    <button type="button" ref={sceneEditorTrigger} onClick={()=>setSceneEditorOpen(true)}>场景搭建</button>
+    <button type="button" onClick={()=>openTools('场景与世界设置')}>运行设置</button>
+    <button type="button" ref={sceneEditorTrigger} onClick={()=>setSceneEditorOpen(true)}>场景编辑器</button>
     <button type="button" ref={trainingTrigger} onClick={()=>setTrainingOpen(true)}>穿环训练</button>
     <WorkspaceMenu label="实验">
      <button type="button" onClick={()=>openTools('排行榜')}>排行榜</button>
@@ -517,7 +551,7 @@ function App(){
      <span className={'mc-mission-state'+(s.running||s.manualExecuting?' running':'')}>{status}</span>
     </div>
     <span className="mc-tick">T+{String(s.tick).padStart(4,'0')}</span>
-    {connectControl}
+    {!waitingForWorld&&connectControl}
     <button type="button" className="mc-run" disabled={s.playDisabled} onClick={()=>act('play')}>
      {s.running||s.manualExecuting?<Pause size={16} weight="fill"/>:<Play size={16} weight="fill"/>}
      {s.playLabel||(s.running?'暂停':'运行')}
@@ -536,7 +570,11 @@ function App(){
     <section className={'mc-stage'+(viewTools?' controls-open':'')+(s.heightfield?' has-heightfield':'')}
      aria-label="仿真场景" data-latest-frame={s.frame>=s.frames-1?true:undefined}>
      <div ref={stage} className="mc-stage-mount"/>
-     <button className="mc-view-toggle" type="button" aria-label={viewTools?'隐藏视图工具':'显示视图工具'} aria-expanded={viewTools}
+     {waitingForWorld&&<div className="mc-stage-empty">
+      <p role="status">{s.connectDisabled?status:'连接世界服务后即可查看场景和设备。'}</p>
+      {!s.connectDisabled&&connectControl}
+     </div>}
+     <button hidden={waitingForWorld} className="mc-view-toggle" type="button" aria-label={viewTools?'隐藏视图工具':'显示视图工具'} aria-expanded={viewTools}
       onClick={()=>setViewTools(!viewTools)} title={s.is3d?'拖动旋转 / 滚轮缩放':undefined}>
       <Crosshair size={17}/>{viewLabel}<CaretDown size={12}/>
      </button>
@@ -551,7 +589,7 @@ function App(){
       <span>{deviceTitle(inspectedAgent)}</span>
      </div>}
      <span className="mc-stage-agent" data-stage-agent={s.is3d&&!focused?stageAgent?.id:undefined} aria-hidden="true">{stageAgent&&deviceTitle(stageAgent)}</span>
-     <div className="mc-minimap"><canvas data-world-minimap width="220" height="170" role="img" aria-label="设备位置小地图"/></div>
+     <div hidden={waitingForWorld} className="mc-minimap"><canvas data-world-minimap width="220" height="170" role="img" aria-label="设备位置小地图"/></div>
     </section>
     <section className="mc-console" aria-label="运行记录">
      <div className="mc-trace-header">
@@ -583,7 +621,7 @@ function App(){
          <time>T+{String(event.tick).padStart(3,'0')}</time><span>{event.message}</span>
         </li>)}
        </ul>:<p className="mc-workspace-empty">{focused?'全局事件在全局观察中显示。':s.done?'暂无运行记录。':'开始运行后，最近事件会显示在这里。'}</p>}
-      {trace==='trace'&&response&&<p className="mc-command-response" role="status">{response}</p>}
+      {trace==='trace'&&response&&<p className="mc-command-response" role="status">{response} {waitingForWorld&&!s.connectDisabled&&connectControl}</p>}
      </div>
      {trace==='trace'&&showCommand&&<form className="mc-composer" onSubmit={commandSubmit}>
       <input aria-label="控制指令" placeholder="开始、暂停、重置，或设备 ID" value={command} onChange={e=>setCommand(e.target.value)} autoComplete="off"/>
@@ -594,7 +632,7 @@ function App(){
    <aside className="mc-devices" aria-label="设备检查">
     <div className="mc-device-header">
      <h2>{deviceLabels[tab]}</h2>
-     {tab==='devices'&&<span className="mc-device-count">{s.agents.length+fixedSensors.length} 台</span>}
+     {tab==='devices'&&<span className="mc-device-count">{waitingForWorld?'待连接':deviceCount+' 台'}</span>}
      <WorkspaceMenu label="设备视图" icon>
       {Object.entries(deviceLabels).filter(([key])=>key!=='materials'||s.constructionConfigured||s.materials).map(([key,label])=><button key={key} type="button" aria-pressed={tab===key} onClick={()=>setTab(key as DevicePane)}>{label}</button>)}
      </WorkspaceMenu>
@@ -603,9 +641,15 @@ function App(){
      {tab==='devices'?<>
       {focusedAgent&&<button type="button" className="mc-back-global" onClick={()=>select('view','global')}>返回全局观察</button>}
       {focused&&s.constructionConfigured&&<p className="mc-construction-scope">施工区仅显示碰撞范围；本机建设任务可在任务链中查看。</p>}
-      {(orderedAgents.length>0||fixedSensors.length>0)&&<ul ref={deviceList} className="mc-device-list" aria-label="设备列表">
-       {orderedAgents.map(agent=><DeviceRow key={agent.id} agent={agent} selected={inspectedAgent?.id===agent.id} onSelect={()=>inspectDevice(agent.id)}/>)}
-       {fixedSensors.map(sensor=><li key={'sensor:'+sensor.id}><button type="button" className="mc-device-row"
+      {deviceCount>4&&<button type="button" className="mc-list-toggle" aria-expanded={listExpanded}
+       onClick={()=>listExpanded?collapseDevices():setListExpanded(true)}>{listExpanded?'收起设备列表':'展开全部 '+deviceCount+' 台设备'}</button>}
+      {listExpanded&&deviceCount>4&&<label className="mc-list-filter">筛选设备
+       <input type="search" placeholder="名称、类型或状态" value={deviceFilter} onChange={event=>setDeviceFilter(event.target.value)}/>
+      </label>}
+      {filter&&!visibleAgents.length&&!visibleSensors.length&&<p role="status">没有匹配的设备</p>}
+      {deviceCount>0&&<ul data-expanded={listExpanded} ref={deviceList} className="mc-device-list" aria-label="设备列表">
+       {visibleAgents.map(agent=><DeviceRow key={agent.id} agent={agent} selected={inspectedAgent?.id===agent.id} onSelect={()=>inspectDevice(agent.id)}/>)}
+       {visibleSensors.map(sensor=><li key={'sensor:'+sensor.id}><button type="button" className="mc-device-row"
         aria-pressed={inspectedSensor?.id===sensor.id} onClick={()=>inspectDevice(sensor.id,'sensor')}>
         <span className="mc-device-row-name"><Broadcast size={19} aria-hidden="true"/><span title={sensor.name}>{sensor.name}</span></span>
         <span>{sensor.reading?'已采集':'等待读数'}</span>
@@ -656,7 +700,7 @@ function App(){
          <div><dt>采集间隔</dt><dd>{inspectedSensor.profile.intervalTicks} 步</dd></div>
         </dl>
        </details>
-      </section>:<p className="mc-workspace-empty">当前场景没有可观察的设备。</p>}
+      </section>:<p className="mc-workspace-empty">{waitingForWorld?'连接后显示设备列表。':'当前场景没有可观察的设备。'}</p>}
      </>:tab==='data'?<DataFlowPanel key={s.sceneId+':'+s.selected} view={s.flow} source={s.source} frame={s.frame} frames={s.frames} physics={s.physicsMode} execution={s.executionMode} diagnostics={()=>openTools('记录与服务诊断')} messaging={()=>openTools('设备通信')}/>
       :tab==='materials'?<><ConstructionPanel view={s.construction} tasks={()=>selectTrace('tasks')} observe={id=>select('view',id)}/><MaterialPanel view={s.materials}/></>
       :<div className="mc-event-list">{s.events.length?s.events.slice(-40).reverse().map((e,i)=><div key={e.seq??i}><code>T+{e.tick}</code><p>{e.message}</p></div>):<p>{focused?'设备观察不显示全局事件。':'开始运行后显示世界事件。'}</p>}</div>}

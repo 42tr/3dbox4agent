@@ -68,7 +68,7 @@ async function until(check,label){const end=Date.now()+30000;while(Date.now()<en
    const ctx=await browser.newContext({viewport:{width:1600,height:1000}});
    try{
     const p=await ctx.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));await p.goto(base);
-    await p.getByRole('button',{name:'场景搭建',exact:true}).click();const editor=p.getByRole('region',{name:'场景搭建'});
+    await p.getByRole('button',{name:'场景编辑器',exact:true}).click();const editor=p.getByRole('region',{name:'场景搭建'});
     await editor.getByRole('tab',{name:'本地',exact:true}).click();await editor.getByRole('button',{name:'新建空白场景',exact:true}).click();
     await editor.locator('input[data-import=scene]').setInputFiles(path.join(dir,model.name));
     const preview=editor.getByRole('region',{name:'整场景导入预览'});await preview.waitFor();

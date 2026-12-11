@@ -12,3 +12,24 @@
 .se-templates fieldset{margin-top:12px}.se-templates fieldset>button{margin-top:12px;width:100%}.se-template-scope{display:flex;gap:6px;margin-bottom:12px}.se-template-scope button{flex:1}.se-templates section>label{margin-top:14px}.se-template-placement{margin:14px 0}.se-template-placement summary{cursor:pointer;color:#c9c3f4;font-size:12px;list-style-position:inside;padding:4px 0}.se-template-placement[open] summary{margin-bottom:12px}.se-template-row{padding:14px 0;border-top:1px solid #405064;margin-top:12px}.se-template-row>b{display:block;font-size:12px;font-weight:600;overflow-wrap:anywhere}.se-template-row>small{display:block;color:#b8c8dc;font-size:10px;margin:4px 0 8px;overflow-wrap:anywhere}.se-template-actions{display:flex;gap:4px;flex-wrap:wrap}.scene-editor .se-template-actions button{padding:4px 6px}.se-template-actions button:first-child{flex:1}.se-template-remove{margin-top:12px;font-size:11px;color:#efc9b0}.se-template-remove p{margin:6px 0}.se-template-remove button{margin-right:5px}.scene-editor .se-template-shortcut{width:100%;margin-top:12px}.se-templates .se-import-error{overflow-wrap:anywhere}.se-templates .se-fields label{font-size:10px}
 
 .se-release-launch summary{cursor:pointer;color:#e4e1fa;font-weight:600;list-style-position:inside}.se-release-launch details[open]>summary{margin-bottom:16px}.se-release-launch fieldset{margin-top:14px}.se-release-launch fieldset>button{width:100%;margin:12px 0}.se-launch-limits{display:grid;grid-template-columns:1fr 1fr;gap:8px}.se-release-launch .se-import-error{overflow-wrap:anywhere}
+
+.se-project, .se-project-actions { display: contents; }
+.scene-editor .se-mobile-toggle, .se-touch-help { display: none; }
+@media (pointer: coarse) {
+ .se-touch-help { display: inline; }
+ .se-pointer-help { display: none; }
+}
+@media (max-width:760px) {
+ .scene-editor .se-mobile-toggle { display: inline-flex; }
+ .scene-editor .se-header-actions { position: relative; }
+ .se-project { display: block; }
+ .scene-editor .se-project-actions { display: none; }
+ .scene-editor .se-project-actions[data-open=true] {
+  display: grid; gap: 4px; position: absolute; top: 100%; left: 0; z-index: 2;
+  padding: 6px; background: #202b39; border: 1px solid #455569; border-radius: 5px;
+ }
+ .scene-editor .se-project-actions button { justify-content: flex-start; min-height: 40px; }
+ .scene-editor .se-library-toggle { justify-content: flex-start; padding-inline: 12px; border-radius: 0; }
+ .scene-editor .se-library:not([data-open=true]) { display: none; }
+ .scene-editor .se-workspace { height: clamp(420px,68dvh,600px); min-height: 420px; }
+}

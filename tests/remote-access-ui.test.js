@@ -9,10 +9,11 @@ const stream=html.slice(html.indexOf('function startStream('),html.indexOf('asyn
 const health=html.slice(html.indexOf('async function checkWorldHealth('),html.indexOf('function renderEmptyMission('));
 
 async function boot(address,{available=true,opener=false}={}){
- const nodes=new Map(),requests=[],handoffs=[],streams=[],restores=[];
+ const nodes=new Map(),requests=[],handoffs=[],streams=[],restores=[],connections=[];
  const context={
   location:new URL(address),window:{opener:opener?{}:null},
   $(id){if(!nodes.has(id))nodes.set(id,{hidden:true,textContent:''});return nodes.get(id)},
+  viewDisconnected:false,savedServerSession:null,pendingWorldCreation:null,connectFromWorkbench(){connections.push("connect")},
   reset(){},restoreWorldSessionAfterReload(...args){restores.push(args)},render(){},loadSceneReplay(){},history:{replaceState(){}},
   async fetch(route,options){requests.push({route,options});if(!available)throw Error('not a world service');return {ok:true,json:async()=>({protocol:3,features:{observerAccess:1,decisionPreconditions:1,worldProcessIsolation:1},worldProcesses:{limit:2},runtime:{physicsBackend:'rust',taskBackend:'rust',communicationBackend:'rust',navigationBackend:'rust'}})}},
   WebSocket:class {constructor(url){streams.push(url)}},
@@ -24,14 +25,15 @@ async function boot(address,{available=true,opener=false}={}){
  };
  vm.runInNewContext(transport+stream+health+bootstrap,context);
  await new Promise(resolve=>setImmediate(resolve));
- return {context,nodes,requests,handoffs,streams,restores};
+ return {context,nodes,requests,handoffs,streams,restores,connections};
 }
 
 (async()=>{
  for(const address of ['https://3dbox.42tr.cn/','http://192.0.2.1:8787/','http://127.0.0.1:8787/']){
   const result=await boot(address);
   assert.deepEqual(result.requests.map(request=>request.route),['/control/world/health']);
-  assert.deepEqual(result.restores,[ [false], [] ],'healthy startup restores cached session only after health check');
+  assert.deepEqual(result.restores,[[]]);
+  assert.deepEqual(result.connections,['connect'],'fresh workbench connects after health check');
   result.context.remoteId='session';
   await result.context.request('/sessions/session/step','POST',{count:1});
   assert.equal(result.requests[1].route,'/control/sessions/session/step');
@@ -53,6 +55,7 @@ async function boot(address,{available=true,opener=false}={}){
  assert.equal(file.restores.length,1);
  const nonce='0123456789abcdef0123456789abcdef';
  const replay=await boot('https://3dbox.42tr.cn/#catalog-replay='+nonce,{opener:true});
+ assert.deepEqual(replay.connections,[]);
  assert.equal(replay.handoffs.length,1);
  assert.equal(replay.handoffs[0][1],'https://3dbox.42tr.cn');
  assert.equal(replay.handoffs[0][2],nonce);

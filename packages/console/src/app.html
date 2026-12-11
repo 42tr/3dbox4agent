@@ -65,7 +65,7 @@ function currentRunConfig(){
 function fallbackGraphics(error){graphicsFailure=window.SandboxGraphics.failure(error);park=null;is3d=false;$('map3d').hidden=true;$('map').hidden=false;$('camera').hidden=true;$('viewmode').hidden=true;$('renderQuality').disabled=true;$('viewhelp').textContent=graphicsFailure.title;$('viewhelp').title=graphicsFailure.body+' '+graphicsFailure.help;render()}
 try{park=createParkView($('map3d'),id=>{$('view').value=id;render()},fallbackGraphics)}catch(error){if(error?.code==='WEBGL2_UNAVAILABLE')console.info('WebGL 2 unavailable; using 2D view');else console.warn('3D initialization failed:',error);fallbackGraphics(error)}
 function reset(){
- if(typeof activeSceneRuntime!=='undefined')activeSceneRuntime=null;
+ if(typeof activeSceneRuntime!=='undefined'){activeSceneRuntime=null;liveSceneRelease=null}
  clearScheduleAudit();resetJournal();replayLoadEpoch++;graphSelected=null;graphKey=null;
  importedArchive=null;importedReport=null;importedTrace=null;importedAuctionTrace=null;forkOrigin=null;
  $('auctiontracecard').hidden=true;$('policytracecard').hidden=true;$('replaystatus').textContent='';$('live').textContent='返回实时';
@@ -138,7 +138,7 @@ async function joinObserver(input,signal,runId,sceneRuntime){
   if(previousId)token=++epoch;
   clearInterval(timer);stopReplayPlayback();clearTimeout(pollTimer);stopStream();resetJournal();clearScheduleAudit();replayLoadEpoch++;remoteObserver=true;observerRunId=runId;observerEnded=false;remoteFailure=false;statusRevision=-1;remoteId=access.sessionId;remoteToken=access.observerToken;useRecordingContext(context);forkOrigin=source.forkedFrom||null;
   importedArchive=null;importedReport=null;importedTrace=null;importedAuctionTrace=null;$('auctiontracecard').hidden=true;$('policytracecard').hidden=true;
-  park?.setPresentation(authored);activeSceneRuntime=sceneRuntime??null;
+  liveSceneRelease=null;park?.setPresentation(authored);activeSceneRuntime=sceneRuntime??null;
   currentScene=scene;customScene=scene;currentCustom=true;state=latest;frames=[];viewIndex=0;revision=-1;graphKey=null;graphSelected=null;
   customSceneLabel='观察场景：'+scene.name;worldConfig.scenario='_custom';
   for(const id of ['linkProfile','radioVisibility','bandwidthProfile','routePolicy','riskPolicy'])worldConfig[id]='default';
@@ -227,14 +227,14 @@ function startStream(id,credential,token){if(token!==epoch||id!==remoteId||obser
 }
 async function remoteAction(action,data={}){if(remoteObserver||busy||!remoteId||importedArchive||remoteFailure||remoteStale||observerEnded||viewIndex!==frames.length-1)return false;busy=true;render();const id=remoteId,token=epoch;try{await request('/sessions/'+id+'/'+action,'POST',data);await syncRemote(id,token);return token===epoch}catch(e){if(token===epoch)showError(e);return false}finally{if(token===epoch){busy=false;render()}}}
 const closingSessions=new Map();
-let closingSessionsBusy=false,savedServerSession=null,pendingWorldCreation=null;
+let closingSessionsBusy=false,savedServerSession=null,pendingWorldCreation=null,viewDisconnected=false;
 // These recovery credentials stay in this tab and are never included in replay files.
 const worldSessionCacheKey='3dbox.console.world-session.v1';
 function saveWorldSessionCache(){
  try{
-  if(savedServerSession||closingSessions.size||pendingWorldCreation){
+  if(savedServerSession||closingSessions.size||pendingWorldCreation||viewDisconnected){
    window.sessionStorage.setItem(worldSessionCacheKey,JSON.stringify({
-    active:savedServerSession,closing:[...closingSessions],creation:pendingWorldCreation,
+    disconnected:viewDisconnected,active:savedServerSession,closing:[...closingSessions],creation:pendingWorldCreation,
    }));
   }else window.sessionStorage.removeItem(worldSessionCacheKey);
  }catch{}
@@ -244,6 +244,7 @@ function validSessionCredential(id,credential){
   typeof credential==='string'&&/^[A-Za-z0-9_-]{43}$/.test(credential);
 }
 function rememberServerSession(){
+ viewDisconnected=false;
  // Imported replay presentation must never become the live session's resume metadata.
  const live=parkedLive||{currentScene,currentCustom};
  savedServerSession={id:remoteId,credential:remoteToken,sceneId:live.currentScene.id,...(live.currentCustom?{scene:live.currentScene}:{})};
@@ -295,7 +296,8 @@ async function readServerHistory(session,after=-1,signal){
  return {...page,revision:through,truncated,frames};
 }
 function attachServerSession(session,history,recording,scene){
- if(typeof activeSceneRuntime!=='undefined')activeSceneRuntime=null;if(typeof park!=='undefined')park?.setPresentation(null);
+ activeSceneRuntime=null;
+ liveSceneRelease=null;park?.setPresentation(null);
  clearInterval(timer);stopReplayPlayback();clearTimeout(pollTimer);stopStream();resetJournal();clearScheduleAudit();
  const token=++epoch;replayLoadEpoch++;statusRevision=-1;running=false;remoteFailure=false;
  useRecordingContext(recording);currentScene=scene;currentCustom=!!session.scene;
@@ -342,7 +344,7 @@ async function resumeServerSession(){
   void closeRetiredSessions();
  }
 }
-function restoreWorldSessionAfterReload(connect=true){
+function restoreWorldSessionAfterReload(){
  if(!['http:','https:'].includes(location.protocol))return;
  if(window.performance?.getEntriesByType('navigation')[0]?.type!=='reload'){
   // New tabs can inherit storage from their opener. Start them with their own session.
@@ -351,6 +353,7 @@ function restoreWorldSessionAfterReload(connect=true){
  let cache;
  try{cache=JSON.parse(window.sessionStorage.getItem(worldSessionCacheKey))}catch{return}
  if(!cache)return;
+ viewDisconnected=cache.disconnected===true;
  const active=cache.active;
  if(validSessionCredential(active?.id,active?.credential)&&typeof active.sceneId==='string')savedServerSession=active;
  if(Array.isArray(cache.closing)){
@@ -363,11 +366,10 @@ function restoreWorldSessionAfterReload(connect=true){
  const creation=cache.creation;
  if(typeof creation?.key==='string'&&/^[a-f0-9]{64}$/.test(creation.key)&&Number.isSafeInteger(creation.expiresAt)&&
    creation.config&&typeof creation.config.sceneId==='string')pendingWorldCreation=creation;
- if(connect&&!importedArchive&&!/^#(?:run=|catalog-replay=|runner-replay=)/.test(location.hash)&&savedServerSession)void resumeServerSession();
- else{render();void closeRetiredSessions()}
+ void closeRetiredSessions();
 }
-async function connectRemote(config=draftRunConfig()){
- if(remoteObserver||busy||catalogBusy||(!remoteId&&savedServerSession))return false;
+async function connectRemote(config=draftRunConfig(),leaveReplay=false){
+ if((importedArchive&&!leaveReplay)||remoteObserver||busy||catalogBusy||(!remoteId&&savedServerSession))return false;
  const previous={id:remoteId,credential:remoteToken};
  let token=epoch,created=null;
  if(pendingWorldCreation&&JSON.stringify(config)!==JSON.stringify(pendingWorldCreation.config)){
@@ -391,6 +393,9 @@ async function connectRemote(config=draftRunConfig()){
   const history=await readServerHistory(session);
   if(token!==epoch)return false;
   token=attachServerSession(session,history,recording,scene);
+  if(config.scene&&draftSceneRelease?.world.id===config.scene.id&&worldConfig.scenario==='_custom'){
+   liveSceneRelease=draftSceneRelease;park?.setPresentation(liveSceneRelease);
+  }
   retireSession(previous.id,previous.credential);
   pendingWorldCreation=null;
   return true;
@@ -413,7 +418,7 @@ async function connectRemote(config=draftRunConfig()){
 }
 function retryWorldCreation(){if(pendingWorldCreation)void connectRemote(pendingWorldCreation.config)}
 let parkedLive=null,healthChecking=false,remoteStale=false;
-async function checkWorldHealth(restore=false){
+async function checkWorldHealth(){
  if(healthChecking||remoteId||busy)return;
  healthChecking=true;connectionError='';render();
  const generation=epoch;
@@ -428,10 +433,10 @@ async function checkWorldHealth(restore=false){
   taskBackend=data.runtime.taskBackend==='rust'?'rust':'js';communicationBackend=data.runtime.communicationBackend==='rust'?'rust':'js';navigationBackend=data.runtime.navigationBackend==='rust'?'rust':'js';
   raySettingsAvailable=data.runtime.physicsBackend==='rust';
   $('connect').hidden=false;$('processstatus').textContent='世界服务可用；所有仿真由服务执行。';
- }catch(error){if(generation===epoch&&!remoteId){serverSettingsAvailable=false;connectionError='世界服务不可用：'+error.message}}
+ }catch(error){if(generation===epoch&&!remoteId){serverSettingsAvailable=false;connectionError=error.message==='control_unreachable'?'暂时无法连接控制服务，请在服务启动后重试。':'世界服务不可用：'+error.message}}
  finally{
   healthChecking=false;
-  if(generation===epoch&&!remoteId){render();if(restore&&serverSettingsAvailable&&!importedArchive&&!catalogReplayHash)restoreWorldSessionAfterReload()}
+  if(generation===epoch&&!remoteId)render();
  }
 }
 function renderEmptyMission(){
@@ -447,7 +452,7 @@ function renderEmptyMission(){
  $('connect').textContent=healthChecking?'检测世界服务…':!serverSettingsAvailable?'重试世界服务':savedServerSession?'恢复世界会话':'连接世界服务';
  $('play').disabled=true;$('reset').disabled=busy||healthChecking||!serverSettingsAvailable;
  const settings=worldSettingsContext();
- window.SandboxMissionUI?.update({sceneId:worldConfig.scenario,sceneName:'尚未连接世界服务',tick:0,running:false,done:false,failed:false,selected:'global',agents:[],tasks:[],events:[],frame:0,frames:0,is3d,available3d:!!park,graphicsFailure,source:'世界服务未连接',playDisabled:true,resetDisabled:$('reset').disabled,sceneDisabled:false,observer:false,remoteSession:false,connectAvailable:true,connectDisabled:$('connect').disabled,connectLabel:$('connect').textContent,connectionError,statusLabel:healthChecking?'检测世界服务中':serverSettingsAvailable?'等待连接':'服务不可用',settings,creationPending:!!pendingWorldCreation,replay:{...replayNavigator.project(),canImport:!busy,canExport:false},speed:Number($('speed').value)});
+ window.SandboxMissionUI?.update({sceneId:worldConfig.scenario,sceneName:'尚未连接世界服务',tick:0,running:false,done:false,failed:false,selected:'global',agents:[],tasks:[],events:[],frame:0,frames:0,is3d,available3d:!!park,graphicsFailure,source:'世界服务未连接',playDisabled:true,resetDisabled:$('reset').disabled,sceneDisabled:false,observer:false,remoteSession:false,connectAvailable:true,connectDisabled:$('connect').disabled,connectLabel:$('connect').textContent,connectionError,statusLabel:healthChecking?'正在检测世界服务':busy?(savedServerSession?'正在恢复会话':'正在连接世界服务'):serverSettingsAvailable?'等待连接':'服务不可用',settings,creationPending:!!pendingWorldCreation&&!busy,replay:{...replayNavigator.project(),canImport:!busy,canExport:false},speed:Number($('speed').value)});
 }
 function enforceServiceControls(){
  for(const id of ['relayCompare','relayBatch','relayReplayDirect','relayReplayRelay','batchrun','riskcompare','routecompare','resiliencerun','linkbatchrun','energyrun','terrainbatchrun']){
@@ -463,7 +468,7 @@ function enforceServiceControls(){
 async function returnToWorld(){
  if(busy)return;
  const live=parkedLive,generation=epoch;
- let presentation=null;
+ let presentation=live?.sceneRelease??null;
  try{if(live?.activeSceneRuntime)presentation=await window.SandboxSceneReleases.verify(live.activeSceneRuntime)}catch(error){showError(error);return}
  if(generation!==epoch)return;
  stopReplayPlayback();parkedLive=null;
@@ -486,6 +491,7 @@ function disconnectWorld(preserve=true){
  if(busy)return;
  const observing=remoteObserver;
  if(preserve&&remoteId&&!observing)rememberServerSession();
+ viewDisconnected=true;saveWorldSessionCache();
  remoteObserver=false;observerEnded=false;++epoch;clearTimeout(pollTimer);stopStream();statusRevision=-1;
  remoteFailure=false;remoteId=null;remoteToken=null;useRecordingContext(null);revision=-1;parkedLive=null;
  catalogBusy=false;catalogSerial++;catalogCursor=null;catalogNext=null;catalogStack=[];
@@ -552,14 +558,19 @@ async function readDeviceLidar(agentId,signal){
  }
  return scan;
 }
-$('connect').onclick=()=>{
- if(remoteId)return;
- if(!serverSettingsAvailable)return void checkWorldHealth();
+async function connectFromWorkbench(){
+ if(remoteId||busy||healthChecking)return;
+ if(!serverSettingsAvailable){
+  const generation=epoch;await checkWorldHealth();
+  if(!serverSettingsAvailable||generation!==epoch||importedArchive)return;
+ }
  if(savedServerSession)return resumeServerSession();
+ if(pendingWorldCreation)return connectRemote(pendingWorldCreation.config);
  const invalid=window.SandboxWorldSettings.validateSettings(worldSettingsContext());
  if(invalid){connectionError=window.SandboxWorldSettings.settingsMessage(invalid);render();return}
- return connectRemote(draftRunConfig());
-};
+ return connectRemote(draftRunConfig(),true);
+}
+$('connect').onclick=connectFromWorkbench;
 $('linktoggle').onclick=()=>{showLinks=!showLinks;$('linktoggle').textContent=showLinks?'隐藏在途链路':'显示在途链路';$('linktoggle').setAttribute('aria-pressed',String(showLinks));render()};
 $('renderQuality').onchange=()=>park?.setQuality($('renderQuality').value);$('camera').onclick=()=>park?.resetCamera();$('viewmode').onclick=()=>{is3d=!is3d;$('map3d').hidden=!is3d;$('map').hidden=is3d;$('camera').hidden=!is3d;$('renderQuality').disabled=!is3d;$('viewmode').textContent=is3d?'切换俯视图':'切换 3D';$('viewhelp').textContent=is3d?'三维场景 · 拖动旋转，滚轮缩放，点击设备查看观察；运行中位置平滑显示':'俯视示意图';render()};
 async function refreshCatalog(id,token,cursor=null,reset=true){const filters=reset?{scene:$('catalogscene').value.trim(),format:$('catalogformat').value.trim(),label:$('catalogsearch').value}:catalogFilters,params=new URLSearchParams();for(const [k,v] of Object.entries(filters))if(v)params.set(k,v);if(cursor){params.set('beforeCreatedAt',cursor.createdAt);params.set('beforeId',cursor.id)}const data=await request('/sessions/'+id+'/catalog?'+params);if(token!==epoch||id!==remoteId)return false;if(reset){catalogStack=[];catalogFilters=filters}catalogCursor=cursor;catalogNext=data.nextCursor;const select=$('catalogselect');select.replaceChildren();if(!data.reports.length){const option=document.createElement('option');option.value='';option.textContent='暂无记录';select.append(option)}else for(const r of data.reports){if(!/^[0-9a-f]{64}$/.test(r.id))continue;const option=document.createElement('option');option.value=r.id;option.dataset.format=r.format;option.textContent=`${r.label||'未命名'} · ${r.format} · ${r.scene||'未知场景'} · ${r.created_at} · ${r.id.slice(0,12)}`;select.append(option)}$('catalogstatus').textContent=`第 ${catalogStack.length+1} 页 · ${data.reports.length} 条${catalogNext?' · 还有更早记录':''}；单次回放可在新标签打开。`;return true}
@@ -615,7 +626,7 @@ $('scheduleauditselect').onchange=()=>{const row=scheduleAuditRows[Number($('sch
 $('scheduleauditjump').onclick=()=>{const row=scheduleAuditRows[Number($('scheduleauditselect').value)];if(!importedArchive||!row||row.index===null)return;stopReplayPlayback();viewIndex=row.index;render()};
 function indexReplayEvents(){const select=$('replayeventselect'),events=frames.at(-1).events;select.replaceChildren();const fragment=document.createDocumentFragment();for(let i=0;i<events.length;i++){const e=events[i],option=document.createElement('option');option.value=String(i);option.textContent=`T+${String(e.tick).padStart(3,'0')} · ${e.message}`;fragment.append(option)}select.append(fragment);$('replayeventjump').disabled=!events.length;$('replayeventstatus').textContent=events.length?`共 ${events.length} 条事件；包含未来相对当前回放位置的事件。`:'最后快照没有事件。'}
 $('replayeventjump').onclick=()=>{if(!importedArchive||!$('replayeventselect').options.length)return;try{const found=SandboxReplay.locateEvent(frames,Number($('replayeventselect').value));stopReplayPlayback();viewIndex=found.index;render();$('replayeventstatus').textContent=found.earliestRetained?'已定位到最早保留快照；事件可能更早发生。':'已定位到首个包含该事件的保留快照。'}catch(error){$('replayeventstatus').textContent='无法定位事件：'+error.message}};
-let activeSceneRuntime=null;
+let activeSceneRuntime=null,draftSceneRelease=null,liveSceneRelease=null;
 async function loadSceneReplay(input,eventSeq,leaveObserver=false){
  const started=epoch,packet=input?.format==='3dbox-scene-run-report-v1'?input.sceneRuntime:null;
  const release=packet?await window.SandboxSceneReleases.verify(packet):null;
@@ -644,7 +655,7 @@ function loadReplayContent(input,eventSeq,leaveObserver=false){
  ++epoch;
  if(remoteObserver&&leaveObserver)disconnectWorld();
  if(remoteId&&!importedArchive){
-  parkedLive={state,frames,viewIndex,currentScene,currentCustom,revision,running,activeSceneRuntime};
+  parkedLive={state,frames,viewIndex,currentScene,currentCustom,revision,running,activeSceneRuntime,sceneRelease:liveSceneRelease};
   ++epoch;clearTimeout(pollTimer);stopStream();
  }
  if(typeof activeSceneRuntime!=='undefined')activeSceneRuntime=null;if(typeof park!=='undefined')park?.setPresentation(null);
@@ -948,9 +959,11 @@ const nodeRegistryController=window.SandboxTaskCoordination.createNodeRegistryCo
 window.SandboxMissionUI?.setActions({
  sceneTemplate(){return E.normalizeScene(currentScene||selectedScene())},
  applySceneRelease(release){
-  if(remoteId||busy||remoteObserver)return {ok:false,reason:'请先断开当前世界服务会话；编辑器内的独立试运行可以继续使用。'};
-  if(state.tick>0&&!window.confirm('将使用编辑场景作为下次连接配置。当前记录不会在浏览器中重新运行。'))return {ok:false,reason:'已保留当前工作台运行。'};
-  const scene=E.normalizeScene(release.world);park?.setPresentation(release);customScene=scene;customSceneLabel='自定义：'+scene.name;worldConfig.scenario='_custom';for(const key of ['linkProfile','radioVisibility','bandwidthProfile','routePolicy','riskPolicy'])worldConfig[key]='default';worldSettingsNotice='场景已保存到下次连接配置；当前世界未改变。';render();return {ok:true};
+  if(busy||remoteObserver||importedArchive)return {ok:false,reason:'请在可编辑的工作台中应用场景。'};
+  const scene=E.normalizeScene(release.world);
+  draftSceneRelease=release;
+  if(!remoteId)park?.setPresentation(release);
+  customScene=scene;customSceneLabel='自定义：'+scene.name;worldConfig.scenario='_custom';for(const key of ['linkProfile','radioVisibility','bandwidthProfile','routePolicy','riskPolicy'])worldConfig[key]='default';worldSettingsNotice='场景已保存到下次连接配置；当前世界未改变。';render();return {ok:true};
  },
  openRunnerObserver:(access,options={})=>joinObserver(access,options.signal,options.runId,options.sceneRuntime),
  followAgent(id){park?.setTrackedAgent(id)},
@@ -974,6 +987,14 @@ window.SandboxMissionUI?.setActions({
  planReview:(key,op)=>planReviewController.act(key,op),cameraFrame,readDeviceLidar,closeRetiredSessions,retryWorldCreation,nodeRegistry:nodeRegistryController,replayFile,navigateReplay:replayNavigator.navigate,deviceMessage:messageController.submit,coordinate:submitTaskCoordination,coordinatorCredential:issueCoordinatorCredential,editWorldSetting:settingsController.edit,submitWorldSettings:settingsController.submit,worldDisturbance:submitWorldDisturbance,worldGeometry:submitWorldGeometry,assignManual:submitManualAssignment,deviceAction:submitDeviceAction,inspectedDeviceAction:submitInspectedDeviceAction,deviceReport:submitDeviceReport,deviceCredential:issueDeviceCredential,click(id){if(id==='disconnect')return disconnectWorld();if(id==='endSession')return void endWorldSession();const el=$(id);if(el&&!el.disabled)el.click()},select(id,value){if(id==='deviceagent'){if(!deviceActionContext().agents.some(a=>a.id===value))return;deviceSelected=value;render();return}const el=$(id);if(!el||el.disabled)return;el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}));if(id==='speed')render()},pause(){if((running||replayTimer!==null)&&!$('play').disabled)$('play').click()},scrub(value){$('timeline').value=value;$('timeline').dispatchEvent(new Event('input',{bubbles:true}))}});
 
 reset();const catalogReplayHash=/^#catalog-replay=([0-9a-f]{32})(?:&event=([0-9]{1,16}))?$/.exec(location.hash);if(catalogReplayHash&&['http:','https:'].includes(location.protocol)&&window.opener){$('replaystatus').textContent='正在等待服务目录中的回放…';SandboxCatalogHandoff.receiver(window,location.origin,catalogReplayHash[1],async input=>{await loadSceneReplay(input,catalogReplayHash[2]===undefined?undefined:Number(catalogReplayHash[2]));history.replaceState(null,'',location.pathname+location.search)})}for(const id of ['relayCompare','relayBatch','relayReplayDirect','relayReplayRelay','batchrun','riskcompare','routecompare','resiliencerun','linkbatchrun','energyrun','terrainbatchrun']){const el=$(id);if(el){el.disabled=true;el.title='世界服务尚未提供此实验任务；可查看已有报告。';el.onclick=()=>{connectionError='世界服务尚未提供此实验任务，浏览器不会执行仿真。';render()}}}
-restoreWorldSessionAfterReload(false);
-void checkWorldHealth(true);
+async function enterWorkbench(){
+ restoreWorldSessionAfterReload();
+ const generation=epoch,entryHash=location.hash;
+ await checkWorldHealth();
+ if(!serverSettingsAvailable||generation!==epoch||remoteId||importedArchive||viewDisconnected||entryHash!==location.hash)return;
+ if(/^#(?:run=|catalog-replay=|runner-replay=)/.test(entryHash))return;
+ if(savedServerSession)await resumeServerSession();
+ else if(!entryHash&&!pendingWorldCreation)await connectFromWorkbench();
+}
+void enterWorkbench();
 </script></body></html>
