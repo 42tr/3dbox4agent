@@ -4,7 +4,7 @@ const {createTrainingService}=require('../packages/world/server/drone-training-s
 const {requestOriginError}=require('../packages/world/server/request-origin');
 const R=require('../packages/world/src/drone-training/runtime');
 (async()=>{
- let now=1000;const service=createTrainingService({maxSessions:2,ttlMs:10000,now:()=>now}),server=http.createServer(async(req,res)=>{if(requestOriginError(req)){res.writeHead(403);res.end('{}');return}if(!await service.handle(req,res,new URL(req.url,'http://localhost'))){res.writeHead(404);res.end('{}')}});
+ let now=1000;const service=createTrainingService({maxSessions:2,ttlMs:30*60*1000,now:()=>now}),server=http.createServer(async(req,res)=>{if(requestOriginError(req)){res.writeHead(403);res.end('{}');return}if(!await service.handle(req,res,new URL(req.url,'http://localhost'))){res.writeHead(404);res.end('{}')}});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
  const call=async(path,method='GET',body,token,headers={})=>{const response=await fetch(base+'/training/v1/'+path,{method,headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{}),...headers},body:body===undefined?undefined:JSON.stringify(body)});return {...await response.json(),httpStatus:response.status}};
  const ok=async(...args)=>{const v=await call(...args);assert(v.httpStatus<300,JSON.stringify(v));return v};
@@ -30,7 +30,18 @@ const R=require('../packages/world/src/drone-training/runtime');
   assert.equal((await call(root+'/commands','POST',{requestId:key(),episode:2,type:'hover',padding:'x'.repeat(9000)},a.token)).httpStatus,413);
   assert((await ok(root+'/observations',undefined,undefined,a.token)).clearance);
   await ok('sessions/'+b.sessionId,'DELETE',undefined,b.token);const realtime=await ok('sessions','POST',{presetId:'hall-basic-v1',creationKey:key()});assert.equal((await call('sessions/'+realtime.sessionId+'/steps','POST',{requestId:key(),episode:1,count:1},realtime.token)).httpStatus,409);
-  now+=10001;await new Promise(r=>setTimeout(r,70));assert.equal((await call(root,'GET',undefined,a.token)).httpStatus,404);
+  now+=30*60*1000+1;await new Promise(r=>setTimeout(r,70));assert.equal((await call(root,'GET',undefined,a.token)).httpStatus,404);
+  const pageSession=await ok('sessions','POST',{presetId:'hall-basic-v1',creationKey:key(),pageScoped:true});
+  const sdkSession=await create(key());
+  const pagePath='sessions/'+pageSession.sessionId;
+  now+=90000;
+  await ok(pagePath,'GET',undefined,pageSession.token);
+  now+=90000;
+  await ok(pagePath,'GET',undefined,pageSession.token);
+  now+=120001;
+  await new Promise(r=>setTimeout(r,100));
+  assert.equal((await call(pagePath,'GET',undefined,pageSession.token)).httpStatus,404);
+  await ok('sessions/'+sdkSession.sessionId,'GET',undefined,sdkSession.token);
   console.log('training HTTP: origin, bearer isolation, quotas/TTL, creation/command/step retries, episodes, ordered input, pause, baseline, reports and malformed bodies passed');
  }finally{service.close();server.closeAllConnections();await new Promise(r=>server.close(r))}
 })().catch(error=>{console.error(error);process.exitCode=1});

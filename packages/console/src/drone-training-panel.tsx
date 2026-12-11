@@ -52,17 +52,24 @@ export function DroneTrainingPanel({onClose,initialDraft,returnLabel='返回工�
   const epoch=++generation.current;busyRef.current=true;setBusy(true);setError('');setNotice('');setArchive(null);setPlaying(false);setKeyboard(false);keyboardRef.current=false;keys.current.clear();
   const old=session.current;
   try{
-   const payload=JSON.stringify({record:account.authenticated,...(reference?{courseRef:reference}:draft?{draft}:{presetId:id}),creationKey:randomUUID().replace(/-/g,'')});
+   const lifetime=account.authenticated?{record:true}:{pageScoped:true};
+   const payload=JSON.stringify({...lifetime,...(reference?{courseRef:reference}:draft?{draft}:{presetId:id}),creationKey:randomUUID().replace(/-/g,'')});
    let data:Session;
    try{try{data=await request('sessions',{method:'POST',body:payload},undefined,!!reference||account.authenticated)}catch(e){if(old&&e instanceof TrainingRequestError&&['world_worker_limit','session_limit'].includes(e.code)){await releaseSession(old);if(session.current===old)session.current=null}data=await request('sessions',{method:'POST',body:payload},undefined,!!reference||account.authenticated)}}catch(e){
     if(!reference||!draft||!(e instanceof TrainingRequestError)||!['course_deleted','course_not_found'].includes(e.code))throw e;
-    const copy={...draft,id:'custom-'+randomUUID()},fallback=JSON.stringify({record:account.authenticated,draft:copy,creationKey:randomUUID().replace(/-/g,'')});
+    const copy={...draft,id:'custom-'+randomUUID()},fallback=JSON.stringify({...lifetime,draft:copy,creationKey:randomUUID().replace(/-/g,'')});
     try{data=await request('sessions',{method:'POST',body:fallback},undefined,account.authenticated)}catch{data=await request('sessions',{method:'POST',body:fallback},undefined,account.authenticated)}
     if(alive.current&&epoch===generation.current)setNotice('原服务器课程已删除，已从本次固定配置创建独立草稿，可继续练习或另存课程。');
    }
    if(!alive.current||epoch!==generation.current){void disposeSession(data);return false}
    adopt(data);return true;
-  }catch(e){if(alive.current)setError((e as Error).message);return false}finally{if(alive.current&&epoch===generation.current){busyRef.current=false;setBusy(false)}}
+  }catch(e){
+   if(alive.current){
+    const guestLimit=!account.authenticated&&e instanceof TrainingRequestError&&e.code==='world_worker_limit';
+    setError(guestLimit?'运行进程已满，请稍后重试，或结束其他正在使用的场景。':(e as Error).message);
+   }
+   return false;
+  }finally{if(alive.current&&epoch===generation.current){busyRef.current=false;setBusy(false)}}
  }
  useEffect(()=>{
   if(account.loading)return;let cancelled=false;
@@ -105,7 +112,7 @@ export function DroneTrainingPanel({onClose,initialDraft,returnLabel='返回工�
  }
  useEffect(()=>{
   let cancelled=false,timer:ReturnType<typeof setTimeout>;
-  async function poll(){const s=session.current;if(s&&!archive){try{const data=await request('sessions/'+s.sessionId,{},s.token);if(!cancelled&&session.current===s)accept(data)}catch(e){if(!cancelled&&session.current===s){keyboardRef.current=false;setKeyboard(false);keys.current.clear();if(e instanceof TrainingRequestError&&['world_process_exited','world_process_unavailable','world_worker_timeout'].includes(e.code)){session.current=null;enableTouch(false);setState({...s.state,status:'paused',velocity:[0,0,0],speed:0});setNotice('运行进程已关闭。已保存的练习可在训练历史中恢复或回放。')}else setError((e as Error).message)}}}if(!cancelled)timer=setTimeout(poll,100)}
+  async function poll(){const s=session.current;if(s&&!archive){try{const data=await request('sessions/'+s.sessionId,{},s.token);if(!cancelled&&session.current===s)accept(data)}catch(e){if(!cancelled&&session.current===s){keyboardRef.current=false;setKeyboard(false);keys.current.clear();if(e instanceof TrainingRequestError&&['world_process_exited','world_process_unavailable','world_worker_timeout'].includes(e.code)){session.current=null;enableTouch(false);setState({...s.state,status:'paused',velocity:[0,0,0],speed:0});if(s.history?.enabled)setNotice('运行进程已关闭。已保存的练习可在训练历史中恢复或回放。');else setError('临时训练已结束，请重新载入课程。')}else setError((e as Error).message)}}}if(!cancelled)timer=setTimeout(poll,100)}
   void poll();return ()=>{cancelled=true;clearTimeout(timer)};
  },[archive]);
  useEffect(()=>{
@@ -146,8 +153,17 @@ export function DroneTrainingPanel({onClose,initialDraft,returnLabel='返回工�
   if(['running','countdown'].includes(session.current?.state.status||'')){const ok=await command('pause');if(!ok)return}setPlaying(false);setNotice('');setHistoryOpen(true);
  }
  useEffect(()=>{
-  function suspend(){const s=session.current;if(!s?.history?.enabled||!s.history.id)return;void request('sessions/'+s.sessionId+'/suspend',{method:'POST',keepalive:true,body:JSON.stringify({episode:s.state.episode})},s.token).catch(()=>{})}
-  window.addEventListener('pagehide',suspend);return ()=>window.removeEventListener('pagehide',suspend);
+  function leavePage(event:PageTransitionEvent){
+   const s=session.current;
+   if(!s)return;
+   if(!s.history?.enabled){
+    // A page in the back/forward cache still owns its session.
+    if(!event.persisted)void disposeSession(s);
+    return;
+   }
+   if(s.history.id)void request('sessions/'+s.sessionId+'/suspend',{method:'POST',keepalive:true,body:JSON.stringify({episode:s.state.episode})},s.token).catch(()=>{});
+  }
+  window.addEventListener('pagehide',leavePage);return ()=>window.removeEventListener('pagehide',leavePage);
  },[]);
  async function close(){
   keys.current.clear();keyboardRef.current=false;setKeyboard(false);setBusy(true);

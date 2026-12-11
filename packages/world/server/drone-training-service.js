@@ -25,6 +25,8 @@ function body(req,limit=8192){return new Promise((resolve,reject)=>{
 })}
 function object(value,keys){if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!keys.includes(k)))fail(400,'invalid_fields')}
 function createTrainingService({maxSessions=8,ttlMs=30*60*1000,now=Date.now,courseDataDir=null,operatorToken=process.env.BOX_RUNNER_OPERATOR_TOKEN||'',historyStoreFactory=createHistoryStore,checkpointMs=1000,leaseMs=3000}={}){
+ // The guest Console polls while open. Reclaim its worker if page teardown never reaches us.
+ const pageIdleMs=Math.min(ttlMs,2*60*1000);
  const sessions=new Map(),creations=new Map(),baselineCache=new Map(),trajectoryCache=new Map(),recoveries=new Map();let store=null,history=null;
  function privateAccess(req){
   if(!operatorToken)fail(503,'course_storage_unconfigured');
@@ -57,7 +59,7 @@ function createTrainingService({maxSessions=8,ttlMs=30*60*1000,now=Date.now,cour
  function summaryView(value){const s=liveAttempt(value.id);return s?{...value,...memorySummary(s),inUse:true}:{...value,active:false,resumable:!value.finalized&&compatibleEngine(value.engineHash)}}
  function memorySummary(s){const state=Runtime.snapshot(s.run);return {...scoreFields(s),...(s.run.config.difficulty?{difficulty:s.run.config.difficulty}:{}),id:s.attemptId,courseName:s.run.config.name,courseId:s.run.config.id,courseVersion:s.run.config.version,courseHash:s.courseHash,courseReference:s.courseReference,courseSource:courseSource(s),elapsed:state.elapsed,passed:state.next,total:state.progress,collisions:state.collisions,misses:state.misses,wrongDirection:state.wrongDirection,wrongOrder:state.wrongOrder,mode:s.run.commands.some(c=>c.type==='baseline'&&c.enabled)?s.run.commands.some(c=>c.type==='control')?'mixed':'baseline':'manual',outcome:terminal(s)?state.status:'paused',createdAt:s.createdAt,updatedAt:s.savedAt||s.createdAt,revision:s.historyRevision||0,finalized:!!s.finalSaved,engineHash,inUse:true,active:!terminal(s),resumable:!terminal(s)&&!s.finalSaved,error:s.historyError}}
  function sweep(){
-  for(const [id,s] of sessions)if(now()-s.touched>ttlMs){paused(s);if(persist(s,{force:true,reason:'expired'}))sessions.delete(id);else s.touched=now()}
+  for(const [id,s] of sessions)if(now()-s.touched>(s.pageScoped?pageIdleMs:ttlMs)){paused(s);if(persist(s,{force:true,reason:'expired'}))sessions.delete(id);else s.touched=now()}
   for(const [key,value] of creations)if(value.expires<now())creations.delete(key);
   for(const [key,value] of recoveries)if(value.expires<now())recoveries.delete(key);
  }
@@ -146,14 +148,15 @@ function createTrainingService({maxSessions=8,ttlMs=30*60*1000,now=Date.now,cour
    }
    if(parts[0]!=='sessions')fail(404,'not_found');
    if(parts.length===1&&req.method==='POST'){
-    const data=await body(req,768*1024);object(data,['presetId','draft','courseRef','creationKey','clock','record']);
+    const data=await body(req,768*1024);object(data,['presetId','draft','courseRef','creationKey','clock','record','pageScoped']);
     if(['presetId','draft','courseRef'].filter(k=>data[k]!==undefined).length!==1)fail(400,'select_one_course');
     if(typeof data.creationKey!=='string'||!/^[a-zA-Z0-9_-]{32,64}$/.test(data.creationKey))fail(400,'invalid_creation_key');
     if(data.clock!==undefined&&!['manual','realtime'].includes(data.clock))fail(400,'invalid_clock');
     if(data.record!==undefined&&typeof data.record!=='boolean')fail(400,'invalid_recording');
+    if(data.pageScoped!==undefined&&(typeof data.pageScoped!=='boolean'||(data.pageScoped&&data.record)))fail(400,'invalid_fields');
     if(data.record)privateAccess(req);
     if(data.courseRef!==undefined)privateAccess(req);
-    const fingerprint=digest({presetId:data.presetId,draft:data.draft,courseRef:data.courseRef,clock:data.clock||'realtime',record:!!data.record});sweep();
+    const fingerprint=digest({presetId:data.presetId,draft:data.draft,courseRef:data.courseRef,clock:data.clock||'realtime',record:!!data.record,pageScoped:!!data.pageScoped});sweep();
     const previous=creations.get(data.creationKey);
     if(previous){
      if(previous.fingerprint!==fingerprint)fail(409,'creation_key_conflict');
@@ -168,7 +171,7 @@ function createTrainingService({maxSessions=8,ttlMs=30*60*1000,now=Date.now,cour
      const record=courseStore().get(data.courseRef.id,data.courseRef.version);course=record.course;courseReference={id:record.id,version:record.version};
     }else if(data.draft!==undefined){try{course=Courses.compileDraft(data.draft)}catch(e){fail(422,e.message)}}
     else try{course=Courses.preset(data.presetId)}catch{fail(400,'unknown_preset')}
-    const id=crypto.randomUUID(),token=crypto.randomBytes(32).toString('base64url'),s={id,tokenHash:hash(token),clock:data.clock||'realtime',courseHash:courseDigest(course),baseline:baseline(course),courseReference,run:Runtime.create(course),requests:new Map(),sequence:-1,touched:now(),ownerAt:now(),recording:!!data.record,started:false,attemptId:crypto.randomUUID(),createdAt:new Date(now()).toISOString(),savedRevision:-1,checkpointAt:0};
+    const id=crypto.randomUUID(),token=crypto.randomBytes(32).toString('base64url'),s={id,tokenHash:hash(token),clock:data.clock||'realtime',courseHash:courseDigest(course),baseline:baseline(course),courseReference,run:Runtime.create(course),requests:new Map(),sequence:-1,touched:now(),ownerAt:now(),recording:!!data.record,pageScoped:!!data.pageScoped,started:false,attemptId:crypto.randomUUID(),createdAt:new Date(now()).toISOString(),savedRevision:-1,checkpointAt:0};
     sessions.set(id,s);creations.set(data.creationKey,{id,token,fingerprint,expires:now()+ttlMs});
     json(res,201,{...describe(s),token,course});return true;
    }
