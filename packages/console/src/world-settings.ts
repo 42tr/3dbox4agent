@@ -9,7 +9,7 @@ export type SettingField=keyof WorldSettings;
 export const defaultWorldSettings:WorldSettings={scenario:DEFAULT_SCENE_ID,seed:'42',linkProfile:'default',radioVisibility:'default',bandwidthProfile:'default',routePolicy:'default',riskPolicy:'default',policy:'nearest',executionMode:'auto',dispatchMode:'rule',physicsMode:'kinematic',sensorMode:'geometry'};
 const parsedSeed=(value:unknown):number|null=>{const raw=String(value),n=Number(raw);return /^\d+$/.test(raw)&&Number.isSafeInteger(n)&&n<=4294967295?n:null};
 export function previewSettingsSeed(value:unknown,previous:unknown=42):number{return parsedSeed(value)??parsedSeed(previous)??42}
-export type SettingsContext={key:string;values:WorldSettings;customLabel:string|null;notice?:string;networkSummary?:string;observer:boolean;busy:boolean;focused:boolean;latest:boolean;imported:boolean;failed:boolean;done:boolean;server:boolean;rays:boolean;current:{name:string;seed:number;policy:string;executionMode:string;dispatchMode:string;physicsMode:string;tick:number}};
+export type SettingsContext={key:string;values:WorldSettings;customLabel:string|null;notice?:string;networkSummary?:string;observer:boolean;busy:boolean;focused:boolean;latest:boolean;imported:boolean;failed:boolean;done:boolean;server:boolean;rays:boolean;current:{name:string;seed:number;policy:string;executionMode:string;dispatchMode:string;physicsMode:string;tick:number}|null};
 export type SettingsResult={ok:boolean;reason?:string};
 const own=(o:object,k:string)=>Object.prototype.hasOwnProperty.call(o,k);
 export function settingAllowed(c:SettingsContext,field:unknown,value:unknown):field is SettingField{
@@ -41,10 +41,11 @@ export function settingsSession(engine:any,c:SettingsContext,custom:any){
 }
 export function settingsBlock(c:SettingsContext,operation:'edit'|'restart'|'dispatch'):string|null{
  if(c.observer)return 'read_only';if(c.busy)return 'busy';if(c.focused)return 'agent_view';
+ if(c.imported&&operation==='restart')return 'imported_replay';
  if(operation==='dispatch'){if(c.imported)return 'imported_replay';if(!c.latest)return 'history_view';if(c.failed)return 'session_stopped';if(c.done)return 'world_finished'}
  return null;
 }
-const messages:Record<string,string>=Object.assign(Object.create(null),{read_only:'只读观察不能修改世界设置。',busy:'正在处理其他操作，请稍候。',agent_view:'请返回全局视图后修改世界设置。',imported_replay:'回放不支持即时切换指挥方式；可应用设置开始新运行。',history_view:'当前显示历史快照，请返回实时视图后切换指挥方式。',session_stopped:'会话已停止，可应用设置重新创建世界。',world_finished:'运行已结束，可应用设置重新开始。',context_changed:'运行已切换，请检查当前设置。',invalid_setting:'设置已变化，请重新选择有效选项。',invalid_seed:'随机种子须为 0 到 4294967295 的整数。',ray_requires_rapier:'Rust 射线需要原生物理服务，并选择 Rapier 碰撞。',restart_failed:'未能创建新的运行，已保留原世界，请检查连接后再试。',dispatch_failed:'指挥方式未确认，请检查最新状态后再操作。'});
+const messages:Record<string,string>=Object.assign(Object.create(null),{read_only:'只读观察不能修改世界设置。',busy:'正在处理其他操作，请稍候。',agent_view:'请返回全局视图后修改世界设置。',imported_replay:'回放期间不能修改在线世界或重新开始；请先关闭回放或返回在线世界。',history_view:'当前显示历史快照，请返回实时视图后切换指挥方式。',session_stopped:'会话已停止，可应用设置重新创建世界。',world_finished:'运行已结束，可应用设置重新开始。',context_changed:'运行已切换，请检查当前设置。',invalid_setting:'设置已变化，请重新选择有效选项。',invalid_seed:'随机种子须为 0 到 4294967295 的整数。',ray_requires_rapier:'Rust 射线需要原生物理服务，并选择 Rapier 碰撞。',restart_failed:'未能创建新的运行，已保留原世界，请检查连接后再试。',dispatch_failed:'指挥方式未确认，请检查最新状态后再操作。'});
 export const settingsMessage=(reason?:string)=>messages[reason||'']||'操作结果未确认，请检查当前世界后再操作。';
 type Environment={read:()=>SettingsContext;change:(field:SettingField,value:string)=>void;restart:()=>SettingsResult|Promise<SettingsResult>;dispatch:(mode:string)=>SettingsResult|Promise<SettingsResult>};
 export function createWorldSettingsController(env:Environment){

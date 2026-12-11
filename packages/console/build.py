@@ -73,6 +73,15 @@ if '</script' in mission_ui.lower() or '</script' in scene.lower() or '</script'
     raise ValueError('JavaScript bundle contains an HTML script closing tag')
 
 engine = (ROOT / 'packages/world/src/scene-edits.js').read_text()+'\n'+engine
+# Project the shared module onto browser-safe data/observation helpers before
+# dead-code elimination. The service keeps its complete engine unchanged.
+browser_engine_api = 'scene:SCENE,getScene,validateScene,normalizeScene,withLinkProfile,metrics,observe,coordinatorObservation,directionalMotionSupported,taskOperationsSupported,describeTaskOperation,normalizeSurveyTask,faultRecovery,footprintCrossing'
+assert engine.count('const api={previewSceneGeometry,') == 1, 'World engine browser API boundary changed'
+api_start = engine.index('const api={previewSceneGeometry,')
+assert engine[api_start:].count("if(typeof module!=='undefined')module.exports=api;") == 1, 'World engine export boundary changed'
+api_end = engine.index("if(typeof module!=='undefined')module.exports=api;", api_start)
+engine = engine[:api_start] + 'const api={' + browser_engine_api + '};\n' + engine[api_end:]
+engine = subprocess.check_output(['node_modules/.bin/esbuild', '--minify', '--target=es2020'], input=engine, cwd=ROOT, text=True)
 replacements = {
     '/* MISSION_UI */': '/*\n' + mission_licenses + '\n*/\n' + mission_ui,
     '/* OPERATING_POWER */': operating_power,

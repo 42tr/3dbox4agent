@@ -2,26 +2,45 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {chromium}=require('playwright');
 const {createConsoleServer}=require('../packages/console/server/console-server'),{hashPassword}=require('../packages/console/server/console-auth'),{createSceneServer}=require('../packages/scene-service/src/server');
+const {createServer:createWorld}=require('../packages/world/server/world-server');
 const {importBundle}=require('../packages/scene-core/src/bundle');
 const listen=s=>new Promise(r=>s.listen(0,'127.0.0.1',()=>r('http://127.0.0.1:'+s.address().port)));
 const close=s=>new Promise(r=>{s.closeAllConnections();s.close(r)});
 async function capture(page,file){await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))));await page.screenshot({path:file})}
 async function until(check,label,timeout=15000){const end=Date.now()+timeout;while(Date.now()<end){if(await check())return;await new Promise(r=>setTimeout(r,50))}throw Error('Timed out: '+label)}
 (async()=>{
- const directory=fs.mkdtempSync(path.join(os.tmpdir(),'scene-ui-')),scene=createSceneServer({dataDir:path.join(directory,'scene'),token:'test-scene-token'}),sceneUrl=await listen(scene),server=createConsoleServer({sceneUrl,sceneToken:'test-scene-token',htmlPath:path.resolve('packages/console/dist/index.html'),auth:{username:'admin',passwordHash:await hashPassword('correct-password'),operatorToken:'test-private',dataDir:path.join(directory,'auth')}}),base=await listen(server),browser=await chromium.launch({headless:true,args:['--enable-unsafe-swiftshader']});
+ const directory=fs.mkdtempSync(path.join(os.tmpdir(),'scene-ui-')),scene=createSceneServer({dataDir:path.join(directory,'scene'),token:'test-scene-token'}),sceneUrl=await listen(scene),world=createWorld({catalogPath:':memory:'}),worldUrl=await listen(world),server=createConsoleServer({worldUrl,controlUrl:worldUrl,sceneUrl,sceneToken:'test-scene-token',htmlPath:path.resolve('packages/console/dist/index.html'),auth:{username:'admin',passwordHash:await hashPassword('correct-password'),operatorToken:'test-private',dataDir:path.join(directory,'auth')}}),base=await listen(server);let browser;
  try{
+  browser=await chromium.launch({headless:true,args:['--enable-unsafe-swiftshader']});
   const context=await browser.newContext({viewport:{width:1440,height:960},acceptDownloads:true});const login=await context.request.post(base+'/auth/login',{headers:{origin:base},data:{username:'admin',password:'correct-password'}});assert.equal(login.status(),200);
-  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(base);await page.getByRole('button',{name:'场景搭建',exact:true}).click();const editor=page.getByRole('region',{name:'场景搭建'});await editor.waitFor();await until(()=>editor.getByText('已保存到此浏览器',{exact:true}).count(),'local autosave');
+  const page=await context.newPage(),errors=[],trialRequests=[];
+  await page.route('**/control/world/health',async route=>{await route.fulfill({response:await context.request.get(worldUrl+'/health')})});
+  page.on('request',req=>{if(new URL(req.url()).pathname.startsWith('/control/sessions'))trialRequests.push([req.method(),new URL(req.url()).pathname])});
+  page.on('pageerror',e=>errors.push(e.message));await page.goto(base);await page.getByRole('button',{name:'场景搭建',exact:true}).click();const editor=page.getByRole('region',{name:'场景搭建'});await editor.waitFor();await until(()=>editor.getByText('已保存到此浏览器',{exact:true}).count(),'local autosave');
   assert.equal(await editor.getByRole('button',{name:'试运行',exact:true}).isEnabled(),true);
   await editor.getByRole('button',{name:'障碍设施',exact:true}).click();await editor.getByLabel('东向 X',{exact:true}).fill('65');
   await editor.locator('input[data-import=asset]').setInputFiles(path.resolve('packages/console/assets/mission-control/codex-outpost/scout-rover.glb'));await until(async()=>await editor.getByText(/已导入 scout-rover.glb/).count()>0,'GLB import');
   await editor.getByRole('button',{name:'存到服务器',exact:true}).click();await until(()=>editor.getByText('工程已保存到服务器',{exact:true}).count(),'server save');
   const downloadPromise=page.waitForEvent('download');await editor.getByRole('button',{name:'导出工程包',exact:true}).click();const download=await downloadPromise;const portable=await importBundle(new Uint8Array(fs.readFileSync(await download.path())));assert.equal(Object.keys(portable.assets).length,1);assert.equal(portable.document.entities.filter(e=>e.kind==='obstacle')[0].position[0],65);
-  await editor.getByRole('button',{name:'试运行',exact:true}).click();await until(async()=>/T\+[1-9]/.test(await editor.locator('.se-trial').innerText()),'simulation advances');await editor.getByRole('button',{name:'暂停',exact:true}).click();await editor.getByRole('button',{name:'返回编辑',exact:true}).click();assert.equal(await editor.getByRole('button',{name:'试运行',exact:true}).isEnabled(),true);
+  await page.evaluate(()=>{window.__savedEngine={create:SandboxEngine.create,step:SandboxEngine.step};for(const method of ['create','step'])SandboxEngine[method]=()=>{throw Error('浏览器不得执行仿真')}});
+  await editor.getByRole('button',{name:'试运行',exact:true}).click();
+  await until(async()=>/T\+[1-9]/.test(await editor.locator('.se-trial').innerText()),'service simulation advances');
+  await editor.getByRole('button',{name:'暂停',exact:true}).click();
+  const replayDownload=page.waitForEvent('download');
+  await editor.getByRole('button',{name:'导出回放',exact:true}).click();
+  const replay=JSON.parse(fs.readFileSync(await (await replayDownload).path(),'utf8'));
+  assert.ok(replay.frames.length>1);
+  await editor.getByRole('button',{name:'返回编辑',exact:true}).click();
+  await until(()=>editor.getByRole('button',{name:'试运行',exact:true}).isEnabled(),'confirmed trial deletion restores editing');
+  const creation=trialRequests.filter(([method,url])=>method==='POST'&&url==='/control/sessions');
+  const steps=trialRequests.filter(([method,url])=>method==='POST'&&url.endsWith('/step'));
+  assert.equal(creation.length,1);assert.ok(steps.length>=1);
+  assert.deepEqual(trialRequests.filter(([method])=>method==='DELETE'),[['DELETE',steps[0][1].replace(/\/step$/,'')]]);
+  await page.evaluate(()=>Object.assign(SandboxEngine,window.__savedEngine));
   await editor.getByRole('button',{name:'保存服务器可运行版本',exact:true}).click();await until(()=>editor.getByText(/已保存可运行版本 /).count(),'immutable server release');
   await until(()=>editor.getByText('已保存到此浏览器',{exact:true}).count(),'saved capture');
   fs.mkdirSync('.impeccable/review',{recursive:true});await capture(page,'.impeccable/review/desktop.png');
-  await editor.getByRole('button',{name:'重开本地工作台',exact:true}).click();await until(async()=>await page.locator('.scene-editor').count()===0,'apply to workbench');await until(()=>page.locator('#map3d[data-scene-assets=ready]').count(),'authored GLB renders in workbench');
+  await editor.getByRole('button',{name:'应用场景到工作台',exact:true}).click();await until(async()=>await page.locator('.scene-editor').count()===0,'apply to workbench');await until(()=>page.locator('#map3d[data-scene-assets=ready]').count(),'authored GLB renders in workbench');
   await page.reload();await page.getByRole('button',{name:'场景搭建',exact:true}).click();await until(()=>page.getByRole('region',{name:'场景搭建'}).getByRole('button',{name:'scout-rover',exact:true}).count(),'draft and asset restore');
   await page.setViewportSize({width:390,height:844});await capture(page,'.impeccable/review/mobile.png');assert.ok(await page.locator('.scene-editor').evaluate(el=>el.scrollWidth<=el.clientWidth+1),'no editor horizontal overflow on mobile');
   await page.evaluate(()=>{window.__sceneOriginalPut=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(){throw new DOMException('Injected quota failure','QuotaExceededError')}});
@@ -39,5 +58,5 @@ async function until(check,label,timeout=15000){const end=Date.now()+timeout;whi
   await page.evaluate(()=>{IDBObjectStore.prototype.put=window.__sceneOriginalPut});await first.click();
   await until(()=>page.getByRole('button',{name:'场景搭建',exact:true}).evaluate(el=>el===document.activeElement),'focus restored to opener');
   assert.deepEqual(errors,[]);console.log('Scene builder browser flow: GLB import, placement, local recovery, authenticated server save, bundle export, isolated trial and responsive layout passed');await context.close();
- }finally{await browser.close();await close(server);await close(scene);fs.rmSync(directory,{recursive:true,force:true})}
+ }finally{await browser?.close();await close(server);await close(scene);await close(world);fs.rmSync(directory,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exitCode=1});

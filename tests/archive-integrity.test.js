@@ -50,4 +50,99 @@ assert.match(status.textContent,/^完整结果归档/);
 const before=status.textContent;
 assert.throws(()=>context.loadReplay({...finished,coverage:{...finished.coverage,revisionRange:[1,2]}}));
 assert.equal(status.textContent,before);
+// The browser uses the same coverage contract without reconstructing a world.
+// Engine-derived scene references remain a service-side check, not proof supplied by frame 0.
+const replaySource=fs.readFileSync('packages/world/src/replay.js','utf8');
+const browserGlobals={};
+for(const match of replaySource.matchAll(/require\('\.\/([^']+)'\):root\.(\w+)/g)){
+ browserGlobals[match[2]]=require('../packages/world/src/'+match[1]);
+}
+let localExecutionCalls=0;
+const deny=()=>{localExecutionCalls++;throw Error('browser attempted local simulation')};
+// Match the production projection, not the full Node engine (which can hide
+// missing browser exports). Resolve the sole renamed export explicitly.
+const browserApi=fs.readFileSync('packages/console/build.py','utf8').match(/^browser_engine_api = '([^']+)'/m)[1].split(',');
+browserGlobals.SandboxEngine=Object.fromEntries(browserApi.map(entry=>{
+ const [name,source]=entry.split(':');
+ const value=E[source==='SCENE'?'scene':name];
+ assert.notEqual(value,undefined,`missing projected engine export: ${entry}`);
+ return [name,value];
+}));
+Object.assign(browserGlobals.SandboxEngine,{create:deny,step:deny,snapshot:deny});
+const browserContext=vm.createContext(browserGlobals);
+vm.runInContext(replaySource,browserContext);
+const browserReplay=browserContext.SandboxReplay;
+assert.equal(browserReplay.requireCompleteArchive(finished).integrity.completeResult,true);
+assert.equal(browserReplay.unwrapArchive(finishedWindow).integrity.extent,'window');
+assert.throws(()=>browserReplay.requireCompleteArchive(finishedWindow),/完整结果需要/);
+for(const replay of [R,browserReplay]){
+ assert.throws(()=>replay.unwrapArchive({...window,coverage:{...window.coverage,start:'complete'}}));
+ assert.throws(()=>replay.unwrapArchive({...full,coverage:{...coverage,end:'finished'}}));
+ assert.throws(()=>replay.unwrapArchive({...finished,coverage:{...finished.coverage,revisionRange:[1,2]}}));
+ const wrongScene=JSON.parse(JSON.stringify(full));
+ wrongScene.frames[0].sceneId='not-the-archived-scene';
+ assert.throws(()=>replay.unwrapArchive(wrongScene));
+}
+const forgedReference=JSON.parse(JSON.stringify(full));
+for(const frame of forgedReference.frames)frame.worldSize+=1;
+assert.throws(()=>R.unwrapArchive(forgedReference));
+assert.equal(localExecutionCalls,0);
 console.log('archive integrity contract and presentation tests passed');
+
+// Generate a real service-side event without native physics, then exercise the
+// shipped page, including its pruned engine and actual replay import wrapper.
+const footprintScene=E.getScene();footprintScene.id='footprint-browser';footprintScene.obstacles=[];
+const footprintState=E.create(42,'nearest',footprintScene,{dispatchMode:'external',physicsMode:'kinematic'});
+const agent=footprintState.agents[0];agent.x=98;agent.y=50;
+const footprintFrames=[E.snapshot(footprintState)];
+assert(E.submitAction(footprintState,agent.id,{requestId:'footprint-move',type:'move',target:{x:100,y:50},targetTick:1,expiresTick:20}).ok);
+do{E.step(footprintState);footprintFrames.push(E.snapshot(footprintState))}while(footprintState.actions.at(-1).status==='accepted'&&footprintState.tick<100);
+assert.equal(footprintState.actions.at(-1).status,'completed');
+const footprintArchive={format:'3dbox-prototype-v1',config:{seed:42,policy:'nearest',sceneId:footprintScene.id,scene:E.normalizeScene(footprintScene)},frames:footprintFrames};
+assert(footprintFrames.at(-1).events.some(e=>e.kind==='footprint_boundary_exit'));
+const forgedFootprint=structuredClone(footprintArchive);
+forgedFootprint.frames.at(-1).events.find(e=>e.kind==='footprint_boundary_exit').to={x:50,y:50};
+for(const replay of [R,browserReplay]){
+ assert(replay.validateArchive(footprintArchive));
+ assert.throws(()=>replay.validateArchive(forgedFootprint));
+}
+assert.equal(localExecutionCalls,0);
+
+(async()=>{
+ const http=require('node:http'),path=require('node:path'),{chromium}=require('playwright');
+ const dist=path.resolve('packages/console/dist');
+ assert(fs.existsSync(path.join(dist,'index.html')),'build Console before running this test');
+ const server=http.createServer((req,res)=>{
+  const file=path.resolve(dist,'.'+new URL(req.url,'http://localhost').pathname.replace(/\/$/,'/index.html'));
+  if(!file.startsWith(dist+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile()){res.writeHead(404);res.end();return}
+  res.setHeader('content-type',file.endsWith('.html')?'text/html':file.endsWith('.js')?'text/javascript':'application/octet-stream');
+  res.end(fs.readFileSync(file));
+ });
+ let browser;
+ try{
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--enable-unsafe-swiftshader']});
+  const page=await browser.newPage(),errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  await page.goto('http://127.0.0.1:'+server.address().port,{waitUntil:'networkidle'});
+  const result=await page.evaluate(({archive,forged})=>{
+   const engine=globalThis.SandboxEngine;
+   const absent=['create','step','snapshot'].every(key=>!(key in engine));
+   let calls=0;
+   for(const key of ['create','step','snapshot'])engine[key]=()=>{calls++;throw Error('local simulation forbidden')};
+   if(typeof engine.footprintCrossing!=='function')throw Error('missing footprintCrossing in built page');
+   SandboxReplay.validateArchive(archive);loadReplay(archive);
+   const before=document.getElementById('replaystatus').textContent;
+   let rejected=false;
+   try{loadReplay(forged)}catch(error){if(error instanceof TypeError)throw error;rejected=true}
+   return {absent,calls,rejected,unchanged:before===document.getElementById('replaystatus').textContent,status:before};
+  },{archive:footprintArchive,forged:forgedFootprint});
+  assert.equal(result.absent,true);assert.equal(result.calls,0);
+  assert.equal(result.rejected,true);assert.equal(result.unchanged,true);assert(result.status.length>0);
+  assert.deepEqual(errors,[]);
+  console.log('built Console imports valid footprint exits, rejects forged events, and never simulates locally');
+ }finally{
+  await browser?.close();
+  await new Promise(resolve=>{server.closeAllConnections();server.close(resolve)});
+ }
+})().catch(error=>{console.error(error);process.exitCode=1});

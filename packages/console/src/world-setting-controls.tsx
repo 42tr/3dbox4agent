@@ -40,7 +40,7 @@ export function WorldSettingControls({context,standalone,runtimeControls,edit,su
   const dispatchField = useRef<HTMLSelectElement>(null);
   const dispatchButton = useRef<HTMLButtonElement>(null);
   const restoreDispatchFocus = useRef(false);
-  const dispatchChanged = !!context && context.values.dispatchMode !== context.current.dispatchMode;
+  const dispatchChanged = !!context?.current && context.values.dispatchMode !== context.current.dispatchMode;
   useEffect(() => {
     alive.current = true;
     return () => {alive.current = false};
@@ -63,6 +63,7 @@ export function WorldSettingControls({context,standalone,runtimeControls,edit,su
   const disabled = !!block || pending !== null;
   const invalid = validateSettings(context);
   const dispatchBlock = settingsBlock(context,'dispatch');
+  const restartBlock = settingsBlock(context,'restart');
   const seedError = invalid === 'invalid_seed' && !block;
   const advancedOverrides = advancedFields.filter(field => values[field] !== defaultWorldSettings[field]).length;
   const validation = invalid && !block ? settingsMessage(invalid) : '';
@@ -75,7 +76,7 @@ export function WorldSettingControls({context,standalone,runtimeControls,edit,su
 
   async function send(operation:Operation) {
     if (disabled) return;
-    if (operation === 'restart' ? invalid : dispatchBlock || !dispatchChanged) return;
+    if (operation === 'restart' ? restartBlock || invalid : dispatchBlock || !dispatchChanged) return;
     const restoreFocus = operation==='dispatch'&&document.activeElement===dispatchButton.current;
     setPending(operation);
     setFeedback({message:operation === 'restart' ? '正在创建新的运行…' : '正在切换指挥方式…'});
@@ -108,24 +109,25 @@ export function WorldSettingControls({context,standalone,runtimeControls,edit,su
         <section className="mc-settings-current" aria-labelledby="world-current-title">
           <div className="mc-settings-current-head">
             <div>
-              <h3 id="world-current-title">当前运行</h3>
-              <p>{current.name}</p>
+              <h3 id="world-current-title">当前查看的世界</h3>
+              <p>{current?.name ?? '尚未连接世界服务'}</p>
             </div>
-            <code>T+{current.tick}</code>
+            {current && <code>T+{current.tick}</code>}
           </div>
-          <dl>
+          {current ? <dl>
             <div><dt>种子</dt><dd>{current.seed}</dd></div>
             <div><dt>执行</dt><dd>{settingsLabel('executionMode',current.executionMode)}</dd></div>
             <div><dt>指挥</dt><dd>{settingsLabel('dispatchMode',current.dispatchMode)}</dd></div>
             <div><dt>分配</dt><dd>{settingsLabel('policy',current.policy)}</dd></div>
             <div><dt>物理</dt><dd>{settingsLabel('physicsMode',current.physicsMode)}</dd></div>
-          </dl>
+          </dl> : <p className="mc-settings-note">无当前世界。下方设置为下次连接使用的草稿，不代表正在运行的配置。</p>}
           {context.networkSummary && <p className="mc-settings-note">{context.networkSummary}</p>}
           {runtimeControls}
         </section>
 
         <div className="mc-settings-next">
-          <h3 id="world-next-title" tabIndex={-1}>下次运行</h3>
+          <h3 id="world-next-title" tabIndex={-1}>下次连接配置</h3>
+          <p className="mc-settings-note">以下修改只影响下次连接或重新开始，不会即时改变当前服务世界；回放配置仅用于解释已有记录。</p>
           {block && block !== 'busy' && <p className="mc-settings-notice">
             {settingsMessage(block)}
             {block === 'agent_view' && <button type="button" className="mc-pill" onClick={global}>返回全局视图</button>}
@@ -191,8 +193,9 @@ export function WorldSettingControls({context,standalone,runtimeControls,edit,su
               aria-describedby="world-dispatch-note" onClick={() => void send('dispatch')}>仅切换当前指挥方式</button>}
         </div>}
         <div className="mc-settings-restart">
-          <p id="world-restart-note">新运行从 T+0 开始。保留过程请先导出回放。</p>
-          <button className="mc-pill violet" type="submit" disabled={disabled || !!invalid} aria-describedby="world-restart-note">
+          <p id="world-restart-note">在世界服务创建新的暂停会话，准备成功后才替换当前会话。保留过程请先导出回放。</p>
+          {restartBlock && <p role="note">{settingsMessage(restartBlock)}</p>}
+          <button className="mc-pill violet" type="submit" disabled={disabled || !!restartBlock || !!invalid} aria-describedby="world-restart-note">
             {pending === 'restart' ? '正在重新开始…' : '应用并重新开始'}
           </button>
         </div>

@@ -95,7 +95,7 @@ node scripts/run-scene.js packages/world/scenes/industrial-park-contention-v1.js
 
 在种子 42 的规则调度下，T+130 补货，T+131 辅助设备首次派车，距就绪 94 步。T+206 交接，T+239 安装并自检，T+251 独立复核通过。最终两单各消耗一件。输出中的 `maintenance_contention.replenishment.stockoutSeq` 指向原缺件事件，两张工单的 `batchId` 分别对应各自使用的批次。
 
-服务端需要在创建原会话前启用 `BOX_EVENT_JOURNAL_DIR` 和 `BOX_REPLAY_JOURNAL=1`。在 Console **本机事件日志** 下载原会话凭据，切回浏览器预览并导入凭据。读取事件日志后，在缺件结束的版本选择 **缺件后补入 1 件备件**，点击 **从日志创建分支**，再开始运行。原会话保留缺件时的结果，分支拥有独立的访问凭据。
+服务端需要在创建原会话前启用 `BOX_EVENT_JOURNAL_DIR` 和 `BOX_REPLAY_JOURNAL=1`。在 Console **本机事件日志** 下载原会话凭据，断开当前查看后导入凭据（断开不会结束原世界）。读取事件日志后，在缺件结束的版本选择 **缺件后补入 1 件备件**，点击 **从日志创建分支**，再开始运行。原会话保留缺件时的结果，分支拥有独立的访问凭据。
 
 通过 API 可用源日志管理员令牌调用 `POST /event-journals/{sessionId}/fork`，提交源日志版本号和干预类型，例如 `{"revision":130,"intervention":"restock_maintenance_kit"}`。版本号以日志为准。成功时返回新会话的第 0 版快照，状态为暂停。尚未缺件、工单均已完成或失败原因不同的版本会返回 `409 maintenance_stockout_required`。
 

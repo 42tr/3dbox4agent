@@ -53,7 +53,7 @@ type CameraFrame={version?:number;agentId:string;tick:number;width:number;height
 type Agent={rescue?:{workTicks:number};camera?:CameraConfig;mobility?:string;sensorRange?:number;communicationRange?:number;speed?:number;deployableRelay?:true;relayState?:{deployed:boolean;deployedTick?:number;taskId?:string;position?:[number,number]};thermal?:{limitC:number;resumeC:number};thermalState?:ThermalState;id:string;name:string;role:string;battery:number;status:string;disabled:boolean;x:number;y:number;taskId?:string;capabilities?:string[]};
 type InspectorDevice={context:DeviceContext;telemetry:Parameters<typeof projectDeviceObservations>[0]&{availableActions:DeviceAvailability[]}};
 type Mission={inspectDevice?:(id:string)=>InspectorDevice|undefined;fixedSensors?:FixedSensor[];cardTaskTypes?:Pick<DeviceTask,'capability'|'behavior'>[];cameraFrames?:Record<string,CameraFrame>;renderReplayCamera?:(agentId:string)=>CameraFrame|undefined;constructionConfigured?:boolean;construction?:ConstructionView|null;materials?:MaterialView|null;heightfield?:{rows:number;cols:number;heights:number[];maxSlopeDegrees:number};replay?:ReplayView;chain?:TaskChainView;messages?:MessageContext;flow?:FlowView;sceneId:string;worldSize?:number;sceneName:string;tick:number;running:boolean;manualExecuting?:boolean;speed?:number;speedDisabled?:boolean;faultDisabled?:boolean;physicsMode?:string;executionMode?:string;playLabel?:string;statusLabel?:string;dispatchMode?:string;done:boolean;failed:boolean;selected:string;agents:Agent[];tasks:ExecutionTask[];events:ExecutionEvent[];frame:number;frames:number;is3d:boolean;available3d:boolean;graphicsFailure?:{code:string;title:string;body:string;help:string}|null;obstacles?:any[];source:string;connectAvailable?:boolean;connectDisabled?:boolean;connectLabel?:string;playDisabled:boolean;resetDisabled:boolean;connectionError?:string;creationPending?:boolean;sessionCleanup?:{busy:boolean;mayBeRunning:boolean};lidarAvailable?:boolean;sceneDisabled:boolean;observer:boolean;observerRunId?:string;remoteSession?:boolean;manual?:AssignmentContext;device?:DeviceContext;disturbances?:DisturbanceContext;geometry?:GeometryContext;settings?:SettingsContext;coordination?:CoordinatorContext;commandNodes?:NodeView;planReview?:PlanView};
-let snapshot:Mission={sceneId:DEFAULT_SCENE_ID,sceneName:'现代工业园区',tick:0,running:false,done:false,failed:false,selected:'global',agents:[],tasks:[],events:[],frame:0,frames:0,is3d:false,available3d:false,source:'浏览器仿真',playDisabled:true,resetDisabled:true,sceneDisabled:true,observer:false};
+let snapshot:Mission={sceneId:DEFAULT_SCENE_ID,sceneName:'现代工业园区',tick:0,running:false,done:false,failed:false,selected:'global',agents:[],tasks:[],events:[],frame:0,frames:0,is3d:false,available3d:false,source:'世界服务未连接',playDisabled:true,resetDisabled:true,sceneDisabled:true,observer:false};
 let actions:any={};const subscribers=new Set<()=>void>();
 (window as any).SandboxMissionUI={update(next:Mission){snapshot=next;subscribers.forEach(f=>f())},setActions(next:any){actions=next},renderReplayCamera(world:{agents:Agent[]},agentId:string){
  const agent=world.agents.find(value=>value.id===agentId);
@@ -287,7 +287,7 @@ function App(){
  const [autoFollow,setAutoFollow]=useState(true);
  const [runChange,setRunChange]=useState<'reset'|'connect'|'retry'>('reset');
  const [assignmentRequest,setAssignmentRequest]=useState<AssignmentRequest|null>(null);
- const ready=s.frames>0,toolsOpen=!!toolRoute,toolTitle=toolRoute?.title??'实验与世界设置';
+ const ready=!!s.settings,toolsOpen=!!toolRoute,toolTitle=toolRoute?.title??'实验与世界设置';
  const worldSettingsOpen=toolTitle==='场景与世界设置';
  const stage=useRef<HTMLDivElement>(null),legacy=useRef<HTMLDivElement>(null),dialog=useRef<HTMLDialogElement>(null),feed=useRef<HTMLDivElement>(null);
  const restartDialog=useRef<HTMLDialogElement>(null);
@@ -453,12 +453,12 @@ function App(){
   if(canChangeRun(runChange,snapshot)&&snapshot.settings?.key===restartKey.current)changeRun(runChange);
  };
  const runChangeTitle=runChange==='reset'?'重开当前运行':runChange==='retry'?'重试上次创建':
-  s.observer?'断开只读观察':s.remoteSession?'切换到浏览器预览':s.connectLabel==='恢复世界会话'?'恢复世界会话':'连接世界服务';
+  s.observer?'退出只读观察':s.remoteSession?'连接世界服务':s.connectLabel==='恢复世界会话'?'恢复世界会话':'连接世界服务';
  const runChangeNotice=runChange==='reset'?'重开后，时间轴从 T+0 开始。':
   runChange==='retry'?'将按上次提交的配置重试。确认创建后会切换到该运行。':
   s.observer?'切换后会结束本页的只读观察。':runChange==='connect'&&s.connectLabel==='恢复世界会话'
    ?'恢复后会切换到原来的服务端会话。'
-   :s.remoteSession?'接下来会切换到新的运行并关闭当前服务会话。':'将使用场景设置中的下次运行配置，在世界服务从 T+0 开始。';
+   :s.remoteSession?'新世界准备成功后才替换当前会话并清理旧会话。':'将使用场景设置中的下次运行配置，在世界服务创建暂停的世界，连接后可开始运行。';
  const serviceFeedback=(s.connectionError||s.sessionCleanup||s.creationPending)&&<div className="mc-service-feedback">
   {s.connectionError&&<p className="mc-connection-error" role="alert">{s.connectionError}</p>}
   {s.creationPending&&<div className="mc-session-cleanup">
@@ -474,9 +474,9 @@ function App(){
   </div>}
  </div>;
  const commandSubmit=(e:React.FormEvent)=>{e.preventDefault();const text=command.trim();if(!text)return;if(['开始','运行','继续'].includes(text)){if(!s.running&&!s.playDisabled)act('play');setResponse('已请求开始运行。')}else if(['暂停','停止'].includes(text)){actions.pause?.();setResponse('已请求暂停世界。')}else if(text==='重置'){requestRunChange('reset');setResponse('')}else{const a=s.agents.find(a=>a.id===text||a.name===text);if(a){select('view',a.id);setResponse('已切换至 '+a.name+' 的有限观察。')}else setResponse('支持：开始、暂停、重置，或输入设备 ID。更多任务操作请打开实验工具。')}setCommand('')};
- const connectControl=s.connectAvailable&&<button type="button" className={'mc-pill'+(worldSettingsOpen?'':' violet')}
+ const connectControl=s.connectAvailable&&!s.remoteSession&&<button type="button" className={'mc-pill'+(worldSettingsOpen?'':' violet')}
   title={s.connectLabel==='连接世界服务'?'在世界服务中应用下次运行配置':undefined}
-  disabled={s.connectDisabled} onClick={()=>requestRunChange('connect')}>{s.connectLabel||'连接本地世界服务'}</button>;
+  disabled={s.connectDisabled} onClick={()=>requestRunChange('connect')}>{s.connectLabel||'连接世界服务'}</button>;
  const speedControl=<select id="mission-speed" value={String(s.speed||1)} disabled={s.speedDisabled||s.observer}
   onChange={event=>select('speed',event.target.value)} title="影响推进速度，固定步长保持不变">
   <option value="1">1×</option><option value="2">2×</option><option value="5">5×</option>
@@ -515,13 +515,16 @@ function App(){
      <span className={'mc-mission-state'+(s.running||s.manualExecuting?' running':'')}>{status}</span>
     </div>
     <span className="mc-tick">T+{String(s.tick).padStart(4,'0')}</span>
+    {connectControl}
     <button type="button" className="mc-run" disabled={s.playDisabled} onClick={()=>act('play')}>
      {s.running||s.manualExecuting?<Pause size={16} weight="fill"/>:<Play size={16} weight="fill"/>}
      {s.playLabel||(s.running?'暂停':'运行')}
     </button>
     <WorkspaceMenu label="运行选项" icon>
      <button type="button" disabled={s.resetDisabled} onClick={()=>requestRunChange('reset')}>重开当前运行</button>
-     {s.connectAvailable&&<button type="button" disabled={s.connectDisabled} onClick={()=>requestRunChange('connect')}>{s.connectLabel||'连接本地世界服务'}</button>}
+     {s.connectAvailable&&!s.remoteSession&&<button type="button" disabled={s.connectDisabled} onClick={()=>requestRunChange('connect')}>{s.connectLabel||'连接世界服务'}</button>}
+     {s.remoteSession&&<button type="button" disabled={s.settings?.busy} onClick={()=>act('disconnect')}>{s.observer?'退出只读观察':'断开连接'}</button>}
+     {s.remoteSession&&!s.observer&&<button type="button" disabled={s.settings?.busy} onClick={()=>act('endSession')}>结束会话…</button>}
     </WorkspaceMenu>
    </div>
   </header>

@@ -62,17 +62,21 @@ function createDocument(id='scene-custom',name='我的场景',empty=false){
  const entities=empty?[]:[entity('agent-rover','agent','巡检车',[20,0,30],[2,1.5,2],{role:'rover',label:'巡检车',capabilities:['survey'],speed:1.2,mobility:'ground'}),entity('warehouse','warehouse','仓储点',[15,0,50],[2,1,2]),entity('site','site','作业点',[75,0,75],[2,1,2])];
  return {format:FORMAT,id,name,world:defaults(),assets:{},entities,tasks:empty?[]:[{id:'task-survey',name:'巡检作业点',behavior:'survey',role:'rover',capability:'survey',targetEntityId:'site',duration:10,dependsOn:[]}],runtimeDefaults:{seed:42,policy:'nearest'}};
 }
-function fromScene(scene,engine,seed=42){
- const s=engine.normalizeScene(scene),snapshot=engine.snapshot(engine.create(seed,'nearest',s));const d=createDocument('edit-'+s.id.slice(0,55),s.name+' 副本',true);d.name=d.name.slice(0,100);d.world=clone(s);delete d.world.id;delete d.world.name;delete d.world.agents;delete d.world.tasks;delete d.world.obstacles;d.world.worldSize=s.worldSize??100;
+function fromScene(scene,engine,seed=42,{staticOnly=false}={}){
+ const s=engine.normalizeScene(scene),snapshot=staticOnly?null:engine.snapshot(engine.create(seed,'nearest',s));const d=createDocument('edit-'+s.id.slice(0,55),s.name+' 副本',true);d.name=d.name.slice(0,100);d.world=clone(s);delete d.world.id;delete d.world.name;delete d.world.agents;delete d.world.tasks;delete d.world.obstacles;d.world.worldSize=s.worldSize??100;
  for(const o of s.obstacles)d.entities.push(entity(o.id,'obstacle',o.id,[o.x+o.w/2,0,o.y+o.h/2],[o.w,o.height,o.h]));
- for(const spec of s.agents)for(const a of snapshot.agents.filter(a=>a.role===spec.role)){const config=clone(spec);delete config.count;delete config.spawns;d.entities.push({...entity(a.id,'agent',a.name,[a.x,0,a.y],[2,1.5,2],config),rotation:a.initialHeading??0,randomSpawn:spec.spawns===undefined})}
+ // Random spawn markers are illustrative in the editor, not a generated initial world.
+ for(const spec of s.agents)for(const a of snapshot?snapshot.agents.filter(a=>a.role===spec.role):Array.from({length:spec.count},(_,i)=>{
+  const p=spec.spawns?.[i],size=s.worldSize??100,area=spec.spawnArea??{x:.12*size,y:.2*size,w:.2*size,h:.6*size};
+  return {id:p?.id??spec.role+'-'+(i+1),name:spec.label+' '+(i+1),x:p?.x??area.x+area.w*(i+1)/(spec.count+1),y:p?.y??area.y+area.h/2,initialHeading:p?.heading??0};
+ })){const config=clone(spec);delete config.count;delete config.spawns;d.entities.push({...entity(a.id,'agent',a.name,[a.x,0,a.y],[2,1.5,2],config),rotation:a.initialHeading??0,randomSpawn:spec.spawns===undefined})}
  for(const [kind,point]of Object.entries(s.resource))d.entities.push(entity('resource-'+kind,kind,kind==='warehouse'?'仓储点':'作业点',[point[0],0,point[1]],[2,1,2]));
  for(const f of s.fixedSensors||[])d.entities.push(entity(f.id,'sensor',f.name,[f.x,0,f.y],[1,Math.max(.1,f.height),1],{range:f.range,interval:f.interval}));delete d.world.fixedSensors;
  for(const [key,kind]of [['riskZones','risk'],['terrain','terrain']]){for(const z of s[key]||[])d.entities.push(entity(z.id,kind,z.name,[z.x+z.w/2,0,z.y+z.h/2],[z.w,.1,z.h],kind==='terrain'?{speedFactor:z.speedFactor,energyFactor:z.energyFactor}:{}));delete d.world[key]}
  d.tasks=clone(s.tasks);return validateDocument(d);
 }
 function bounds(e){const [w,h,depth]=e.size,c=Math.abs(Math.cos(e.rotation)),s=Math.abs(Math.sin(e.rotation));return {x:e.position[0]-(w*c+depth*s)/2,y:e.position[2]-(w*s+depth*c)/2,w:w*c+depth*s,h:w*s+depth*c,height:h}}
-function compileDocument(input,engine){
+function compileDocument(input,engine,{staticOnly=false}={}){
  const d=validateDocument(input),world={...clone(d.world),id:d.id,name:d.name,obstacles:[],agents:[],tasks:[]},mapping={},issues=[];
  const add=(severity,code,message,entityId)=>issues.push({severity,code,message,...(entityId?{entityId}:{})});
  const groups=new Map(),byId=new Map(d.entities.map(e=>[e.id,e])),hierarchy=Hierarchy.buildHierarchyIndex(d);
@@ -109,12 +113,12 @@ function compileDocument(input,engine){
   if(source.targetEntityId!==undefined){const target=byId.get(source.targetEntityId);if(target&&hierarchy.drivingAgent(target.id))add('error','moving_task_target','任务目标需要静态作业锚点，不能绑定移动设备或其子节点：'+source.name,target.id);if(!target){add('error','missing_task_target','任务引用的目标不存在：'+source.name,source.targetEntityId);continue}t.target=[target.position[0],target.position[2]]}
   world.tasks.push(t);
  }
- let normalized;try{normalized=engine.normalizeScene(world);engine.create(d.runtimeDefaults?.seed??42,d.runtimeDefaults?.policy??'nearest',normalized)}catch(error){add('error','world_invalid',error.message)}
+ let normalized;try{normalized=engine.normalizeScene(world);if(!staticOnly)engine.create(d.runtimeDefaults?.seed??42,d.runtimeDefaults?.policy??'nearest',normalized)}catch(error){add('error','world_invalid',error.message)}
  if(normalized&&bytes(normalized)>60000)add('error','world_too_large','编译后的仿真配置超过 60,000 字节');
  return {compiler:COMPILER,document:d,world:normalized??world,presentation:{mode:'generic',worldSize:world.worldSize,assets:clone(d.assets),entities:clone(d.entities)},mapping,issues};
 }
-async function createRelease(input,engine){
- const result=compileDocument(input,engine);if(result.issues.some(x=>x.severity==='error'))throw Object.assign(Error(result.issues.filter(x=>x.severity==='error').map(x=>x.message).join('；')),{issues:result.issues});
+async function createRelease(input,engine,options){
+ const result=compileDocument(input,engine,options);if(result.issues.some(x=>x.severity==='error'))throw Object.assign(Error(result.issues.filter(x=>x.severity==='error').map(x=>x.message).join('；')),{issues:result.issues});
  const worldDigest=await digest(result.world),releaseDigest=await digest({compiler:COMPILER,document:result.document,world:result.world,presentation:result.presentation,mapping:result.mapping});
  return {...result,id:releaseDigest,manifest:{format:'3dbox-scene-release-v1',compiler:COMPILER,worldDigest,releaseDigest,requiredFeatures:result.world.agents.some(a=>a.spawns)?['explicit-agent-spawns']:[],viewerFeatures:result.document.format===HIERARCHY_FORMAT?['gltf-node-visuals-v1','scene-hierarchy-v1']:[],assetDigests:Object.keys(result.document.assets).sort()}};
 }

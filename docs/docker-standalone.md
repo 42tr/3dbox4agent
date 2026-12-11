@@ -2,6 +2,8 @@
 
 根目录的 Dockerfile 将 Console、World、Rust Control、Scene 和 Python Runner 打进一个镜像，用一个容器启动完整项目。默认使用 JavaScript 规则和 WASM 物理，与默认 Compose 部署一致。
 
+Console 仅连接 World 执行仿真，不再包含浏览器本地仿真回退。部署时必须保证 Console 的同源 `/control` 代理及 World 健康检查、会话 API 可用；断流可轮询恢复，服务不可用时页面提供错误和重试，并保留静态编辑与已有记录回放。
+
 ## 构建与启动
 
 在仓库根目录运行：

@@ -143,12 +143,20 @@ function unresolvedTaskIntent(action,world){
   (action.reason!=='run_ended'||world.done||world.events.some(e=>e.kind==='maintenance_restocked'&&e.tick===action.updatedTick))&&event('action_cancelled',action.updatedTick);
  return false;
 }
-function validateArchive(archive,{createWorld=E.create}={}){
- if(typeof createWorld!=='function')fail();
+function validateArchive(archive,{createWorld=typeof module!=='undefined'?E.create:null}={}){
+ // Browser validation checks the supplied record, never reconstructs a world.
+ // Node/service callers retain the stronger engine-derived reference check.
+ if(createWorld!==null&&typeof createWorld!=='function')fail();
  if(!archive||!['3dbox-prototype-v1','3dbox-prototype-v2'].includes(archive.format)||!archive.config||!list(archive.frames,MAX_FRAMES)||!archive.frames.length)fail();
  if(archive.recordingContext!==undefined){Recording.validate(archive.recordingContext);if(archive.source!=='server')fail()}
  const config=archive.config;if(!Number.isSafeInteger(config.seed)||config.seed<0||config.seed>0xffffffff||!['nearest','battery'].includes(config.policy))fail();
- const first=archive.frames[0];if(!first||!['rule','networked','external','networked_external','networked_reported'].includes(first.dispatchMode))fail();if(config.sceneId!==undefined&&config.sceneId!==first.sceneId)fail();let scene;try{scene=archiveScene(config,first)}catch{fail()}const expected=createWorld(config.seed,config.policy,scene,{dispatchMode:first.dispatchMode,physicsMode:first.physicsMode,executionMode:first.executionMode??'auto'});
+ const first=archive.frames[0];if(!first||!['rule','networked','external','networked_external','networked_reported'].includes(first.dispatchMode))fail();if(config.sceneId!==undefined&&config.sceneId!==first.sceneId)fail();let scene;try{scene=archiveScene(config,first)}catch{fail()}
+ if(!Array.isArray(first.agents)||!Array.isArray(first.tasks)||!first.communication?.config)fail();
+ if(createWorld===null){
+  const ids=scene.agents.flatMap(a=>Array.from({length:a.count},(_,i)=>a.role+'-'+(i+1)));
+  if(first.sceneId!==scene.id||ids.length!==first.agents.length||ids.some(id=>!first.agents.some(a=>a.id===id)))fail();
+ }
+ const expected=createWorld?createWorld(config.seed,config.policy,scene,{dispatchMode:first.dispatchMode,physicsMode:first.physicsMode,executionMode:first.executionMode??'auto'}):first;
  const size=expected.worldSize??100,point=p=>Array.isArray(p)&&p.length===2&&p.every(n=>num(n,0,size));
  const agents=new Map(expected.agents.map(a=>[a.id,a])),baseTasks=new Map(expected.tasks.map(t=>[t.id,t]));let lastTick=-1,priorEventKeys=[],previousPowerFrame=null,previousGeometry=[];
  for(const s of archive.frames){

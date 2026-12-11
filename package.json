@@ -1,7 +1,7 @@
 {
   "name": "3dbox4agent",
   "version": "1.0.0",
-  "description": "依据总体设计，当前提供可独立查看的浏览器预览以及初步的本地世界服务。两者使用同一个确定性固定步长世界模型，具备任务依赖图、基于能力的分配校验、规则分配、有限范围观察、故障重分配、事件和指标。预览支持回放和导出快照。",
+  "description": "由 World 服务唯一执行仿真的多智能体工作台；浏览器提供配置、控制、静态场景编辑、渲染和已有快照回放，不运行本地世界仿真。",
   "directories": {
     "test": "node tests/construction.test.js && node tests/construction-native.test.js && node tests/construction-world.test.js && node tests/construction-lifecycle.test.js && node tests/construction-actions.test.js && node tests/construction-mixed.test.js && node tests/construction-server.test.js && node tests/construction-ui.test.js && tests"
   },

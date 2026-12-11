@@ -6,6 +6,9 @@ node tests/drone-training-server.test.js
 node --test tests/drone-extensions.test.js tests/drone-isolation.test.js tests/drone-input.test.js tests/drone-maintenance.test.js
 PYTHONPATH=sdk/python python3 tests/drone_px4_test.py
 node tests/browser-crypto.test.js
+node tests/world-service-only-ui.test.js
+node tests/scene-trial-service.test.js
+node tests/browser-experiment-boundary.test.js
 node tests/scene-core.test.js
 node tests/scene-runtime.test.js
 node tests/scene-import.test.js
