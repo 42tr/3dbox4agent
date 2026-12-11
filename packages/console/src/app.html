@@ -367,7 +367,7 @@ function restoreWorldSessionAfterReload(connect=true){
  else{render();void closeRetiredSessions()}
 }
 async function connectRemote(config=draftRunConfig()){
- if(importedArchive||remoteObserver||busy||catalogBusy||(!remoteId&&savedServerSession))return false;
+ if(remoteObserver||busy||catalogBusy||(!remoteId&&savedServerSession))return false;
  const previous={id:remoteId,credential:remoteToken};
  let token=epoch,created=null;
  if(pendingWorldCreation&&JSON.stringify(config)!==JSON.stringify(pendingWorldCreation.config)){
@@ -952,7 +952,7 @@ window.SandboxMissionUI?.setActions({
   if(state.tick>0&&!window.confirm('将使用编辑场景作为下次连接配置。当前记录不会在浏览器中重新运行。'))return {ok:false,reason:'已保留当前工作台运行。'};
   const scene=E.normalizeScene(release.world);park?.setPresentation(release);customScene=scene;customSceneLabel='自定义：'+scene.name;worldConfig.scenario='_custom';for(const key of ['linkProfile','radioVisibility','bandwidthProfile','routePolicy','riskPolicy'])worldConfig[key]='default';worldSettingsNotice='场景已保存到下次连接配置；当前世界未改变。';render();return {ok:true};
  },
- openRunnerObserver:(access,sceneRuntime)=>joinObserver(access,undefined,undefined,sceneRuntime),
+ openRunnerObserver:(access,options={})=>joinObserver(access,options.signal,options.runId,options.sceneRuntime),
  followAgent(id){park?.setTrackedAgent(id)},
  async openRunnerReplay(load,signal,eventSeq){
   if(remoteId&&!remoteObserver){
