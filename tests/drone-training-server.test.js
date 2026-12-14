@@ -30,6 +30,22 @@ const R=require('../packages/world/src/drone-training/runtime');
   assert.equal((await call(root+'/commands','POST',{requestId:key(),episode:2,type:'hover',padding:'x'.repeat(9000)},a.token)).httpStatus,413);
   assert((await ok(root+'/observations',undefined,undefined,a.token)).clearance);
   await ok('sessions/'+b.sessionId,'DELETE',undefined,b.token);const realtime=await ok('sessions','POST',{presetId:'hall-basic-v1',creationKey:key()});assert.equal((await call('sessions/'+realtime.sessionId+'/steps','POST',{requestId:key(),episode:1,count:1},realtime.token)).httpStatus,409);
+  const sessionPath='sessions/'+realtime.sessionId;
+  await cmd(realtime,'start');
+  let pose=realtime.state;
+  const deadline=Date.now()+6000;
+  while(pose.status!=='running'&&Date.now()<deadline){
+   await new Promise(r=>setTimeout(r,50));pose=(await ok(sessionPath,'GET',undefined,realtime.token)).state;
+  }
+  assert.equal(pose.status,'running');
+  for(let i=0;i<3;i++){
+   const next=await ok(sessionPath+'?afterTick='+pose.tick,'GET',undefined,realtime.token);
+   assert.equal(next.tickPolling,true);assert(next.state.tick>pose.tick,'read returns a fresh physics step');pose=next.state;
+  }
+  const stopped=await cmd(realtime,'pause');
+  const idle=await ok(sessionPath+'?afterTick='+stopped.state.tick,'GET',undefined,realtime.token);
+  assert.equal(idle.state.tick,stopped.state.tick);assert.equal(idle.tickPolling,undefined);
+  assert.equal((await call(sessionPath+'?afterTick=bad','GET',undefined,realtime.token)).httpStatus,400);
   now+=30*60*1000+1;await new Promise(r=>setTimeout(r,70));assert.equal((await call(root,'GET',undefined,a.token)).httpStatus,404);
   const pageSession=await ok('sessions','POST',{presetId:'hall-basic-v1',creationKey:key(),pageScoped:true});
   const sdkSession=await create(key());

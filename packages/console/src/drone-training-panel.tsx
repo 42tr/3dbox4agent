@@ -130,11 +130,35 @@ export function DroneTrainingPanel({onClose,initialDraft,returnLabel='返回工�
    if(session.current===s){accept(data);if(type==='reset')sequence.current=0}if(['start','resume','reset'].includes(type))setNotice('');return true
   }catch(e){if(alive.current)setError((e as Error).message);return false}finally{busyRef.current=false;if(alive.current)setBusy(false)}
  }
+ const manualFlight=state?.status==='running'&&!state.baseline&&(keyboard||touchArmed)&&!archive;
  useEffect(()=>{
   let cancelled=false,timer:ReturnType<typeof setTimeout>;
-  async function poll(){const s=session.current;if(s&&!archive){try{const data=await request('sessions/'+s.sessionId,{},s.token);if(!cancelled&&session.current===s)accept(data)}catch(e){if(!cancelled&&session.current===s){keyboardRef.current=false;setKeyboard(false);keys.current.clear();if(e instanceof TrainingRequestError&&['world_process_exited','world_process_unavailable','world_worker_timeout'].includes(e.code)){session.current=null;enableTouch(false);setState({...s.state,status:'paused',velocity:[0,0,0],speed:0});if(s.history?.enabled)setNotice('运行进程已关闭。已保存的练习可在训练历史中恢复或回放。');else setError('临时训练已结束，请重新载入课程。')}else setError((e as Error).message)}}}if(!cancelled)timer=setTimeout(poll,s?.state.status==='running'&&(keyboardRef.current||touchArmedRef.current)?manualFrameMs:100)}
+  async function poll(){
+   const s=session.current;
+   let delay=manualFlight?manualFrameMs:100;
+   if(s&&!archive){
+    try{
+     const query=manualFlight?'?afterTick='+s.state.tick:'';
+     const data=await request('sessions/'+s.sessionId+query,{},s.token);
+     if(!cancelled&&session.current===s){
+      accept(data);
+      if(manualFlight&&data.tickPolling&&data.state.status==='running')delay=0;
+     }
+    }catch(e){
+     if(!cancelled&&session.current===s){
+      keyboardRef.current=false;setKeyboard(false);keys.current.clear();
+      if(e instanceof TrainingRequestError&&['world_process_exited','world_process_unavailable','world_worker_timeout'].includes(e.code)){
+       session.current=null;enableTouch(false);setState({...s.state,status:'paused',velocity:[0,0,0],speed:0});
+       if(s.history?.enabled)setNotice('运行进程已关闭。已保存的练习可在训练历史中恢复或回放。');
+       else setError('临时训练已结束，请重新载入课程。');
+      }else setError((e as Error).message);
+     }
+    }
+   }
+   if(!cancelled)timer=setTimeout(poll,delay);
+  }
   void poll();return ()=>{cancelled=true;clearTimeout(timer)};
- },[archive]);
+ },[archive,manualFlight]);
  useEffect(()=>{
   const controlled=new Set([...Object.values(bindings),...slowKeyCodes(bindings)]);
   function down(e:KeyboardEvent){

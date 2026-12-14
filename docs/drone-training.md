@@ -141,7 +141,7 @@ Blender 来源更新保持原工程实体 ID，课程器材 ID 从该实体 ID �
 | `POST /training/v1/replay-baseline` | `{course, courseHash, engineHash}` 只读生成同版本基准；返回精简轨迹或不可用原因，指纹不符拒绝对比 |
 | `GET /training/v1/presets` | 列出课程与运行后端 |
 | `POST /training/v1/sessions` | `{creationKey, clock?, record?, presetId? / draft? / courseRef?}` 创建；`record: true` 要求 operator，clock 默认 realtime、可选 manual |
-| `GET /training/v1/sessions/:id` | 当前状态、成绩和最近事件 |
+| `GET /training/v1/sessions/:id` | 当前状态、成绩和最近事件。实时手动飞行可传 `?afterTick=已收到的步数`，若仍在同一步，服务端在下一次推进后返回 |
 | `POST /training/v1/sessions/:id/commands` | `{requestId, episode, type, ...}`，type 为 start/pause/resume/reset/hover/baseline/control |
 | `POST /training/v1/sessions/:id/steps` | 仅 manual 时钟，`{requestId, episode, count}`，每次 1–1000 步 |
 | `GET /training/v1/sessions/:id/observations` | 状态、下一环和相同碰撞几何的六向距离，量程 50 m |

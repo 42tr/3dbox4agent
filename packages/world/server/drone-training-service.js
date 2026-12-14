@@ -63,6 +63,10 @@ function createTrainingService({maxSessions=8,ttlMs=30*60*1000,now=Date.now,cour
   for(const [key,value] of creations)if(value.expires<now())creations.delete(key);
   for(const [key,value] of recoveries)if(value.expires<now())recoveries.delete(key);
  }
+ // Realtime sessions share a 50 ms clock. Release pending reads only after
+ // all sessions have advanced, so readers receive the committed pose.
+ const tickWaiters=new Set();
+ function releaseTickWaiters(){for(const resolve of tickWaiters)resolve();tickWaiters.clear()}
  const timer=setInterval(()=>{
   sweep();for(const s of sessions.values()){
    if(s.clock==='realtime'){
@@ -71,6 +75,7 @@ function createTrainingService({maxSessions=8,ttlMs=30*60*1000,now=Date.now,cour
    }
    if(!s.historyError)persist(s,{force:terminal(s)});
   }
+  releaseTickWaiters();
  },50);timer.unref();
  async function handle(req,res,url){
   if(!url.pathname.startsWith('/training/v1/'))return false;
@@ -179,7 +184,16 @@ function createTrainingService({maxSessions=8,ttlMs=30*60*1000,now=Date.now,cour
    ownerAccess(req,s);
    s.touched=now();s.ownerAt=now();
    if(parts.length===2){
-    if(req.method==='GET'){json(res,200,describe(s));return true}
+    if(req.method==='GET'){
+     const afterTick=url.searchParams.get('afterTick');
+     if(afterTick!==null&&!/^\d{1,10}$/.test(afterTick))fail(400,'invalid_tick');
+     const tickPolling=afterTick!==null&&s.clock==='realtime'&&s.run.state.status==='running';
+     if(tickPolling&&Number(afterTick)===s.run.state.tick){
+      await new Promise(resolve=>tickWaiters.add(resolve));
+      ownerAccess(req,s);
+     }
+     json(res,200,{...describe(s),...(tickPolling?{tickPolling:true}:{})});return true;
+    }
     if(req.method==='DELETE'){paused(s);if(!persist(s,{force:true,reason:'suspended'}))fail(503,s.historyError);sessions.delete(s.id);json(res,200,{deleted:true});return true}
    }
    if(parts.length!==3)fail(404,'not_found');
@@ -224,6 +238,6 @@ function createTrainingService({maxSessions=8,ttlMs=30*60*1000,now=Date.now,cour
   }catch(error){json(res,error.status||500,{error:error.status?error.message:'training_internal_error'})}
   return true;
  }
- return {handle,inspect(){return [...sessions.values()].map(s=>({sessionId:s.id,historyId:s.started?s.attemptId:null,courseHash:s.courseHash,courseName:s.run.config.name,status:s.run.state.status,recording:s.recording,started:s.started,savedAt:s.savedAt||null,summary:s.started?memorySummary(s):null}))},manage(id,type){const s=sessions.get(id);if(!s)throw Error('training_session_not_found');if(type==='cancel'){paused(s);if(!persist(s,{force:true,finalize:true,reason:'cancelled'}))throw Error(s.historyError);s.cancelled=true;sessions.delete(id);return {status:'cancelled'}}if(!['pause','resume'].includes(type))throw Error('unsupported_managed_command');Runtime.command(s.run,{type});persist(s,{force:true,reason:type});return {status:s.run.state.status}},close(){clearInterval(timer);for(const s of sessions.values()){paused(s);persist(s,{force:true,reason:'shutdown'})}sessions.clear();creations.clear();store?.close();history?.close()}};
+ return {handle,inspect(){return [...sessions.values()].map(s=>({sessionId:s.id,historyId:s.started?s.attemptId:null,courseHash:s.courseHash,courseName:s.run.config.name,status:s.run.state.status,recording:s.recording,started:s.started,savedAt:s.savedAt||null,summary:s.started?memorySummary(s):null}))},manage(id,type){const s=sessions.get(id);if(!s)throw Error('training_session_not_found');if(type==='cancel'){paused(s);if(!persist(s,{force:true,finalize:true,reason:'cancelled'}))throw Error(s.historyError);s.cancelled=true;sessions.delete(id);return {status:'cancelled'}}if(!['pause','resume'].includes(type))throw Error('unsupported_managed_command');Runtime.command(s.run,{type});persist(s,{force:true,reason:type});return {status:s.run.state.status}},close(){clearInterval(timer);releaseTickWaiters();for(const s of sessions.values()){paused(s);persist(s,{force:true,reason:'shutdown'})}sessions.clear();creations.clear();store?.close();history?.close()}};
 }
 module.exports={createTrainingService};
