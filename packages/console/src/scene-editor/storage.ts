@@ -27,3 +27,25 @@ export async function uploadAsset(hash:string,name:string,signal?:AbortSignal){
  const bytes=await assetBytes(hash),job=await sceneRequest('/assets?name='+encodeURIComponent(name),{method:'POST',headers:{'content-type':'model/gltf-binary'},body:bytes as any,signal});
  for(let n=0;n<65;n++){signal?.throwIfAborted();const result=await sceneRequest('/asset-jobs/'+job.id,{signal});if(result.state==='failed')throw Error(result.error);if(result.state==='ready'){if(result.digest!==hash)throw Error('服务器模型摘要不匹配');return}await new Promise(r=>setTimeout(r,500))}throw Error('模型处理尚未结束，请稍后再保存');
 }
+
+// Compare and update inside one transaction so a stale library tab cannot
+// overwrite an editor's more recent save or delete a different revision.
+export async function manageLocalTraining(id:string,updatedAt:string,action:'rename'|'delete',name?:string){
+ const db=await database();
+ await new Promise<void>((resolve,reject)=>{
+  const tx=db.transaction('documents','readwrite'),store=tx.objectStore('documents');
+  const req=store.get(id);
+  tx.oncomplete=()=>resolve();
+  tx.onabort=()=>reject(tx.error||Error('训练场已更改，请刷新列表后重试'));
+  req.onsuccess=()=>{
+   const row=req.result;
+   if(!row?.document?.droneTraining||row.updatedAt!==updatedAt){tx.abort();return}
+   if(action==='delete'){store.delete(id);return}
+   const label=name?.trim();
+   if(!label||label.length>100){tx.abort();return}
+   row.document.name=label;
+   row.updatedAt=new Date().toISOString();
+   store.put(row);
+  };
+ });
+}

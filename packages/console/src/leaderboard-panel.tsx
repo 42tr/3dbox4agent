@@ -51,7 +51,7 @@ function ScoringFormula({policy}:{policy:ScorePolicy}){
 
 export function LeaderboardPanel({active,onDroneReplay}:{active:boolean;onDroneReplay:(id:string)=>Promise<boolean>}){
  const session=useConsoleSession(),[domain,setDomain]=useState('agent');
- return <section aria-label="排行榜"><style>{droneStyles}</style><div className="lb-source-nav" role="group" aria-label="排行榜类别"><button aria-pressed={domain==='agent'} onClick={()=>setDomain('agent')}>Agent × 模型</button><button aria-pressed={domain==='drone'} onClick={()=>setDomain('drone')}>穿环训练</button></div>{domain==='agent'?<AgentLeaderboardPanel active={active}/>:<div className="lb-drone-results"><DroneLeaderboard authenticated={session.authenticated} active={active} onReplay={onDroneReplay}/></div>}</section>;
+ return <section aria-label="排行榜"><style>{droneStyles}</style><div className="lb-source-nav" role="group" aria-label="排行榜类别"><button aria-pressed={domain==='agent'} onClick={()=>setDomain('agent')}>Agent × 模型</button><button aria-pressed={domain==='drone'} onClick={()=>setDomain('drone')}>飞行成绩</button></div>{domain==='agent'?<AgentLeaderboardPanel active={active}/>:<div className="lb-drone-results"><DroneLeaderboard authenticated={session.authenticated} active={active} onReplay={onDroneReplay}/></div>}</section>;
 }
 function AgentLeaderboardPanel({active}:{active:boolean}){
   const session=useConsoleSession();

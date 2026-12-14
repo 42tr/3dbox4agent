@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import geometry from '../../world/src/drone-training/geometry.js';
+import frames from '../../scene-core/src/training-gates.js';
 const {gateSupports}=geometry;
 
 // Editable equipment uses the same dimensions, basis and support descriptions as
@@ -15,6 +16,12 @@ export function buildGateObject(gate,supports=true){
  if(gate.shape==='circle'){
   const shape=new THREE.Shape(),hole=new THREE.Path();shape.absarc(0,0,gate.inner[0]+gate.band,0,Math.PI*2,false);hole.absarc(0,0,gate.inner[0],0,Math.PI*2,true);shape.holes.push(hole);
   const geometry=new THREE.ExtrudeGeometry(shape,{depth:gate.thickness,bevelEnabled:false,curveSegments:32});geometry.translate(0,0,-gate.thickness/2);add(geometry);
+ }else if(frames.polygonSides(gate.shape)){
+  for(const bar of frames.polygonBars(gate)){
+   const box=new THREE.BoxGeometry(...bar.half.map(v=>2*v));
+   box.rotateZ(bar.angle);
+   add(box,[...bar.center,0]);
+  }
  }else for(let axis=0;axis<2;axis++)for(const sign of [-1,1]){
   const size=[(gate.inner[0]+gate.band)*2,(gate.inner[1]+gate.band)*2,gate.thickness],position=[0,0,0];size[axis]=gate.band;if(axis===1)size[0]=gate.inner[0]*2;position[axis]=sign*(gate.inner[axis]+gate.band/2);add(new THREE.BoxGeometry(...size),position);
  }

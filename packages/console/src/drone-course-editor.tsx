@@ -1,9 +1,11 @@
 import React,{useState,useEffect,useLayoutEffect,useMemo,useRef} from 'react';
 import {ArrowUp,ArrowDown,X,FloppyDisk,DownloadSimple,UploadSimple,Plus} from '@phosphor-icons/react';
-import {compileDraft,draftFromCourse,preset} from '../../world/src/drone-training/course';
+import hall from '../../world/src/drone-training/hall.json';
+import {compileDraft,draftFromCourse} from '../../world/src/drone-training/course';
 import TrainingBundle from '../../scene-core/src/training-bundle';
 import {inspectGLB} from '../../scene-core/src/glb';
-import {assetBytes,uploadAsset,localScenes} from './scene-editor/storage';
+import {ShareCode,saveCourseVersion} from './training-sharing';
+import {assetBytes,localScenes} from './scene-editor/storage';
 import {DroneTrainingOptions} from './drone-training-options';
 import {gateKeyboardEdit} from './drone-input';
 import {normalizeOptions} from '../../scene-core/src/training-options';
@@ -11,7 +13,7 @@ import {DroneCourseLibrary} from './drone-course-library';
 import {SceneTrainingSettings} from './scene-editor/training-settings';
 import {randomUUID} from '../../scene-core/src/browser-crypto';
 import {trainingRequest} from './drone-training-client';
-import type {TrainingCourse,CourseDraft,CourseReference,CourseRecord,BaselineCheck} from './drone-course-types';
+import type {TrainingCourse,CourseDraft,CourseReference,BaselineCheck} from './drone-course-types';
 
 const LOCAL_KEY='3dbox-drone-course-draft-v1';
 const freshId=()=>'custom-'+randomUUID();
@@ -40,15 +42,13 @@ export function DroneCourseEditor({course,reference,onPreview,onApply,onCancel}:
  const [keyboardEdit,setKeyboardEdit]=useState(false),keyboardRoot=useRef<HTMLElement>(null);
  useLayoutEffect(()=>{if(keyboardEdit)keyboardRoot.current?.focus()},[keyboardEdit]);
  const equipment=validation.course?.gates||course.gates;
- const gate=draft.gates?.find(g=>g.id===selected)!,original=equipment.find(g=>g.id===selected)||(preset('hall-basic-v1') as TrainingCourse).gates.find(g=>g.id===selected)!;
+ const gate=draft.gates?.find(g=>g.id===selected)!,original=equipment.find(g=>g.id===selected)||hall.gates.find(g=>g.id===selected)!;
  function editGate(next:Partial<typeof gate>){edit({...draft,gates:draft.gates.map(g=>g.id===selected?{...g,...next}:g)})}
  function move(index:number,offset:number){const sequence=[...draft.sequence];[sequence[index],sequence[index+offset]]=[sequence[index+offset],sequence[index]];edit({...draft,sequence})}
  async function save(){
   if(!validation.course)return;setPending(true);setError('');
-  const requestId=randomUUID(),payload=JSON.stringify({requestId,draft,expectedRevision:revision});
   try{
-   if(draft.scene)for(const [hash,asset] of Object.entries(draft.scene.assets))await uploadAsset(hash,(asset as any).name);
-   let data:CourseRecord;try{data=await trainingRequest('courses/'+draft.id,{method:'PUT',body:payload},undefined,true)}catch{data=await trainingRequest('courses/'+draft.id,{method:'PUT',body:payload},undefined,true)}
+   const data=await saveCourseVersion(draft,revision);
    if(!alive.current)return;setRevision(data.revision);setSaved({id:data.id,version:data.version});setDraft(data.draft);setMessage('已保存版本 '+data.version+'，后续修改不会覆盖它');setDirty(true);setLibraryRefresh(n=>n+1);
   }catch(e){if(alive.current)setError((e as Error).message)}finally{if(alive.current)setPending(false)}
  }
@@ -56,7 +56,7 @@ export function DroneCourseEditor({course,reference,onPreview,onApply,onCancel}:
   setPending(true);setError('');try{const result=await trainingRequest('course-validation',{method:'POST',body:JSON.stringify({draft})},undefined,true);if(alive.current){setBaseline(result.baseline);setMessage(result.route?.available?'全局净空路线检查通过 · '+result.route.points.length+' 个路点 · '+result.route.length.toFixed(1)+' m':result.route?.reason||'')}}catch(e){if(alive.current)setError((e as Error).message)}finally{if(alive.current)setPending(false)}
  }
  async function importDraft(file:File){
-  try{let value:any;if(/\.3dtraining$/i.test(file.name)){if(file.size>104*1024*1024)throw Error('训练工程包超过 104 MiB');const loaded=await TrainingBundle.importTrainingBundle(new Uint8Array(await file.arrayBuffer()));value=loaded.draft;compileDraft(value);for(const [hash,data]of Object.entries(loaded.assets))await localScenes.putAsset(hash,data as Uint8Array,value.scene.assets[hash].name,inspectGLB(data));}else{if(file.size>768*1024)throw Error('课程文件须小于 768 KiB');value=JSON.parse(await file.text())}compileDraft(value);resetDraft({...value,id:freshId()});setDirty(true);setMessage('已导入课程副本，应用后即可训练')}catch(e){setError('无法导入：'+(e as Error).message)}
+  try{let value:any;if(/\.3dtraining$/i.test(file.name)){if(file.size>104*1024*1024)throw Error('训练工程包超过 104 MiB');const loaded=await TrainingBundle.importTrainingBundle(new Uint8Array(await file.arrayBuffer()));value=loaded.draft;compileDraft(value);delete value.scene.trainingRoutes;for(const [hash,data]of Object.entries(loaded.assets))await localScenes.putAsset(hash,data as Uint8Array,value.scene.assets[hash].name,inspectGLB(data));}else{if(file.size>768*1024)throw Error('课程文件须小于 768 KiB');value=JSON.parse(await file.text())}compileDraft(value);resetDraft({...value,id:freshId()});setDirty(true);setMessage('已导入课程副本，应用后即可训练')}catch(e){setError('无法导入：'+(e as Error).message)}
  }
  const label=(id:string)=>equipment.find(g=>g.id===id)?.name||id;
  return <section className="dt-course-editor" aria-label="课程编辑器" ref={keyboardRoot} tabIndex={keyboardEdit?0:undefined} onKeyDown={e=>{if(!keyboardEdit||e.target!==keyboardRoot.current)return;if(e.code==='Escape'){e.preventDefault();e.stopPropagation();setKeyboardEdit(false);return}const next=gateKeyboardEdit(draft,draft.scene?sceneSelection:selected,e.code,e.shiftKey,e.altKey);if(next){e.preventDefault();e.stopPropagation();edit(next)}}}>
@@ -96,6 +96,7 @@ export function DroneCourseEditor({course,reference,onPreview,onApply,onCancel}:
    </>}
    <details><summary>保存与读取课程</summary>
     <div className="dt-editor-buttons"><button disabled={!validation.course||!!saved} onClick={()=>void save()}><FloppyDisk size={15}/>保存到服务器</button><button onClick={()=>{resetDraft({...draft,id:freshId(),name:(draft.name.slice(0,76)+' 副本')});setDirty(true);setMessage('已创建独立副本，可另行保存')}}>另存课程副本</button><button disabled={!validation.course} onClick={()=>void writeFile(draft).catch(e=>setError(e.message))}><DownloadSimple size={15}/>导出课程</button><button onClick={()=>input.current?.click()}><UploadSimple size={15}/>导入课程副本</button></div>
+    {saved&&<ShareCode key={saved.id+saved.version} reference={saved}/>}
     <DroneCourseLibrary currentId={draft.id} refresh={libraryRefresh} disabled={pending} onPending={setPending} onOpen={record=>{resetDraft(record.draft,record.revision,{id:record.id,version:record.version});setMessage('已打开服务器版本 '+record.version)}} onDeleted={id=>{if(draft.id===id){resetDraft({...draft,id:freshId()});setDirty(true);setMessage('服务器课程已删除。当前配置保留为独立草稿，可另行保存。')}}}/>
     <p className="dt-field-help">每次保存新增独立版本，旧版本仍可用于训练和回放。</p>
    </details>

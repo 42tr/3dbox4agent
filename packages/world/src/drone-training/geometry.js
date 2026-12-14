@@ -1,6 +1,7 @@
 'use strict';
 
 // Coordinates: east, up, south; metres. One geometry is used for motion and rays.
+const {polygonBars,polygonSides}=require('../../../scene-core/src/training-gates');
 const add=(a,b)=>a.map((x,i)=>x+b[i]);
 const sub=(a,b)=>a.map((x,i)=>x-b[i]);
 const mul=(a,s)=>a.map(x=>x*s);
@@ -68,6 +69,12 @@ function compileGeometry(course){
     const point=t=>add(g.center,add(mul(u,r*Math.cos(t)),mul(v,r*Math.sin(t))));
     shapes.push(withBounds({id:g.id,type:'capsule',a:point(i*Math.PI/32),b:point((i+1)*Math.PI/32),radius:Math.max(g.band,g.thickness)/2,layer:'gate'}));
    }
+  }else if(polygonSides(g.shape)){
+   const world=([x,y])=>add(mul(u,x),mul(v,y));
+   for(const bar of polygonBars(g)){
+    shapes.push(withBounds({id:g.id,type:'box',layer:'gate',half:bar.half,
+     center:add(g.center,world(bar.center)),axes:[world(bar.tangent),world(bar.outward),axes[2]]}));
+   }
   }else{
    for(let axis=0;axis<2;axis++)for(const sign of [-1,1]){
     const half=[g.inner[0]+g.band,g.inner[1]+g.band,g.thickness/2];half[axis]=g.band/2;
@@ -88,6 +95,7 @@ function sweep(a,b,radius,shapes){
 }
 function gateClear(g,point,radius){
  const axes=basis(g.normal),p=sub(point,g.center),x=dot(p,axes[0]),y=dot(p,axes[1]);
+ if(polygonSides(g.shape))return polygonBars(g).every(({outward:[nx,ny]})=>x*nx+y*ny<=g.inner[0]-radius);
  return g.shape==='circle'?Math.hypot(x,y)<=g.inner[0]-radius:Math.abs(x)<=g.inner[0]-radius&&Math.abs(y)<=g.inner[1]-radius;
 }
 module.exports={add,sub,mul,dot,length,unit,cross,lerp,basis,boxHit,capsuleHit,compileGeometry,sweep,gateClear,gateSupports};

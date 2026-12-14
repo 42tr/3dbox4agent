@@ -41,3 +41,24 @@
 .scene-editor .se-validation li button { padding:3px 9px; border:1px solid #566787; color:#c9cfff; min-height:30px; }
 .scene-editor .se-validation li button:hover { background:#31405b; }
 @media(max-width:700px){.scene-editor .se-validation li button { min-height:40px; }}
+
+.scene-editor .se-tutorial-entry { color:#b5f4e4; border-color:#438477; background:#183e40 }
+.scene-editor .se-lesson { display:flex; gap:10px; align-items:center; background:#16383e; border-bottom:1px solid #38716f; padding:10px 12px; color:#edfdfb; flex:none }
+.se-lesson>div { flex:1; min-width:0 }
+.se-lesson strong { display:flex; gap:10px; align-items:center; font-size:13px }
+.se-lesson strong span { font-size:12px; color:#7ee4cf; font-variant-numeric:tabular-nums }
+.scene-editor .se-lesson p { margin:4px 0 0; color:#c7e4e3; line-height:1.5; font-size:12px }
+.scene-editor .se-lesson button { flex:none }
+@media(max-width:700px) {
+ .scene-editor .se-lesson { flex-wrap:wrap; gap:6px; padding:8px 10px }
+ .scene-editor .se-lesson>div { flex:1 0 calc(100% - 46px) }
+ .scene-editor .se-lesson .se-primary { order:1 }
+ .scene-editor .se-workspace:has(.se-lesson) { min-height:600px }
+}
+.scene-editor button.se-suggest {
+ position:absolute; transform:translate(-50%,-50%); width:34px; height:34px; padding:0;
+ background:#133535; color:#93ffde; border:2px solid #93ffde; border-radius:50%;
+ box-shadow:0 0 0 6px #4afac238,0 3px 8px #0b263955
+}
+.scene-editor button.se-suggest:hover { background:#225756 }
+.scene-editor button.se-suggest[hidden] { display:none }

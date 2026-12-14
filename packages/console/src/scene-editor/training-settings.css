@@ -1,3 +1,41 @@
 .se-training-settings{min-width:0;color:#dce5f4;font-size:13px;padding:12px}.se-training-settings h2{font-size:15px;margin:0 0 12px}.se-training-settings h3{font-size:13px;margin:20px 0 10px}.se-training-settings fieldset{border:0;margin:0;padding:0;min-width:0}.se-training-settings label{display:flex;flex-direction:column;gap:6px;margin:10px 0;color:#c7d2e8;font-size:12px}.se-training-settings input,.se-training-settings select{display:block;min-width:0;width:100%;box-sizing:border-box;min-height:36px;padding:7px 9px;background:#1b283c;color:#f1f4fc;border:1px solid #46536b;border-radius:6px;caret-color:#c4ceff}.se-training-settings :focus-visible{outline:2px solid #c2cdff;outline-offset:3px}.se-training-settings .se-hint{color:#bdcae2;font-size:12px;line-height:1.65}.se-training-settings .se-inline{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}.se-training-settings button{display:inline-flex;align-items:center;gap:5px;min-height:32px;font-size:12px;max-width:100%;overflow-wrap:anywhere}.se-training-settings button:disabled{opacity:.5}.se-training-settings summary{cursor:pointer;min-height:30px;margin-top:14px}.se-training-route{margin:0;padding:0;list-style:none}.se-training-route li{border-bottom:1px solid #344055;padding:10px 0}.se-training-error{color:#ffd0b8;line-height:1.6}.dt-course-editor .se-training-settings{padding:0}
 
 .se-training-route button[aria-pressed=true]{background:#35466a;color:#ffe0a4}
+.se-course-new,.se-route-palette{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.se-route-palette{grid-template-columns:repeat(3,minmax(0,1fr))}
+.scene-editor .se-route-palette button,.scene-editor .se-course-new button{padding:5px 2px}
+.scene-editor .se-route-palette button[aria-pressed=true]{color:#b2fff3;border-color:#77ccc1;background:#1b4949}
+.se-compact-route li{display:flex;align-items:center;gap:3px;padding:5px 0;cursor:grab}
+.se-compact-route li>button{flex:1;min-width:0;justify-content:flex-start;text-align:left;cursor:grab;padding:4px}
+.se-compact-route li .se-inline{margin:0;gap:2px;flex-wrap:nowrap}
+.scene-editor .se-compact-route li .se-inline button{padding:3px;min-width:23px}
+.scene-editor .se-properties .se-gate-inspector{padding:12px;background:#182635;border:1px solid #46637b;border-radius:8px;margin:0 0 14px}
+.se-gate-inspector summary{cursor:pointer;margin:8px 0}
+.se-gate-inspector .se-inline{display:flex;flex-wrap:wrap;gap:4px}
+.se-training-settings .se-training-error{color:#ffc9ac}
+@media(min-width:1101px){.scene-editor .se-body[data-training=true]{grid-template-columns:265px minmax(0,1fr) 285px}}
+.se-placement{position:absolute;top:12px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:6px 8px 6px 12px;background:#12252eed;border:1px solid #6dbfb9;border-radius:8px;color:#a2ffef;font-size:12px}
+.se-placement button{margin-left:8px}
+.se-route-switcher{margin:12px 0;padding:4px 0 12px;border-block:1px solid #405064}
+.se-route-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.scene-editor .se-route-actions button{padding:4px 1px}
+.se-route-switcher p{overflow-wrap:anywhere}
+.scene-editor .se-route-switcher>button{margin:6px 5px 0 0}
+.scene-editor .training-share{padding:10px;background:#152638;border:1px solid #516981;border-radius:6px;min-width:0}
+.scene-editor .training-share input{min-width:0;width:100%;font:12px monospace}
+.scene-editor .training-share p{font-size:12px;color:#bdcae2;overflow-wrap:anywhere}
+.scene-editor .se-quick-gates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.scene-editor .se-quick-gates button{padding:5px 1px;gap:2px}
+@media(min-width:761px) and (max-width:1100px){.scene-editor .se-quick-gates{grid-template-columns:1fr}}
+
+.scene-editor .dt-build-course{margin:12px 0;border:1px solid #40546d;border-radius:8px;background:#17253a;padding:9px 12px}
+.dt-build-course summary{color:#c5d3ff;cursor:pointer;font-weight:600;font-size:13px}
+.dt-build-course p{font-size:12px;color:#c8d1df}
+.scene-editor .dt-build-course button{width:100%;margin-top:5px}
+.scene-editor .dt-local-training fieldset{padding:0;border:0;min-width:0;margin:10px 0 0}
+.dt-local-training label,.training-share label{display:grid;gap:5px;margin:10px 0 5px;font-size:12px;color:#d7e5f8;min-width:0}
+.scene-editor .dt-local-training :is(input,select),.training-share input{display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;font:inherit;font-size:12px;color:#f0f5fc;background:#101d2e;border:1px solid #445d7d;border-radius:6px;padding:8px;min-height:34px}
+.dt-local-training h3{font-size:13px;border-top:1px solid #415672;padding-top:12px;margin:14px 0 8px}
+.scene-editor .dt-local-buttons{display:flex;gap:6px}
+.scene-editor .dt-local-buttons button{flex:1;min-width:0;padding-inline:4px}
+.dt-local-training p,.training-share p{overflow-wrap:anywhere;font-size:12px;line-height:1.6;color:#c2d2e5}

@@ -57,3 +57,25 @@ test('reset clears waypoint flight state so the next attempt follows the same co
  }
  assert.deepEqual(attempts[0],['completed',2032,0,8]);assert.deepEqual(attempts[1],attempts[0]);
 });
+
+test('diamond and hexagonal mesh, sweep and crossing agree at each rotated side',()=>{
+ for(const shape of ['diamond','hexagon']){
+  const gate={id:'polygon',shape,center:[50,4,50],normal:[-.6,0,-.8],inner:[1.2,1.2],band:.12,thickness:.12};
+  const {object}=buildGateObject(gate,false);object.updateMatrixWorld(true);
+  const geometry=G.compileGeometry({hall:{min:[0,0,0],max:[100,15,100]},gates:[gate],boxes:[]});
+  const [u,v]=G.basis(gate.normal),count=shape==='diamond'?4:6;
+  for(let i=0;i<count;i++){
+   const angle=2*Math.PI*i/count+(count===4?Math.PI/4:0);
+   const edge=G.add(G.mul(u,-Math.sin(angle)),G.mul(v,Math.cos(angle)));
+   for(const [dist,blocked] of [[0,false],[1.26,true]]){
+    const point=G.add(gate.center,G.mul(edge,dist));
+    const start=G.add(point,gate.normal),end=G.sub(point,gate.normal);
+    const ray=new THREE.Raycaster(new THREE.Vector3(...start),new THREE.Vector3(...G.mul(gate.normal,-1)),0,2);
+    assert.equal(ray.intersectObject(object).length>0,blocked);
+    assert.equal(!!G.sweep(start,end,0,geometry),blocked);
+   }
+   assert(G.gateClear(gate,G.add(gate.center,G.mul(edge,.94)),.25));
+   assert(!G.gateClear(gate,G.add(gate.center,G.mul(edge,.96)),.25));
+  }
+ }
+});

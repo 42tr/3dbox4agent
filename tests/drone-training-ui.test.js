@@ -15,7 +15,7 @@ async function until(check,label,ms=15000){const end=Date.now()+ms;while(Date.no
   browser=await chromium.launch({headless:true,args:['--enable-unsafe-swiftshader']});const context=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true});
   await context.request.post(base+'/auth/login',{headers:{origin:base},data:{username:'admin',password:'test-password'}});
   const page=await context.newPage(),errors=[];let created;page.on('pageerror',error=>errors.push(error.message));page.on('response',async response=>{if(response.request().method()==='POST'&&/\/training\/v1\/sessions$/.test(response.url())&&response.ok())created=await response.json()});
-  await page.goto(base);await page.getByRole('button',{name:'穿环训练',exact:true}).click();const panel=page.getByRole('dialog',{name:'穿环训练'}),stage=panel.getByRole('region',{name:'训练视图'});
+  await page.goto(base);await require('./fixtures/flight-ui').openLegacyFlight(page);const panel=page.getByRole('dialog',{name:'场景试飞'}),stage=panel.getByRole('region',{name:'训练视图'});
   await panel.locator('.dt-canvas[data-ready=true]').waitFor({timeout:20000});await until(()=>!!created,'training session');assert.equal(created.course.gates.length,13);assert.equal(await panel.getByRole('button',{name:'开始手动训练',exact:true}).isEnabled(),true);
   const canvas=panel.locator('.dt-canvas canvas');
   await canvas.evaluate(el=>{
@@ -64,7 +64,14 @@ async function until(check,label,ms=15000){const end=Date.now()+ms;while(Date.no
   await panel.getByRole('button',{name:'回看本次训练',exact:true}).click();await panel.getByLabel('回放进度',{exact:true}).waitFor();await panel.getByRole('button',{name:'暂停回放',exact:true}).click();await panel.getByLabel('回放进度',{exact:true}).fill(String(report.frames.length-1));assert.equal(await panel.getByRole('button',{name:'启用键盘操控',exact:true}).count(),0,'replay has no inactive flight controls');await capture(page,'drone-training-replay');
   await panel.locator('input[type=file]').setInputFiles({name:'bad.json',mimeType:'application/json',buffer:Buffer.from('{"format":"bad"}')});await panel.getByRole('alert').filter({hasText:'无法打开训练记录'}).waitFor();
   await panel.locator('input[type=file]').setInputFiles({name:'training.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(report))});await until(()=>panel.getByText('回放 · 本地记录',{exact:true}).count(),'portable report');
-  const deleted={...created};await panel.getByRole('button',{name:'返回工作台',exact:true}).click();await until(async()=>await panel.count()===0,'close training');assert.equal(await page.getByRole('button',{name:'场景编辑器',exact:true}).isEnabled(),true);assert(await page.getByRole('button',{name:'穿环训练',exact:true}).evaluate(el=>el===document.activeElement),'return restores entry focus');await page.getByRole('button',{name:'穿环训练',exact:true}).click();await panel.waitFor();await page.keyboard.press('Escape');await until(async()=>await panel.count()===0,'Escape close');assert(await page.getByRole('button',{name:'穿环训练',exact:true}).evaluate(el=>el===document.activeElement),'Escape restores entry focus');assert.deepEqual(errors,[]);
+  const deleted={...created};await panel.getByRole('button',{name:'返回场景搭建',exact:true}).click();await until(async()=>await panel.count()===0,'close training');const records=page.getByRole('button',{name:'试飞记录',exact:true});
+  await until(()=>records.evaluate(el=>el===document.activeElement),'return restores flight records focus');
+  await records.click();await panel.waitFor();await page.keyboard.press('Escape');
+  await until(async()=>await panel.count()===0,'Escape close');
+  await until(()=>records.evaluate(el=>el===document.activeElement),'Escape restores flight records focus');
+  await page.getByRole('button',{name:'工作台',exact:true}).click();
+  await until(()=>page.getByRole('button',{name:'场景编辑器',exact:true}).evaluate(el=>el===document.activeElement),'return restores entry focus');
+  assert.deepEqual(errors,[]);
   const missing=await context.request.get(base+'/training/v1/sessions/'+deleted.sessionId,{headers:{authorization:'Bearer '+deleted.token}});assert.equal(missing.status(),404);
   console.log('training browser: Console proxy, WebGL hall, manual controls, pause/reset, baseline completion, four views, responsive layout, export/import/seek and cleanup passed');
  }finally{if(browser)await browser.close();await close(server);await close(world);fs.rmSync(dir,{recursive:true,force:true})}

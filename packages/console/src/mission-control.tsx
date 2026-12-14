@@ -275,16 +275,13 @@ function ExecutionCard({item,dispatchLabel,onSelect}:{item:TaskAttempt;dispatchL
  </article>
 }
 function App(){
- const [sceneEditorOpen,setSceneEditorOpen]=useState(false);
+ const [sceneEditorOpen,setSceneEditorOpen]=useState(restoreTrainingPanel);
  const [trainingOpen,setTrainingOpen]=useState(restoreTrainingPanel);
  const [trainingLaunchDraft,setTrainingLaunchDraft]=useState<any>(null);
- const trainingTrigger=useRef<HTMLButtonElement>(null);
- const trainingWasOpen=useRef(false);
- useLayoutEffect(()=>{if(trainingWasOpen.current&&!trainingOpen)trainingTrigger.current?.focus({preventScroll:true});trainingWasOpen.current=trainingOpen},[trainingOpen]);
  const sceneEditorTrigger=useRef<HTMLButtonElement>(null);
  const sceneEditorWasOpen=useRef(false);
  useLayoutEffect(()=>{if(sceneEditorWasOpen.current&&!sceneEditorOpen)sceneEditorTrigger.current?.focus({preventScroll:true});sceneEditorWasOpen.current=sceneEditorOpen},[sceneEditorOpen]);
- const closeSceneEditor=()=>setSceneEditorOpen(false);
+ const closeSceneEditor=()=>{setSceneEditorOpen(false)};
  const [runnerEvidence,setRunnerEvidence]=useState(runnerReplayHash);
  const [linkedRun,setLinkedRun]=useState(readRunLink);
  const [linkedEvent,setLinkedEvent]=useState(readRunEvent);
@@ -561,9 +558,9 @@ function App(){
   <option value="1">1×</option><option value="2">2×</option><option value="5">5×</option>
  </select>;
  return <div className={'mission-control'+(!toolsOpen&&serviceFeedback?' has-service-feedback':'')}>
-  {sceneEditorOpen&&<SceneEditor covered={trainingOpen}
-   nextSceneName={s.settings?.values.scenario==='_custom'?s.settings.customLabel:settingsOptions.scenario.find(([id])=>id===s.settings?.values.scenario)?.[1]} onTrain={draft=>{setTrainingLaunchDraft(draft);setTrainingOpen(true)}} onClose={closeSceneEditor} onShowRuns={()=>{closeSceneEditor();openTools('Runner 实验')}} sourceScene={()=>actions.sceneTemplate?.()??(window as any).SandboxEngine.getScene()} onApply={release=>{const result=actions.applySceneRelease?.(release);if(!result?.ok)throw Error(result?.reason||'工作台尚未准备好');closeSceneEditor();if(s.remoteSession)openTools('场景与世界设置')}}/>}
-  {trainingOpen&&<DroneTrainingPanel initialDraft={trainingLaunchDraft} returnLabel={sceneEditorOpen?'返回场景搭建':undefined} onClose={()=>{setTrainingOpen(false);setTrainingLaunchDraft(null)}}/>}
+  {sceneEditorOpen&&<SceneEditor initialTraining={trainingOpen} covered={trainingOpen}
+   nextSceneName={s.settings?.values.scenario==='_custom'?s.settings.customLabel:settingsOptions.scenario.find(([id])=>id===s.settings?.values.scenario)?.[1]} onTrain={(draft,reference,onFly)=>{setTrainingLaunchDraft({draft,reference,onFly});setTrainingOpen(true)}} onClose={closeSceneEditor} onShowRuns={()=>{closeSceneEditor();openTools('Runner 实验')}} sourceScene={()=>actions.sceneTemplate?.()??(window as any).SandboxEngine.getScene()} onApply={release=>{const result=actions.applySceneRelease?.(release);if(!result?.ok)throw Error(result?.reason||'工作台尚未准备好');closeSceneEditor();if(s.remoteSession)openTools('场景与世界设置')}}/>}
+  {trainingOpen&&<DroneTrainingPanel onFly={trainingLaunchDraft?.onFly} initialDraft={trainingLaunchDraft?.draft} initialReference={trainingLaunchDraft?.reference} returnLabel={sceneEditorOpen?'返回场景搭建':undefined} onClose={()=>{setTrainingOpen(false);setTrainingLaunchDraft(null)}}/>}
   <div className="mc-workbench" style={{display:'contents'}} inert={sceneEditorOpen||trainingOpen?true:undefined} aria-hidden={sceneEditorOpen||trainingOpen?true:undefined}>
   <header className="mc-header">
    <h1 className="mc-brand"><Planet size={26} aria-hidden="true"/><span>3DBOX</span></h1>
@@ -571,7 +568,6 @@ function App(){
     <button type="button" aria-current={!toolsOpen?'page':undefined} onClick={()=>{closeTools();selectTrace('trace');setTab('devices');setMobileDevices(true)}}>工作台</button>
     <button type="button" onClick={()=>openTools('场景与世界设置')}>运行设置</button>
     <button type="button" ref={sceneEditorTrigger} onClick={()=>setSceneEditorOpen(true)}>场景编辑器</button>
-    <button type="button" ref={trainingTrigger} onClick={()=>setTrainingOpen(true)}>穿环训练</button>
     <WorkspaceMenu label="实验">
      <button type="button" onClick={()=>openTools('排行榜')}>排行榜</button>
      <button type="button" onClick={()=>openTools('Agent 任务')}>Agent 任务</button>

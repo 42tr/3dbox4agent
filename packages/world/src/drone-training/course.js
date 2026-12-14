@@ -1,6 +1,7 @@
 'use strict';
 const hall=require('./hall.json');
 const G=require('./geometry');
+const Frames=require('../../../scene-core/src/training-gates');
 const {validateOptions}=require('../../../scene-core/src/training-options');
 const {dot,length,compileGeometry,sweep}=G;
 const clone=x=>JSON.parse(JSON.stringify(x));
@@ -28,8 +29,8 @@ function validateCourse(value){
  if(!Array.isArray(value.gates)||!value.gates.length||value.gates.length>64)fail('gates');
  ids.clear();
  for(const g of value.gates){
-  if(!id(g.id)||ids.has(g.id)||g.entityId!==g.id||typeof g.name!=='string'||g.name.length>80||!['circle','square'].includes(g.shape)||!vector(g.center)||!vector(g.normal)||Math.abs(length(g.normal)-1)>1e-5||!vector(g.inner,2)||g.inner.some(x=>!positive(x,.4,5))||!positive(g.band,.02,.5)||!positive(g.thickness,.02,.5))fail('gate');
-  if(g.shape==='circle'&&g.inner[0]!==g.inner[1])fail('circular opening');
+  if(!id(g.id)||ids.has(g.id)||g.entityId!==g.id||typeof g.name!=='string'||g.name.length>80||!Frames.validShape(g.shape)||!vector(g.center)||!vector(g.normal)||Math.abs(length(g.normal)-1)>1e-5||!vector(g.inner,2)||g.inner.some(x=>!positive(x,.4,5))||!positive(g.band,.02,.5)||!positive(g.thickness,.02,.5))fail('gate');
+  if(g.shape!=='square'&&g.inner[0]!==g.inner[1])fail('circular opening');
   ids.add(g.id);
  }
  if(!Array.isArray(value.sequence)||!value.sequence.length||value.sequence.length>64||value.sequence.some(x=>!ids.has(x))||new Set(value.sequence).size!==value.sequence.length)fail('sequence');
