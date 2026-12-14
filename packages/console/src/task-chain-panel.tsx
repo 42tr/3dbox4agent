@@ -7,7 +7,7 @@ import {filterEchelonTasks} from './echelon-view';
 import {workLabels} from './device-actions';
 import {equipmentName,orderStatus} from './maintenance-labels';
 import {assignmentBlock,assignmentMessage,assignmentTasks,type AssignmentContext} from './manual-assignment';
-type Props={view?:TaskChainView;replay?:ReplayView;navigateReplay:(request:ReplayRequest)=>void;history:boolean;source:string;assignment?:AssignmentContext;assign:(id:string)=>void;observe:(id:string)=>void};
+type Props={active?:boolean;showEvents?:(id:string,name:string)=>void;view?:TaskChainView;replay?:ReplayView;navigateReplay:(request:ReplayRequest)=>void;history:boolean;source:string;assignment?:AssignmentContext;assign:(id:string)=>void;observe:(id:string)=>void};
 const deadlineLabels={met:'按期完成',missed:'逾期完成',overdue:'已超过截止',pending:'尚未超过截止',unknown:'完成时刻未记录'};
 const evidenceLabel={loaded:'装载备件',dropped:'运输中断，备件落地',handoff:'备件交接',installed:'安装备件',self_test:'自检通过',verified:'独立复核通过'};
 const commandStage={deliver:'备件配送',repair:'设备维修',verify:'独立复核'};
@@ -38,14 +38,31 @@ function MaintenanceRecord({order,replay,navigateReplay}:{order:MaintenanceOrder
   </details>}
  </details>;
 }
-export function TaskChainPanel({view,replay,navigateReplay,history,source,assignment,assign,observe}:Props){
+export function TaskChainPanel({active=true,showEvents,view,replay,navigateReplay,history,source,assignment,assign,observe}:Props){
  const [echelonId,setEchelonId]=useState(''),[selected,setSelected]=useState(''),[query,setQuery]=useState(''),[filter,setFilter]=useState<TaskFilter>('all'),[expanded,setExpanded]=useState(false),root=useRef<HTMLDivElement>(null);
- const groupView=filterEchelonTasks(view,echelonId);
+ const detail=useRef<HTMLDetailsElement>(null);
+ const groupView=active?filterEchelonTasks(view,echelonId):undefined;
  const columns=groupView?taskColumns(groupView,query,filter):[],visible=columns.flatMap(c=>c.nodes),task=visible.find(t=>t.id===selected)||visible.find(t=>['active','assigned'].includes(t.readiness))||visible.find(t=>t.readiness==='ready')||visible[0];
- useEffect(()=>{if(selected){const button=Array.from(root.current?.querySelectorAll<HTMLButtonElement>('[data-task-card]')||[]).find(el=>el.dataset.taskCard===selected);button?.scrollIntoView({block:'nearest',inline:'nearest'})}},[selected,query,filter,echelonId]);
+ const taskId=task?.id;
+ useEffect(()=>{
+  if(!active||!taskId||!root.current)return;
+  const container=root.current;
+  const card=Array.from(container.querySelectorAll<HTMLButtonElement>('[data-task-card]')).find(el=>el.dataset.taskCard===taskId);
+  if(!card)return;
+  const bounds=container.getBoundingClientRect(),target=card.getBoundingClientRect();
+  if(target.left<bounds.left||target.right>bounds.right)container.scrollLeft+=target.left-bounds.left;
+  if(target.top<bounds.top||target.bottom>bounds.bottom)container.scrollTop+=target.top-bounds.top;
+ },[active,taskId,query,filter,echelonId]);
+ useEffect(()=>{
+  if(active&&expanded)detail.current?.scrollIntoView({block:'nearest'});
+ },[active,expanded]);
+ if(!active)return null;
  if(!view)return <p className="mc-chain-empty">任务快照尚未载入。</p>;
  const block=assignment?assignmentBlock(assignment):'session_stopped',ready=!!task&&task.readiness==='ready'&&!!assignment&&assignmentTasks(assignment.tasks).some(t=>t.id===task.id),canAssign=ready&&!block;
- const choose=(id:string)=>{setSelected(id);setExpanded(true)},navigate=(id:string)=>{setEchelonId('');setQuery('');setFilter('all');choose(id)};
+ const choose=(id:string)=>{
+  setSelected(id);setExpanded(true);
+  if(expanded)requestAnimationFrame(()=>detail.current?.scrollIntoView({block:'nearest'}));
+ },navigate=(id:string)=>{setEchelonId('');setQuery('');setFilter('all');choose(id)};
  return <section className="mc-task-chain" aria-label="任务依赖与详情"><div className="mc-chain-header"><span>{view.scope?'本机已分配任务':'任务依赖'} <code>T+{view.tick}</code></span><small>{history?'历史快照':source} · {view.nodes.filter(t=>t.status==='done').length}/{view.nodes.length} 完成</small></div>
   {view.maintenanceOrder&&<MaintenanceRecord order={view.maintenanceOrder} replay={replay} navigateReplay={navigateReplay}/>}
   {view.maintenanceContention&&<section className="mc-contention" aria-label="两张工单的备件分配">
@@ -58,7 +75,9 @@ export function TaskChainPanel({view,replay,navigateReplay,history,source,assign
   {!!view.nodes.length&&<div className="mc-chain-filters"><label>查找<input aria-label="查找任务" value={query} placeholder="名称、任务或设备ID" onChange={e=>setQuery(e.target.value)}/></label><label>状态<select aria-label="任务状态筛选" value={filter} onChange={e=>setFilter(e.target.value as TaskFilter)}><option value="all">全部任务</option><option value="ready">依赖就绪</option><option value="pending">待处理</option><option value="active">执行中／待启动</option><option value="done">已完成</option></select></label><small>{visible.length}/{view.nodes.length} 条</small>{(query||filter!=='all'||!!echelonId)&&<button className="mc-pill" onClick={()=>{setEchelonId('');setQuery('');setFilter('all')}}>清除筛选</button>}</div>}
   <div className="mc-chain-scroll" ref={root} tabIndex={visible.length?0:undefined} aria-label={view.kind==='graph'?'任务依赖分层，可横向滚动':'当前可见任务'}><div className="mc-chain-columns">{columns.map(({level,nodes})=><section className="mc-chain-column" aria-label={view.kind==='graph'?'依赖层 '+(level+1):'任务列表'} key={level}><h3>{view.kind==='graph'?'依赖层 '+(level+1):view.scope?'本机任务':'任务列表'}<span>{nodes.length}</span>{view.kind==='graph'&&<ArrowRight size={11}/>}</h3>{nodes.map(n=><button type="button" data-task-card={n.id} key={n.id} className={'mc-chain-node '+n.readiness+(task?.id===n.id?' selected':'')} aria-label={'任务 '+n.name+' · '+readinessLabels[n.readiness]} aria-pressed={task?.id===n.id} onClick={()=>choose(n.id)}><span className="mc-chain-node-top">{n.status==='done'?<CheckCircle size={12}/>:n.readiness==='queued'?<Clock size={12}/>:<CircleDashed size={12}/>}<code>{n.id}</code></span><strong>{n.name}</strong><span>{readinessLabels[n.readiness]}</span><small>{n.dependencies===null?'前置关系未提供':n.dependencies.length?'前置：'+n.dependencies.map(d=>d.name).join('、'):'无前置任务'}</small>{n.assignee&&<small className="mc-chain-owner">{n.assignee.name} · {n.assignee.id}</small>}</button>)}</section>)}</div></div>
   {!visible.length&&<p className="mc-chain-empty">{view.nodes.length?'当前筛选下暂无任务。':view.kind==='unavailable'?'任务观察尚未就绪。':view.scope?'当前快照暂无本机已分配任务。':'当前快照没有任务。'}</p>}
-  {task&&<details className="mc-chain-detail" open={expanded} onToggle={e=>setExpanded(e.currentTarget.open)}><summary>任务详情 · {task.name}<code>{task.id}</code></summary><div className="mc-chain-detail-body"><div className="mc-chain-detail-heading"><strong>{readinessLabels[task.readiness]}</strong>{task.assignee&&<button className="mc-pill" disabled={task.assignee.id===view.scope} onClick={()=>observe(task.assignee!.id)}><Robot size={11}/> 查看执行设备</button>}{!view.scope&&<button className="mc-pill violet" disabled={!canAssign} title={block?assignmentMessage(block):!ready?'任务尚未满足分配条件':'选择执行设备并确认分配'} onClick={()=>canAssign&&assign(task.id)}>选择设备并分配</button>}</div>
+  {task&&<details ref={detail} className="mc-chain-detail" open={expanded} onToggle={e=>setExpanded(e.currentTarget.open)}><summary>任务详情 · {task.name}<code>{task.id}</code></summary><div className="mc-chain-detail-body"><div className="mc-chain-detail-heading"><strong>{readinessLabels[task.readiness]}</strong>
+    {!view.scope&&replay?.scope==='global'&&showEvents&&<button className="mc-pill" onClick={()=>showEvents(task.id,task.name)}>查看任务事件</button>}
+    {task.assignee&&<button className="mc-pill" disabled={task.assignee.id===view.scope} onClick={()=>observe(task.assignee!.id)}><Robot size={11}/> 查看执行设备</button>}{!view.scope&&<button className="mc-pill violet" disabled={!canAssign} title={block?assignmentMessage(block):!ready?'任务尚未满足分配条件':'选择执行设备并确认分配'} onClick={()=>canAssign&&assign(task.id)}>选择设备并分配</button>}</div>
    <dl>{task.materials&&<><dt>{task.materials.kind==='reserved'?'本机耗材预留':'耗材配置'}</dt><dd>{task.materials.items.map(i=>i.name+' ×'+i.amount).join(' · ')}</dd></>}<dt>目标</dt><dd>{task.target?task.target.map(n=>Number(n.toFixed(1))).join(' / '):'未提供'}</dd>{task.role&&<><dt>设备类型</dt><dd>{task.role}</dd></>}{task.capability&&<><dt>所需能力</dt><dd>{task.capability}</dd></>}{task.behavior&&<><dt>任务行为</dt><dd>{task.behavior}</dd></>}{task.duration!==undefined&&<><dt>作业时长</dt><dd>{task.duration} 步（不含移动等待）</dd></>}{task.priority!==undefined&&<><dt>优先级</dt><dd>{task.priority}</dd></>}{task.phase&&<><dt>当前阶段</dt><dd>{task.phase}</dd></>}{task.assignmentId!==undefined&&<><dt>分配代次</dt><dd>{task.assignmentId}</dd></>}{task.deadline!==undefined&&<><dt>截止</dt><dd>T+{task.deadline} · {deadlineLabels[task.deadlineResult||'unknown']}</dd></>}{task.waypoint&&<><dt>当前作业点</dt><dd>{task.waypoint.map(n=>Number(n.toFixed(1))).join(' / ')}</dd></>}{task.approachPoint!==undefined&&<><dt>合法接近点</dt><dd>{task.approachPoint?task.approachPoint.map(n=>Number(n.toFixed(1))).join(' / '):'暂未提供'}</dd></>}{task.withinReach!==undefined&&<><dt>作业范围</dt><dd>{task.withinReach?'已到达':'尚未到达'}</dd></>}{task.queue&&<><dt>在途指令</dt><dd>#{task.queue.id} → {task.queue.agentId} · 最早T+{task.queue.dueTick} · 截止T+{task.queue.expiresTick}</dd></>}</dl>
    {task.dependencies!==null&&<div className="mc-chain-relations"><b>前置任务</b>{task.dependencies.length?task.dependencies.map(d=><button className="mc-pill" disabled={!d.known} key={d.id} onClick={()=>navigate(d.id)}>{d.name} · {d.status==='done'?'已完成':d.known?'未完成':'未记录'}</button>):<span>无</span>}</div>}
    {!!task.successors?.length&&<div className="mc-chain-relations"><b>后续任务</b>{task.successors.map(d=><button className="mc-pill" key={d.id} onClick={()=>navigate(d.id)}>{d.name}</button>)}</div>}

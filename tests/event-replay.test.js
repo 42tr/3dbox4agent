@@ -23,6 +23,24 @@ function fixture(frames,extra={}){let context={key:'world-1',scope:'global',fram
  const altered=fixture([{tick:0,events:[]},{tick:1,events:[{seq:1,tick:1,message:'before'}]}]);const token=altered.nav.project().events[0].id;altered.c.frames[1].events[0].message='after';assert.equal((await altered.request({kind:'event',id:token})).reason,'event_changed');
  let calls=0;const html=renderToStaticMarkup(React.createElement(D.EventReplayPanel,{view:sampled.nav.project(),navigate(){calls++},diagnostics(){calls++}}));assert(html.includes('整段保留记录'));assert(html.includes('逐快照'));assert(html.includes('T+4'));assert(html.includes('查找回放事件'));assert.equal(calls,0);const ownHtml=renderToStaticMarkup(React.createElement(D.EventReplayPanel,{view:own.nav.project(),navigate(){},diagnostics(){}}));assert(ownHtml.includes('设备观察不提供全局事件'));assert(!ownHtml.includes('查找回放事件'));assert(!ownHtml.includes('sampled'));
  const safe=renderToStaticMarkup(React.createElement(D.EventReplayPanel,{view:{...sampled.nav.project(),events:[{...sampled.nav.project().events[0],message:'<script>unsafe</script>'}]},navigate(){},diagnostics(){}}));assert(safe.includes('&lt;script&gt;'));assert(!safe.includes('<script>unsafe'));
+ // A linked task or event must not match a similar ID or a different row at the same tick.
+ const scopedRows=[
+  {id:21,tick:7,taskId:'repair',message:'开始维修',level:'info'},
+  {id:22,tick:7,taskId:'repair-2',message:'另一项维修受阻',level:'warning'},
+  {id:23,tick:7,taskId:'repair',message:'维修中断',level:'error'},
+ ];
+ const renderFocus=(focus,scope='global')=>renderToStaticMarkup(React.createElement(D.EventReplayPanel,{
+  view:{...sampled.nav.project(),scope,notice:'',events:scopedRows},focus,navigate(){calls++},diagnostics(){calls++},
+ }));
+ const taskFocus={kind:'task',id:'repair',name:'设备维修'};
+ const linked=renderFocus(taskFocus);
+ assert(linked.includes('开始维修')&&linked.includes('维修中断')&&!linked.includes('另一项维修受阻'));
+ const one=renderFocus({kind:'event',id:22});
+ assert(one.includes('另一项维修受阻')&&!one.includes('开始维修')&&!one.includes('维修中断'));
+ const issues=renderFocus({kind:'issues'});
+ assert(issues.includes('维修中断')&&issues.includes('另一项维修受阻')&&!issues.includes('开始维修'));
+ const scoped=renderFocus(taskFocus,'rover-1');
+ assert(!scoped.includes('设备维修')&&!scoped.includes('开始维修')&&!scoped.includes('返回任务链'));
  // A past frame must never summarize later events, even at the same simulation tick.
  const run = {scope:null,kind:'graph',tick:0,done:true,nodes:[{status:'done',name:'巡检'}]};
  const summary = (chain, replay) => renderToStaticMarkup(React.createElement(D.RunSummary,{

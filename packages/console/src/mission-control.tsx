@@ -19,7 +19,7 @@ import {MaterialPanel} from './material-panel';
 import React, {useState,useRef,useEffect,useLayoutEffect,useSyncExternalStore} from 'react';
 import {createRoot} from 'react-dom/client';
 import {createPortal,flushSync} from 'react-dom';
-import {Planet, Cube, Play, Pause, Crosshair, CaretDown, ArrowUp, X, SlidersHorizontal, DotsThree, Drone, Robot, Truck, Check, Broadcast, PushPin} from '@phosphor-icons/react';
+import {Planet, Cube, Play, Pause, Crosshair, CaretDown, ArrowUp, X, SlidersHorizontal, DotsThree, Drone, Robot, Truck, Check, Broadcast, PushPin, ClockCounterClockwise, ArrowsOutSimple, ArrowsInSimple} from '@phosphor-icons/react';
 import styles from './mission-control.css';
 import {renderCameraFrame} from '../../world/server/camera-renderer.js';
 import {deviceSnapshot,fixedSensorSnapshots} from '../../world/src/device-telemetry.js';
@@ -33,7 +33,7 @@ import {projectTaskChain,type TaskChainView} from './task-chain';
 import {TaskChainPanel} from './task-chain-panel';
 import {RunSummary} from './run-summary';
 import {createReplayNavigator,type ReplayView,type ReplayRequest} from './event-replay';
-import {EventReplayPanel} from './event-replay-panel';
+import {EventReplayPanel,type ReplayFocus} from './event-replay-panel';
 import {DeviceControls} from './device-controls';
 import {TaskCoordinationControls} from './task-coordination-controls';
 import {createCoordinatorController,projectCoordinator,coordinatorView,type CoordinatorContext} from './task-coordination';
@@ -291,8 +291,12 @@ function App(){
  const s=useSyncExternalStore(subscribe,()=>snapshot);
  const [tab,setTab]=useState<DevicePane>('devices');
  const [trace,setTrace]=useState<TracePane>(linkedRun?'agent':'trace');
+ const [replayFocus,setReplayFocus]=useState<{world:string;target:ReplayFocus;revision:number}|null>(null);
+ const [compactPreference,setCompactPreference]=useState<boolean|null>(null);
+ const [expandedPanel,setExpandedPanel]=useState(false);
  const [mobileDevices,setMobileDevices]=useState(!linkedRun&&!runnerEvidence);
  const devicesOnly=useSyncExternalStore(subscribeScreen,()=>narrowScreen.matches)&&mobileDevices;
+ const compactScene=compactPreference??(!devicesOnly&&trace==='replay');
  const traceHeader=useRef<HTMLDivElement>(null);
  const [inspected,setInspected]=useState<{world:string;id:string;kind:'device'|'sensor'}|null>(null);
  const [command,setCommand]=useState('');
@@ -443,27 +447,39 @@ function App(){
   if(inspectedAgent)select('deviceagent',inspectedAgent.id);
   openTools('设备操作');
  };
- const selectTrace=(next:TracePane,focusPanel=false)=>{
+ // Keep panel filters while switching tabs, but never carry them into a different recording or observation.
+ const panelWorld=JSON.stringify([s.replay?.key??inspectorWorld,s.selected]);
+ const replayTarget=replayFocus?.world===panelWorld&&!focused?replayFocus.target:undefined;
+ const selectTrace=(next:TracePane,focusPanel=false,target?:ReplayFocus)=>{
+  if(target)setReplayFocus(previous=>({world:panelWorld,target,revision:(previous?.revision??0)+1}));
   setTrace(next);
   setMobileDevices(false);
   if(feed.current)feed.current.scrollTop=0;
   if(focusPanel)requestAnimationFrame(()=>{
    const header=traceHeader.current;
    header?.querySelector<HTMLButtonElement>('.mc-trace-tabs [aria-pressed="true"]')?.focus({preventScroll:true});
-   if(narrowScreen.matches)header?.scrollIntoView({block:'start'});
+   if(narrowScreen.matches)header?.scrollIntoView({block:'nearest'});
   });
  };
  const reviewSnapshot=(request:ReplayRequest)=>{
-  selectTrace('replay');
+  if(request.kind==='latest'&&replayTarget?.kind==='event')setReplayFocus(null);
+  selectTrace('replay',false,request.kind==='event'?{kind:'event',id:request.id}:undefined);
   actions.navigateReplay?.(request);
   requestAnimationFrame(()=>{
    const stagePanel=stage.current?.parentElement;
    stagePanel?.focus({preventScroll:true});
-   if(narrowScreen.matches)stagePanel?.scrollIntoView({block:'start'});
+   if(narrowScreen.matches)stagePanel?.scrollIntoView({block:'nearest'});
   });
  };
  const recentAttempts=trace==='attempts'?taskAttempts(s.tasks,s.events,s.tick,focused?s.selected:null).slice(-4):[];
  const recentEvents=s.events.slice(-3).reverse();
+ // Replay can include later frames. Only link a row when the retained entry still matches this snapshot.
+ const traceTarget=(event:ExecutionEvent,offset:number)=>{
+  const replay=s.replay;
+  if(!replay||replay.scope!=='global')return;
+  const row=replay.events[s.events.length-1-offset];
+  if(row&&row.seq===event.seq&&row.tick===event.tick&&row.message===event.message&&row.taskId===event.taskId&&row.agentId===event.agentId)return row;
+ };
  const dispatchLabel=({rule:'规则调度',networked:'链路指挥',external:'外部指挥',networked_external:'外部指挥 / 链路',networked_reported:'外部指挥 / 延迟状态'} as Record<string,string>)[s.dispatchMode||'rule']||'任务调度';
  const canChangeRun=(operation:typeof runChange,current:Mission)=>operation==='reset'
   ?!current.resetDisabled&&!current.observer
@@ -593,10 +609,11 @@ function App(){
    </div>
   </header>
   {!toolsOpen&&serviceFeedback}
-  <main className="mc-workspace" data-mobile-devices={devicesOnly} data-trace={trace}>
+  <main className="mc-workspace" data-mobile-devices={devicesOnly} data-trace={trace}
+   data-compact-scene={compactScene} data-expanded-panel={expandedPanel}>
    {!focused&&s.frames>0&&s.chain&&<RunSummary scene={s.sceneName} chain={s.chain} failed={s.failed}
     replay={s.replay} activeDevice={taskAgent&&deviceTitle(taskAgent)}
-    showTasks={()=>selectTrace('tasks',true)} navigate={reviewSnapshot}/>}
+    showTasks={()=>selectTrace('tasks',true)} showIssues={()=>selectTrace('replay',true,{kind:'issues'})} navigate={reviewSnapshot}/>}
    <div className="mc-left">
     <section className={'mc-stage'+(viewTools?' controls-open':'')+(s.heightfield?' has-heightfield':'')}
      aria-label="仿真场景" tabIndex={-1} data-latest-frame={s.frame>=s.frames-1?true:undefined}>
@@ -619,6 +636,8 @@ function App(){
       <canvas key={inspectorWorld} data-device-camera={inspectedAgent.id}/>
       <span>{deviceTitle(inspectedAgent)}</span>
      </div>}
+     {!waitingForWorld&&<button type="button" className="mc-scene-size" aria-pressed={compactScene}
+      onClick={()=>setCompactPreference(!compactScene)}>{compactScene?'放大场景':'缩小场景'}</button>}
      <span className="mc-stage-agent" data-stage-agent={s.is3d&&!focused?stageAgent?.id:undefined} aria-hidden="true">{stageAgent&&deviceTitle(stageAgent)}</span>
      <div hidden={waitingForWorld} className="mc-minimap"><canvas data-world-minimap width="220" height="170" role="img" aria-label="设备位置小地图"/></div>
     </section>
@@ -626,14 +645,19 @@ function App(){
      <div className="mc-trace-header" ref={traceHeader}>
       <div className="mc-trace-tabs" role="group" aria-label="工作台面板">
        <button type="button" className="mc-mobile-devices" aria-pressed={devicesOnly}
-        onClick={()=>setMobileDevices(true)}>设备</button>
+        onClick={()=>{setTab('devices');setMobileDevices(true)}}>设备</button>
        {pinnedTraces.map(key=><button type="button" key={key} aria-label={'查看'+traceLabels[key]}
         aria-pressed={!devicesOnly&&trace===key} onClick={()=>selectTrace(key,narrowScreen.matches)}>{traceLabels[key]}</button>)}
        {!devicesOnly&&!pinnedTraces.includes(trace)&&<h2>{traceLabels[trace]}</h2>}
       </div>
       <div className="mc-pane-actions">
+       <button className="mc-panel-size" type="button" aria-pressed={expandedPanel}
+        title={expandedPanel?'收起记录面板':'展开记录面板'} aria-label={expandedPanel?'收起记录面板':'展开记录面板'}
+        onClick={()=>setExpandedPanel(value=>!value)}>
+        {expandedPanel?<ArrowsInSimple size={16}/>:<ArrowsOutSimple size={16}/>}
+       </button>
        <WorkspaceMenu label="记录视图" icon>
-        {Object.entries(traceLabels).map(([key,label])=><button type="button" key={key} aria-pressed={!devicesOnly&&trace===key} onClick={()=>selectTrace(key as TracePane)}>{label}</button>)}
+        {Object.entries(traceLabels).map(([key,label])=><button type="button" key={key} aria-pressed={!devicesOnly&&trace===key} onClick={()=>selectTrace(key as TracePane,narrowScreen.matches)}>{label}</button>)}
        </WorkspaceMenu>
        <WorkspaceMenu label="任务工具">
         <button type="button" onClick={openDeviceTools}>设备操作</button>
@@ -650,14 +674,32 @@ function App(){
       <AgentRunLink runId={linkedRun} eventSeq={linkedEvent} open={openLinkedRun}/>
       {trace==='agent'?<AgentRunTimeline showEmpty={!linkedRun} focusAgent={id=>select('view',id)}/>
        :trace==='nodes'?<CommandNodesPanel view={s.commandNodes} manage={!s.observer&&!focused&&s.source!=='导入回放'&&s.frame===s.frames-1?()=>openTools('指挥节点'):undefined}/>
-       :trace==='tasks'?<TaskChainPanel key={inspectorWorld+':'+s.selected} view={s.chain} replay={s.replay} navigateReplay={request=>actions.navigateReplay?.(request)} history={cameraHistory} source={s.source} assignment={s.manual} assign={openTaskAssignment} observe={id=>select('view',id)}/>
-       :trace==='replay'?<EventReplayPanel key={(s.replay?.key||s.sceneId)+':'+s.selected} view={s.replay} navigate={(request:ReplayRequest)=>actions.navigateReplay?.(request)} diagnostics={()=>openTools('实验报告与回放')} importFile={()=>actions.replayFile?.('import',s.replay?.key,s.replay?.base)} exportFile={()=>actions.replayFile?.('export',s.replay?.key,s.replay?.base)}/>
+       :trace==='tasks'||trace==='replay'?null
        :trace==='attempts'?(recentAttempts.length?recentAttempts.map(item=><ExecutionCard key={item.key} item={item} dispatchLabel={dispatchLabel} onSelect={id=>select('view',id)}/>):<p className="mc-workspace-empty">暂无任务执行记录。</p>)
        :recentEvents.length?<ul className="mc-trace-list">
-        {recentEvents.map((event,i)=><li className={event.type==='warning'?'warning':undefined} key={event.seq??i}>
-         <time>T+{String(event.tick).padStart(3,'0')}</time><span>{event.message}</span>
-        </li>)}
+        {recentEvents.map((event,i)=>{
+         const row=traceTarget(event,i),replay=s.replay;
+         const time='T+'+String(event.tick).padStart(3,'0');
+         return <li className={event.type==='warning'||event.type==='error'?event.type:undefined} key={event.seq??i}>
+          {row&&replay?<button type="button" aria-label={'回看 '+time+' '+event.message} disabled={replay.busy||replay.pending}
+           onClick={()=>reviewSnapshot({kind:'event',id:row.id,key:replay.key,base:replay.base,scope:replay.scope})}>
+           {time}<ClockCounterClockwise size={14} aria-hidden="true"/></button>:<time>{time}</time>}
+          <span>{event.message}</span>
+         </li>;
+        })}
        </ul>:<p className="mc-workspace-empty">{focused?'全局事件在全局观察中显示。':s.done?'暂无运行记录。':'开始运行后，最近事件会显示在这里。'}</p>}
+      <TaskChainPanel key={'tasks'+panelWorld} active={!devicesOnly&&trace==='tasks'} view={s.chain} replay={s.replay}
+       navigateReplay={request=>actions.navigateReplay?.(request)} history={cameraHistory} source={s.source}
+       assignment={s.manual} assign={openTaskAssignment} observe={id=>select('view',id)}
+       showEvents={(id,name)=>selectTrace('replay',true,{kind:'task',id,name})}/>
+      <EventReplayPanel key={panelWorld+':'+(replayTarget?replayFocus?.revision:0)} active={!devicesOnly&&trace==='replay'} view={s.replay}
+       focus={replayTarget} clearFocus={()=>{setReplayFocus(null);selectTrace('replay',true)}} returnToTask={()=>selectTrace('tasks',true)}
+       navigate={request=>{
+        if(request.kind!=='event'&&replayTarget?.kind==='event')setReplayFocus(null);
+        actions.navigateReplay?.(request);
+       }} diagnostics={()=>openTools('实验报告与回放')}
+       importFile={()=>actions.replayFile?.('import',s.replay?.key,s.replay?.base)}
+       exportFile={()=>actions.replayFile?.('export',s.replay?.key,s.replay?.base)}/>
       {trace==='trace'&&response&&<p className="mc-command-response" role="status">{response} {waitingForWorld&&!s.connectDisabled&&connectControl}</p>}
      </div>
      {trace==='trace'&&showCommand&&<form className="mc-composer" onSubmit={commandSubmit}>

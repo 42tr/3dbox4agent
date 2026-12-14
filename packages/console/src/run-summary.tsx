@@ -11,10 +11,11 @@ type Props = {
   replay?: ReplayView;
   activeDevice?: string;
   showTasks: () => void;
+  showIssues?: () => void;
   navigate: (request: ReplayRequest) => void;
 };
 
-export function RunSummary({scene, chain, failed, replay, activeDevice, showTasks, navigate}: Props) {
+export function RunSummary({scene, chain, failed, replay, activeDevice, showTasks, showIssues, navigate}: Props) {
   if (chain.scope !== null || chain.kind === 'unavailable') return null;
   const {nodes, done, tick, maintenanceOrder: order} = chain;
   const completed = nodes.filter(task => task.status === 'done').length;
@@ -48,7 +49,9 @@ export function RunSummary({scene, chain, failed, replay, activeDevice, showTask
     </button>
     {records && <div className="mc-result-counts">
       <span>{tick} 步</span><span>{records.length} 条保留事件</span>
-      <span className={issue ? 'has-issue' : ''}>{warnings.length} 警告 · {errors.length} 错误</span>
+      {issue && showIssues ? <button type="button" className="has-issue" onClick={showIssues} title="查看所有警告和错误">
+        {warnings.length} 警告 · {errors.length} 错误 <CaretRight size={13}/>
+      </button> : <span>{warnings.length} 警告 · {errors.length} 错误</span>}
     </div>}
     {issue && replay && <button type="button" className="mc-review-issue"
       disabled={replay.busy || replay.pending}
