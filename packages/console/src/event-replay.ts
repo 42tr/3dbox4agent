@@ -10,7 +10,7 @@ const signature=(v:any)=>JSON.stringify(canonical(v));
  * observers never pause the authoritative world. Anchors survive append, not reset/truncation. */
 export function createReplayNavigator(io:{read:()=>ReplayContext;ops:Ops;pause:()=>Promise<boolean>;setIndex:(index:number)=>void;changed:()=>void}){
  const identities=new WeakMap<object,number>();let nextIdentity=1,nextEvent=1,recordKey='',events=new Map<number,{index:number;signature:string}>(),eventIds=new Map<string,number>(),notice:{key:string;scope:string;text:string;frame:any}|null=null;
- type Work={key:string;scope:string;base:number;target:any;event?:{tick:number;earliestRetained:boolean};promise:Promise<Result>};
+ type Work={key:string;scope:string;base:number;target:any;event?:{tick:number;message:string;earliestRetained:boolean};promise:Promise<Result>};
  let active:Work|null=null;
  const base=(c:ReplayContext)=>{const first=c.frames[0];if(!first||typeof first!=='object')return 0;if(!identities.has(first))identities.set(first,nextIdentity++);return identities.get(first)!};
  const same=(c:ReplayContext,w:{key:string;scope:string;base:number})=>c.key===w.key&&c.scope===w.scope&&base(c)===w.base;
@@ -35,7 +35,7 @@ export function createReplayNavigator(io:{read:()=>ReplayContext;ops:Ops;pause:(
     if(c.scope!=='global')return {ok:false,reason:'scope'};
     const ref=events.get(request.id),current=ref&&c.frames[c.frames.length-1]?.events?.[ref.index];
     if(!ref||!current||signature(current)!==ref.signature)return {ok:false,reason:'event_changed'};
-    const found=io.ops.locateEvent(c.frames,ref.index);index=found.index;event={tick:current.tick,earliestRetained:found.earliestRetained};
+    const found=io.ops.locateEvent(c.frames,ref.index);index=found.index;event={tick:current.tick,message:current.message,earliestRetained:found.earliestRetained};
    }else if(request.kind==='step')index=io.ops.step(c.frames,c.index,request.direction,request.mode);
    else index=request.kind==='latest'?c.frames.length-1:request.index;
    if(!Number.isSafeInteger(index)||index<0||index>=c.frames.length)return {ok:false,reason:'position'};
@@ -55,7 +55,7 @@ export function createReplayNavigator(io:{read:()=>ReplayContext;ops:Ops;pause:(
     if(target<0){finish(now,'目标快照已不在保留记录中，请重新选择。');result={ok:false,reason:'expired'};return}
     io.setIndex(target);const tick=work.target.tick,e=work.event;
     const text=e?(e.earliestRetained?'已定位到最早保留快照；事件可能更早发生。':tick===e.tick?'已定位到首个包含该事件的保留快照。':`事件记录于T+${e.tick}，首个保留快照为T+${tick}；没有该事件发生瞬间的快照。`):`已定位快照 ${target+1}/${now.frames.length} · T+${tick}。`;
-    finish({...now,index:target},text);result={ok:true,index:target,tick};
+    finish({...now,index:target},e?`T+${e.tick} · ${e.message}　${text}`:text);result={ok:true,index:target,tick};
    }catch{const now=io.read();if(same(now,work))finish(now,'无法定位快照，请检查服务状态后重新选择。');result={ok:false,reason:'failed'}}
    finally{if(active===work)active=null;io.changed();resolve(result)}
   })();

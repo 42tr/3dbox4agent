@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),vm=require('node:vm'),{buildSync}=require('esbuild'),React=require('react'),{renderToStaticMarkup}=require('react-dom/server'),E=require('../src/engine'),Replay=require('../src/replay');
-const scope={module:{exports:{}},exports:{},require};vm.runInNewContext(buildSync({stdin:{contents:"export * from './src/event-replay';export * from './src/event-replay-panel';",resolveDir:process.cwd()},bundle:true,write:false,platform:'node',format:'cjs',external:['react','react-dom/server'],mainFields:['module','main']}).outputFiles[0].text,scope);const D=scope.module.exports;
+const scope={module:{exports:{}},exports:{},require};vm.runInNewContext(buildSync({stdin:{contents:"export * from './src/event-replay';export * from './src/event-replay-panel';export {RunSummary} from './packages/console/src/run-summary';",resolveDir:process.cwd()},bundle:true,write:false,platform:'node',format:'cjs',external:['react','react-dom/server'],mainFields:['module','main']}).outputFiles[0].text,scope);const D=scope.module.exports;
 function fixture(frames,extra={}){let context={key:'world-1',scope:'global',frames,index:frames.length-1,running:false,observer:false,imported:false,blocked:false,failed:false,...extra},pauses=0,changes=0,hook=async()=>{context.running=false;return true};const nav=D.createReplayNavigator({read:()=>context,ops:Replay,pause:async()=>{pauses++;return hook()},setIndex:i=>context.index=i,changed:()=>changes++});const request=more=>{const v=nav.project();return nav.navigate({key:v.key,base:v.base,scope:v.scope,...more})};return {nav,request,get c(){return context},set c(v){context=v},get pauses(){return pauses},get changes(){return changes},set hook(v){hook=v}}}
 (async()=>{
  const w=E.create(42,'nearest',E.getScene('lunar-outpost-v1'),{dispatchMode:'external'}),frames=[E.snapshot(w)];assert(E.assign(w,'survey','rover-1').ok);frames.push(E.snapshot(w));assert(E.injectLowEnergy(w,'rover-1',1).ok);frames.push(E.snapshot(w));assert.equal(frames[0].tick,frames[2].tick);let f=fixture(frames),view=f.nav.project();assert.equal(view.events.length,frames.at(-1).events.length);assert(view.events.some(e=>e.level==='warning'));const assigned=view.events.find(e=>e.kind==='task_assigned'),low=view.events.find(e=>e.kind==='low_energy_injected');assert(assigned&&low);let result=await f.request({kind:'event',id:assigned.id});assert(result.ok);assert.equal(f.c.index,1);assert.equal(f.c.frames[f.c.index].tasks.find(t=>t.id==='survey').assignee,'rover-1');result=await f.request({kind:'event',id:low.id});assert(result.ok);assert.equal(f.c.index,2);assert.equal(f.c.frames[f.c.index].agents[0].battery,1);assert.equal(f.pauses,0);
@@ -23,5 +23,24 @@ function fixture(frames,extra={}){let context={key:'world-1',scope:'global',fram
  const altered=fixture([{tick:0,events:[]},{tick:1,events:[{seq:1,tick:1,message:'before'}]}]);const token=altered.nav.project().events[0].id;altered.c.frames[1].events[0].message='after';assert.equal((await altered.request({kind:'event',id:token})).reason,'event_changed');
  let calls=0;const html=renderToStaticMarkup(React.createElement(D.EventReplayPanel,{view:sampled.nav.project(),navigate(){calls++},diagnostics(){calls++}}));assert(html.includes('整段保留记录'));assert(html.includes('逐快照'));assert(html.includes('T+4'));assert(html.includes('查找回放事件'));assert.equal(calls,0);const ownHtml=renderToStaticMarkup(React.createElement(D.EventReplayPanel,{view:own.nav.project(),navigate(){},diagnostics(){}}));assert(ownHtml.includes('设备观察不提供全局事件'));assert(!ownHtml.includes('查找回放事件'));assert(!ownHtml.includes('sampled'));
  const safe=renderToStaticMarkup(React.createElement(D.EventReplayPanel,{view:{...sampled.nav.project(),events:[{...sampled.nav.project().events[0],message:'<script>unsafe</script>'}]},navigate(){},diagnostics(){}}));assert(safe.includes('&lt;script&gt;'));assert(!safe.includes('<script>unsafe'));
+ // A past frame must never summarize later events, even at the same simulation tick.
+ const run = {scope:null,kind:'graph',tick:0,done:true,nodes:[{status:'done',name:'巡检'}]};
+ const summary = (chain, replay) => renderToStaticMarkup(React.createElement(D.RunSummary,{
+   scene:'测试场景',chain,replay,failed:false,showTasks(){calls++},navigate(){calls++},
+ }));
+ const last = {...view,frame:2,frames:3,events:[low,{...low,id:999,level:'error',message:'模拟错误'}]};
+ assert.equal(summary({...run,scope:'rover-1'},last),'');
+ const past = summary(run,{...last,frame:1});
+ assert(past.includes('返回最新'));
+ assert(!past.includes('模拟错误')&&!past.includes('保留事件'));
+ const current = summary({...run,done:false,nodes:[{name:'运输',status:'active'}]},last);
+ assert(current.includes('当前 · 运输')&&!current.includes('模拟错误'));
+ const completedSummary = summary(run,last);
+ assert(completedSummary.includes('1 / 1 已完成')&&completedSummary.includes('2 条保留事件'));
+ assert(completedSummary.includes('1 警告 · 1 错误')&&completedSummary.includes('模拟错误'));
+ assert(summary(run,{...last,pending:true}).includes('disabled=""'));
+ assert(!summary(run,{...last,scope:'rover-1'}).includes('模拟错误'));
+ assert(sampled.nav.project().notice.includes('sampled'));
+ assert.equal(calls,0);
  console.log('Event replay: same-tick exact first frame, snapshot/tick stepping, sampled/truncated truth, scoped no-global reads, immutable rows, single-pause latest selection, append/reset/truncation/scope/auth fences, failure/no mutation, observer/offline/latest behavior, imported pause, stale event IDs and React semantics passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

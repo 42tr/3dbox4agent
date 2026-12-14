@@ -48,6 +48,26 @@ async function verifyCompletedReplay(page) {
   await replay.waitFor({timeout: 45000});
   const finalFrame = Number(await timeline.inputValue());
   assert(finalFrame > 2);
+  const summary = page.getByRole('region', {name:'任务概览'});
+  await summary.locator('.mc-result-counts').waitFor();
+  assert(await summary.locator('progress').evaluate(el => el.value === el.max));
+  await page.locator('summary[aria-label="记录"]').click();
+  await page.getByRole('button', {name:'事件回放', exact:true}).click();
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '查看事件回放');
+  const previous = page.getByRole('button', {name:'上一个',exact:true});
+  assert(await previous.evaluate(el => {
+    const box = el.getBoundingClientRect();
+    const minimum = matchMedia('(max-width: 760px)').matches ? 44 : 32;
+    return box.top >= 0 && box.bottom <= innerHeight && box.height >= minimum;
+  }));
+  await previous.click();
+  assert.equal(await summary.locator('.mc-result-counts').count(),0);
+  await summary.getByRole('button',{name:/返回最新/}).click();
+  assert.equal(Number(await timeline.inputValue()), finalFrame);
+  if (page.viewportSize().width <= 760) {
+    await page.getByRole('button',{name:'设备',exact:true}).click();
+  }
+  await page.getByRole('list',{name:'设备列表'}).waitFor();
   await replay.click();
   await pause.click();
   const pausedFrame = Number(await timeline.inputValue());
@@ -654,6 +674,7 @@ async function verifyContentionResults(page,url,base,token) {
     assert.equal(await replayPage.getByLabel('实验与世界设置', {exact: true}).evaluate(dialog => dialog.open), false);
     await replayPage.locator('.mc-feed').getByText(note,{exact:true}).waitFor();
     await replayPage.setViewportSize({width:390,height:844});
+    await replayPage.getByRole('button',{name:'设备',exact:true}).click();
     await replayPage.locator(cameraSelector).scrollIntoViewIfNeeded();
     await replayPage.locator(`${cameraSelector}[data-ready]`).waitFor();
     const replayFallback = await context.newPage();

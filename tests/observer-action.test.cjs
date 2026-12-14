@@ -72,11 +72,13 @@ test('panel callbacks preserve Runner scene packets and Agent run identity', asy
   for (const [panel, value] of [['RunnerPanel', {document: {id: 'scene'}}], ['AgentRunPanel', 'run-B']]) {
     const {context: c, calls, access} = fixture();
     c.closeTools = () => {};
-    c.setTrace = () => {};
+    let selectedPane;
+    c.selectTrace = pane => { selectedPane = pane; };
     const line = mission.split('\n').find(line => line.includes(`<${panel} `));
     const callback = line.match(/openObserver=\{(async .*?)\}\//)[1];
     await vm.runInContext(ts.transpile(`(${callback})`, {target: ts.ScriptTarget.ES2022}), c)(access, value);
     assert.equal(c.observerRunId, panel === 'AgentRunPanel' ? value : undefined);
+    assert.equal(selectedPane, panel === 'AgentRunPanel' ? 'agent' : undefined);
     assert.deepEqual(calls.verify, panel === 'RunnerPanel' ? [value] : []);
   }
 });

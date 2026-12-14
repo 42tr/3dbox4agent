@@ -31,6 +31,7 @@ import {projectMessages,createMessageController,type MessageContext} from './dev
 import {taskAttempts,type ExecutionEvent,type ExecutionTask,type TaskAttempt} from './task-execution';
 import {projectTaskChain,type TaskChainView} from './task-chain';
 import {TaskChainPanel} from './task-chain-panel';
+import {RunSummary} from './run-summary';
 import {createReplayNavigator,type ReplayView,type ReplayRequest} from './event-replay';
 import {EventReplayPanel} from './event-replay-panel';
 import {DeviceControls} from './device-controls';
@@ -141,6 +142,12 @@ const traceLabels = {
  trace:'执行轨迹', attempts:'任务执行详情', agent:'Agent 过程', tasks:'任务链', nodes:'指挥节点', replay:'事件回放'
 };
 type TracePane = keyof typeof traceLabels;
+const narrowScreen=window.matchMedia('(max-width: 760px)');
+const subscribeScreen=(update:()=>void)=>{
+ narrowScreen.addEventListener('change',update);
+ return ()=>narrowScreen.removeEventListener('change',update);
+};
+const pinnedTraces:TracePane[]=['trace','tasks','replay'];
 const deviceLabels = {devices:'设备',data:'数据流',events:'动态',materials:'施工与物资'};
 type DevicePane = keyof typeof deviceLabels;
 
@@ -284,6 +291,9 @@ function App(){
  const s=useSyncExternalStore(subscribe,()=>snapshot);
  const [tab,setTab]=useState<DevicePane>('devices');
  const [trace,setTrace]=useState<TracePane>(linkedRun?'agent':'trace');
+ const [mobileDevices,setMobileDevices]=useState(!linkedRun&&!runnerEvidence);
+ const devicesOnly=useSyncExternalStore(subscribeScreen,()=>narrowScreen.matches)&&mobileDevices;
+ const traceHeader=useRef<HTMLDivElement>(null);
  const [inspected,setInspected]=useState<{world:string;id:string;kind:'device'|'sensor'}|null>(null);
  const [command,setCommand]=useState('');
  const [response,setResponse]=useState('');
@@ -335,7 +345,8 @@ function App(){
    navigateTools();
    setRunnerEvidence(runnerReplayHash());
    const run=readRunLink();
-   if(run){setLinkedRun(run);setLinkedEvent(readRunEvent());setTrace('agent')}
+   if(runnerReplayHash())setMobileDevices(false);
+   if(run){setLinkedRun(run);setLinkedEvent(readRunEvent());setTrace('agent');setMobileDevices(false)}
   };
   window.addEventListener('popstate',navigate);
   window.addEventListener('hashchange',navigate);
@@ -431,9 +442,24 @@ function App(){
   if(inspectedAgent)select('deviceagent',inspectedAgent.id);
   openTools('设备操作');
  };
- const selectTrace=(next:TracePane)=>{
+ const selectTrace=(next:TracePane,focusPanel=false)=>{
   setTrace(next);
+  setMobileDevices(false);
   if(feed.current)feed.current.scrollTop=0;
+  if(focusPanel)requestAnimationFrame(()=>{
+   const header=traceHeader.current;
+   header?.querySelector<HTMLButtonElement>('.mc-trace-tabs [aria-pressed="true"]')?.focus({preventScroll:true});
+   if(narrowScreen.matches)header?.scrollIntoView({block:'start'});
+  });
+ };
+ const reviewSnapshot=(request:ReplayRequest)=>{
+  selectTrace('replay');
+  actions.navigateReplay?.(request);
+  requestAnimationFrame(()=>{
+   const stagePanel=stage.current?.parentElement;
+   stagePanel?.focus({preventScroll:true});
+   if(narrowScreen.matches)stagePanel?.scrollIntoView({block:'start'});
+  });
  };
  const recentAttempts=trace==='attempts'?taskAttempts(s.tasks,s.events,s.tick,focused?s.selected:null).slice(-4):[];
  const recentEvents=s.events.slice(-3).reverse();
@@ -524,7 +550,7 @@ function App(){
   <header className="mc-header">
    <h1 className="mc-brand"><Planet size={26} aria-hidden="true"/><span>3DBOX</span></h1>
    <nav className="mc-navigation" aria-label="主导航">
-    <button type="button" aria-current={!toolsOpen?'page':undefined} onClick={()=>{closeTools();selectTrace('trace');setTab('devices')}}>工作台</button>
+    <button type="button" aria-current={!toolsOpen?'page':undefined} onClick={()=>{closeTools();selectTrace('trace');setTab('devices');setMobileDevices(true)}}>工作台</button>
     <button type="button" onClick={()=>openTools('场景与世界设置')}>运行设置</button>
     <button type="button" ref={sceneEditorTrigger} onClick={()=>setSceneEditorOpen(true)}>场景编辑器</button>
     <button type="button" ref={trainingTrigger} onClick={()=>setTrainingOpen(true)}>穿环训练</button>
@@ -538,7 +564,7 @@ function App(){
      <button type="button" onClick={()=>openTools('设备进程')}>设备进程与 SDK</button>
     </WorkspaceMenu>
     <WorkspaceMenu label="记录">
-     <button type="button" onClick={()=>selectTrace('replay')}>事件回放</button>
+     <button type="button" onClick={()=>selectTrace('replay',true)}>事件回放</button>
      <button type="button" onClick={()=>openTools('实验报告与回放')}>实验报告与回放</button>
      <button type="button" onClick={()=>openTools('完整记录与回放')}>完整记录与回放</button>
      <button type="button" disabled={!s.replay?.canImport} onClick={()=>act('importReplay')}>导入回放</button>
@@ -565,10 +591,13 @@ function App(){
    </div>
   </header>
   {!toolsOpen&&serviceFeedback}
-  <main className="mc-workspace">
+  <main className="mc-workspace" data-mobile-devices={devicesOnly} data-trace={trace}>
+   {!focused&&s.frames>0&&s.chain&&<RunSummary scene={s.sceneName} chain={s.chain} failed={s.failed}
+    replay={s.replay} activeDevice={taskAgent&&deviceTitle(taskAgent)}
+    showTasks={()=>selectTrace('tasks',true)} navigate={reviewSnapshot}/>}
    <div className="mc-left">
     <section className={'mc-stage'+(viewTools?' controls-open':'')+(s.heightfield?' has-heightfield':'')}
-     aria-label="仿真场景" data-latest-frame={s.frame>=s.frames-1?true:undefined}>
+     aria-label="仿真场景" tabIndex={-1} data-latest-frame={s.frame>=s.frames-1?true:undefined}>
      <div ref={stage} className="mc-stage-mount"/>
      {waitingForWorld&&<div className="mc-stage-empty">
       <p role="status">{s.connectDisabled?status:'连接世界服务后即可查看场景和设备。'}</p>
@@ -592,11 +621,17 @@ function App(){
      <div hidden={waitingForWorld} className="mc-minimap"><canvas data-world-minimap width="220" height="170" role="img" aria-label="设备位置小地图"/></div>
     </section>
     <section className="mc-console" aria-label="运行记录">
-     <div className="mc-trace-header">
-      <h2>{traceLabels[trace]}</h2>
+     <div className="mc-trace-header" ref={traceHeader}>
+      <div className="mc-trace-tabs" role="group" aria-label="工作台面板">
+       <button type="button" className="mc-mobile-devices" aria-pressed={devicesOnly}
+        onClick={()=>setMobileDevices(true)}>设备</button>
+       {pinnedTraces.map(key=><button type="button" key={key} aria-label={'查看'+traceLabels[key]}
+        aria-pressed={!devicesOnly&&trace===key} onClick={()=>selectTrace(key,narrowScreen.matches)}>{traceLabels[key]}</button>)}
+       {!devicesOnly&&!pinnedTraces.includes(trace)&&<h2>{traceLabels[trace]}</h2>}
+      </div>
       <div className="mc-pane-actions">
        <WorkspaceMenu label="记录视图" icon>
-        {Object.entries(traceLabels).map(([key,label])=><button type="button" key={key} aria-pressed={trace===key} onClick={()=>selectTrace(key as TracePane)}>{label}</button>)}
+        {Object.entries(traceLabels).map(([key,label])=><button type="button" key={key} aria-pressed={!devicesOnly&&trace===key} onClick={()=>selectTrace(key as TracePane)}>{label}</button>)}
        </WorkspaceMenu>
        <WorkspaceMenu label="任务工具">
         <button type="button" onClick={openDeviceTools}>设备操作</button>
@@ -632,7 +667,10 @@ function App(){
    <aside className="mc-devices" aria-label="设备检查">
     <div className="mc-device-header">
      <h2>{deviceLabels[tab]}</h2>
-     {tab==='devices'&&<span className="mc-device-count">{waitingForWorld?'待连接':deviceCount+' 台'}</span>}
+     {tab==='devices'&&(deviceCount>4
+      ?<button type="button" className="mc-list-toggle" aria-expanded={listExpanded}
+        onClick={()=>listExpanded?collapseDevices():setListExpanded(true)}>{listExpanded?'收起设备列表':'展开全部 '+deviceCount+' 台设备'}</button>
+      :<span className="mc-device-count">{waitingForWorld?'待连接':deviceCount+' 台'}</span>)}
      <WorkspaceMenu label="设备视图" icon>
       {Object.entries(deviceLabels).filter(([key])=>key!=='materials'||s.constructionConfigured||s.materials).map(([key,label])=><button key={key} type="button" aria-pressed={tab===key} onClick={()=>setTab(key as DevicePane)}>{label}</button>)}
      </WorkspaceMenu>
@@ -641,8 +679,6 @@ function App(){
      {tab==='devices'?<>
       {focusedAgent&&<button type="button" className="mc-back-global" onClick={()=>select('view','global')}>返回全局观察</button>}
       {focused&&s.constructionConfigured&&<p className="mc-construction-scope">施工区仅显示碰撞范围；本机建设任务可在任务链中查看。</p>}
-      {deviceCount>4&&<button type="button" className="mc-list-toggle" aria-expanded={listExpanded}
-       onClick={()=>listExpanded?collapseDevices():setListExpanded(true)}>{listExpanded?'收起设备列表':'展开全部 '+deviceCount+' 台设备'}</button>}
       {listExpanded&&deviceCount>4&&<label className="mc-list-filter">筛选设备
        <input type="search" placeholder="名称、类型或状态" value={deviceFilter} onChange={event=>setDeviceFilter(event.target.value)}/>
       </label>}
@@ -720,7 +756,7 @@ function App(){
    </div>
    {toolsOpen&&serviceFeedback}
    <div className="mc-runner-tools" hidden={toolTitle!=='Runner 实验'}><RunnerPanel active={toolsOpen&&toolTitle==='Runner 实验'} canObserve={!s.remoteSession} separateTab={!!s.remoteSession&&!s.observer} openReplay={async (load,seq)=>{await actions.openRunnerReplay(load,undefined,seq);closeTools()}} openObserver={async (access,packet)=>{await actions.openRunnerObserver!(access,{sceneRuntime:packet});closeTools()}}/></div>
-   <div className="mc-agent-tools" hidden={toolTitle!=='Agent 任务'}><AgentRunPanel active={toolsOpen&&toolTitle==='Agent 任务'} canObserve={!s.remoteSession} observerRunId={s.observerRunId} openReplay={async load=>{await actions.openRunnerReplay(load);setTrace('agent');closeTools()}} openObserver={async (access,id)=>{await actions.openRunnerObserver!(access,{runId:id});setTrace('agent');closeTools()}}/></div>
+   <div className="mc-agent-tools" hidden={toolTitle!=='Agent 任务'}><AgentRunPanel active={toolsOpen&&toolTitle==='Agent 任务'} canObserve={!s.remoteSession} observerRunId={s.observerRunId} openReplay={async load=>{await actions.openRunnerReplay(load);selectTrace('agent');closeTools()}} openObserver={async (access,id)=>{await actions.openRunnerObserver!(access,{runId:id});selectTrace('agent');closeTools()}}/></div>
    <div className="mc-leaderboard-tools" hidden={toolTitle!=='排行榜'}><LeaderboardPanel active={toolsOpen&&toolTitle==='排行榜'} onDroneReplay={async id=>{writeTrainingPointer({id,mode:'replay',open:true});setTrainingLaunchDraft(null);closeTools();setTrainingOpen(true);return true}}/></div>
    <div className="mc-standard-tools" hidden={toolTitle==='排行榜'||toolTitle==='Runner 实验'||toolTitle==='Agent 任务'}>
     {!worldSettingsOpen&&<div className="mc-tools-quickbar">
