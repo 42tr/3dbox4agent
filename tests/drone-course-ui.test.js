@@ -19,7 +19,7 @@ async function capture(page,name){await page.evaluate(()=>new Promise(resolve=>r
   await page.goto(base);await page.getByRole('button',{name:'穿环训练',exact:true}).click();const panel=page.getByRole('dialog',{name:'穿环训练'}),editor=panel.getByRole('region',{name:'课程编辑器'});
   await panel.locator('.dt-canvas[data-ready=true]').waitFor({timeout:20000});await until(()=>!!session,'initial session');const originalId=session.sessionId;
   const remote=async()=>{const res=await context.request.get(base+'/training/v1/sessions/'+session.sessionId,{headers:{authorization:'Bearer '+session.token}});assert(res.ok());return res.json()};
-  await panel.getByRole('button',{name:'编辑课程',exact:true}).click();await editor.waitFor();assert.equal(await panel.getByRole('button',{name:'开始训练',exact:true}).isDisabled(),true);
+  await panel.getByRole('button',{name:'编辑课程',exact:true}).click();await editor.waitFor();assert.equal(await panel.getByRole('button',{name:/^开始(手动)?训练$/}).count(),0);
   await editor.getByLabel('课程名称',{exact:true}).fill('自用单环练习');await editor.getByRole('button',{name:'上移 圆环 02',exact:true}).click();assert((await editor.getByRole('list',{name:'编辑穿环顺序'}).locator('li').first().innerText()).includes('圆环 02'));
   await editor.getByRole('button',{name:'移出路线 圆环 02',exact:true}).click();await editor.getByRole('button',{name:'移出路线 圆环 03',exact:true}).click();
   await editor.getByLabel('编辑器材',{exact:true}).selectOption('square-gate-01');await until(()=>panel.locator('.dt-status').getByText('方框 01',{exact:true}).count(),'preview status follows selected equipment');await editor.getByLabel('编辑器材',{exact:true}).selectOption('circle-gate-01');

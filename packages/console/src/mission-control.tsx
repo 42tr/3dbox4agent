@@ -19,7 +19,7 @@ import {MaterialPanel} from './material-panel';
 import React, {useState,useRef,useEffect,useLayoutEffect,useSyncExternalStore} from 'react';
 import {createRoot} from 'react-dom/client';
 import {createPortal,flushSync} from 'react-dom';
-import {Planet, Cube, Play, Pause, Crosshair, CaretDown, ArrowUp, X, SlidersHorizontal, DotsThree, Drone, Robot, Truck, Check, Broadcast} from '@phosphor-icons/react';
+import {Planet, Cube, Play, Pause, Crosshair, CaretDown, ArrowUp, X, SlidersHorizontal, DotsThree, Drone, Robot, Truck, Check, Broadcast, PushPin} from '@phosphor-icons/react';
 import styles from './mission-control.css';
 import {renderCameraFrame} from '../../world/server/camera-renderer.js';
 import {deviceSnapshot,fixedSensorSnapshots} from '../../world/src/device-telemetry.js';
@@ -39,7 +39,7 @@ import {TaskCoordinationControls} from './task-coordination-controls';
 import {createCoordinatorController,projectCoordinator,coordinatorView,type CoordinatorContext} from './task-coordination';
 import {createCoordinatorCredentialController} from './coordinator-credentials';
 import {WorldSettingControls} from './world-setting-controls';
-import {createWorldSettingsController,DEFAULT_SCENE_ID,defaultWorldSettings,previewSettingsSeed,validateSettings,settingsConnectionDisabled,configuredScene,customSettings,settingsSession,type SettingsContext} from './world-settings';
+import {createWorldSettingsController,settingsOptions,DEFAULT_SCENE_ID,defaultWorldSettings,previewSettingsSeed,validateSettings,settingsConnectionDisabled,configuredScene,customSettings,settingsSession,type SettingsContext} from './world-settings';
 import {WorldDisturbanceControls} from './world-disturbance-controls';
 import {createDisturbanceController,projectDisturbances,type DisturbanceContext} from './world-disturbances';
 import {createDeviceController,deviceBlock,type DeviceAvailability,type DeviceDraft,type DeviceResult,type DeviceTask,type DeviceContext} from './device-actions';
@@ -414,6 +414,7 @@ function App(){
  const inspectedAgent=inspectedSensor?undefined:s.agents.find(a=>a.id===(focused?s.selected:pinned?.kind==='device'?pinned.id:undefined))
   ||taskAgent||orderedAgents[0];
  const inspectedId=inspectedSensor?.id??inspectedAgent?.id;
+ const isPinned=pinned?.kind==='device'&&pinned.id===inspectedId;
  const inspectedIndex=inspectedSensor?orderedAgents.length+fixedSensors.indexOf(inspectedSensor):orderedAgents.findIndex(agent=>agent.id===inspectedId);
  const inspector=tab==='devices'&&inspectedAgent?s.inspectDevice?.(inspectedAgent.id):undefined;
  useLayoutEffect(()=>{
@@ -544,7 +545,8 @@ function App(){
   <option value="1">1×</option><option value="2">2×</option><option value="5">5×</option>
  </select>;
  return <div className={'mission-control'+(!toolsOpen&&serviceFeedback?' has-service-feedback':'')}>
-  {sceneEditorOpen&&<SceneEditor covered={trainingOpen} onTrain={draft=>{setTrainingLaunchDraft(draft);setTrainingOpen(true)}} onClose={closeSceneEditor} onShowRuns={()=>{closeSceneEditor();openTools('Runner 实验')}} sourceScene={()=>actions.sceneTemplate?.()??(window as any).SandboxEngine.getScene()} onApply={release=>{const result=actions.applySceneRelease?.(release);if(!result?.ok)throw Error(result?.reason||'工作台尚未准备好');closeSceneEditor();if(s.remoteSession)openTools('场景与世界设置')}}/>}
+  {sceneEditorOpen&&<SceneEditor covered={trainingOpen}
+   nextSceneName={s.settings?.values.scenario==='_custom'?s.settings.customLabel:settingsOptions.scenario.find(([id])=>id===s.settings?.values.scenario)?.[1]} onTrain={draft=>{setTrainingLaunchDraft(draft);setTrainingOpen(true)}} onClose={closeSceneEditor} onShowRuns={()=>{closeSceneEditor();openTools('Runner 实验')}} sourceScene={()=>actions.sceneTemplate?.()??(window as any).SandboxEngine.getScene()} onApply={release=>{const result=actions.applySceneRelease?.(release);if(!result?.ok)throw Error(result?.reason||'工作台尚未准备好');closeSceneEditor();if(s.remoteSession)openTools('场景与世界设置')}}/>}
   {trainingOpen&&<DroneTrainingPanel initialDraft={trainingLaunchDraft} returnLabel={sceneEditorOpen?'返回场景搭建':undefined} onClose={()=>{setTrainingOpen(false);setTrainingLaunchDraft(null)}}/>}
   <div className="mc-workbench" style={{display:'contents'}} inert={sceneEditorOpen||trainingOpen?true:undefined} aria-hidden={sceneEditorOpen||trainingOpen?true:undefined}>
   <header className="mc-header">
@@ -692,9 +694,20 @@ function App(){
         <span className="mc-device-row-power">{sensor.reading?'T+'+sensor.reading.observedTick:'—'}</span>
        </button></li>)}
       </ul>}
-      {inspectedAgent?<section className="mc-device-detail" aria-label={deviceTitle(inspectedAgent)+' 详情'}>
+      {inspectedAgent?<section className="mc-device-detail" aria-label={deviceTitle(inspectedAgent)+' 详情'}
+       onFocusCapture={event=>{
+        if(!focused&&!isPinned&&event.target.matches('.mc-inline-device-actions :is(input,select,textarea)')){
+         setInspected({world:inspectorWorld,id:inspectedAgent.id,kind:'device'});
+        }
+       }}>
        <div className="mc-device-detail-heading">
         <h3>{deviceTitle(inspectedAgent)}</h3>
+        {!focused&&<button type="button" className="mc-pin-device" aria-pressed={isPinned}
+         title={isPinned?'取消固定，恢复自动跟随执行设备':'固定当前设备，任务切换时保留操作面板'}
+         onClick={()=>isPinned?setInspected(null):inspectDevice(inspectedAgent.id)}>
+         <PushPin aria-hidden="true" weight={isPinned?'fill':'regular'} size={14}/>
+         {isPinned?'已固定 · 取消':'自动跟随任务'}
+        </button>}
         {!focused&&<button type="button" className="mc-follow-device" onClick={()=>select('view',inspectedAgent.id)}><Crosshair size={15}/> 跟随观察</button>}
        </div>
        {inspectedAgent.camera?.enabled&&<>
@@ -726,7 +739,9 @@ function App(){
         <DeviceCapabilities agent={inspectedAgent} tasks={inspector?.context.tasks??[]} taskTypes={s.cardTaskTypes} context={inspector?.context}/>
        </details>
       </section>:inspectedSensor?<section className="mc-device-detail" aria-label={inspectedSensor.name+' 详情'}>
-       <div className="mc-device-detail-heading"><h3>{inspectedSensor.name}</h3></div>
+       <div className="mc-device-detail-heading"><h3>{inspectedSensor.name}</h3>
+        <button type="button" className="mc-pin-device" onClick={()=>setInspected(null)}>恢复自动选择</button>
+       </div>
        <DeviceObservations key={inspectorWorld+':sensor:'+inspectedSensor.id} rows={projectSensorObservations(inspectedSensor,s.events,s.tick)}/>
        <details className="mc-device-extra" key={inspectorWorld+':sensor:'+inspectedSensor.id}>
         <summary>能力与遥测</summary>
@@ -765,6 +780,7 @@ function App(){
     </div>}
     <div className="mc-tools-body">
      <WorldSettingControls key={'settings-'+(s.settings?.key||'unavailable')} context={s.settings} standalone={worldSettingsOpen}
+      previewScene={worldSettingsOpen?actions.previewScene:undefined}
       runtimeControls={worldSettingsOpen&&<div className="mc-settings-runtime">
        <label htmlFor="mission-speed">运行速度</label>{speedControl}
       </div>}

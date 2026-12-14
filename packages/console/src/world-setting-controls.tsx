@@ -6,10 +6,17 @@ import {
 } from './world-settings';
 
 type Operation = 'restart' | 'dispatch';
+type SceneLayout = {
+  worldSize?: number;
+  obstacles: {x:number;y:number;w:number;h:number}[];
+  agents: {label?:string;role:string;count:number}[];
+  tasks: {name:string;target?:number[]}[];
+};
 type Props = {
   context?: SettingsContext;
   standalone: boolean;
   runtimeControls?: React.ReactNode;
+  previewScene?: (id:string) => SceneLayout | undefined;
   edit: (key:string,field:SettingField,value:string) => SettingsResult;
   submit: (key:string,operation:Operation) => Promise<SettingsResult>;
   global: () => void;
@@ -33,7 +40,29 @@ const advancedFields = [
   'policy', 'routePolicy', 'riskPolicy', 'linkProfile', 'radioVisibility', 'bandwidthProfile',
 ] as const;
 
-export function WorldSettingControls({context,standalone,runtimeControls,edit,submit,global,live}:Props) {
+function ScenarioPreview({scene}:{scene:SceneLayout}) {
+  const size = scene.worldSize ?? 100;
+  const count = scene.agents.reduce((total,group) => total + group.count,0);
+  return <section className="mc-scenario-preview" aria-label="下次运行场景预览">
+    <svg viewBox={`0 0 ${size} ${size}`} role="img" aria-label="场景示意图，灰色为障碍，金色为任务目标">
+      {scene.obstacles.map(({x,y,w,h},i) => <rect key={i} x={x} y={y} width={w} height={h} fill="#65758b"/>)}
+      {scene.tasks.map(({target},i) => target && <circle key={i} cx={target[0]} cy={target[1]} r={size*.029}
+        fill="#ffd484" stroke="#40372c" strokeWidth={size*.009}/>)}
+    </svg>
+    <div>
+      <strong>{size} × {size} m　·　{count} 台设备　·　{scene.tasks.length} 项任务</strong>
+      <p>{scene.agents.map(group => (group.label || group.role) + ' × ' + group.count).join('　')}</p>
+      <details>
+        <summary>任务目标 · {scene.tasks[0]?.name}{scene.tasks.length>1?'等':''}</summary>
+        <ul>{scene.tasks.map((t,i)=><li key={i}>{t.name}</li>)}</ul>
+      </details>
+    </div>
+  </section>;
+}
+
+export function WorldSettingControls({context,standalone,runtimeControls,previewScene,edit,submit,global,live}:Props) {
+  const scenario = context?.focused ? undefined : context?.values.scenario;
+  const preview = React.useMemo(() => scenario && previewScene?.(scenario),[scenario,previewScene,context?.customLabel]);
   const [pending,setPending] = useState<Operation | null>(null);
   const [feedback,setFeedback] = useState<{message:string; error?:boolean}>();
   const alive = useRef(true);
@@ -148,6 +177,7 @@ export function WorldSettingControls({context,standalone,runtimeControls,edit,su
                 aria-describedby={seedError ? 'world-settings-validation' : undefined}
                 onChange={event => change('seed',event.target.value)}/>
             </label>
+            {preview && <ScenarioPreview key={scenario} scene={preview}/>}
             {field('executionMode','执行方式')}
             {field('dispatchMode','指挥方式')}
           </fieldset>

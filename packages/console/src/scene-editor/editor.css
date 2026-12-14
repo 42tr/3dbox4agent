@@ -33,3 +33,11 @@
  .scene-editor .se-library:not([data-open=true]) { display: none; }
  .scene-editor .se-workspace { height: clamp(420px,68dvh,600px); min-height: 420px; }
 }
+
+.se-readiness, .se-validation li { display:flex; align-items:center; flex-wrap:wrap; gap:5px 10px; font-size:12px; margin-top:6px; }
+.se-readiness { color:#c5d3e2; }
+.se-readiness strong { color:#91dfc2; }
+.se-readiness[data-blocked=true] strong { color:#ffbb94; }
+.scene-editor .se-validation li button { padding:3px 9px; border:1px solid #566787; color:#c9cfff; min-height:30px; }
+.scene-editor .se-validation li button:hover { background:#31405b; }
+@media(max-width:700px){.scene-editor .se-validation li button { min-height:40px; }}

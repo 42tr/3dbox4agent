@@ -8,7 +8,6 @@ import {score as calculateScore,difficultyName} from '../../scene-core/src/train
 import {FlightKeySettings,TouchFlightControls} from './drone-controls';
 import {DroneSensorPreview} from './drone-sensor-preview';
 import {loadBindings,keyName,bindingName,slowKeyCodes,flightInput,zeroInput} from './drone-input';
-import controlStyles from './drone-controls.css';
 import {DroneCourseEditor} from './drone-course-editor';
 import {trainingRequest as request,TrainingRequestError} from './drone-training-client';
 import {useConsoleSession} from './console-session';
@@ -39,6 +38,8 @@ export function DroneTrainingPanel({onClose,initialDraft,returnLabel='返回工�
  function enableTouch(value:boolean){touchArmedRef.current=value;touchInput.current=zeroInput();setTouchArmed(value)}
  useEffect(()=>{if(state?.status!=='running'||state?.baseline||archive||editing||historyOpen)enableTouch(false)},[state?.status,state?.baseline,archive,editing,historyOpen]);
  const replay=useDroneReplay({archive,frame,playing,setFrame,setPlaying});
+ const [moreOpen,setMoreOpen]=useState(false);
+ const moreTrigger=useRef<HTMLButtonElement>(null);
  const historyTrigger=useRef<HTMLButtonElement>(null),historyWasOpen=useRef(false);
  useLayoutEffect(()=>{if(historyWasOpen.current&&!historyOpen)historyTrigger.current?.focus({preventScroll:true});historyWasOpen.current=historyOpen},[historyOpen]);
  const previewCourse=useCallback((next:Course,selected:string)=>{setPreview(next);setSelectedEquipment(selected)},[]);
@@ -240,14 +241,29 @@ export function DroneTrainingPanel({onClose,initialDraft,returnLabel='返回工�
  }
  const currentScore=course&&state?calculateScore(course,state):null;
  const running=state?.status==='running',active=!archive&&(running||state?.status==='countdown'),replaying=!!archive,hasFinished=state?.status==='completed'||state?.status==='failed';
+ useEffect(()=>{if(!active)setMoreOpen(false)},[active]);
+ const gate=state?.nextGate;
+ const altitudeHint=gate&&(Math.abs(gate.heightError)<.05?'高度对齐':
+  (gate.heightError>0?'上升 ':'下降 ')+Math.abs(gate.heightError).toFixed(1)+' m');
  return <dialog ref={dialog} tabIndex={-1} className="dt-panel" aria-labelledby="dt-title" onCancel={e=>{e.preventDefault();close()}} style={{margin:0,padding:0,border:0,width:'100vw',maxWidth:'none',height:'100dvh',maxHeight:'none'}}>
   <style>{styles}</style>
-  <header className="dt-header"><div className="dt-title"><Drone size={28}/><div><h1 id="dt-title">穿环训练</h1><p>室内无人机训练场 · {course?.name||'正在连接'}</p></div></div>
+  <header className="dt-header" data-flying={active}><div className="dt-title"><Drone size={28}/><div><h1 id="dt-title">穿环训练</h1><p>室内无人机训练场 · {course?.name||'正在连接'}</p></div></div>
    <div className="dt-actions"><button onClick={close}><ArrowLeft size={16}/>{returnLabel}</button>
-    {!replaying&&<><button className="dt-primary" disabled={busy||!state||!ready||hasFinished||editing||historyOpen} onClick={()=>void command(state?.status==='paused'?'resume':active?'pause':'start')}>{active?<Pause size={16}/>:<Play size={16}/>} {state?.status==='paused'?'继续训练':active?'暂停训练':'开始训练'}</button><button disabled={busy||!state||editing||historyOpen} onClick={()=>void command('reset')}><ArrowCounterClockwise size={16}/>重置</button></>}
+    {!replaying&&(active||state?.status==='paused')&&<button className="dt-primary"
+     disabled={busy||!ready||editing||historyOpen} onClick={()=>void command(active?'pause':'resume')}>
+     {active?<Pause size={16}/>:<Play size={16}/>} {active?'暂停训练':'继续训练'}
+    </button>}
+    <div className="dt-more" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setMoreOpen(false)}}
+     onKeyDown={e=>{if(e.key==='Escape'&&moreOpen){e.preventDefault();e.stopPropagation();setMoreOpen(false);moreTrigger.current?.focus()}}}>
+     {active&&<button ref={moreTrigger} className="dt-more-toggle" aria-expanded={moreOpen}
+      aria-controls="dt-secondary" onClick={()=>setMoreOpen(value=>!value)}>更多</button>}
+     <div className="dt-secondary" id="dt-secondary" data-open={moreOpen} onClick={()=>setMoreOpen(false)}>
+      {!replaying&&<button disabled={busy||!state||editing||historyOpen} onClick={()=>void command('reset')}><ArrowCounterClockwise size={16}/>重置</button>}
     <button disabled={!course||busy||active||state?.status==='paused'||replaying||historyOpen} aria-pressed={editing} onClick={()=>{if(editing)cancelEditor();else{setEditing(true);setView('orbit')}}}>{editing?'返回训练':'编辑课程'}</button>
     <button ref={historyTrigger} disabled={busy||editing||account.loading} aria-pressed={historyOpen} onClick={()=>{if(historyOpen)setHistoryOpen(false);else void showHistory()}}>训练历史</button>
     <button disabled={!state||busy||editing} onClick={()=>void exportReport()}><DownloadSimple size={16}/>导出记录</button><button disabled={active||busy||editing} onClick={()=>file.current?.click()}><UploadSimple size={16}/>打开回放</button>
+     </div>
+    </div>
    </div>
   </header>
   {error&&<div role="alert" className="dt-alert">{error}{!historyOpen&&!tracking?.error&&<button disabled={busy} onClick={()=>void create(presetId,course?.editableDraft,courseReference)}>重新载入课程</button>}</div>}
@@ -261,10 +277,10 @@ export function DroneTrainingPanel({onClose,initialDraft,returnLabel='返回工�
      <h2>{!ready||!state?'正在准备训练场':state.status==='countdown'?String(Math.ceil(state.countdown)):statuses[state.status]}</h2>
      <p>{!ready||!state?'载入场馆、器材与飞行配置。':state.status==='ready'?'从起飞点出发，按编号穿过金色器材。'+(course?.finish?'完成穿环后进入终点球。':'')+'先看基准飞行或开始手动训练。':state.status==='paused'?'计时已停止。继续后，手动飞行需重新启用键盘操控。':hasFinished?(currentScore?.completed?`计分用时 ${currentScore.adjustedSeconds.toFixed(2)} 秒（含碰撞加时 ${currentScore.penaltySeconds.toFixed(2)} 秒）。原用时 ${state.elapsed.toFixed(2)} 秒，碰撞 ${state.collisions} 次。`:`用时 ${state.elapsed.toFixed(2)} 秒，完成 ${state.next}/${state.progress}，碰撞 ${state.collisions} 次。`):`倒计时结束后起飞至 ${course?.takeoffHeight} 米。`}</p>
      {ready&&state?.status==='ready'&&<div className="dt-start-actions"><button className="dt-primary" disabled={busy} onClick={()=>void command('start')}>开始手动训练</button><button disabled={busy||baseline?.available===false} onClick={async()=>{if(await command('baseline',{enabled:true}))await command('start')}}>观看基准飞行</button></div>}
-     {state?.status==='paused'&&<button className="dt-primary" disabled={busy} onClick={()=>void command('resume')}>继续训练</button>}
      {hasFinished&&<div className="dt-start-actions"><button className="dt-primary" disabled={busy} onClick={()=>void command('reset')}>再练一次</button><button onClick={async()=>{const s=session.current;if(s)try{const value=await request('sessions/'+s.sessionId+'/report',{},s.token);setKeyboard(false);keyboardRef.current=false;setCourse(value.course);setArchiveOrigin(value.history?.id?'server':'local');setArchiveId(value.history?.id||null);setFrame(0);setArchive(value);setPlaying(true)}catch(e){setError((e as Error).message)}}}>回看本次训练</button></div>}
     </div></div>}
-    <div className="dt-status"><span>{editing?'编辑预览 · 尚未应用':replaying?(archiveOrigin==='server'?'回放 · 服务器记录':archiveOrigin==='deleted'?'回放 · 已删除记录':'回放 · 本地记录'):state?statuses[state.status]:'连接中'}{state?.baseline&&!replaying&&!editing?' · 基准飞行':''}</span><span>{editing?<><strong>{visualCourse?.gates.find(g=>g.id===selectedEquipment)?.name||'选择器材'}</strong> · 调整位置与方向</>:state?.nextGate?<><strong>{state.nextGate.name}</strong> · 按箭头方向穿越</>:hasFinished?'本轮训练已结束':'按顺序穿过器材'}</span></div>
+    <div className="dt-status"><span>{editing?'编辑预览 · 尚未应用':replaying?(archiveOrigin==='server'?'回放 · 服务器记录':archiveOrigin==='deleted'?'回放 · 已删除记录':'回放 · 本地记录'):state?statuses[state.status]:'连接中'}{state?.baseline&&!replaying&&!editing?' · 基准飞行':''}</span><span>{editing?<><strong>{visualCourse?.gates.find(g=>g.id===selectedEquipment)?.name||'选择器材'}</strong> · 调整位置与方向</>:gate?<><strong>{gate.name}</strong>
+     {running||replaying?<span className="dt-gate-guide">距环 {gate.distance.toFixed(1)} m · {altitudeHint}</span>:' · 按箭头方向穿越'}</>:hasFinished?'本轮训练已结束':'按顺序穿过器材'}</span></div>
    </section>
   {archive&&<DroneReplayToolbar replay={replay} disabled={busy} onNewTraining={()=>void create(presetId,course?.editableDraft,courseReference)}/>}
    <aside className="dt-sidebar" aria-label={historyOpen?'训练历史列表':editing?'课程编辑':'训练信息'}>{historyOpen?<DroneHistoryPanel authenticated={account.authenticated} currentId={archiveId||tracking?.id||null} onClose={()=>setHistoryOpen(false)} onReplay={id=>openServerReplay(id)} onResume={recoverAttempt} onExport={async id=>download(await request('attempts/'+id+'/report',{},undefined,true))} onDeleted={id=>{if(readTrainingPointer()?.id===id)writeTrainingPointer(null);if(archiveId===id){setArchiveOrigin('deleted');setNotice('服务器记录已删除，当前回放仍可导出。')}}}/>:editing&&course?<DroneCourseEditor course={course} reference={courseReference} onPreview={previewCourse} onCancel={cancelEditor} onApply={async(draft,reference)=>{const ok=await create('@custom',draft,reference);if(ok)cancelEditor();return !!ok}}/>:<>{archive&&<DroneReplayAnalysis replay={replay}/>}<h2>训练课程</h2>
@@ -276,7 +292,7 @@ export function DroneTrainingPanel({onClose,initialDraft,returnLabel='返回工�
     <dl className="dt-metrics"><div><dt>用时 / 秒</dt><dd>{state?.elapsed.toFixed(2)||'0.00'}</dd></div><div><dt>完成</dt><dd>{state?.next||0} / {course?.sequence.length||'—'}</dd></div><div><dt>速度 / m/s</dt><dd>{state?.speed.toFixed(1)||'0.0'}</dd></div><div><dt>高度 / m</dt><dd>{state?.position[1].toFixed(2)||'—'}</dd></div><div><dt>碰撞</dt><dd>{state?.collisions||0}</dd></div><div><dt>漏环 / 逆向</dt><dd>{state?.misses||0} / {state?.wrongDirection||0}</dd></div></dl>
     {currentScore&&<section className="dt-score-summary" aria-label="碰撞计分"><h3>{currentScore.completed?'本轮计分用时':'当前计分用时'}</h3><p className="dt-score-time">{currentScore.adjustedSeconds.toFixed(2)} <span>秒</span></p><p className="dt-field-help">原用时 {currentScore.rawSeconds.toFixed(2)} 秒 · 碰撞 {currentScore.collisions}×{currentScore.collisionPenaltySeconds}＝加时 {currentScore.penaltySeconds.toFixed(2)} 秒</p><p className="dt-field-help">计时＋碰撞加时 v1 · {currentScore.completed?'课程完成，成绩已形成':'尚未完成，仅供过程查看'}</p></section>}
     {!replaying&&<FlightKeySettings bindings={bindings} disabled={active||busy||keyboard||touchArmed} onChange={next=>{setBindings(next);keys.current.clear();try{localStorage.setItem('3dbox-drone-bindings-v1',JSON.stringify(next))}catch{setNotice('快捷键已应用，本浏览器无法保存设置。')}}}/>}{course?.sensors&&!replaying&&<DroneSensorPreview key={String(session.current?.sessionId)+':'+String(state?.episode)} enabled={!!session.current&&!busy} load={async()=>{const s=session.current;if(!s)throw Error('训练会话不可用');return request('sessions/'+s.sessionId+'/observations',{},s.token)}}/>}
-    {state?.nextGate&&<p className="dt-next">下一环距 {state.nextGate.distance.toFixed(1)} m · {state.nextGate.heightError>=0?'上升':'下降'} {Math.abs(state.nextGate.heightError).toFixed(1)} m</p>}
+    {gate&&<p className="dt-next">下一环距 {gate.distance.toFixed(1)} m · {altitudeHint}</p>}
     <ol className="dt-route" aria-label="穿环顺序">{course?.sequence.map((id,i)=><li key={id} aria-current={i===state?.next?'step':undefined} data-passed={i<(state?.next||0)}><span>{i+1}. {course.gates.find(g=>g.id===id)?.name}</span><span>{i<(state?.next||0)?'已通过':i===state?.next?'下一环':'待通过'}</span></li>)}</ol>{course?.finish&&<p className="dt-next">{state?.next===course.sequence.length?'前往终点球完成训练':'穿环后到达独立终点'} · 半径 {course.finish.radius} m</p>}
     <div className="dt-help">{!replaying&&<><button aria-pressed={keyboard} disabled={!running||busy||replaying} onClick={()=>{if(!keyboard){enableTouch(false);void command('hover').then(ok=>{if(ok&&alive.current){keyboardRef.current=true;setKeyboard(true);dialog.current?.focus()}})}else{keyboardRef.current=false;setKeyboard(false);keys.current.clear();void command('hover')}}}>{keyboard?'停止键盘操控':'启用键盘操控'}</button><button disabled={!running||busy||replaying} onClick={()=>void command('hover')}>立即悬停</button>
      <p><kbd>{keyName(bindings.forward)}</kbd> <kbd>{keyName(bindings.back)}</kbd> 前后 · <kbd>{keyName(bindings.left)}</kbd> <kbd>{keyName(bindings.right)}</kbd> 左右<br/><kbd>{keyName(bindings.up)}</kbd> <kbd>{keyName(bindings.down)}</kbd> 升降 · <kbd>{keyName(bindings.yawLeft)}</kbd> <kbd>{keyName(bindings.yawRight)}</kbd> 转向<br/><kbd>{bindingName('slow',bindings)}</kbd> 慢速 · <kbd>{keyName(bindings.hover)}</kbd> 悬停</p>

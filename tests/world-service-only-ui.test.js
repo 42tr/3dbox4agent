@@ -50,6 +50,13 @@ const close=s=>new Promise(r=>{s.closeAllConnections();s.close(r)});
   await page.locator('.mc-device-row').filter({hasText:'维修机器人 3'}).click();
   assert.equal(await page.getByRole('button',{name:'展开全部 15 台设备'}).getAttribute('aria-expanded'),'false');
   await page.getByRole('region',{name:'维修机器人 3 详情'}).waitFor();
+  const pin=page.locator('.mc-pin-device');
+  assert.equal(await pin.getAttribute('aria-pressed'),'true','explicit device selection pins the inspector');
+  await pin.click();
+  assert.equal(await pin.getAttribute('aria-pressed'),'false');
+  await page.locator('.mc-inline-device-actions').getByLabel('移动目标 X',{exact:true}).focus();
+  assert.equal(await pin.getAttribute('aria-pressed'),'true','coordinate editing pins the current device');
+  await pin.click();
   const archive=await page.evaluate(()=>({format:'3dbox-prototype-v1',source:'server',...recordingExportFields(),config:currentRunConfig(),frames}));
   // Import and play existing frames while connected: no pause, delete, create or step.
   const beforeReplay=requests.length;

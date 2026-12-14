@@ -41,6 +41,9 @@ async function until(check,label,timeout=15000){const end=Date.now()+timeout;whi
   await until(()=>editor.getByText('已保存到此浏览器',{exact:true}).count(),'saved capture');
   fs.mkdirSync('.impeccable/review',{recursive:true});await capture(page,'.impeccable/review/desktop.png');
   await editor.getByRole('button',{name:'应用场景到工作台',exact:true}).click();await until(async()=>await page.locator('.scene-editor').count()===0,'apply to workbench');const settings=page.getByRole('dialog',{name:'场景与世界设置'});
+  const preview=settings.getByRole('region',{name:'下次运行场景预览'});
+  await preview.locator('summary').click();
+  assert.ok(await preview.getByRole('listitem').count()>0,'custom scene preview lists the tasks before restart');
   await settings.getByRole('button',{name:'应用并重新开始',exact:true}).click();
   await until(()=>page.locator('#map3d[data-scene-assets=ready]').count(),'authored GLB renders after starting configured world');
   await settings.getByRole('button',{name:'关闭实验工具'}).click();
@@ -69,6 +72,15 @@ async function until(check,label,timeout=15000){const end=Date.now()+timeout;whi
   assert.ok(await page.locator('.mc-workbench').evaluate(el=>el.inert&&el.getAttribute('aria-hidden')==='true'),'covered workbench is inert and inaccessible');
   await page.evaluate(()=>{IDBObjectStore.prototype.put=window.__sceneOriginalPut});await first.click();
   await until(()=>page.getByRole('button',{name:'场景编辑器',exact:true}).evaluate(el=>el===document.activeElement),'focus restored to opener');
+  await page.getByRole('button',{name:'场景编辑器',exact:true}).click();
+  await editor.getByRole('tab',{name:'本地',exact:true}).click();
+  await editor.getByRole('button',{name:'新建空白场景'}).click();
+  const apply=editor.getByRole('button',{name:'应用场景到工作台'});
+  assert.ok(await apply.isDisabled());
+  await editor.getByRole('button',{name:'添加首台设备'}).click();
+  assert.ok(await apply.isDisabled(),'a task is still required');
+  await editor.getByRole('button',{name:'添加首项任务'}).click();
+  assert.ok(await apply.isEnabled(),'quick fixes produce a runnable scene');
   assert.deepEqual(errors,[]);console.log('Scene builder browser flow: GLB import, placement, local recovery, authenticated server save, bundle export, isolated trial and responsive layout passed');await context.close();
  }finally{await browser?.close();await close(server);await close(scene);await close(world);fs.rmSync(directory,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -4,7 +4,7 @@ import {DeviceReportControls} from './device-report-controls';
 import {DeviceProcessControls} from './device-process-controls';
 import type {CredentialResult} from './device-credentials';
 import type {ReportDraft,ReportResult} from './device-reports';
-import {workLabels,canDeviceScan,deviceBlock,taskActionBlock,deviceTaskMovePoint,deviceMessage,deviceReason,type Device,type DeviceAction,type DeviceAvailability,type DeviceContext,type DeviceDraft,type DeviceResult,type FlightLimits,type FlightOperation} from './device-actions';
+import {workLabels,canDeviceScan,deviceBlock,taskActionBlock,deviceTaskMovePoint,deviceMessage,deviceReason,type Device,type DeviceTask,type DeviceAction,type DeviceAvailability,type DeviceContext,type DeviceDraft,type DeviceResult,type FlightLimits,type FlightOperation} from './device-actions';
 type Props={context?:DeviceContext;submit:(key:string,agentId:string,draft:DeviceDraft)=>Promise<DeviceResult>;live:()=>void} & (
  {inspectorName:string;availability:DeviceAvailability[];select?:never;reportSubmit?:never;credentialIssue?:never}|
  {inspectorName?:undefined;availability?:undefined;reportSubmit:(key:string,agentId:string,draft:ReportDraft)=>Promise<ReportResult>;credentialIssue:(key:string,agentId:string,rescueSearch?:boolean)=>Promise<CredentialResult>;select:(agentId:string)=>void}
@@ -54,6 +54,21 @@ function actionDetails(action:DeviceAction,actor?:Device){
  return details.join(' · ');
 }
 
+function actionHint(reason:string,actor?:Device,task?:DeviceTask) {
+ if(reason!=='agent_unavailable'||!actor)return deviceReason(reason);
+ if(actor.disabled)return '设备已退出运行，请选择其他设备。';
+ switch(actor.status){
+  case 'working':return (task?'正在执行「'+task.name+'」':'设备正在作业')+'，请等待作业结束或选择空闲设备。';
+  case 'assigned':return '设备已分配任务，请查看任务链或选择空闲设备。';
+  case 'returning':return '设备正在返站，请等待返站结束。';
+  case 'charging':return '设备正在充电，请等待充电结束。';
+  case 'manual':return '设备正在执行手动指令，请查看动作记录。';
+  case 'fault':return '设备发生故障，请查看设备状态或选择其他设备。';
+  case 'deployed':return '设备正在中继驻留，请选择其他设备。';
+  default:return deviceReason(reason);
+ }
+}
+
 function FlightControlForm({actor,limits,worldSize,disabled,send,unavailable}:{
  actor:Device;limits:FlightLimits;worldSize:number;disabled:boolean;send:(draft:DeviceDraft)=>Promise<void>;unavailable?:(name:string)=>string|undefined;
 }){
@@ -85,7 +100,7 @@ function FlightControlForm({actor,limits,worldSize,disabled,send,unavailable}:{
    {mode==='hover'&&<label>悬停时长（步）<input type="number" min={limits.hoverDuration.minimum} max={limits.hoverDuration.maximum} step="1" required value={ticks} disabled={blocked} onChange={e=>setTicks(e.target.value)}/></label>}
    <button type="submit" className="mc-pill violet" disabled={blocked}>提交{flightNames[mode]}</button>
   </div>
-  <p>{reason?deviceReason(reason):needsChange?(mode==='takeoff'?'设备已在空中。':'设备已着陆，请先起飞。')
+  <p>{reason?actionHint(reason,actor):needsChange?(mode==='takeoff'?'设备已在空中。':'设备已着陆，请先起飞。')
    :mode==='land'?'选择平坦、空旷的地面落点。'
    :mode==='hover'?'按仿真步计时，完成后保持在原位置。'
    :`垂直飞至离地 ${limits.takeoffHeight.minimum}–${limits.takeoffHeight.maximum} m。`}</p>
@@ -173,6 +188,7 @@ export function DeviceControls({context:c,submit,reportSubmit,credentialIssue,se
  const directionBlock=unavailable('move_direction');
  const verticalBlock=unavailable(vertical==='ascend'?'ascend':'descend');
  const scanBlock=unavailable('scan'),chargeBlock=unavailable('charge');
+ const hint=(reason:string)=>actionHint(reason,actor,task);
  const send=async(draft:DeviceDraft)=>{
   if(disabled||!actor)return;
   const id=actor.id;
@@ -211,13 +227,14 @@ export function DeviceControls({context:c,submit,reportSubmit,credentialIssue,se
   {block&&!(block==='busy'&&(pending||c.executing))&&<p className={inline?'mc-inspector-note':'mc-assignment-notice'}>{deviceMessage(block)} {block==='history_view'&&<button type="button" className="mc-pill" onClick={live}>返回设备实时视图</button>}</p>}
   {!inline&&select&&<div className="mc-device-action-select"><label>操作设备<select aria-label="操作设备" value={c.selected} disabled={pending||c.busy||!c.agents.length} onChange={e=>{select(e.target.value);setFeedback(null);setTaskId('');setZ('');setLimit(20)}}>{c.agents.length?c.agents.map(a=><option key={a.id} value={a.id}>{a.name} · {a.id}{a.disabled?' · 已退出':''}</option>):<option value="">暂无可见设备</option>}</select></label>{actor&&<span>{actor.status}{c.flight&&` · ${flightStates[c.flight.state]}`}{actor.mobility==='water'?' · 水面设备':''} · 电量{Math.round(actor.battery)}% · 位置 {actor.x.toFixed(1)} / {actor.y.toFixed(1)}{actor.flightZ!==undefined&&` / ${actor.flightZ.toFixed(1)}`} m{actor.maxSpeedMPerTick!==undefined&&` · 上限 ${actor.maxSpeedMPerTick} m/步`}</span>}</div>}
   {inline&&<>
+   {!block&&moveReason&&show('target')&&<p className="mc-inspector-note">{hint(moveReason)}</p>}
    <div className="mc-inline-shortcuts">
     {actor&&canDeviceScan(actor)&&<button type="button" className="mc-capability-command" disabled={disabled||!!scanBlock}
-      title={!block&&scanBlock?deviceReason(scanBlock):undefined} onClick={()=>void send({type:'scan'})}>
+      title={!block&&scanBlock?hint(scanBlock):undefined} onClick={()=>void send({type:'scan'})}>
      <Scan size={15} aria-hidden="true"/>扫描周边
     </button>}
     <button type="button" className="mc-capability-command" disabled={disabled||!!chargeBlock}
-      title={!block&&chargeBlock?deviceReason(chargeBlock):undefined} onClick={()=>void send({type:'charge'})}>
+      title={!block&&chargeBlock?hint(chargeBlock):undefined} onClick={()=>void send({type:'charge'})}>
      <BatteryCharging size={15} aria-hidden="true"/>返站补能
     </button>
    </div>
@@ -235,7 +252,6 @@ export function DeviceControls({context:c,submit,reportSubmit,credentialIssue,se
      {c.flight&&<label>{inline?'高度（m）':'Z（m）'}<input aria-label="航点高度 Z" type="number" min={c.flight.altitudeRange.minimum} max={c.flight.altitudeRange.maximum} step="any" placeholder="保持高度" value={z} disabled={disabled} onChange={e=>setZ(e.target.value)}/></label>}
      <button type="submit" className="mc-pill violet" disabled={moveBlocked}>{c.flight&&z?'提交三维航点':inline?'提交移动':'提交移动意图'}</button>
     </div>
-    {inline&&!block&&moveReason&&<p>{deviceReason(moveReason)}</p>}
    </form>}
    {show('direction')&&c.directionRange&&<form onSubmit={e=>{e.preventDefault();if(!directionBlock)void send({type:'move',bearingDeg:bearing,distanceM:distance})}}>
     {!inline&&<h3>定向移动</h3>}
@@ -244,7 +260,7 @@ export function DeviceControls({context:c,submit,reportSubmit,credentialIssue,se
      <label>距离（m）<input type="number" min={c.directionRange.minimum} max={c.directionRange.maximum} step="any" required value={distance} disabled={disabled} onChange={e=>setDistance(e.target.value)}/></label>
      <button type="submit" className="mc-pill violet" disabled={disabled||needsTakeoff||actor?.disabled||active.length>0||!!directionBlock}>提交定向移动</button>
     </div>
-    <p>{inline&&!block&&directionBlock?deviceReason(directionBlock):`正北 0°，正东 90°。单次 ${c.directionRange.minimum}–${c.directionRange.maximum} m。`}</p>
+    <p>{inline&&!block&&directionBlock?hint(directionBlock):`正北 0°，正东 90°。单次 ${c.directionRange.minimum}–${c.directionRange.maximum} m。`}</p>
    </form>}
    {show('flight')&&c.flight&&<form onSubmit={e=>{e.preventDefault();if(!verticalBlock)void send({type:'move',deltaM:vertical==='descend'?'-'+verticalDistance:verticalDistance})}}>
     <h3>垂直飞行</h3>
@@ -255,7 +271,7 @@ export function DeviceControls({context:c,submit,reportSubmit,credentialIssue,se
      <label>升降距离（m）<input type="number" min={c.flight.minimumDeltaM} max={verticalLimit} step="any" required value={verticalDistance} disabled={disabled} onChange={e=>setVerticalDistance(e.target.value)}/></label>
      <button type="submit" className="mc-pill violet" disabled={disabled||needsTakeoff||actor?.disabled||active.length>0||!!verticalBlock||verticalLimit===undefined||verticalLimit<c.flight.minimumDeltaM}>提交{vertical==='ascend'?'上升':'下降'}</button>
     </div>
-    <p>{inline&&!block&&verticalBlock?deviceReason(verticalBlock):`当前高度允许${vertical==='ascend'?'上升':'下降'}至多 ${verticalLimit?.toFixed(1)} m。`}</p>
+    <p>{inline&&!block&&verticalBlock?hint(verticalBlock):`当前高度允许${vertical==='ascend'?'上升':'下降'}至多 ${verticalLimit?.toFixed(1)} m。`}</p>
    </form>}
    {show('flight')&&actor&&c.flight&&<FlightControlForm key={actor.id} actor={actor} limits={c.flight} worldSize={c.worldSize??100}
     disabled={disabled||actor.disabled||active.length>0} send={send} unavailable={inline&&!block?unavailable:undefined}/>}

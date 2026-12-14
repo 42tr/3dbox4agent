@@ -958,6 +958,7 @@ $('view').onchange=render;
 const nodeRegistryController=window.SandboxTaskCoordination.createNodeRegistryController({read:taskCoordinationContext,setBusy(value){busy=value;render()},request(method,id,input){const route='/sessions/'+remoteId+'/coordinators'+(id?'/'+encodeURIComponent(id)+'/credentials':'');return request(route,method,input,remoteToken)},onError(error){if([401,403].includes(error.status))stopRemoteAccess('管理员权限已失效，请重新连接','session_closed');else showError(error)}});
 window.SandboxMissionUI?.setActions({
  sceneTemplate(){return E.normalizeScene(currentScene||selectedScene())},
+ previewScene(id){return id==='_custom'?customScene:E.getScene(id)},
  applySceneRelease(release){
   if(busy||remoteObserver||importedArchive)return {ok:false,reason:'请在可编辑的工作台中应用场景。'};
   const scene=E.normalizeScene(release.world);

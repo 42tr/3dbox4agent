@@ -85,11 +85,17 @@ export function createTrainingView(host,initialCourse,onReady,onError){
   nextGroup.add(new THREE.ArrowHelper(new THREE.Vector3(...gate.normal),start,2.5,0xf4c96b,.45,.24));
  }
  let flightScale=1,flying=false,measurementFrame=null,sampleMs=0,sampleFrames=0;
+ function updateProjection(){
+  // Preserve the horizontal view of the approach in portrait follow mode.
+  const halfWidth=Math.tan(THREE.MathUtils.degToRad(58/2))*.75;
+  camera.fov=mode==='follow'?THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2*Math.atan(halfWidth/camera.aspect)),58,84):58;
+  camera.updateProjectionMatrix();
+ }
  function size(){
   const w=Math.max(1,host.clientWidth),h=Math.max(1,host.clientHeight);
   // Bound fragment work on large and high-density displays.
   const ratio=Math.min(window.devicePixelRatio||1,1.5,Math.sqrt(1200000/(w*h)));
-  renderer.setDrawingBufferSize(w,h,ratio*(flying?flightScale:1));camera.aspect=w/h;camera.updateProjectionMatrix();invalidate();
+  renderer.setDrawingBufferSize(w,h,ratio*(flying?flightScale:1));camera.aspect=w/h;updateProjection();invalidate();
  }
  // Sample the next animation opportunity after a draw, excluding time spent
  // waiting for World snapshots. Limit the weight of isolated long stalls.
@@ -224,7 +230,7 @@ export function createTrainingView(host,initialCourse,onReady,onError){
    latest=state;invalidate();
    if(!recordedFrames&&state.tick!==pathTick){pathTick=state.tick;appendTrail(state.position)}
   },
-  view(value){invalidate();mode=value;controls.enabled=value==='orbit';roofVisible();if(value==='orbit')resetCamera()},
+  view(value){invalidate();mode=value;updateProjection();controls.enabled=value==='orbit';roofVisible();if(value==='orbit')resetCamera()},
   roof(value){invalidate();showRoof=value;roofVisible()},
   envelope(value){invalidate();envelope.visible=value},
   resetCamera,
