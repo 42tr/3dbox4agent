@@ -129,5 +129,6 @@ pub(crate) fn advance(a:&mut Motion,e:&mut Execution,map:&Map,c:&Context,others:
  if !contact||current.is_none()||current!=initial||e.progress_waypoint.as_deref()!=Some(&key){
   e.blocked_ticks=Some(0);e.progress_waypoint=Some(key);e.best_waypoint_distance=Some(current.map_or(0.0,|p|distance(p[0]-a.x,p[1]-a.y)));
  }else{let p=current.unwrap();let d=distance(p[0]-a.x,p[1]-a.y);if d<e.best_waypoint_distance.unwrap_or(f64::INFINITY)-0.05{e.best_waypoint_distance=Some(d);e.blocked_ticks=Some(0)}else{e.blocked_ticks=Some(e.blocked_ticks.unwrap_or(0)+1)}}
+ if e.blocked_ticks==Some(10){events.push(json!({"kind":"collision_stalled"}))}
  Ok(events)
 }

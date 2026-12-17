@@ -55,15 +55,17 @@ async function verifyServer(backend) {
     const secondary = await api('/sessions',{method:'POST',data:{scene:auxiliaryFirst,seed:42},status:201});
     const auxPath='/sessions/'+secondary.sessionId;
     const post=(suffix,data,token=secondary.adminToken,status=200)=>api(auxPath+suffix,{method:'POST',data,token,status});
-    const repaired=await post('/step',{count:117});
+    const reference=E.create(42,'nearest',auxiliaryFirst);
+    while(!reference.done && reference.tick<350 && reference.tasks.find(t=>t.id==='repair-aux').status!=='done')E.step(reference);
+    const repaired=await post('/step',{count:reference.tick});
     assert.equal(repaired.maintenanceContention.orders[1].status,'awaiting_verification');
     await post('/dispatch-mode',{mode:'external'});
     const drone=repaired.world.tasks.find(task=>task.id==='confirm').assignee;
     const agentPath='/agents/'+drone;
     const credentials=await post(agentPath+'/credentials',{},secondary.adminToken,201);
-    await post(agentPath+'/actions',{requestId:'check-main',type:'scan',targetTick:118,expiresTick:130},credentials.agentToken);
+    await post(agentPath+'/actions',{requestId:'check-main',type:'scan',targetTick:repaired.world.tick+1,expiresTick:repaired.world.tick+13},credentials.agentToken);
     const scanned=await post('/step',{count:3});
-    assert.deepEqual(scanned.world.actions.at(-1).result,{kind:'anomaly',position:[164,120],observedTick:120});
+    assert.deepEqual(scanned.world.actions.at(-1).result,{kind:'anomaly',position:[164,120],observedTick:repaired.world.tick+3});
     await api(auxPath,{method:'DELETE',token:secondary.adminToken});
     for (const [seed, sensorMode] of [...seeds.map(seed => [seed, 'geometry']), ...(backend === 'rust' ? [[42, 'rapier']] : [])]) {
       const session = await api('/sessions', {method: 'POST', data: {sceneId, seed, sensorMode, physicsMode: 'rapier'}, status: 201});
@@ -132,6 +134,14 @@ async function verifyServer(backend) {
       frames.push(E.snapshot(world));
     }
     verifyMission(seed, frames);
+    if (seed === 42) {
+      const yielding = world.events.find(e => e.kind === 'delivery_yield');
+      assert.equal(yielding.agentId, 'vehicle-4');
+      const vehicle = world.agents.find(a => a.id === yielding.agentId);
+      const [x, y] = world.tasks.find(t => t.id === 'repair').target;
+      assert(Math.hypot(vehicle.x - x, vehicle.y - y) > 4);
+      assert(!world.events.some(e => e.agentId === 'robot-2' && e.kind === 'collision_contact'));
+    }
   }
   const classic = E.create(42);
   assert.equal(classic.worldSize, undefined);

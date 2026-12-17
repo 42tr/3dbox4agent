@@ -4,9 +4,28 @@ let frames=0,cases=0,replans=0;const missions=[];
 function bind(w){const stores={};for(const [name,method]of [['environment','bindWorldEnvironment'],['ledger','bindWorldLedger'],['motion','bindWorldMotion'],['tasks','bindWorldTasks'],['actions','bindWorldActions'],['resources','bindWorldResources'],['peer','bindWorldPeer'],['reports','bindWorldReports'],['dispatch','bindWorldDispatch'],['perceptions','bindWorldPerceptions'],['requests','bindWorldRequests']]){const s=require('../server/rust-world-'+name).create(w);stores[name]=s;E[method](w,s);if(name==='ledger'){stores.control=s.control(w);E.bindWorldControl(w,stores.control)}if(name==='motion'){stores.execution=s.execution(w);E.bindWorldExecution(w,stores.execution)}}return stores}
 function scene(behavior,air=false){const s=E.getScene('lunar-outpost-v1'),t=s.tasks.find(t=>t.behavior===behavior);s.obstacles=[];s.terrain=[];s.resource={warehouse:behavior==='deliver'?[60,50]:[20,20],site:behavior==='deliver'?[80,50]:[60,50]};s.agents=[{role:'worker',label:'Worker',count:1,mobility:'ground',capabilities:[t.capability],speed:2},{role:'parked',label:'Parked',count:1,mobility:air?'air':'ground',capabilities:['hold'],speed:1}];s.tasks=[{...t,role:'worker',target:s.resource.site.slice(),duration:2,dependsOn:[]}];return s}
 function prepare(w,behavior,kind){Object.assign(w.agents[0],{x:40,y:50,battery:100,initialBattery:100});Object.assign(w.agents[1],{x:60,y:50,battery:100,initialBattery:100});if(kind==='fault')Object.assign(w.agents[1],{disabled:true,status:'fault'});if(behavior==='repair'){w.asset.diagnosis='confirmed';w.part.location='site';w.part.position=w.part.site.slice()}if(behavior==='verify'){w.asset.diagnosis='confirmed';w.asset.condition='repaired';Object.assign(w.part,{location:'consumed',position:null})}}
-function equal(a,b){assert.deepEqual(E.snapshot(b),E.snapshot(a));for(const actor of a.agents)assert.deepEqual(E.observe(b,actor.id),E.observe(a,actor.id))}
+const {comparableAgentObservation}=require('./native-task-frame-support');
+function equal(a,b){assert.deepEqual(E.snapshot(b),E.snapshot(a));for(const actor of a.agents)assert.deepEqual(comparableAgentObservation(b,actor.id),comparableAgentObservation(a,actor.id))}
 function workIntent(w,mode,index){const t=w.tasks[0],a=w.agents[0];if(t.status!=='active'||a.status!=='assigned'||w.actions.some(x=>x.agentId===a.id&&['pending','accepted'].includes(x.status)))return;const info=E.observe(w,a.id).assignedTasks[0];const type=mode==='agent'?'execute_task':info.withinReach?'work_task':'move',extra=type==='move'?{target:{x:info.waypoint[0],y:info.waypoint[1]}}:{taskId:t.id};const r=E.submitAction(w,a.id,{requestId:'intent-'+index,type,targetTick:w.tick+1,expiresTick:w.tick+100,...extra});assert(r.ok,JSON.stringify({mode,tick:w.tick,type,reason:r.reason}))}
 (async()=>{
+ // Even without a yielding vehicle, choose a free approach before the first move.
+ {
+  const a=E.create(42,'nearest',scene('repair'));prepare(a,'repair','idle');
+  const b=E.snapshot(a);
+  require('./native-task-frame-support').bind(b,null,{actionBatch:true,worldBatch:true});
+  try{
+   for(let n=0;n<30&&!a.done;n++){
+    E.step(a);E.step(b);equal(a,b);
+    if(n===0){
+     const [x,y]=a.agents[0].route.at(-1);
+     const distance=Math.hypot(x-60,y-50);
+     assert(distance>=1.6&&distance<=4);
+    }
+   }
+   assert(a.done&&!a.failed);
+   assert(!a.events.some(e=>e.kind==='collision_contact'));
+  }finally{E.disposeWorld(b)}
+ }
  await Wasm.initialize();
  for(const physical of [Wasm,Rust])for(const behavior of ['survey','sample','detect','confirm','deliver','repair','verify'])for(const mode of ['auto','agent','primitive'])for(const kind of ['idle','fault','air']){
   const config=scene(behavior,kind==='air'),a=E.create(42,'nearest',config,{physicsMode:'rapier',dispatchMode:'external',executionMode:mode});prepare(a,behavior,kind);const b=E.snapshot(a),worlds=[a,b],physics=worlds.map(w=>physical.createPhysics(w));bind(b);let reachedWork=false;
@@ -23,6 +42,11 @@ function workIntent(w,mode,index){const t=w.tasks[0],a=w.agents[0];if(t.status!=
    }
    assert(a.done&&!a.failed,`${physical===Rust?'rust':'wasm'}/${behavior}/${mode}/${kind}`);assert(reachedWork);assert.equal(a.tasks[0].status,'done');assert.equal(a.events.filter(e=>e.kind==='task_completed').length,1);
    if(kind==='idle'&&mode!=='primitive'&&behavior!=='repair')assert(a.events.some(e=>e.kind==='collision_replan'),'healthy parked body needs a reachable work approach');
+   if(behavior==='repair'&&mode!=='primitive'&&kind!=='air'){
+    assert(!a.events.some(e=>e.kind==='collision_contact'||e.kind==='collision_replan'));
+    const end=a.agents[0];
+    assert(Math.hypot(end.x-blocker.x,end.y-blocker.y)>=1.6);
+   }
    if(kind==='air')assert.equal(a.events.filter(e=>e.kind==='collision_replan').length,0);
    replans+=a.events.filter(e=>e.kind==='collision_replan').length;
    assert(Replay.validateArchive({format:'3dbox-prototype-v1',config:{seed:42,policy:'nearest',sceneId:config.id,scene:config},frames:[E.snapshot(b)]}));cases++;

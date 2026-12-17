@@ -1072,7 +1072,8 @@ function moveAlongRoute(s,a,physics,delivery=false){
    else if(kind==='risk_zone_entered'){const z=s.riskZones.find(z=>z.id===effect.zoneId);log(s,`${a.name} 进入风险区域「${z.name}」`,'warning',{kind,agentId:a.id,...detail})}
    else if(kind==='footprint_boundary_exit')log(s,`${a.name} 的二维轮廓伸出场景边界`,'warning',{kind,agentId:a.id,...detail});
    else if(kind==='terrain_effect_exposure')log(s,`${a.name} 进入受扰动地表区域`,'info',{kind,agentId:a.id,...detail});
-   else if(kind==='collision_contact'){incrementWorldCounter(s,'collisionContacts');log(s,`${a.name} 遇到障碍，运动已受限`,'warning',{kind,agentId:a.id})}
+   else if(kind==='collision_contact'){incrementWorldCounter(s,'collisionContacts');log(s,`${a.name} 检测到障碍，正在避让`,'info',{kind,agentId:a.id})}
+   else if(kind==='collision_stalled')log(s,`${a.name} 持续受阻，运动已受限`,'warning',{kind,agentId:a.id});
    else throw Error('invalid native route effect');
   }
   return;
@@ -1085,7 +1086,8 @@ const waypoint=a.route[0],waypointKey=waypoint?waypoint.join(','):'';let remaini
  const flightBlocked=a.flightZ!==undefined&&!Flight.clear(s,Sensors.position(a,s.heightfield),{x:a.x+mx,y:a.y+my,z:a.flightZ});
  const blocked=flightBlocked||s.surfaceDomain&&!Surface.clearSegment(s.surfaceDomain,a.mobility??(a.role==='drone'?'air':'ground'),[a.x,a.y],[a.x+mx,a.y+my],.8);raw=blocked?{x:0,y:0,contacts:1}:kinematicAgentMove(s,a,mx,my)}const result=boundMovement(s,a,raw,physics),actual=Math.hypot(result.x,result.y);let accounting;if(rules){accounting=rules.movementAccounting({battery:a.battery,actualDistance:actual,energyRate:rate,energyFactor:zone.energy,remaining,desiredDistance:desired,speedFactor:zone.speed});if(!accounting||!Number.isFinite(accounting.battery)||accounting.battery<0||accounting.battery>a.battery||!Number.isFinite(accounting.remaining)||accounting.remaining>remaining)throw Error('invalid native movement accounting')}riskSegment(s,a,result.x,result.y,result.nativeRisks);footprintSegment(s,a,result.x,result.y);const contactTerrain=zone.micro?terrainContact(s,a,result.x,result.y):zone;thermalSpent(s,a,Math.min(a.battery,actual*rate*zone.energy));setAgentMotion(s,a,{x:Math.max(0,Math.min(s.worldSize??100,a.x+result.x)),y:Math.max(0,Math.min(s.worldSize??100,a.y+result.y)),distance:a.distance+actual,battery:accounting?accounting.battery:Math.max(0,a.battery-actual*rate*zone.energy)});if(contactTerrain.inside)setAgentExecution(s,a,{terrainDistance:(a.terrainDistance||0)+actual});if(actual>1e-9&&contactTerrain.effects.length){setAgentExecution(s,a,{terrainEffectDistance:(a.terrainEffectDistance||0)+actual});for(const effect of contactTerrain.effects)if(!s.events.some(e=>e.kind==='terrain_effect_exposure'&&e.agentId===a.id&&e.zoneId===effect.zoneId&&e.startedTick===effect.startedTick))log(s,`${a.name} 进入受扰动地表区域`,'info',{kind:'terrain_effect_exposure',agentId:a.id,zoneId:effect.zoneId,startedTick:effect.startedTick})}moved+=actual;progress+=(result.x*dx+result.y*dy)/d;remaining=accounting?accounting.remaining:remaining-desired/zone.speed;contact=contact||result.contacts>0;if(Math.hypot(x-a.x,y-a.y)<1e-5)setAgentExecution(s,a,{route:a.route.slice(1)});if(a.battery<=Math.max(1e-9,rate*zone.energy*(physics?2e-5:1e-6))){setAgentMotion(s,a,{battery:0});break}if(actual<1e-6)break}
  if(delivery&&a.deliveryTravel&&moved>0){const loaded=s.part.location==='carried'&&s.part.carrierId===a.id;const d=a.deliveryTravel,distKey=loaded?'loadedDistance':'emptyDistance',tickKey=loaded?'loadedTicks':'emptyTicks';setAgentExecution(s,a,{deliveryTravel:{...d,[distKey]:d[distKey]+moved,[tickKey]:d[tickKey]+1}})}
- if(contact&&!a.collisionActive){incrementWorldCounter(s,'collisionContacts');log(s,`${a.name} 遇到障碍，运动已受限`,'warning',{kind:'collision_contact',agentId:a.id})}setAgentExecution(s,a,{collisionActive:contact});const current=a.route[0],key=current?current.join(','):'';if(!contact||!current||key!==waypointKey||a.progressWaypoint!==key){setAgentExecution(s,a,{blockedTicks:0});setAgentExecution(s,a,{progressWaypoint:key});setAgentExecution(s,a,{bestWaypointDistance:current?Math.hypot(current[0]-a.x,current[1]-a.y):0})}else{const distance=Math.hypot(current[0]-a.x,current[1]-a.y);if(distance<(a.bestWaypointDistance??Infinity)-.05){setAgentExecution(s,a,{bestWaypointDistance:distance});setAgentExecution(s,a,{blockedTicks:0})}else setAgentExecution(s,a,{blockedTicks:(a.blockedTicks||0)+1})}
+ if(contact&&!a.collisionActive){incrementWorldCounter(s,'collisionContacts');log(s,`${a.name} 检测到障碍，正在避让`,'info',{kind:'collision_contact',agentId:a.id})}setAgentExecution(s,a,{collisionActive:contact});const current=a.route[0],key=current?current.join(','):'';if(!contact||!current||key!==waypointKey||a.progressWaypoint!==key){setAgentExecution(s,a,{blockedTicks:0});setAgentExecution(s,a,{progressWaypoint:key});setAgentExecution(s,a,{bestWaypointDistance:current?Math.hypot(current[0]-a.x,current[1]-a.y):0})}else{const distance=Math.hypot(current[0]-a.x,current[1]-a.y);if(distance<(a.bestWaypointDistance??Infinity)-.05){setAgentExecution(s,a,{bestWaypointDistance:distance});setAgentExecution(s,a,{blockedTicks:0})}else setAgentExecution(s,a,{blockedTicks:(a.blockedTicks||0)+1})}
+ if(a.blockedTicks===10)log(s,`${a.name} 持续受阻，运动已受限`,'warning',{kind:'collision_stalled',agentId:a.id});
 }
 // Replan around same-layer devices after repeated contact.
 // Another body can occupy the exact work point, even while healthy and
@@ -1095,7 +1097,12 @@ function occupiedTaskTarget(s,a,goal){return !!goal&&s.agents.some(b=>b.id!==a.i
 function ownedCollisionReplan(s,a){const execution=worldExecutions.get(s),environment=worldEnvironments.get(s),resources=worldResources.get(s),tasks=worldTasks.get(s),actions=worldActions.get(s)?.store,control=worldControls.get(s),ledger=worldLedgers.get(s);if(typeof execution?.store.replan!=='function'||!environment||!resources||!tasks||!actions||!control||!ledger)return null;const result=execution.store.replan(execution.indices.get(a),environment,resources,tasks,actions,control,ledger,s.tick);if(typeof result?.replanned!=='boolean')throw Error('invalid native collision replan');return result.replanned}
 function replanAroundAgents(s,a,goal,reach,radius=3.7){
  const owned=ownedCollisionReplan(s,a);if(owned!==null)return owned;
- if(!goal)return false;const air=Sensors.isAir(a),start=[a.x,a.y],z=Sensors.position(a,s.heightfield).z;
+ const best=routeAroundAgents(s,a,goal,reach,radius);
+ if(!best)return false;setAgentExecution(s,a,{route:best,collisionReplans:(a.collisionReplans||0)+1,blockedTicks:0,progressWaypoint:''});
+ log(s,`${a.name} 绕行受阻设备`,'info',{kind:'collision_replan',agentId:a.id});return true;
+}
+function routeAroundAgents(s,a,goal,reach,radius=3.7){
+ if(!goal)return null;const air=Sensors.isAir(a),start=[a.x,a.y],z=Sensors.position(a,s.heightfield).z;
  const varyingAltitude=s.agents.some(b=>b.flightZ!==undefined);
  const other=s.agents.filter(b=>b.id!==a.id&&(varyingAltitude
   ?Math.abs(z-Sensors.position(b,s.heightfield).z)<1.6:Sensors.isAir(b)===air));
@@ -1119,7 +1126,28 @@ function replanAroundAgents(s,a,goal,reach,radius=3.7){
   if(a.flightZ!==undefined&&!Flight.clear(s,{x:prev[0],y:prev[1],z},{x:p[0],y:p[1],z})){total=Infinity;break}
   total+=Nav.segmentCost(prev,p,zones,metric,air?null:s.heightfield);prev=p
  }if(total<bestCost){best=entry.prefix.concat(route);bestCost=total}}}
- if(!best)return false;setAgentExecution(s,a,{route:best});setAgentExecution(s,a,{collisionReplans:(a.collisionReplans||0)+1});setAgentExecution(s,a,{blockedTicks:0});setAgentExecution(s,a,{progressWaypoint:''});log(s,`${a.name} 绕行受阻设备`,'info',{kind:'collision_replan',agentId:a.id});return true;
+ return best;
+}
+function planRepairApproach(s,t,a){
+ if(t.behavior!=='repair'||!a.route.length||Sensors.isAir(a)||!occupiedTaskTarget(s,a,a.route.at(-1)))return;
+ const route=routeAroundAgents(s,a,t.target,true);
+ if(route)setAgentExecution(s,a,{route,blockedTicks:0,progressWaypoint:''});
+}
+// A short, interruptible idle route keeps the shared site free for the next crew.
+function yieldDeliverySite(s,t,a){
+ if(s.executionMode!=='auto'||Sensors.isAir(a)||a.battery<=5||
+    !s.tasks.some(other=>other.behavior==='repair'&&other.status!=='done'&&other.target.every((v,i)=>v===t.target[i])))return;
+ const [x,y]=t.target,size=s.worldSize??100;
+ const points=[[x+5,y],[x-5,y],[x,y+5],[x,y-5]];
+ points.sort(([u,v],[p,q])=>Math.hypot(u-a.x,v-a.y)-Math.hypot(p-a.x,q-a.y));
+ for(const point of points){
+  if(point.some(v=>v<0||v>size))continue;
+  const route=routeAroundAgents(s,a,point,false);
+  if(route?.length!==1)continue;
+  setAgentExecution(s,a,{route,blockedTicks:0,progressWaypoint:''});
+  log(s,`${a.name} 正在让出维修点`,'info',{kind:'delivery_yield',agentId:a.id,taskId:t.id});
+  break;
+ }
 }
 function markTaskStarted(s,t,a){if(s.recoveryEventsVersion!==1||t.startedAssignmentId===t.assignmentId)return;const store=worldTasks.get(s),execution=worldExecutions.get(s),environment=worldEnvironments.get(s),resources=worldResources.get(s),actions=worldActions.get(s)?.store,control=worldControls.get(s),ledger=worldLedgers.get(s);if(typeof store?.start==='function'&&execution&&environment&&resources&&actions&&control&&ledger){store.start(t.id,execution.store,environment,resources,actions,control,ledger,s.tick);return}changeTask(s,t,'start');log(s,`${a.name} 开始执行「${t.name}」`,'info',{kind:'task_work_started',taskId:t.id,agentId:a.id,assignmentId:t.assignmentId})}
 function finishChargeState(s,a,action){const task=action.resumeTaskId&&s.tasks.find(t=>t.id===action.resumeTaskId&&t.status==='active'&&t.assignee===a.id);setAgentExecution(s,a,{route:[]});setAgentExecution(s,a,{status:task?'assigned':'idle'});if(task&&s.executionMode==='agent')setAgentExecution(s,a,{taskNeedsRoute:true});else setAgentExecution(s,a,{taskNeedsRoute:null});return task}
@@ -1456,11 +1484,17 @@ function step(s,physics=null){
  if(!ownedTaskAdvance(s,physics)){
  // Sample one mutually exclusive state per device after dispatch and action activation.
  for(const a of s.agents){if(a.roadblockWait&&Number.isSafeInteger(a.roadblockWaitTicks))setAgentExecution(s,a,{roadblockWaitTicks:a.roadblockWaitTicks+1});if(!a.activity)continue;const waitingCharge=a.status==='manual'&&s.actions.some(x=>x.agentId===a.id&&x.type==='charge'&&x.status==='accepted'&&x.phase==='waiting');const kind=a.disabled?'unavailable':a.roadblockWait?'taskWaiting':a.status==='assigned'?'taskWaiting':a.status==='working'?'task':waitingCharge?'chargeWaiting':a.status==='manual'?'manual':'idle';setAgentExecution(s,a,{activity:{...a.activity,[kind]:a.activity[kind]+1}})}
+ if(s.executionMode==='auto')for(const a of s.agents){
+  if(a.status!=='idle'||a.disabled||a.roadblockWait||!a.route.length||!s.tasks.some(t=>t.behavior==='deliver'&&t.status==='done'&&t.assignee===a.id))continue;
+  if(a.battery>5)moveAlongRoute(s,a,physics);
+  if(a.collisionActive||a.battery<=5)setAgentExecution(s,a,{route:[],collisionActive:false,blockedTicks:0,progressWaypoint:''});
+ }
  for(const t of s.tasks.filter(t=>t.status==='active')){
   const a=s.agents.find(x=>x.id===t.assignee);if(a.status!=='working'||a.roadblockWait)continue;markTaskStarted(s,t,a);
   if(s.physicsMode==='rapier'){const reach=t.behavior==='repair'?t.target:t.behavior==='deliver'&&t.phase==='to_pickup'&&s.part.location==='ground'?s.part.position:t.behavior==='deliver'&&t.phase==='to_site'?t.target:null;if(reach&&Math.hypot(a.x-reach[0],a.y-reach[1])<=4&&Nav.clearSegment([a.x,a.y],reach,worldObstacles(s),0,s.worldSize??100))setAgentExecution(s,a,{route:[]});}
+  planRepairApproach(s,t,a);
   const previousPhase=t.phase;if(a.route.length){moveAlongRoute(s,a,physics,t.behavior==='deliver')}
-  else {workTask(s,t,a)}
+  else {workTask(s,t,a);if(t.behavior==='deliver'&&t.status==='done')yieldDeliverySite(s,t,a)}
   if(s.executionMode==='primitive'&&a.status!=='assigned'&&t.behavior==='deliver'&&['to_pickup','loading'].includes(previousPhase)&&t.phase==='to_site'){setAgentExecution(s,a,{route:[]});setAgentExecution(s,a,{status:'assigned'});settleTaskAction(s,t,a,'completed')}
   if(a.blockedTicks===10&&(a.collisionReplans||0)<3&&a.route.length){const goal=t.behavior==='deliver'&&t.phase==='to_pickup'?s.part.position:t.target;replanAroundAgents(s,a,goal,t.behavior==='repair'||(t.behavior==='deliver'&&(t.phase==='to_site'||(t.phase==='to_pickup'&&s.part.location==='ground')))||occupiedTaskTarget(s,a,goal))};
   if(a.blockedTicks>=60&&t.status==='active'){settleTaskAction(s,t,a,'failed','collision_blocked');releaseTaskResource(s,t,a);setAgentExecution(s,a,{route:[]});setAgentExecution(s,a,{status:'idle'});requeueTask(s,t);finishWorld(s,true);log(s,'设备持续受阻，实验终止','warning',{kind:'run_failed',reason:'collision_blocked',agentId:a.id,taskId:t.id});break}

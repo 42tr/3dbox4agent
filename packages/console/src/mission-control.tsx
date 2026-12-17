@@ -151,6 +151,49 @@ const pinnedTraces:TracePane[]=['trace','tasks','replay'];
 const deviceLabels = {devices:'设备',data:'数据流',events:'动态',materials:'施工与物资'};
 type DevicePane = keyof typeof deviceLabels;
 
+function ViewPicker({label,selected,onPick}:{label:string;selected:string;onPick:(id:string)=>void}){
+ const [open,setOpen]=useState(false);
+ const trigger=useRef<HTMLButtonElement>(null);
+ const list=useRef<HTMLDivElement>(null);
+ const close=()=>{setOpen(false);trigger.current?.focus({preventScroll:true})};
+ useLayoutEffect(()=>{
+  if(!open)return;
+  const current=list.current?.querySelector<HTMLButtonElement>('[aria-pressed=true]');
+  current?.focus({preventScroll:true});
+  current?.scrollIntoView({block:'nearest'});
+  const dismiss=(event:PointerEvent)=>{
+   if(!trigger.current?.contains(event.target as Node)&&!list.current?.contains(event.target as Node))setOpen(false);
+  };
+  document.addEventListener('pointerdown',dismiss,true);
+  return ()=>document.removeEventListener('pointerdown',dismiss,true);
+ },[open]);
+ // Focused snapshots contain only the selected device. Use the existing view
+ // selector for permitted destinations without reading global telemetry.
+ const views=open?Array.from((document.getElementById('view') as HTMLSelectElement).options):[];
+ return <div className="mc-view-picker" onBlur={e=>{
+  if(e.relatedTarget&&!e.currentTarget.contains(e.relatedTarget))setOpen(false);
+ }} onKeyDown={e=>{
+  if(e.key==='Escape'&&open){e.stopPropagation();close()}
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+   e.preventDefault();
+   if(!open){setOpen(true);return}
+   const buttons=Array.from(list.current?.querySelectorAll('button')??[]);
+   const index=buttons.indexOf(document.activeElement as HTMLButtonElement);
+   buttons[(index+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length]?.focus();
+  }
+ }}>
+  <button ref={trigger} className="mc-view-toggle" type="button" title="切换观察视角" aria-expanded={open} aria-controls={open?'mc-view-list':undefined}
+   onClick={()=>setOpen(!open)}><Crosshair size={17}/><span>{label}</span><CaretDown size={12}/></button>
+  {open&&<div ref={list} id="mc-view-list" role="group" aria-label="切换观察视角">
+   {views.map(option=><button key={option.value} type="button" disabled={option.disabled}
+    aria-pressed={selected===option.value} onClick={()=>{close();onPick(option.value)}}>
+    {option.value==='global'?'全局观察':option.text.replace(/视图$/,'')}
+    {selected===option.value&&<Check aria-hidden="true" size={16}/>}
+   </button>)}
+  </div>}
+ </div>;
+}
+
 function WorkspaceMenu({label, icon, children}:{label:string;icon?:boolean;children:React.ReactNode}) {
  const menu=useRef<HTMLDetailsElement>(null);
  const trigger=useRef<HTMLElement>(null);
@@ -668,10 +711,15 @@ function App(){
        <button disabled={!s.replay?.canImport} onClick={()=>act('importReplay')}>打开已有回放</button>
       </div>
      </div>}
-     <button hidden={waitingForWorld} className="mc-view-toggle" type="button" aria-label={viewTools?'隐藏视图工具':'显示视图工具'} aria-expanded={viewTools}
-      onClick={()=>setViewTools(!viewTools)} title={s.is3d?'拖动旋转 / 滚轮缩放':undefined}>
-      <Crosshair size={17}/>{viewLabel}<CaretDown size={12}/>
-     </button>
+     {!waitingForWorld&&<div className="mc-view-controls">
+      <ViewPicker label={viewLabel} selected={followedAgent?'':s.selected} onPick={id=>{
+       if(canAutoFollow)setAutoFollow(false);
+       setViewTools(false);
+       select('view',id);
+      }}/>
+      <button className="mc-view-settings" type="button" aria-label={viewTools?'隐藏视图工具':'显示视图工具'}
+       aria-expanded={viewTools} onClick={()=>setViewTools(!viewTools)} title="视图工具与图层"><SlidersHorizontal size={18}/></button>
+     </div>}
      <canvas className="mc-map-overlay" aria-hidden="true" hidden={!s.is3d||focused||waitingForWorld}
       data-agent={stageAgent?.id??inspectedAgent?.id} data-devices={layers.devices} data-paths={layers.paths} data-targets={layers.targets} data-sensing={layers.sensing}/>
      {viewToolbar&&s.is3d&&!focused&&createPortal(<div className="mc-layers">

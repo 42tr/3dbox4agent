@@ -721,23 +721,28 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 .mc-stage .timeline #clock { order: -1; white-space: nowrap; }
 .mc-stage .timeline input { min-width: 0; height: 22px; accent-color: #969df7; }
 .mc-stage .timeline .btn:disabled, .mc-stage[data-latest-frame] .timeline #live { display: none; }
-.mc-view-toggle {
- position: absolute;
- top: 12px;
- left: 14px;
- display: flex;
- align-items: center;
- gap: 7px;
- max-width: calc(100% - 124px);
- min-height: 36px;
- padding: 4px 9px;
- border: 1px solid #5b6668;
- border-radius: 5px;
- background: #232d2ded;
- color: #f2f4f4;
- overflow-wrap: anywhere;
+.mc-view-controls {
+ position:absolute;top:12px;left:14px;z-index:4;display:flex;gap:6px;
+ max-width:calc(100% - clamp(86px,10vw,146px) - 46px);
 }
-.mc-view-toggle:hover, .mc-view-toggle[aria-expanded="true"] { background: #354448; }
+.mc-view-picker {min-width:0}
+.mc-view-controls button {
+ display:flex;align-items:center;gap:7px;max-width:100%;min-height:36px;padding:4px 9px;
+ border:1px solid #5b6668;border-radius:5px;background:#232d2ded;color:#f2f4f4;
+}
+.mc-view-controls svg {flex:none}
+.mc-view-toggle span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mc-view-controls button:hover,.mc-view-controls button[aria-expanded=true] {background:#354448}
+#mc-view-list {
+ position:absolute;top:calc(100% + 5px);left:0;width:min(228px,72vw);
+ max-height:min(360px,calc(100cqh - 62px));overflow-y:auto;overscroll-behavior:contain;
+ padding:4px;background:#1c232f;border:1px solid #505b70;border-radius:7px;box-shadow:0 8px 24px #0005;
+}
+.mc-stage:has(#mc-view-list) {container-type:size}
+#mc-view-list button {width:100%;justify-content:space-between;text-align:left;overflow-wrap:anywhere;border:none;background:none}
+#mc-view-list button:hover,#mc-view-list button:focus-visible {background:#343e51}
+#mc-view-list button[aria-pressed=true] {background:#414969;color:#edeeff}
+@media(pointer:coarse){#mc-view-list button{min-height:44px}}
 .mc-terrain-legend {
  position: absolute;
  top: 58px;
@@ -1254,7 +1259,7 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
  .mc-composer { grid-area: 4 / 2; }
  .mc-scene-size, .mc-minimap, .mc-scene-camera { display: none; }
  .mc-trace-tabs { gap: 4px; }
- .mc-view-toggle { max-width: calc(100% - 28px); }
+ .mc-view-controls { max-width: calc(100% - 28px); }
  .mc-stage .mc-world > .toolbar { max-height: calc(100% - 90px); overflow-y: auto; }
 }
 @media (max-width: 599px) and (max-height: 579px), (max-width: 760px) and (max-height: 339px) {

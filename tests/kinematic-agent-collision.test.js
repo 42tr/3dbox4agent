@@ -19,7 +19,12 @@ Object.assign(world.agents[1],{x:30,y:50,battery:100,initialBattery:100});
 assert(E.assign(world,'survey','worker-1').ok);
 for(let i=0;i<30&&!world.done;i++){E.step(world);assert(Math.hypot(world.agents[0].x-world.agents[1].x,world.agents[0].y-world.agents[1].y)>=1.6-1e-8,'kinematic bodies must not overlap')}
 const worker=world.agents[0],blocker=world.agents[1];
-assert(world.events.some(e=>e.kind==='collision_contact'),'blocked kinematic movement records contact');
+const contact=world.events.find(e=>e.kind==='collision_contact');
+assert.equal(contact.type,'info');
+const warnings=world.events.filter(e=>e.kind==='collision_stalled');
+assert.equal(warnings.length,1);
+assert.equal(warnings[0].type,'warning');
+assert(warnings[0].tick>=contact.tick+10);
 assert(world.events.some(e=>e.kind==='collision_replan'),'blocked kinematic movement replans around the device');
 assert.equal(world.tasks[0].status,'done');
 

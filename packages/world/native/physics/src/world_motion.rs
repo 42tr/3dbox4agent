@@ -120,6 +120,7 @@ impl WorldMotion {
         tasks.environment_binding([self.checkpoint_id,e,r,a,c,l])?;actions.collision_identity([self.checkpoint_id,e,r,t,c,l])?;
         let task=all.iter().find(|t|t.status==T::Active&&t.assignee.as_deref()==Some(current.id.as_str()));
         let delivery=match execution.status{
+            S::Idle if mode=="auto"&&task.is_none()&&!execution.route.is_empty()&&all.iter().any(|t|t.status==T::Done&&t.behavior==Behavior::Deliver&&t.assignee.as_deref()==Some(&current.id))=>false,
             S::Working=>{let task=task.ok_or_else(invalid)?;resources.work_owner(task,current,execution,now as u32)?;task.behavior==Behavior::Deliver},
             S::Manual=>{let(moving,resume)=actions.route_intent(&current.id)?.ok_or_else(invalid)?;
                 match (resume.as_deref(),task){
@@ -164,7 +165,8 @@ impl WorldMotion {
                 "risk_zone_entered"=>(format!("{} 进入风险区域「{}」",execution.name,environment.route_risk_name(effect["zoneId"].as_str().ok_or_else(invalid)?)?),"warning"),
                 "footprint_boundary_exit"=>(format!("{} 的二维轮廓伸出场景边界",execution.name),"warning"),
                 "terrain_effect_exposure"=>(format!("{} 进入受扰动地表区域",execution.name),"info"),
-                "collision_contact"=>(format!("{} 遇到障碍，运动已受限",execution.name),"warning"),
+                "collision_contact"=>(format!("{} 检测到障碍，正在避让",execution.name),"info"),
+                "collision_stalled"=>(format!("{} 持续受阻，运动已受限",execution.name),"warning"),
                 "task_approach_reached"=>(format!("{} 已在占用目标附近就位",execution.name),"info"),
                 _=>return Err(invalid()),
             };

@@ -68,7 +68,24 @@ impl WorldControl{
   let now=self.linked(ledger)?;if now==0||expected!=now as f64||self.task_advance_binding!=Some(binding)||self.task_advance_tick.is_some_and(|t|t>=now)||ledger.done()?{return Err(invalid())}
   let mut next_control=self.clone();let mut next_motion=motion.clone();let mut next_tasks=tasks.clone();let mut next_actions=actions.clone();let mut next_resources=resources.clone();let mut next_ledger=ledger.clone();let mut next_physics=physics.as_ref().map(|p|(**p).clone());
   for(index,a,mut e)in next_motion.lifecycle_agents()?{let waiting=next_actions.waiting_charge(&a.id)?;e.sample_task_frame(waiting)?;next_motion.commit_stationary(index,a,e)?}
-  let active:Vec<_>=next_tasks.ending_tasks()?.0.into_iter().filter(|t|t.status==TaskStatus::Active).map(|t|t.id).collect();
+  let catalog=next_tasks.ending_tasks()?.0;
+  let automatic=matches!(self.state.execution_mode,None|Some(Execution::Auto));
+  if automatic {
+   for (index,a,e) in next_motion.lifecycle_agents()? {
+    if e.status!=Status::Idle||e.disabled||e.lifecycle_waiting()||e.route.is_empty()||
+       !catalog.iter().any(|t|t.behavior==Behavior::Deliver&&t.status==TaskStatus::Done&&t.assignee.as_deref()==Some(&a.id)){continue}
+    if a.battery>5.0 {
+     if let Some(p)=next_physics.as_mut(){next_motion.advance_route_events_rapier(index as f64,expected,environment,&next_resources,&next_tasks,&next_actions,&mut next_control,&mut next_ledger,p)?;}
+     else{next_motion.advance_route_events(index as f64,expected,environment,&next_resources,&next_tasks,&next_actions,&mut next_control,&mut next_ledger)?;}
+    }
+    let (_,a,mut e,_)=next_motion.activation_components(&a.id)?;
+    if e.collision_active==Some(true)||a.battery<=5.0 {
+     e.route.clear();e.collision_active=Some(false);e.blocked_ticks=Some(0);e.progress_waypoint=Some(String::new());
+     next_motion.commit_stationary(index,a,e)?;
+    }
+   }
+  }
+  let active:Vec<_>=catalog.iter().cloned().filter(|t|t.status==TaskStatus::Active).map(|t|t.id).collect();
   for id in active{
    let t=next_tasks.ending_tasks()?.0.into_iter().find(|t|t.id==id).ok_or_else(invalid)?;let actor=t.assignee.as_deref().ok_or_else(invalid)?;
    let(index,a,mut e,_)=next_motion.activation_components(actor)?;if e.status!=Status::Working||e.lifecycle_waiting(){continue}
@@ -77,12 +94,42 @@ impl WorldControl{
     let resource=value(next_resources.snapshot()?)?;let reach=if t.behavior==Behavior::Repair{Some(t.target)}else if t.behavior==Behavior::Deliver&&t.phase.flatten()==Some(Phase::ToPickup)&&resource["part"]["location"]=="ground"{Some(serde_json::from_value(resource["part"]["position"].clone()).map_err(|_|invalid())?)}else if t.behavior==Behavior::Deliver&&t.phase.flatten()==Some(Phase::ToSite){Some(t.target)}else{None};
     if reach.map(|goal|environment.activation_reachable([a.x,a.y],goal,false)).transpose()?.unwrap_or(false){e.route.clear();next_motion.commit_stationary(index,a,e)?}
    }
-   let(_,_,e,_)=next_motion.activation_components(actor)?;
+   let (_,a,mut e,_)=next_motion.activation_components(actor)?;
+   let ground=|e:&crate::world_execution::Execution|e.mobility.as_deref().map_or(e.role!="drone",|m|m!="air");
+   if t.behavior==Behavior::Repair&&ground(&e)&&!e.route.is_empty(){
+    let actors=next_motion.lifecycle_agents()?;
+    let end=e.route.last().unwrap();
+    if actors.iter().any(|(_,b,state)|b.id!=a.id&&ground(state)&&crate::world_perceptions::sensor_distance(b.x-end[0],b.y-end[1])<1.6+1e-9){
+     if let Some(route)=environment.collision_route(actor,[a.x,a.y],t.target,true,3.7,&actors,next_physics.is_some())?{
+      e.route=route;e.blocked_ticks=Some(0);e.progress_waypoint=Some(String::new());
+      next_motion.commit_stationary(index,a,e.clone())?;
+     }
+    }
+   }
    if !e.route.is_empty(){if let Some(p)=next_physics.as_mut(){next_motion.advance_route_events_rapier(index as f64,expected,environment,&next_resources,&next_tasks,&next_actions,&mut next_control,&mut next_ledger,p)?;}else{next_motion.advance_route_events(index as f64,expected,environment,&next_resources,&next_tasks,&next_actions,&mut next_control,&mut next_ledger)?;}}
    else{next_tasks.advance_work_events(id.clone(),json!({"tick":now}).to_string(),&mut next_motion,environment,&mut next_resources,&mut next_actions,&mut next_control,&mut next_ledger)?;}
    let(_,a,e,_)=next_motion.activation_components(actor)?;
    if e.blocked_ticks==Some(10)&&e.collision_replans.unwrap_or(0)<3&&!e.route.is_empty(){next_motion.replan_collision_events(index as f64,expected,environment,&next_resources,&next_tasks,&next_actions,&mut next_control,&mut next_ledger)?;}
    let current=next_tasks.ending_tasks()?.0.into_iter().find(|t|t.id==id).ok_or_else(invalid)?;let(_,_,e,_)=next_motion.activation_components(actor)?;
+   if automatic&&current.status==TaskStatus::Done&&t.behavior==Behavior::Deliver&&ground(&e)&&a.battery>5.0&&
+      catalog.iter().any(|other|other.behavior==Behavior::Repair&&other.status!=TaskStatus::Done&&other.target==t.target){
+    let actors=next_motion.lifecycle_agents()?;
+    let [x,y]=t.target;
+    let mut points=[[x+5.0,y],[x-5.0,y],[x,y+5.0],[x,y-5.0]];
+    points.sort_by(|p,q|{
+     let distance=|v:&[f64;2]|crate::world_perceptions::sensor_distance(v[0]-a.x,v[1]-a.y);
+     distance(p).total_cmp(&distance(q))
+    });
+    for point in points {
+     if point.iter().any(|&v|v<0.0||v>environment.world_size()){continue}
+     let Some(route)=environment.collision_route(actor,[a.x,a.y],point,false,3.7,&actors,next_physics.is_some())?else{continue};
+     if route.len()!=1{continue}
+     let mut state=e.clone();state.route=route;state.blocked_ticks=Some(0);state.progress_waypoint=Some(String::new());
+     next_motion.commit_stationary(index,a.clone(),state)?;
+     next_control.task_event(&mut next_ledger,json!({"message":format!("{} 正在让出维修点",e.name),"type":"info","kind":"delivery_yield","agentId":actor,"taskId":t.id}))?;
+     break
+    }
+   }
    if e.blocked_ticks.unwrap_or(0)>=60&&current.status==TaskStatus::Active{next_control.task_route_failure(&current,true,now as u32,&mut next_motion,&mut next_tasks,&mut next_actions,&mut next_resources,&mut next_ledger)?;break}
    if next_ledger.done()?{break}
    if a.battery<=0.0&&current.status==TaskStatus::Active{next_control.task_route_failure(&current,false,now as u32,&mut next_motion,&mut next_tasks,&mut next_actions,&mut next_resources,&mut next_ledger)?;}

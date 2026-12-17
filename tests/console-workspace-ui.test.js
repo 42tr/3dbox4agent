@@ -31,6 +31,23 @@ const close=server=>new Promise(resolve=>{server.closeAllConnections();server.cl
   await page.route('**/control/world/health',async route=>route.fulfill({response:await page.request.get(worldUrl+'/health')}));
   await click('重试世界服务');
   await button('开始运行').waitFor();
+  const picker=page.locator('.mc-view-toggle');
+  const views=page.getByRole('group',{name:'切换观察视角'});
+  for(const width of [1280,390]){
+   await page.setViewportSize({width,height:800});
+   await picker.click();
+   await views.getByRole('button',{name:'无人机 2',exact:true}).click();
+   await button('返回全局观察').waitFor();
+   assert.equal(await picker.innerText(),'无人机 2');
+   await picker.click();
+   await views.getByRole('button',{name:'运输车 1',exact:true}).click();
+   await page.waitForFunction(()=>document.querySelector('#view').value==='vehicle-1');
+   await picker.click();
+   await views.getByRole('button',{name:'全局观察',exact:true}).click();
+   await button('异常 0').waitFor();
+   assert.equal(await picker.innerText(),'全局观察');
+  }
+  await page.setViewportSize({width:1280,height:800});
   await click('异常 0');
   await page.getByText('没有匹配的设备',{exact:true}).waitFor();
   await click('全部 15');

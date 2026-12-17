@@ -559,7 +559,7 @@ async function verifyContentionResults(page,url,base,token) {
     assert.equal(await page.getByRole('button', {name: '返回全局观察'}).count(), 0);
 
     const map = page.locator('#map3d');
-    await stageView.click();
+    await page.getByRole('button',{name:'显示视图工具'}).click();
     const followToggle = page.getByRole('button', {name: '自动跟随 Agent', exact: true});
     assert.equal(await followToggle.getAttribute('aria-pressed'), 'true');
     const followingImage = await map.screenshot();
@@ -574,7 +574,7 @@ async function verifyContentionResults(page,url,base,token) {
     assert(toggleBox && toggleBox.x >= 0 && toggleBox.x + toggleBox.width <= 390);
     assert(await feed.evaluate(element => element.scrollWidth <= element.clientWidth));
     await page.setViewportSize({width: 1440, height: 1000});
-    await stageView.click();
+    await page.getByRole('button',{name:'隐藏视图工具'}).click();
 
     const other = await api('/tools/box_create_run', token, {
       request_id: 'browser-other-run', scene_id: 'industrial-park-v2',
