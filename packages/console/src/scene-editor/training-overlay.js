@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {buildGateObject} from '../drone-equipment.mjs';
 import {validShape,frameExtent} from '../../../scene-core/src/training-gates';
+import {stroke,segment,heightGuide,compareRoutes} from './training-guides';
 import {placement} from './training-route';
 
 function badge(text,active,warning){
@@ -32,12 +33,21 @@ export function createTrainingOverlay(scene,camera,canvas,objects,disposeTree){
   marks.length=lines.length=0;
   preview(null);
  }
- function update(next,selected,issues){
+ function update(next,selected,issues,options={}){
   clear();doc=next;
   const t=doc?.droneTraining;
   canvas.dataset.routeGates='0';
   if(!t)return;
   origin=doc.world.worldSize/2;
+  compareRoutes(root,doc,options.compare??[],origin);
+  for(const issue of issues){
+   if(!issue.contact)continue;
+   const [x,y,z]=issue.contact;
+   const hit=new THREE.Mesh(new THREE.SphereGeometry(.32,16,12),new THREE.MeshBasicMaterial({
+    color:0xff514d,transparent:true,depthTest:false,toneMapped:false
+   }));
+   hit.position.set(x-origin,y,z-origin);hit.renderOrder=10;root.add(hit);
+  }
   const stops=[t.startEntityId,...t.gates.map(g=>g.entityId),t.finishEntityId];
   stops.forEach((id,index)=>{
    const item=objects.get(id);
@@ -45,12 +55,15 @@ export function createTrainingOverlay(scene,camera,canvas,objects,disposeTree){
    const gate=index>0&&index<stops.length-1?t.gates[index-1]:null;
    const warning=issues.some(issue=>issue.entityId===id);
    const label=badge(gate?String(index):index?'终':'起',selected===id,warning);
-   label.userData.entityId=id;
+   label.userData.entityId=id;label.userData.selected=selected===id;
    const pos=new THREE.Vector3();
    root.add(label);
    let arrow;
-   if(gate){
-    const color=warning?0xf97519:0x12b9bb;
+   const color=warning?0xff605e:selected===id?0xffdb69:gate?0x4effea:index?0xffcf50:0x54ff9e;
+   item.trainingVisual.material.color.setHex(color);
+   item.trainingVisual.material.emissive?.setHex(color).multiplyScalar(.54);
+   const guide=options.showHeight!==false?heightGuide(root,color):null;
+   if(gate||index===0){
     arrow=new THREE.ArrowHelper(new THREE.Vector3(0,0,-1),pos,2.4,color,.75,.48);
     for(const part of arrow.children){
      // ArrowHelper uses shared geometry. Dispose only our copies.
@@ -58,47 +71,65 @@ export function createTrainingOverlay(scene,camera,canvas,objects,disposeTree){
      part.material.toneMapped=false;part.material.transparent=true;part.renderOrder=10;
     }
     root.add(arrow);
-    if(id===selected)item.trainingVisual.material.color.setHex(0xffc354);
    }
    const previous=marks.at(-1);
    if(previous?.index===index-1){
     const warn=issues.some(i=>i.segment===index);
-    const line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([previous.pos,pos]),new THREE.LineDashedMaterial({
-     color:warn?0xf97519:0x16b9bf,toneMapped:false,dashSize:.6,gapSize:.32,transparent:true,opacity:.95,depthTest:false,depthWrite:false
-    }));
-    line.renderOrder=9;root.add(line);lines.push({line,a:previous.pos,b:pos});
+    const line=stroke(root,[previous.pos,pos],warn?0xff6158:0x52ffea,2.8);
+    line.renderOrder=9;lines.push({line,a:previous.pos,b:pos});
    }
-   marks.push({item,label,arrow,pos,index,height:gate?frameExtent({shape:gate.shape,inner:gate.clearance.map(v=>v/2),band:.12,thickness:.12})[1]+.13:index?t.finishRadius:.3});
+   marks.push({item,label,arrow,pos,index,guide,gate,height:gate?frameExtent({shape:gate.shape,inner:gate.clearance.map(v=>v/2),band:.12,thickness:.12})[1]+.13:index?t.finishRadius:.3});
   });
-  canvas.dataset.routeGates=String(marks.filter(m=>m.arrow).length);
+  canvas.dataset.routeGates=String(marks.filter(m=>m.gate).length);
   refresh();
  }
  function refresh(){
-  for(const {pos,item,arrow} of marks){
+  for(const {pos,item,arrow,guide,index} of marks){
    item.trainingVisual.getWorldPosition(pos);
+   if(index===0)pos.y=doc.droneTraining.takeoffHeight;
+   guide?.update(pos);
    if(arrow){
     arrow.position.copy(pos);
     arrow.setDirection(new THREE.Vector3(0,0,-1).applyQuaternion(item.root.quaternion));
    }
   }
   for(const {line,a,b} of lines){
-   const attr=line.geometry.attributes.position;
-   attr.setXYZ(0,...a.toArray());attr.setXYZ(1,...b.toArray());attr.needsUpdate=true;
-   line.geometry.computeBoundingSphere();
-   if(!line.geometry.attributes.lineDistance)line.computeLineDistances();
-   else{
-    const distance=line.geometry.attributes.lineDistance;
-    distance.setX(1,a.distanceTo(b));distance.needsUpdate=true;
-   }
+   segment(line,a,b);
   }
  }
  function resizeLabels(){
   if(!marks.length)return;
   const up=new THREE.Vector3(0,1,0).applyQuaternion(camera.quaternion);
+  const right=new THREE.Vector3(1,0,0).applyQuaternion(camera.quaternion);
+  // Reserve the gate numbers and transform handles before placing height text.
+  camera.updateMatrixWorld();
+  const width=canvas.clientWidth,heightPx=canvas.clientHeight,occupied=[];
+  const project=v=>{
+   const ndc=v.clone().project(camera);
+   return {x:(ndc.x+1)*width/2,y:(1-ndc.y)*heightPx/2};
+  };
   for(const {pos,label,height} of marks){
-   const scale=camera.position.distanceTo(pos)*2*Math.tan(camera.fov*Math.PI/360)*27/Math.max(1,canvas.clientHeight);
+   const scale=camera.position.distanceTo(pos)*2*Math.tan(camera.fov*Math.PI/360)*27/Math.max(1,heightPx);
    label.position.copy(pos).addScaledVector(up,height+scale*.55);
    label.scale.setScalar(scale);
+   occupied.push({...project(label.position),w:15,h:15});
+   const radius=label.userData.selected?43:10;
+   occupied.push({...project(pos),w:radius,h:radius});
+  }
+  for(const {pos,label,guide} of marks){
+   if(!guide)continue;
+   const text=guide.text,scale=label.scale.x;
+   text.visible=false;
+   if(marks.length>=10&&!label.userData.selected)continue;
+   text.scale.set(scale*2.1,scale*.65,1);
+   const dx=label.userData.selected?2.9:1.65;
+   for(const [x,y] of [[dx,-.65],[-dx,-.65],[dx,.65],[-dx,.65],[0,-2.1]]){
+    text.position.copy(pos).addScaledVector(right,scale*x).addScaledVector(up,scale*y);
+    const p=project(text.position);
+    if(p.x<30||p.x>width-30||p.y<11||p.y>heightPx-11)continue;
+    if(occupied.some(b=>Math.abs(b.x-p.x)<b.w+30&&Math.abs(b.y-p.y)<b.h+11))continue;
+    occupied.push({...p,w:30,h:11});text.visible=true;break;
+   }
   }
  }
  function preview(shape,point){

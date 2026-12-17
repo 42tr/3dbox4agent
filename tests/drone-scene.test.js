@@ -107,6 +107,9 @@ test('route warnings are advisory, blocked openings point to their actual entity
  const obstacle=Route.place(d,'obstacle',[50,0,60]);
  const [warning]=Route.inspectRoute(d);
  assert.deepEqual([warning.entityId,warning.severity,warning.segment],[obstacle,'warning',1]);
+ assert.equal(warning.contact[0],50);
+ assert.equal(warning.contact[1],d.droneTraining.takeoffHeight);
+ assert(Math.abs(warning.contact[2]-(60.5+d.droneTraining.drone.radius))<1e-6);
  assert(C.compileDraft(S.draftFromScene(d)));
  Core.transformEntity(d,obstacle,{position:[50,0,55]});
  const [error]=Route.inspectRoute(d);

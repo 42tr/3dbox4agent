@@ -1,5 +1,5 @@
 import React,{useRef,useState} from 'react';
-import type {CourseDraft,CourseReference,CourseRecord} from './drone-course-types';
+import type {FlightDraft,CourseReference,CourseRecord} from './drone-course-types';
 import {trainingRequest,TrainingRequestError} from './drone-training-client';
 import {uploadAsset} from './scene-editor/storage';
 import {randomUUID} from '../../scene-core/src/browser-crypto';
@@ -8,7 +8,7 @@ import {compileDraft} from '../../world/src/drone-training/course';
 
 // Reuse the same request ID after an uncertain response. The server records
 // immutable versions and checks expectedRevision inside its write transaction.
-export async function saveCourseVersion(draft:CourseDraft,expectedRevision:number,signal?:AbortSignal):Promise<CourseRecord>{
+export async function saveCourseVersion(draft:FlightDraft,expectedRevision:number,signal?:AbortSignal):Promise<CourseRecord>{
  if(draft.scene)for(const [hash,asset] of Object.entries(draft.scene.assets)){
   await uploadAsset(hash,(asset as any).name,signal);
  }
@@ -25,7 +25,7 @@ export async function saveCourseVersion(draft:CourseDraft,expectedRevision:numbe
 
 // After reopening a local project, reuse its newest version when unchanged.
 // A competing save between the read and PUT still fails the revision check.
-export async function publishRoute(draft:CourseDraft,expected:number|undefined,signal:AbortSignal):Promise<CourseReference>{
+export async function publishRoute(draft:FlightDraft,expected:number|undefined,signal:AbortSignal):Promise<CourseReference>{
  const {courses}=await trainingRequest('courses',{},undefined,true);
  const row=courses.find((r:any)=>r.id===draft.id);
  const revision=row?.revision??0;

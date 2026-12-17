@@ -15,7 +15,7 @@ import {useDroneReplay,DroneReplayAnalysis,DroneReplayToolbar} from './drone-rep
 import {DroneHistoryPanel} from './drone-history-panel';
 import {readTrainingPointer,writeTrainingPointer} from './drone-history-client';
 import type {TrainingSession as Session,TrainingPose as Pose,TrainingEvent,TrainingArchive as Archive,HistoryTracking} from './drone-training-types';
-import type {TrainingCourse as Course,CourseDraft,CourseReference,BaselineCheck} from './drone-course-types';
+import type {TrainingCourse as Course,FlightDraft,CourseReference,BaselineCheck} from './drone-course-types';
 
 const manualFrameMs=50; // One World simulation tick.
 const statuses:Record<string,string>={ready:'待起飞',countdown:'起飞倒计时',running:'训练中',paused:'已暂停',completed:'课程完成',failed:'时间已到'};
@@ -23,7 +23,7 @@ const eventNames:Record<string,string>={gate_passed:'通过器材',collision:'�
 async function releaseSession(s:Session){try{return await request('sessions/'+s.sessionId,{method:'DELETE',keepalive:true},s.token)}catch(e){if(e instanceof TrainingRequestError&&[401,404].includes(e.status))return;throw e}}
 function disposeSession(s:Session){return releaseSession(s).catch(()=>{})}
 function download(value:unknown){const url=URL.createObjectURL(new Blob([JSON.stringify(value)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='drone-training-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
-export function DroneTrainingPanel({onFly,onClose,initialDraft,initialReference,returnLabel='返回工作台'}: {onFly?:()=>void;onClose:()=>void;initialDraft?:CourseDraft|null;initialReference?:CourseReference;returnLabel?:string}){
+export function DroneTrainingPanel({onFly,onClose,initialDraft,initialReference,returnLabel='返回工作台'}: {onFly?:()=>void;onClose:()=>void;initialDraft?:FlightDraft|null;initialReference?:CourseReference;returnLabel?:string}){
  const account=useConsoleSession();
  const dialog=useRef<HTMLDialogElement>(null),host=useRef<HTMLDivElement>(null),file=useRef<HTMLInputElement>(null),viewRef=useRef<ReturnType<typeof createTrainingView>|null>(null),session=useRef<Session|null>(null),alive=useRef(true),keys=useRef(new Set<string>()),sequence=useRef(0),controlPending=useRef<Promise<void>|null>(null),busyRef=useRef(false),keyboardRef=useRef(false),generation=useRef(0);
  const [presetId,setPresetId]=useState(''),[course,setCourse]=useState<Course|null>(null),[state,setState]=useState<Pose|null>(null),[events,setEvents]=useState<TrainingEvent[]>([]),[error,setError]=useState(''),[busy,setBusy]=useState(false),[ready,setReady]=useState(false),[view,setView]=useState('follow'),[roof,setRoof]=useState(true),[envelope,setEnvelope]=useState(false),[keyboard,setKeyboard]=useState(false),[archive,setArchive]=useState<Archive|null>(null),[frame,setFrame]=useState(0),[playing,setPlaying]=useState(false);
@@ -67,7 +67,7 @@ export function DroneTrainingPanel({onFly,onClose,initialDraft,initialReference,
  }
  useLayoutEffect(()=>{const node=dialog.current;node?.showModal();return ()=>node?.close()},[]);
  useEffect(()=>{alive.current=true;return ()=>{alive.current=false;keys.current.clear();if(session.current)void disposeSession(session.current)}},[]);
- async function create(id:string,draft?:CourseDraft,reference?:CourseReference|null){
+ async function create(id:string,draft?:FlightDraft,reference?:CourseReference|null){
   const epoch=++generation.current;busyRef.current=true;setBusy(true);setError('');setNotice('');setArchive(null);setPlaying(false);setKeyboard(false);keyboardRef.current=false;keys.current.clear();
   const old=session.current;
   try{

@@ -13,7 +13,6 @@
 .se-gate-inspector summary{cursor:pointer;margin:8px 0}
 .se-gate-inspector .se-inline{display:flex;flex-wrap:wrap;gap:4px}
 .se-training-settings .se-training-error{color:#ffc9ac}
-@media(min-width:1101px){.scene-editor .se-body[data-training=true]{grid-template-columns:265px minmax(0,1fr) 285px}}
 .se-placement{position:absolute;top:12px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:6px 8px 6px 12px;background:#12252eed;border:1px solid #6dbfb9;border-radius:8px;color:#a2ffef;font-size:12px}
 .se-placement button{margin-left:8px}
 .se-route-switcher{margin:12px 0;padding:4px 0 12px;border-block:1px solid #405064}

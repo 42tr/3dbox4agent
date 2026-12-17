@@ -1,3 +1,4 @@
+import {formatTick} from './event-replay';
 import React from 'react';
 import {CaretRight, ClockCounterClockwise, Warning} from '@phosphor-icons/react';
 import type {ReplayRequest, ReplayView} from './event-replay';
@@ -56,11 +57,11 @@ export function RunSummary({scene, chain, failed, replay, activeDevice, showTask
     {issue && replay && <button type="button" className="mc-review-issue"
       disabled={replay.busy || replay.pending}
       onClick={() => navigate({key: replay.key, base: replay.base, scope: replay.scope, kind: 'event', id: issue.id})}>
-      <Warning size={16}/><span title={issue.message}>{issue.message}</span><b>回看 T+{issue.tick}</b>
+      <Warning size={16}/><span title={issue.message}>{issue.message}</span><b>回看 {formatTick(issue.tick)}</b>
     </button>}
     {history && <button type="button" className="mc-review-return" disabled={replay.busy || replay.pending}
       onClick={() => navigate({key: replay.key, base: replay.base, scope: replay.scope, kind: 'latest'})}>
-      <ClockCounterClockwise size={15}/> 历史快照 T+{tick}<b>返回最新 T+{replay.lastTick}</b>
+      <ClockCounterClockwise size={15}/> 历史快照 {formatTick(tick)}<b>返回最新 {formatTick(replay.lastTick)}</b>
     </button>}
   </section>;
 }

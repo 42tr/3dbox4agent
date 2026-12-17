@@ -78,7 +78,9 @@ export function createIndustrialPark(scene, {modern=false}={}) {
     const outskirts = THREE.MathUtils.smoothstep(Math.max(Math.abs(x), Math.abs(z)), entranceRoadEnd + 4, 235);
     const relief = Math.sin(x * .035) * Math.cos(z * .03) + .4 * Math.sin((x + z) * .065);
     positions.setY(i, -.11 + outskirts * relief * 5);
-    shade.copy(grass).multiplyScalar(1 + outskirts * relief * .14).toArray(colors, i * 3);
+    const edge = THREE.MathUtils.smoothstep(Math.max(Math.abs(x),Math.abs(z)),center-2,center+20);
+    const variation = Math.cos(x*.39+z*.13)*Math.sin(z*.36)*.045;
+    shade.copy(grass).multiplyScalar(1 + outskirts * relief * .14 + variation - edge*.38).toArray(colors, i * 3);
   }
   groundGeometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   groundGeometry.computeVertexNormals();

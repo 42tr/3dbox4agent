@@ -1,3 +1,4 @@
+import {formatTick} from './event-replay';
 import React,{useState} from 'react';
 import {ArrowLeft,ArrowRight,ClockCounterClockwise} from '@phosphor-icons/react';
 import type {ReplayView,ReplayRequest} from './event-replay';
@@ -32,7 +33,7 @@ export function EventReplayPanel({active=true,view,focus,clearFocus,returnToTask
  const step=(direction:1|-1)=>navigate({...origin,kind:'step',direction,mode:unit});
  return <section className="mc-replay-panel" aria-label="事件与快照回放">
   <div className="mc-chain-header">
-   <span>事件回放 <code>T+{view.tick}</code></span>
+   <span>事件回放 <code>{formatTick(view.tick)}</code></span>
    <small>{view.imported?'导入记录':view.observer?'只读世界记录':'当前运行记录'} · 快照 {view.frame+1}/{view.frames}</small>
   </div>
   {view.notice&&<p className="mc-replay-notice" role="status">{view.notice}</p>}
@@ -77,7 +78,7 @@ export function EventReplayPanel({active=true,view,focus,clearFocus,returnToTask
    </div>}
    <ol className="mc-replay-events" aria-label="保留事件记录">
     {shown.map(e=><li key={e.id} className={e.level}>
-     <div><code>T+{e.tick}{e.seq!==undefined?' · #'+e.seq:''}{e.level==='warning'?' · 警告':e.level==='error'?' · 错误':''}</code>
+     <div><code>{formatTick(e.tick)}{e.seq!==undefined?' · #'+e.seq:''}{e.level==='warning'?' · 警告':e.level==='error'?' · 错误':''}</code>
       <b>{e.message}</b><small>{[e.kind,e.agentId,e.taskId].filter(Boolean).join(' · ')}</small>
      </div>
      <button className="mc-pill" disabled={disabled} onClick={()=>navigate({...origin,kind:'event',id:e.id})} aria-label={'定位事件 '+e.message}><ClockCounterClockwise size={14}/> 定位</button>

@@ -1,4 +1,5 @@
-export type ReplayEvent={id:number;index:number;tick:number;seq?:number;kind:string;message:string;level:string;agentId?:string;taskId?:string};
+export const formatTick=(tick:number)=>'T+'+String(tick).padStart(4,'0');
+export type ReplayEvent={frame?:number;id:number;index:number;tick:number;seq?:number;kind:string;message:string;level:string;agentId?:string;taskId?:string};
 export type ReplayView={key:string;base:number;scope:string;frame:number;frames:number;tick:number;firstTick:number;lastTick:number;busy:boolean;pending:boolean;imported:boolean;observer:boolean;offline:boolean;events:ReplayEvent[];notice:string;canImport?:boolean;canExport?:boolean;fileNotice?:string};
 export type ReplayContext={key:string;scope:string;frames:any[];index:number;running:boolean;observer:boolean;imported:boolean;blocked:boolean;failed:boolean};
 export type ReplayRequest={key:string;base:number;scope:string}&({kind:'frame';index:number}|{kind:'step';direction:1|-1;mode:'frame'|'tick'}|{kind:'event';id:number}|{kind:'latest'});
@@ -18,10 +19,13 @@ export function createReplayNavigator(io:{read:()=>ReplayContext;ops:Ops;pause:(
   const c=io.read(),b=base(c),key=c.key+':'+b;
   if(recordKey!==key){recordKey=key;events=new Map();eventIds=new Map()}
   const rows:ReplayEvent[]=[];
+  let frame=0;
   // An agent observation contains no event log. Do not even read world.events here.
   if(c.scope==='global')for(const [index,e] of (c.frames[c.frames.length-1]?.events||[]).entries()){
    const sig=signature(e),eventKey=index+':'+sig;let id=eventIds.get(eventKey);if(id===undefined){id=nextEvent++;eventIds.set(eventKey,id);events.set(id,{index,signature:sig})}
-   rows.push({id,index,tick:e.tick,...(Number.isSafeInteger(e.seq)?{seq:e.seq}:{}),kind:e.kind||'event',message:e.message,level:e.type||'info',...(typeof e.agentId==='string'?{agentId:e.agentId}:{}),...(typeof e.taskId==='string'?{taskId:e.taskId}:{})});
+   // World snapshots retain a cumulative log. Advance once per frame, including same-tick actions.
+   while(frame<c.frames.length-1&&(c.frames[frame].events?.length??0)<=index)frame++;
+   rows.push({id,index,frame,tick:e.tick,...(Number.isSafeInteger(e.seq)?{seq:e.seq}:{}),kind:e.kind||'event',message:e.message,level:e.type||'info',...(typeof e.agentId==='string'?{agentId:e.agentId}:{}),...(typeof e.taskId==='string'?{taskId:e.taskId}:{})});
   }
   return {key:c.key,base:b,scope:c.scope,frame:c.index,frames:c.frames.length,tick:c.frames[c.index]?.tick??0,firstTick:c.frames[0]?.tick??0,lastTick:c.frames[c.frames.length-1]?.tick??0,busy:c.blocked,pending:!!active,imported:c.imported,observer:c.observer,offline:c.failed,events:rows,notice:active&&same(c,active)?'正在定位快照…':notice&&notice.key===c.key&&notice.scope===c.scope&&notice.frame===c.frames[c.index]?notice.text:''};
  }
@@ -54,8 +58,8 @@ export function createReplayNavigator(io:{read:()=>ReplayContext;ops:Ops;pause:(
     const target=now.frames.indexOf(work.target);
     if(target<0){finish(now,'目标快照已不在保留记录中，请重新选择。');result={ok:false,reason:'expired'};return}
     io.setIndex(target);const tick=work.target.tick,e=work.event;
-    const text=e?(e.earliestRetained?'已定位到最早保留快照；事件可能更早发生。':tick===e.tick?'已定位到首个包含该事件的保留快照。':`事件记录于T+${e.tick}，首个保留快照为T+${tick}；没有该事件发生瞬间的快照。`):`已定位快照 ${target+1}/${now.frames.length} · T+${tick}。`;
-    finish({...now,index:target},e?`T+${e.tick} · ${e.message}　${text}`:text);result={ok:true,index:target,tick};
+    const text=e?(e.earliestRetained?'已定位到最早保留快照；事件可能更早发生。':tick===e.tick?'已定位到首个包含该事件的保留快照。':`事件记录于${formatTick(e.tick)}，首个保留快照为${formatTick(tick)}；没有该事件发生瞬间的快照。`):`已定位快照 ${target+1}/${now.frames.length} · ${formatTick(tick)}。`;
+    finish({...now,index:target},e?`${formatTick(e.tick)} · ${e.message}　${text}`:text);result={ok:true,index:target,tick};
    }catch{const now=io.read();if(same(now,work))finish(now,'无法定位快照，请检查服务状态后重新选择。');result={ok:false,reason:'failed'}}
    finally{if(active===work)active=null;io.changed();resolve(result)}
   })();

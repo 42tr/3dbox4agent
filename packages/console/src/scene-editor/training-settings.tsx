@@ -78,7 +78,7 @@ export function SceneTrainingSettings({children,document:d,onRoute,placing,onPla
   </li>
  })}</ol>
  {onSelect&&<button disabled={!current||[t.startEntityId,t.finishEntityId].includes(selected)||t.gates.some((g:any)=>g.entityId===selected)||t.gates.length>=64} onClick={()=>patch({gates:[...t.gates,{entityId:selected,shape:'circle',clearance:[2.4,2.4]}]})}>将选中对象加入路线</button>}
- <div className="se-inline se-quick-gates">{Object.keys(shapes).map(role=><button key={role} disabled={t.gates.length>=64} onClick={()=>add(role)}><Plus size={14}/>{'添加训练'+shapes[role]}</button>)}</div>
+ <div className="se-inline se-quick-gates">{Object.keys(shapes).map(role=><button key={role} disabled={t.gates.length>=64} onClick={()=>add(role)}><Plus size={14}/>{'添加训练'+shapes[role as keyof typeof shapes]}</button>)}</div>
  <p className="se-hint">训练用标准边框替代原器材和子模型。移出路线会恢复原对象。装饰不参与碰撞。</p>
  <details open={!onPlace}><summary>起点和终点</summary>
  {(['start','finish'] as const).map(role=><label key={role}>{role==='start'?'起点对象':'终点对象'}<select aria-label={role==='start'?'起点对象':'终点对象'} value={t[role+'EntityId']} onChange={e=>patch({[role+'EntityId']:e.target.value})}><option value="">请选择静态对象</option>{available.map((e:any)=><option key={e.id} value={e.id}>{e.name}</option>)}</select></label>)}
@@ -173,7 +173,7 @@ function RoutePicker({doc,commit}:{doc:any;commit:(fn:(d:any)=>void)=>void}){
    <option value="">选择器材追加到路线</option>
    {[...choices].map(([id,g])=>{
     const e=doc.entities.find((v:any)=>v.id===id);
-    return <option key={id} value={id}>{e?.name} · {shapes[g.shape]} · {e?.position.map((n:number)=>Number(n.toFixed(1))).join(', ')}</option>
+    return <option key={id} value={id}>{e?.name} · {shapes[g.shape as keyof typeof shapes]} · {e?.position.map((n:number)=>Number(n.toFixed(1))).join(', ')}</option>
    })}
   </select></label>}
  </div>

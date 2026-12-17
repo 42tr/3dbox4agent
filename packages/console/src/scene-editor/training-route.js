@@ -107,7 +107,11 @@ function inspectRoute(d){
   const label=(prev?'第 '+(i-1)+' 环':'起飞点')+' → '+(next?'第 '+i+' 环':'终点');
   const warn=(message,entityId)=>issues.push({severity:'warning',message:label+' · '+message,entityId,segment:i});
   const obstacle=boxes.find(box=>G.boxHit(a,b,box,drone.radius)!==null);
-  if(obstacle)warn('直线经过障碍，请绕行或调整位置',obstacle.sourceEntityId);
+  if(obstacle){
+   warn('直线经过障碍，请绕行或调整位置',obstacle.sourceEntityId);
+   const hit=G.boxHit(a,b,obstacle,drone.radius);
+   issues[issues.length-1].contact=a.map((v,j)=>v+direction[j]*hit);
+  }
   if(next&&G.dot(direction,next.normal)<=0)warn('入环方向可能相反',next.sourceEntityId);
   else if(prev&&G.dot(direction,prev.normal)<=0)warn('离环后需要转向',prev.sourceEntityId);
  }

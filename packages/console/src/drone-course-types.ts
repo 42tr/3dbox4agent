@@ -7,3 +7,6 @@ export type TrainingCourse={navigation?:string;flightModel?:string;sensors?:any;
 export type CourseReference={id:string;version:number};
 export type CourseRecord={id:string;version:number;revision:number;courseHash:string;draft:CourseDraft;course:TrainingCourse};
 export type BaselineCheck={available:boolean;reason?:string;elapsed?:number};
+
+// Scene courses carry a complete project. Hall courses store gate coordinates directly.
+export type FlightDraft = CourseDraft | ReturnType<typeof import('../../world/src/drone-training/scene-course').activeDraft>;

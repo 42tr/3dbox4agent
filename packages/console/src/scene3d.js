@@ -1,3 +1,4 @@
+import {createMapOverlay} from './map-overlay';
 import {createAuthoredPresentation} from './scene-editor/presentation.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import vehicleCamera from './vehicle-camera.js';
@@ -113,8 +114,8 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
     trackedAgentId=id;
     updateCameraFocus();
   }
-  const ambient=new THREE.HemisphereLight(0xc9d5e7,0x766148,2.0);scene.add(ambient);
-  const sun=new THREE.DirectionalLight(0xfff2df,3.6);sun.position.set(-50,60,-40);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-110,right:110,top:110,bottom:-110,near:1,far:250});sun.shadow.bias=-.0004;sun.shadow.normalBias=.12;scene.add(sun);const lunarEnvironment=createLunarEnvironment(scene,renderer,refreshAssets);
+  const ambient=new THREE.HemisphereLight(0xd1e3fa,0x776957,2.05);scene.add(ambient);
+  const sun=new THREE.DirectionalLight(0xfff2df,3.6);sun.position.set(-50,60,-40);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-110,right:110,top:110,bottom:-110,near:1,far:250});sun.shadow.bias=-.0004;sun.shadow.normalBias=.085;sun.shadow.radius=2;scene.add(sun);const lunarEnvironment=createLunarEnvironment(scene,renderer,refreshAssets);
   const mat=(color,options={})=>new THREE.MeshStandardMaterial({color,roughness:.82,...options});
   const ground=mat(0xc7dbd1),road=mat(0x9db5aa),building=mat(0xf4f7f3),roof=mat(0xb1c9bf),dark=mat(0x587d70),windowMat=mat(0x86afa4),accent=mat(0x098b83),orange=mat(0xd8904d),violet=mat(0x7585ad),red=mat(0xcf6650);
   const agentMetal=mat(0xc2c8c5,{roughness:.48,metalness:.18});
@@ -534,6 +535,15 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
       viewCamera.position.lerpVectors(controls.target,camera.position,followRadius/radius);
     }
   }
+  const stage=canvas.closest('.mc-stage'),overlay=stage?.querySelector('.mc-map-overlay');
+  const drawOverlay=createMapOverlay(stage);
+  let lastLayers='';
+  function locateDevice(id){
+    const object=agents.get(id)?.group;
+    if(!object?.visible||cameraFocus)return;
+    const offset=camera.position.clone().sub(controls.target).setLength(Math.min(75,camera.position.distanceTo(controls.target)));
+    controls.target.copy(object.position);camera.position.copy(object.position).add(offset);controls.update();
+  }
   const agentLabel=canvas.closest('.mc-stage')?.querySelector('.mc-stage-agent');
   const labelPosition=new THREE.Vector3();
   function positionAgentLabel(width,height){
@@ -576,7 +586,14 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
         if(group===loadedTruck){placeTruckCargo(group,scale);scaledCargo=true}
       }
     }
+    const hidden=[];
+    if(overlay&&!overlay.hidden){
+      for(const object of [...(overlay.dataset.paths==='false'?[routeLine]:[]),...(overlay.dataset.targets==='false'?markers.values():[])]){
+        if(object.visible){object.visible=false;hidden.push(object)}
+      }
+    }
     try{renderer.render(scene,viewCamera)}finally{
+      for(const object of hidden)object.visible=true;
       // Device cameras use the normal model dimensions.
       for(const visual of enlargedDevices)visual.scale.setScalar(1);
       enlargedDevices.length=0;
@@ -622,8 +639,13 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
     viewCamera.updateMatrixWorld();
     // Keep the last composite while a replay is paused. Camera damping and
     // tracking can still move the rendered view between World snapshots.
+    const layers=overlay&&!overlay.hidden?JSON.stringify(overlay.dataset):'';
+    if(layers!==lastLayers){lastLayers=layers;renderedRevision=-1}
     if(w&&h&&(renderedRevision!==sceneRevision||!renderedCamera.equals(viewCamera.matrixWorld)||
         !renderedProjection.equals(viewCamera.projectionMatrix))){
+      if(overlay&&!overlay.hidden&&lastSelected==='global'){
+        drawOverlay(viewCamera,w,h,lastState,agents,lastFrameHistory,lastFrameIndex,center,floor,overlay.dataset.agent);
+      }
       renderViewport(h,loadedTruck);
       renderedRevision=sceneRevision;
       renderedCamera.copy(viewCamera.matrixWorld);
@@ -633,5 +655,5 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
     thumbnails(now);
   }
   requestAnimationFrame(animate);
-  return {update,resetCamera,setQuality,setTrackedAgent,setPresentation:authoredPresentation.setRelease};
+  return {update,locateDevice,resetCamera,setQuality,setTrackedAgent,setPresentation:authoredPresentation.setRelease};
 };

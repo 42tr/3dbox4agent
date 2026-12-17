@@ -3,10 +3,10 @@ import Routes from '../../scene-core/src/training-routes';
 import {activeDraft} from '../../world/src/drone-training/scene-course';
 import {localScenes,manageLocalTraining} from './scene-editor/storage';
 import {parseCourseCode} from './training-sharing';
-import type {CourseDraft,CourseReference} from './drone-course-types';
+import type {FlightDraft,CourseReference} from './drone-course-types';
 
 type Row={id:string;document:any;updatedAt:string};
-type Props={disabled:boolean;document:any;onRefresh:(rows:Row[])=>void;open:(id:string,courseId:string)=>void;play:(draft?:CourseDraft,reference?:CourseReference)=>Promise<void>};
+type Props={disabled:boolean;document:any;onRefresh:(rows:Row[])=>void;open:(id:string,courseId:string)=>void;play:(draft?:FlightDraft,reference?:CourseReference)=>Promise<void>};
 
 export function TrainingLibrary({disabled,document,onRefresh,open,play}:Props){
  const [rows,setRows]=useState<Row[]>([]),[id,setId]=useState(''),[route,setRoute]=useState('');
@@ -27,7 +27,7 @@ export function TrainingLibrary({disabled,document,onRefresh,open,play}:Props){
  async function refresh(){
   const all=await localScenes.list();
   onRefresh(all);
-  const local=all.filter(r=>r.document?.droneTraining);
+  const local=all.filter((r:Row)=>r.document?.droneTraining);
   setRows(local);reset();
  }
  async function change(){
