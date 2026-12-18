@@ -158,8 +158,10 @@ export function createTrainingOverlay(scene,camera,canvas,objects,disposeTree){
   if(!marks.length)return;
   const bounds=new THREE.Box3().setFromPoints(marks.map(m=>m.pos));
   const p=bounds.getCenter(new THREE.Vector3()),radius=Math.max(6,bounds.getSize(new THREE.Vector3()).length()/2+3);
-  const distance=radius*2.5/Math.min(1,camera.aspect);
-  orbit.target.copy(p);camera.position.copy(p).addScaledVector(new THREE.Vector3(.64,.7,.54).normalize(),distance);orbit.update();
+  const field=doc.entities.find(e=>e.id===doc.droneTraining.startEntityId)?.config?.trainingField;
+  const distance=radius*(field?2.32:2.5)/Math.min(1,camera.aspect);
+  const direction=field?new THREE.Vector3(.86,.46,.58):new THREE.Vector3(.64,.7,.54);
+  orbit.target.copy(p);camera.position.copy(p).addScaledVector(direction.normalize(),distance);orbit.update();
  }
  return {update,refresh,resizeLabels,preview,overview,clear,pick(ray){return ray.intersectObjects(marks.map(m=>m.label))[0]?.object.userData.entityId}};
 }

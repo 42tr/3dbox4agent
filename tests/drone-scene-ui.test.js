@@ -32,11 +32,16 @@ async function capture(page,name){await page.evaluate(()=>new Promise(r=>request
    await button(builder,'开始搭建').click();
    await count(0);
    const tutorial=builder.getByRole('region',{name:'穿环路线搭建教程'});
+   const step=tutorial.locator('[aria-current=step]');
+   assert.equal(await step.textContent(),'第一环');
+   assert.match(await tutorial.innerText(),/前进 8.0 m/);
    await button(builder,'在此放置圆环').click();
+   assert.equal(await step.textContent(),'第二环');
    await count(1);
    await button(builder,'撤销').click();
    await count(0);
    await button(builder,'在此放置圆环').waitFor();
+   assert.equal(await step.textContent(),'第一环');
    await button(builder,'重做').click();
    await button(tutorial,'放在建议位置').click();
    await creator.setViewportSize({width:390,height:844});
@@ -48,6 +53,7 @@ async function capture(page,name){await page.evaluate(()=>new Promise(r=>request
    await button(tutorial,'放在建议位置').click();
    await button(tutorial,'升到 3.5 m').click();
    assert.equal(await builder.getByLabel('通行中心高度 / m',{exact:true}).inputValue(),'3.5');
+   assert.equal(await step.textContent(),'试飞');
    await capture(creator,'tutorial-ready');
    const launched=creator.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/training/v1/sessions'));
    await button(tutorial,'开始试飞').click();
@@ -55,8 +61,13 @@ async function capture(page,name){await page.evaluate(()=>new Promise(r=>request
    assert.equal(session.course.source.asset,'scene-document-v1');
    assert.deepEqual(session.course.gates.map(g=>g.center),[[50,2.5,62],[50,3.5,54],[50,2.5,46]]);
    assert.equal(session.baseline.available,true);
+   const sceneDoc=session.course.sceneDocument;
+   assert.equal(sceneDoc.entities.find(e=>e.id===sceneDoc.droneTraining.startEntityId).config.trainingField,true);
+   const poll=creator.waitForResponse(r=>r.url().includes('/sessions/'+session.sessionId+'?afterTick=')&&r.ok());
    await button(flight,'观看基准飞行').click();
    await flight.locator('[data-training-status=running]').waitFor();
+   assert.equal((await (await poll).json()).tickPolling,true);
+   await capture(creator,'tutorial-flight');
    await button(flight,'返回场景搭建').click();
    await button(tutorial,'完成教程').click();
    await count(3);

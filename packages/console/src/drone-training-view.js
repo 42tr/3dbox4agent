@@ -1,3 +1,4 @@
+import {fieldLayout,fieldMaterial,finishBeacon} from './training-field';
 import * as THREE from 'three';
 import {cameraPose} from '../../world/src/drone-training/camera-pose';
 import {planRoute} from '../../world/src/drone-training/navigation';
@@ -79,10 +80,29 @@ export function createTrainingView(host,initialCourse,onReady,onError){
  function markers(){
   if(!latest||previousNext===latest.next)return;previousNext=latest.next;
   while(nextGroup.children.length){const o=nextGroup.children[0];nextGroup.remove(o);disposeObject(o)}
-  for(const [id,mats] of gateMaterials){const i=course.sequence.indexOf(id);for(const m of mats)m.color.set((selectedGate?selectedGate===id:i===latest.next)?0xf4c96b:i>=0&&i<latest.next?0x8b9ef4:0x81b64d)}
+  for(const [id,mats] of gateMaterials){const i=course.sequence.indexOf(id);for(const m of mats){
+   m.userData.passed=i>=0&&i<latest.next;
+   m.color.set((selectedGate?selectedGate===id:i===latest.next)?0xf4c96b:m.userData.passed?0x8b9ef4:0x81b64d);
+  }}
   const gate=course.gates.find(g=>g.id===(selectedGate||course.sequence[latest.next]));if(!gate)return;
   const end=new THREE.Vector3(...gate.center),start=end.clone().addScaledVector(new THREE.Vector3(...gate.normal),-2);
   nextGroup.add(new THREE.ArrowHelper(new THREE.Vector3(...gate.normal),start,2.5,0xf4c96b,.45,.24));
+ }
+ // Keep the chase camera clear as it passes through a completed gate.
+ // Use the gate plane so a large or off-centre aperture fades consistently.
+ function fadePassedGates(){
+  for(const gate of course.gates){
+   const [material]=gateMaterials.get(gate.id);
+   const [x,y,z]=gate.center,[nx,ny,nz]=gate.normal;
+   const d=(camera.position.x-x)*nx+(camera.position.y-y)*ny+(camera.position.z-z)*nz;
+   const opacity=mode==='follow'&&material.userData.passed
+    ?THREE.MathUtils.smoothstep(Math.abs(d),.35,3.5):1;
+   if(material.transparent!==(opacity<1)){
+    material.transparent=opacity<1;material.depthWrite=!material.transparent;
+    material.needsUpdate=true;
+   }
+   material.opacity=opacity;
+  }
  }
  let flightScale=1,flying=false,measurementFrame=null,sampleMs=0,sampleFrames=0;
  function updateProjection(){
@@ -122,17 +142,20 @@ export function createTrainingView(host,initialCourse,onReady,onError){
   course=next;
   while(equipment.children.length){const object=equipment.children[0];equipment.remove(object);disposeObject(object)}gateMaterials.clear();
   for(const gate of course.gates){const visual=buildGateObject(gate,!course.sceneDocument);equipment.add(visual.object);gateMaterials.set(gate.id,[visual.material])}
-  if(course.finish){const finish=new THREE.Mesh(new THREE.SphereGeometry(course.finish.radius,24,16),new THREE.MeshBasicMaterial({color:0xf4c96b,wireframe:true,transparent:true,opacity:.65}));finish.position.set(...course.finish.center);equipment.add(finish)}
-  if(course.sceneDocument){if(hallModel)hallModel.visible=false;host.dataset.hallVisible='false';environment.visible=true;models=sceneRoofs;loadEnvironment(course.sceneDocument)}else loadHall();
+  if(course.finish){const finish=finishBeacon(course.finish.radius);finish.position.set(...course.finish.center);equipment.add(finish)}
+  const layout=fieldLayout(course.sceneDocument);
+  scene.background=layout?new THREE.Color(0x93b5c5):null;
+  scene.fog=layout?new THREE.Fog(0x93b5c5,26,48):null;
+  if(course.sceneDocument){if(hallModel)hallModel.visible=false;host.dataset.hallVisible='false';environment.visible=true;models=sceneRoofs;loadEnvironment(course.sceneDocument,layout)}else loadHall();
   body.scale.setScalar(course.drone.radius/.245);envelope.geometry.dispose();envelope.geometry=new THREE.SphereGeometry(course.drone.radius,18,12);envelope.scale.setScalar(.245/course.drone.radius);
  }
  configure(initialCourse);resetCamera();
 
- function loadEnvironment(document){
+ function loadEnvironment(document,layout){
   const key=JSON.stringify(document);if(key===environmentKey){if(environmentReady)onReady();roofVisible();return}environmentKey=key;environmentReady=false;const epoch=++environmentGeneration;
   for(const child of [...environment.children]){environment.remove(child);if(!child.userData.sharedEnvironment)disposeObject(child)}sceneRoofs=[];models=sceneRoofs;
   const hierarchy=Core.buildHierarchyIndex(document),replaced=new Set(document.droneTraining.gates.flatMap(g=>[g.entityId,...hierarchy.descendants(g.entityId)]));
-  const floor=new THREE.Mesh(new THREE.PlaneGeometry(document.world.worldSize,document.world.worldSize),new THREE.MeshStandardMaterial({color:0x646d70,roughness:.95}));floor.rotation.x=-Math.PI/2;floor.position.set(document.world.worldSize/2,-.015,document.world.worldSize/2);environment.add(floor);
+  const floor=new THREE.Mesh(new THREE.PlaneGeometry(document.world.worldSize,document.world.worldSize),layout?fieldMaterial(layout):new THREE.MeshStandardMaterial({color:0x646d70,roughness:.95}));floor.rotation.x=-Math.PI/2;floor.position.set(document.world.worldSize/2,-.015,document.world.worldSize/2);environment.add(floor);
   library.retain(new Set(Object.keys(document.assets)));
   const pending=[];
   for(const entity of document.entities){
@@ -177,7 +200,13 @@ export function createTrainingView(host,initialCourse,onReady,onError){
     camera.lookAt(at.x,0,at.z);
    }
    else controls.update();
+   if(scene.fog)fadePassedGates();
   }else controls.update();
+  if(scene.fog){
+   const close=mode==='first'||mode==='follow';
+   scene.fog.near=close?26:camera.far;
+   scene.fog.far=close?48:camera.far+1;
+  }
   renderer.render(scene,camera);
  }
  invalidate();
@@ -223,7 +252,7 @@ export function createTrainingView(host,initialCourse,onReady,onError){
     interpolationMs=options.intervalMs||100;
     // A remote baseline may deliver several 50 ms simulation ticks together.
     if(state.baseline&&active&&!recordedFrames&&latest.status==='running'){
-     interpolationMs=Math.max(100,Math.min(350,(state.tick-latest.tick)*50));
+     interpolationMs=Math.max(50,Math.min(350,(state.tick-latest.tick)*50));
     }
     receivedAt=now;
    }

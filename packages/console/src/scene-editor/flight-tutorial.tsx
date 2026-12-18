@@ -30,12 +30,16 @@ export function FlightTutorial({lesson,doc,training,disabled,error,start,exit,re
    <div aria-live="polite" aria-atomic="true">
     <strong><span>{n?n+' / 5':'搭建教程'}</span>{title}</strong>
     <p>{hint}</p>
+    {n>0&&<ol className="se-lesson-track" aria-label="搭建进度">
+     {['第一环','第二环','第三环','调高度','试飞'].map((name,i)=>
+      <li key={name} aria-current={i+1===n?'step':undefined} data-done={i+1<n||lesson.flown===doc}>{name}</li>)}
+    </ol>}
    </div>
    {label&&<button className="se-primary" disabled={disabled} onClick={action}>{label}</button>}
    {action!==exit&&<button aria-label="退出教程" title="退出教程并保留工程" onClick={exit} disabled={disabled}><X size={16}/></button>}
   </section>;
  }
- if(!lesson.courseId)return step(0,'搭建一条穿环路线','先保存当前工程，再新建带起点和终点的空场。你将放置三个圆环、调整高度并试飞。','开始搭建',start);
+ if(!lesson.courseId)return step(0,'搭建一条穿环路线','当前工程会自动保存。起终点相距 32 米，沿跑道放三环，再抬高中间一环，练习爬升和下降。','开始搭建',start);
  if(![route,...(doc.trainingRoutes||[])].some(r=>r?.courseId===lesson.courseId))return step(0,'教程路线已移除','撤销删除可继续，也可以退出教程。');
  if(!training||route?.courseId!==lesson.courseId)return step(0,'教程已暂停','返回教程路线继续搭建，或退出教程保留当前修改。','继续搭建',resume);
  const gates=route.gates;
@@ -46,19 +50,22 @@ export function FlightTutorial({lesson,doc,training,disabled,error,start,exit,re
   const hints=['点击画布上的 ＋ 放置第一环。也可以选「圆环」工具，再点击画布自由放置。','沿虚线向终点延伸。圆环会朝向上一段航线，箭头指示穿越方向。','在第二环和终点之间加一环，给飞行器留出减速空间。可拖动圆环调整间距。'];
   const point=suggestedRing(doc,lesson);
   if(!point)return step(n,'检查路线','起点、终点或圆环已移除，请撤销删除或修复路线引用。');
-  return step(n,'放置第 '+n+' 环',hints[n-1],'放在建议位置',()=>place(point));
+  const anchor=doc.entities.find((e:any)=>e.id===(gates.at(-1)?.entityId??route.startEntityId));
+  const from=gates.length?gatePose(anchor,gates.at(-1)).center:anchor.position;
+  const gap=Math.hypot(point[0]-from[0],point[2]-from[2]);
+  return step(n,'放置第 '+n+' 环 · 前进 '+gap.toFixed(1)+' m · 高度 '+point[1].toFixed(1)+' m',hints[n-1],'放在建议位置',()=>place(point));
  }
  const second=gates[1],id=second.entityId,entity=doc.entities.find((e:any)=>e.id===id);
  if(!entity)return step(4,'找不到第二环','请撤销删除，或在路线列表解除失效引用后补放圆环。');
  const height=gatePose(entity,second).center[1];
  if(height<3.49){
   const locked=Core.isLocked(doc,id)||Core.descendants(doc,id).some((child:string)=>Core.isLocked(doc,child));
-  return step(4,'抬高第二环',locked?'请先在「对象」中解锁器材。':'选中第二环，在属性中把「通行中心高度」调到 3.5 米，练习爬升和下降。',locked?undefined:'升到 3.5 m',()=>{
+  return step(4,'抬高第二环',locked?'请先在「对象」中解锁器材。':'把第二环的「通行中心高度」从 '+height.toFixed(2)+' 米调到 3.5 米。第一环和第三环保持原高。',locked?undefined:'升到 3.5 m',()=>{
    select(id);
    commit(d=>Core.transformEntity(d,id,{position:[entity.position[0],entity.position[1]+3.5-height,entity.position[2]]}));
   });
  }
  if(error)return step(5,'修正路线后试飞',error+'。请查看下方的训练检查。');
  if(lesson.flown===doc)return step(5,'已试飞自己的路线','工程保存在本机。你可以继续移动圆环、添加障碍，或导出训练场分享给别人。','完成教程',exit);
- return step(5,'按编号依次穿环','路线检查通过。进入试飞后选择基准飞行或手动训练，穿过第三环后飞入终点球。','开始试飞',fly);
+ return step(5,'按编号依次穿环','路线检查通过。先选「观看基准飞行」，观察第二环前的爬升。手动训练时按编号穿环，最后飞入金色终点球。','开始试飞',fly);
 }

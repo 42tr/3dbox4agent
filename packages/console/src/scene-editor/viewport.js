@@ -1,3 +1,4 @@
+import {fieldLayout,fieldMaterial,finishBeacon} from '../training-field';
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {TransformControls} from 'three/addons/controls/TransformControls.js';
@@ -18,6 +19,17 @@ export function createEditorViewport(canvas,onSelect,onTransform,onError){
  const orbit=new OrbitControls(camera,canvas);orbit.enableDamping=true;orbit.maxPolarAngle=Math.PI*.49;orbit.target.set(0,0,0);orbit.update();
  scene.add(new THREE.HemisphereLight(0xc5d8f1,0x68746a,2.5));const light=new THREE.DirectionalLight(0xfff2dc,3);light.position.set(-40,80,20);scene.add(light);
  const ground=new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.MeshStandardMaterial({color:0x354f54,roughness:1}));ground.rotation.x=-Math.PI/2;ground.position.y=-.05;scene.add(ground);
+ const originalGround=ground.material;
+ let fieldKey=null;
+ function updateField(layout){
+  const key=layout?JSON.stringify(layout):null;
+  if(key===fieldKey)return;
+  if(fieldKey){ground.material.map.dispose();ground.material.dispose()}
+  fieldKey=key;
+  ground.material=layout?fieldMaterial(layout):originalGround;
+  grid.visible=!layout;
+  control.setSize(layout ? .48 : .8);
+ }
  let grid=new THREE.GridHelper(100,20,0x89a6ac,0x52696e);grid.position.y=.02;scene.add(grid);
  const control=new TransformControls(camera,canvas);const controlHelper=control.getHelper();scene.add(controlHelper);control.setTranslationSnap(1);control.setRotationSnap(Math.PI/12);control.setScaleSnap(.1);control.setSize(.8);
  const selectionBounds=new THREE.Box3(),selection=new THREE.Box3Helper(selectionBounds,0xb7b0ff);selection.visible=false;scene.add(selection);
@@ -34,7 +46,7 @@ export function createEditorViewport(canvas,onSelect,onTransform,onError){
   return item;
  }
  function updateSelection(){selectionBounds.makeEmpty();if(!doc||!objects.has(selected))return;const ids=[selected,...hierarchy.descendants(selected)];for(const id of ids){const item=objects.get(id);if(item?.root.visible)selectionBounds.expandByObject(item.trainingVisual||item.root)}if(selectionBounds.isEmpty()){const position=objects.get(selected).root.getWorldPosition(new THREE.Vector3());selectionBounds.setFromCenterAndSize(position,new THREE.Vector3(.5,.5,.5))}}
- function refreshVisibility(){if(!doc)return;const replaced=new Set(trainingPreview?(doc.droneTraining?.gates||[]).flatMap(g=>[g.entityId,...hierarchy.descendants(g.entityId)]):[]);for(const [id,item]of objects){item.root.visible=!hierarchy.isHidden(id);item.visual.visible=true;if(!item.loaded){const children=hierarchy.descendants(id).map(id=>objects.get(id)).filter(item=>item?.root.userData.sceneEntity.assetId),assembly=children.length>0&&children.every(item=>item.loaded);item.visual.visible=item.root.userData.sceneEntity.kind==='group'?id===selected&&!run:!assembly}}for(const [id,item]of objects)if(replaced.has(id)||item.trainingVisual||trainingPreview&&cutaway&&item.root.userData.sceneEntity.config?.trainingRoof&&id!==selected)item.visual.visible=false;const assets=[...objects.values()].filter(item=>item.root.userData.sceneEntity.assetId);canvas.dataset.sceneVisibleModels=String(assets.filter(item=>item.loaded&&item.root.visible&&item.visual.visible).length);canvas.dataset.sceneAssets=assets.some(item=>item.failed)?'failed':assets.every(item=>item.loaded)?'ready':'loading'}
+ function refreshVisibility(){invalidate();if(!doc)return;const replaced=new Set(trainingPreview?(doc.droneTraining?.gates||[]).flatMap(g=>[g.entityId,...hierarchy.descendants(g.entityId)]):[]);for(const [id,item]of objects){item.root.visible=!hierarchy.isHidden(id);item.visual.visible=true;if(!item.loaded){const children=hierarchy.descendants(id).map(id=>objects.get(id)).filter(item=>item?.root.userData.sceneEntity.assetId),assembly=children.length>0&&children.every(item=>item.loaded);item.visual.visible=item.root.userData.sceneEntity.kind==='group'?id===selected&&!run:!assembly}}for(const [id,item]of objects)if(replaced.has(id)||item.trainingVisual||trainingPreview&&cutaway&&item.root.userData.sceneEntity.config?.trainingRoof&&id!==selected)item.visual.visible=false;const assets=[...objects.values()].filter(item=>item.root.userData.sceneEntity.assetId);canvas.dataset.sceneVisibleModels=String(assets.filter(item=>item.loaded&&item.root.visible&&item.visual.visible).length);canvas.dataset.sceneAssets=assets.some(item=>item.failed)?'failed':assets.every(item=>item.loaded)?'ready':'loading'}
  function select(id){selected=id;const item=objects.get(id);control.detach();selection.visible=!!item;refreshVisibility();if(item){updateSelection();if(!placing&&!run&&editEnabled&&!hierarchy.isLocked(id)&&!hierarchy.descendants(id).some(child=>hierarchy.isLocked(child)))control.attach(item.root)}}
  control.addEventListener('dragging-changed',e=>{dragging=e.value;orbit.enabled=!dragging});control.addEventListener('objectChange',()=>{const object=control.object;if(!object)return;const children=doc?hierarchy.descendants(object.userData.entityId):[];if(children.length&&control.getMode()==='scale'){const values=object.scale.toArray(),factor=values.reduce((a,b)=>Math.abs(b-1)>Math.abs(a-1)?b:a,1);object.scale.setScalar(Math.max(.001,factor))}if(children.length&&control.dragging){const base=object.userData.sceneEntity,factor=object.scale.x,delta=object.rotation.y-base.rotation,c=Math.cos(delta),s=Math.sin(delta);for(const id of children){const item=objects.get(id);if(!item)continue;const e=item.root.userData.sceneEntity,dx=(e.position[0]-base.position[0])*factor,dz=(e.position[2]-base.position[2])*factor;item.root.position.set(object.position.x+dx*c+dz*s,object.position.y+(e.position[1]-base.position[1])*factor,object.position.z-dx*s+dz*c);item.root.rotation.y=e.rotation+delta;item.root.scale.setScalar(factor)}}updateSelection();overlay.refresh()});
  control.addEventListener('mouseUp',()=>{const root=control.object;if(!root||!doc)return;const e=root.userData.sceneEntity;onTransform(e.id,{position:[root.position.x+center,root.position.y,root.position.z+center].map(n=>Math.round(n*1000)/1000),rotation:Math.atan2(Math.sin(root.rotation.y),Math.cos(root.rotation.y)),size:e.size.map((n,i)=>Math.max(.1,n*root.scale.getComponent(i)))})});
@@ -53,9 +65,9 @@ export function createEditorViewport(canvas,onSelect,onTransform,onError){
   const round=n=>snapping?Math.round(n):Math.round(n*100)/100;
   return [round(p.x+center),height,round(p.z+center)];
  }
- function preview(shape,x,y){overlay.preview(shape,shape?trainingPoint(shape,x,y):null)}
+ function preview(shape,x,y){invalidate();overlay.preview(shape,shape?trainingPoint(shape,x,y):null)}
  function move(e){if(placing)preview(placing,e.clientX,e.clientY)}
- function leave(){overlay.preview(null)}
+ function leave(){invalidate();overlay.preview(null)}
  function down(e){pointerStart=e.isPrimary&&e.button===0?{x:e.clientX,y:e.clientY}:null}
  function up(e){
   const start=pointerStart;pointerStart=null;
@@ -84,18 +96,19 @@ export function createEditorViewport(canvas,onSelect,onTransform,onError){
   trainingPreview=showTraining;canvas.dataset.sceneTraining=showTraining?'preview':'off';
   if(doc!==next)hierarchy=core.buildHierarchyIndex(next);doc=next;run=!!world;editEnabled=canEdit;const oldCenter=center;center=doc.world.worldSize/2;ground.scale.set(doc.world.worldSize,doc.world.worldSize,1);
   if(oldCenter!==center){scene.remove(grid);disposeTree(grid);grid=new THREE.GridHelper(center*2,20,0x89a6ac,0x52696e);grid.position.y=.02;scene.add(grid)}
+  updateField(trainingPreview?fieldLayout(doc):null);
   const live=new Set(doc.entities.map(e=>e.id));for(const [key,item]of objects)if(!live.has(key)){if(control.object===item.root)control.detach();scene.remove(item.root);disposeTree(item.root);objects.delete(key)}
   for(const e of doc.entities){const key=JSON.stringify([e.kind,e.size,e.assetId,e.visual]);let item=objects.get(e.id);if(item?.key!==key){if(item){if(control.object===item.root)control.detach();scene.remove(item.root);disposeTree(item.root)}item=make(e)}const root=item.root;root.userData.sceneEntity=e;root.visible=!e.hidden;root.position.set(e.position[0]-center,e.position[1],e.position[2]-center);root.rotation.y=e.rotation;root.scale.set(1,1,1);
    if(world){const driver=hierarchy.drivingAgent(e.id);if(driver){const runtimeId=mapping[driver.id]?.runtimeIds[0]??driver.id,a=world.agents.find(a=>a.id===runtimeId);if(a){const previous=objects.get(driver.id),yaw=heading.yaw(a,world.tick===previous?.tick+1?previous.previous:null,world.tick===0?(a.initialHeading??driver.rotation):(previous?.yaw??a.initialHeading??driver.rotation)),delta=yaw-driver.rotation,dx=e.position[0]-driver.position[0],dz=e.position[2]-driver.position[2],c=Math.cos(delta),s=Math.sin(delta),air=a.mobility==='air'||a.mobility===undefined&&a.role==='drone',altitude=air?(a.flightZ??16):((window.SandboxElevation?.height(world.heightfield,a.x,a.y))??0);root.position.set(a.x+dx*c+dz*s-center,altitude+e.position[1],a.y-dx*s+dz*c-center);root.rotation.y=e.rotation+delta;if(e.id===driver.id){item.yaw=yaw;item.tick=world.tick;item.previous={id:a.id,x:a.x,y:a.y}}}}}
 
   }
-  for(const e of doc.entities){const item=objects.get(e.id);if(item.trainingVisual){item.root.remove(item.trainingVisual);disposeTree(item.trainingVisual);item.trainingVisual=null}if(!trainingPreview||!doc.droneTraining)continue;const t=doc.droneTraining,row=t.gates.find(g=>g.entityId===e.id);let visual;if(row&&row.clearance.every(v=>Number.isFinite(v)&&v>0)){visual=buildGateObject({id:e.id,center:[row.centerOffset?.[0]||0,e.size[1]/2+(row.centerOffset?.[1]||0),row.centerOffset?.[2]||0],normal:[0,0,-1],shape:row.shape,inner:row.clearance.map(v=>v/2),band:.12,thickness:.12},false).object}else if(t.finishEntityId===e.id&&t.finishRadius>0){visual=new THREE.Mesh(new THREE.SphereGeometry(t.finishRadius,18,12),new THREE.MeshBasicMaterial({color:0xf4c96b,wireframe:true}));visual.position.y=e.size[1]/2}else if(t.startEntityId===e.id){visual=new THREE.Mesh(new THREE.CylinderGeometry(.6,.6,.04,24),new THREE.MeshStandardMaterial({color:0x37fa9c}));visual.position.y=.05}if(visual){item.root.add(visual);item.trainingVisual=visual}}
+  for(const e of doc.entities){const item=objects.get(e.id);if(item.trainingVisual){item.root.remove(item.trainingVisual);disposeTree(item.trainingVisual);item.trainingVisual=null}if(!trainingPreview||!doc.droneTraining)continue;const t=doc.droneTraining,row=t.gates.find(g=>g.entityId===e.id);let visual;if(row&&row.clearance.every(v=>Number.isFinite(v)&&v>0)){visual=buildGateObject({id:e.id,center:[row.centerOffset?.[0]||0,e.size[1]/2+(row.centerOffset?.[1]||0),row.centerOffset?.[2]||0],normal:[0,0,-1],shape:row.shape,inner:row.clearance.map(v=>v/2),band:.12,thickness:.12},false).object}else if(t.finishEntityId===e.id&&t.finishRadius>0){visual=finishBeacon(t.finishRadius);visual.position.y=e.size[1]/2}else if(t.startEntityId===e.id){visual=new THREE.Mesh(new THREE.CylinderGeometry(.6,.6,.04,24),new THREE.MeshStandardMaterial({color:0x37fa9c}));visual.position.y=.05}if(visual){item.root.add(visual);item.trainingVisual=visual}}
   for(const child of [...proxyRoot.children]){proxyRoot.remove(child);disposeTree(child)}for(const e of doc.entities.filter(e=>e.kind==='obstacle'&&!hierarchy.isHidden(e.id))){if(trainingPreview&&doc.droneTraining?.gates.some(g=>g.entityId===e.id||hierarchy.ancestors(e.id).some(parent=>parent.id===g.entityId)))continue;const b=trainingPreview?{w:e.size[0],height:e.size[1],h:e.size[2]}:core.bounds(e),mesh=new THREE.Mesh(new THREE.BoxGeometry(b.w,b.height,b.h),new THREE.MeshBasicMaterial({color:0xffcd85,wireframe:true,transparent:true,opacity:.55}));if(trainingPreview){mesh.position.set(e.position[0]-center,e.position[1]+e.size[1]/2,e.position[2]-center);mesh.rotation.y=e.rotation}else mesh.position.set(b.x+b.w/2-center,b.height/2+.02,b.y+b.h/2-center);proxyRoot.add(mesh)}proxyRoot.visible=!run&&(!trainingPreview||!!options.showCollision);
   for(const child of [...taskRoot.children]){taskRoot.remove(child);disposeTree(child)}for(const t of doc.tasks){const target=t.targetEntityId?doc.entities.find(e=>e.id===t.targetEntityId)?.position:null,p=target?[target[0],target[2]]:t.target;if(!p)continue;const ring=new THREE.Mesh(new THREE.TorusGeometry(2,.12,6,24),new THREE.MeshBasicMaterial({color:0xf1c47d}));ring.rotation.x=Math.PI/2;ring.position.set(p[0]-center,.2,p[1]-center);taskRoot.add(ring)}
   overlay.update(trainingPreview?doc:null,id,issues,options);taskRoot.visible=!trainingPreview;
   library.retain(new Set(doc.entities.filter(e=>e.assetId).map(e=>e.assetId)));select(id);
  }
- const observer=new ResizeObserver(()=>{const {width,height}=canvas.getBoundingClientRect();if(!width||!height)return;renderer.setSize(width,height,false);camera.aspect=width/height;camera.updateProjectionMatrix()});observer.observe(canvas);
+ const observer=new ResizeObserver(()=>{const {width,height}=canvas.getBoundingClientRect();if(!width||!height)return;renderer.setSize(width,height,false);invalidate();camera.aspect=width/height;camera.updateProjectionMatrix()});observer.observe(canvas);
  let suggestion=null;
  const projected=new THREE.Vector3();
  function projectSuggestion(){
@@ -119,12 +132,29 @@ export function createEditorViewport(canvas,onSelect,onTransform,onError){
    text.setAttribute('x',p.x*28);text.setAttribute('y',-p.y*28);
   });
  }
- function animate(){if(disposed)return;frame=requestAnimationFrame(animate);if(document.hidden||canvas.closest('[inert]'))return;orbit.update();updateAxes();projectSuggestion();overlay.resizeLabels();if(selection.visible&&selected&&objects.has(selected))updateSelection();renderer.render(scene,camera)}animate();
+ // Redraw only on changes. Orbit damping schedules its own follow-up frames.
+ function invalidate(){
+  if(!disposed&&frame==null)frame=requestAnimationFrame(draw);
+ }
+ function draw(){
+  frame=null;
+  if(disposed||canvas.closest('[inert]'))return;
+  orbit.update();updateAxes();projectSuggestion();overlay.resizeLabels();
+  renderer.render(scene,camera);
+ }
+ const cover=new MutationObserver(invalidate);
+ cover.observe(canvas.closest('.scene-editor'),{attributes:true,attributeFilter:['inert']});
+ orbit.addEventListener('change',invalidate);
+ control.addEventListener('change',invalidate);
+ canvas.addEventListener('webglcontextrestored',invalidate);
+ invalidate();
  return {reset(){orbit.target.set(0,0,0);camera.position.set(90,110,95).multiplyScalar(center/50/Math.min(1,camera.aspect));orbit.update()},update,select,trainingPoint,preview,overview(){overlay.overview(orbit)},
   suggest(button,point){
    suggestion=button&&point?{button,position:new THREE.Vector3(point[0]-center,point[1],point[2]-center)}:null;
    projectSuggestion();
   },
   placing(shape,callback){placing=shape;placeCallback=callback;canvas.style.cursor=shape?'crosshair':'';leave();select(selected)},
-  groundPoint(x,y){const r=canvas.getBoundingClientRect();pointer.set((x-r.left)/r.width*2-1,-(y-r.top)/r.height*2+1);ray.setFromCamera(pointer,camera);const p=new THREE.Vector3();ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),0),p);return [Math.round(p.x+center),0,Math.round(p.z+center)]},mode(mode){control.setMode(mode)},snap(on){snapping=on;control.setTranslationSnap(on?1:null);control.setRotationSnap(on?Math.PI/12:null)},focus(id){const object=objects.get(id)?.trainingVisual||objects.get(id)?.root;if(object){const position=object.getWorldPosition(new THREE.Vector3());orbit.target.copy(position);camera.position.copy(position).add(new THREE.Vector3(18,22,20));orbit.update()}},top(){camera.position.set(0,center*2,.01);orbit.target.set(0,0,0);orbit.update()},dispose(){disposed=true;cancelAnimationFrame(frame);observer.disconnect();overlay.clear();canvas.removeEventListener('pointermove',move);canvas.removeEventListener('pointerleave',leave);canvas.removeEventListener('pointerdown',down);canvas.removeEventListener('pointerup',up);control.detach();control.dispose();orbit.dispose();disposeTree(scene);library.dispose();renderer.dispose()}};
+  groundPoint(x,y){const r=canvas.getBoundingClientRect();pointer.set((x-r.left)/r.width*2-1,-(y-r.top)/r.height*2+1);ray.setFromCamera(pointer,camera);const p=new THREE.Vector3();ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),0),p);return [Math.round(p.x+center),0,Math.round(p.z+center)]},mode(mode){control.setMode(mode)},snap(on){snapping=on;control.setTranslationSnap(on?1:null);control.setRotationSnap(on?Math.PI/12:null)},focus(id){const object=objects.get(id)?.trainingVisual||objects.get(id)?.root;if(object){const position=object.getWorldPosition(new THREE.Vector3());orbit.target.copy(position);camera.position.copy(position).add(new THREE.Vector3(18,22,20));orbit.update()}},top(){camera.position.set(0,center*2,.01);orbit.target.set(0,0,0);orbit.update()},dispose(){disposed=true;cancelAnimationFrame(frame);observer.disconnect();cover.disconnect();
+   canvas.removeEventListener('webglcontextrestored',invalidate);
+   updateField(null);overlay.clear();canvas.removeEventListener('pointermove',move);canvas.removeEventListener('pointerleave',leave);canvas.removeEventListener('pointerdown',down);canvas.removeEventListener('pointerup',up);control.detach();control.dispose();orbit.dispose();disposeTree(scene);library.dispose();renderer.dispose()}};
 }
