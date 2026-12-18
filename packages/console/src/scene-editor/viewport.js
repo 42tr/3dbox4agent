@@ -1,3 +1,4 @@
+import {landscape} from '../training-landscape';
 import {fieldLayout,fieldMaterial,finishBeacon} from '../training-field';
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
@@ -20,11 +21,17 @@ export function createEditorViewport(canvas,onSelect,onTransform,onError){
  scene.add(new THREE.HemisphereLight(0xc5d8f1,0x68746a,2.5));const light=new THREE.DirectionalLight(0xfff2dc,3);light.position.set(-40,80,20);scene.add(light);
  const ground=new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.MeshStandardMaterial({color:0x354f54,roughness:1}));ground.rotation.x=-Math.PI/2;ground.position.y=-.05;scene.add(ground);
  const originalGround=ground.material;
- let fieldKey=null;
+ let fieldKey=null,scenery=null;
  function updateField(layout){
   const key=layout?JSON.stringify(layout):null;
   if(key===fieldKey)return;
   if(fieldKey){ground.material.map.dispose();ground.material.dispose()}
+  if(scenery){scene.remove(scenery);disposeTree(scenery);scenery=null}
+  if(layout?.outdoors){
+   scenery=landscape(layout);
+   scenery.position.set(-center,0,-center);
+   scene.add(scenery);
+  }
   fieldKey=key;
   ground.material=layout?fieldMaterial(layout):originalGround;
   grid.visible=!layout;

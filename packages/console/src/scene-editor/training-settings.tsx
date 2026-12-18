@@ -1,3 +1,4 @@
+import {fieldStyle,setFieldStyle} from './field-settings';
 import React from 'react';
 import {ArrowUp,ArrowDown,Trash,Plus,Play,DownloadSimple} from '@phosphor-icons/react';
 import {DroneTrainingOptions} from '../drone-training-options';
@@ -49,6 +50,11 @@ export function SceneTrainingSettings({children,document:d,onRoute,placing,onPla
  <button disabled={disabled} className="se-primary" onClick={initialize}>初始化训练路线</button></>:<>
  <fieldset disabled={disabled}>
  {onRoute&&<RoutePicker key={t.courseId} doc={d} commit={onRoute}/>}
+ {onPlace&&<label>训练场环境<select aria-label="训练场环境" disabled={!hierarchy.byId.has(t.startEntityId)||hierarchy.isLocked(t.startEntityId)}
+  value={fieldStyle(d)} onChange={e=>update(next=>setFieldStyle(next,e.target.value))}>
+  <option value="plain">原场景</option><option value="track">标线跑道</option>
+  <option value="valley">山谷草地</option><option value="airfield">山谷跑道 · 灯旗</option>
+ </select></label>}
  {onPlace&&<>
   <h3>画布放置</h3>
   <div className="se-route-palette">{palette.map(([key,name])=>
