@@ -1,3 +1,4 @@
+import {fieldStyle,setFieldStyle} from './field-settings';
 import React from 'react';
 import {X} from '@phosphor-icons/react';
 import Core from '../../../scene-core/src/index';
@@ -28,10 +29,10 @@ export function FlightTutorial({lesson,doc,training,disabled,error,start,exit,re
  function step(n:number,title:string,hint:string,label?:string,action?:()=>void){
   return <section className="se-lesson" aria-label="穿环路线搭建教程">
    <div aria-live="polite" aria-atomic="true">
-    <strong><span>{n?n+' / 5':'搭建教程'}</span>{title}</strong>
+    <strong><span>{n?n+' / 7':'搭建教程'}</span>{title}</strong>
     <p>{hint}</p>
     {n>0&&<ol className="se-lesson-track" aria-label="搭建进度">
-     {['第一环','第二环','第三环','调高度','试飞'].map((name,i)=>
+     {['第一环','第二环','第三环','高度','山林','灯旗','试飞'].map((name,i)=>
       <li key={name} aria-current={i+1===n?'step':undefined} data-done={i+1<n||lesson.flown===doc}>{name}</li>)}
     </ol>}
    </div>
@@ -39,7 +40,7 @@ export function FlightTutorial({lesson,doc,training,disabled,error,start,exit,re
    {action!==exit&&<button aria-label="退出教程" title="退出教程并保留工程" onClick={exit} disabled={disabled}><X size={16}/></button>}
   </section>;
  }
- if(!lesson.courseId)return step(0,'搭建一条穿环路线','当前工程会自动保存。起终点相距 32 米，沿跑道放三环，再抬高中间一环，练习爬升和下降。','开始搭建',start);
+ if(!lesson.courseId)return step(0,'搭建一条穿环路线','当前工程会自动保存。起终点相距 32 米，放置三环、调整高度，再布置山林和跑道灯旗。','开始搭建',start);
  if(![route,...(doc.trainingRoutes||[])].some(r=>r?.courseId===lesson.courseId))return step(0,'教程路线已移除','撤销删除可继续，也可以退出教程。');
  if(!training||route?.courseId!==lesson.courseId)return step(0,'教程已暂停','返回教程路线继续搭建，或退出教程保留当前修改。','继续搭建',resume);
  const gates=route.gates;
@@ -65,7 +66,11 @@ export function FlightTutorial({lesson,doc,training,disabled,error,start,exit,re
    commit(d=>Core.transformEntity(d,id,{position:[entity.position[0],entity.position[1]+3.5-height,entity.position[2]]}));
   });
  }
- if(error)return step(5,'修正路线后试飞',error+'。请查看下方的训练检查。');
- if(lesson.flown===doc)return step(5,'已试飞自己的路线','工程保存在本机。你可以继续移动圆环、添加障碍，或导出训练场分享给别人。','完成教程',exit);
- return step(5,'按编号依次穿环','路线检查通过。先选「观看基准飞行」，观察第二环前的爬升。手动训练时按编号穿环，最后飞入金色终点球。','开始试飞',fly);
+ if(error)return step(7,'修正路线后试飞',error+'。请查看下方的训练检查。');
+ const style=fieldStyle(doc);
+ if(style!=='airfield'&&Core.isLocked(doc,route.startEntityId))return step(style==='valley'?6:5,'解锁训练起点','环境设置保存在起点上。请先在「对象」中解锁训练起点，再回到「训练」。');
+ if(style==='plain'||style==='track')return step(5,'搭建山谷训练场','给跑道两侧铺上草地，在航线外布置松林和远山。拖动画布，检查三环之间的视野。','布置山林',()=>commit(d=>setFieldStyle(d,'valley')));
+ if(style==='valley')return step(6,'布置跑道两侧','沿跑道加引导灯，在每一环两侧立旗，方便判断距离。灯旗只作参照，不参与碰撞。','添加灯旗',()=>commit(d=>setFieldStyle(d,'airfield')));
+ if(lesson.flown===doc)return step(7,'已试飞自己的路线','工程保存在本机。你可以继续移动圆环、添加障碍，或导出训练场分享给别人。','完成教程',exit);
+ return step(7,'按编号依次穿环','路线检查通过。先选「观看基准飞行」，观察第二环前的爬升。手动训练时按编号穿环，最后飞入金色终点球。','开始试飞',fly);
 }

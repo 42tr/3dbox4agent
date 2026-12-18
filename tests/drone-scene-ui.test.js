@@ -53,6 +53,15 @@ async function capture(page,name){await page.evaluate(()=>new Promise(r=>request
    await button(tutorial,'放在建议位置').click();
    await button(tutorial,'升到 3.5 m').click();
    assert.equal(await builder.getByLabel('通行中心高度 / m',{exact:true}).inputValue(),'3.5');
+   const field=tools.getByLabel('训练场环境');
+   assert.equal(await field.inputValue(),'track');
+   await button(tutorial,'布置山林').click();
+   assert.equal(await field.inputValue(),'valley');
+   await button(tutorial,'添加灯旗').click();
+   assert.equal(await field.inputValue(),'airfield');
+   await button(builder,'撤销').click();
+   await button(tutorial,'添加灯旗').waitFor();
+   await button(builder,'重做').click();
    assert.equal(await step.textContent(),'试飞');
    await capture(creator,'tutorial-ready');
    const launched=creator.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/training/v1/sessions'));
@@ -62,7 +71,7 @@ async function capture(page,name){await page.evaluate(()=>new Promise(r=>request
    assert.deepEqual(session.course.gates.map(g=>g.center),[[50,2.5,62],[50,3.5,54],[50,2.5,46]]);
    assert.equal(session.baseline.available,true);
    const sceneDoc=session.course.sceneDocument;
-   assert.equal(sceneDoc.entities.find(e=>e.id===sceneDoc.droneTraining.startEntityId).config.trainingField,true);
+   assert.equal(sceneDoc.entities.find(e=>e.id===sceneDoc.droneTraining.startEntityId).config.trainingField,'airfield');
    const poll=creator.waitForResponse(r=>r.url().includes('/sessions/'+session.sessionId+'?afterTick=')&&r.ok());
    await button(flight,'观看基准飞行').click();
    await flight.locator('[data-training-status=running]').waitFor();
@@ -70,6 +79,10 @@ async function capture(page,name){await page.evaluate(()=>new Promise(r=>request
    await capture(creator,'tutorial-flight');
    await button(flight,'返回场景搭建').click();
    await button(tutorial,'完成教程').click();
+   await field.selectOption('plain');
+   assert.equal(await field.inputValue(),'plain');
+   await field.selectOption('airfield');
+   assert.equal(await field.inputValue(),'airfield');
    await count(3);
    await builder.getByRole('tab',{name:'本地',exact:true}).click();
    await builder.getByText('教程之前的工程',{exact:true}).waitFor();

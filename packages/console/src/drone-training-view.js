@@ -1,3 +1,4 @@
+import {landscape} from './training-landscape';
 import {fieldLayout,fieldMaterial,finishBeacon} from './training-field';
 import * as THREE from 'three';
 import {cameraPose} from '../../world/src/drone-training/camera-pose';
@@ -14,7 +15,7 @@ import {buildGateObject} from './drone-equipment.mjs';
 
 // Render only; pose, contacts, course progress and time always come from World.
 export function createTrainingView(host,initialCourse,onReady,onError){
- let course=null;
+ let course=null,outdoors=false;
  const renderer=new THREE.WebGLRenderer({antialias:true,alpha:false});
  renderer.setClearColor(0x111b29);
  renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;
@@ -145,7 +146,8 @@ export function createTrainingView(host,initialCourse,onReady,onError){
   if(course.finish){const finish=finishBeacon(course.finish.radius);finish.position.set(...course.finish.center);equipment.add(finish)}
   const layout=fieldLayout(course.sceneDocument);
   scene.background=layout?new THREE.Color(0x93b5c5):null;
-  scene.fog=layout?new THREE.Fog(0x93b5c5,26,48):null;
+  outdoors=!!layout?.outdoors;
+  scene.fog=layout?new THREE.Fog(outdoors?0xc9dedc:0x93b5c5):null;
   if(course.sceneDocument){if(hallModel)hallModel.visible=false;host.dataset.hallVisible='false';environment.visible=true;models=sceneRoofs;loadEnvironment(course.sceneDocument,layout)}else loadHall();
   body.scale.setScalar(course.drone.radius/.245);envelope.geometry.dispose();envelope.geometry=new THREE.SphereGeometry(course.drone.radius,18,12);envelope.scale.setScalar(.245/course.drone.radius);
  }
@@ -155,6 +157,7 @@ export function createTrainingView(host,initialCourse,onReady,onError){
   const key=JSON.stringify(document);if(key===environmentKey){if(environmentReady)onReady();roofVisible();return}environmentKey=key;environmentReady=false;const epoch=++environmentGeneration;
   for(const child of [...environment.children]){environment.remove(child);if(!child.userData.sharedEnvironment)disposeObject(child)}sceneRoofs=[];models=sceneRoofs;
   const hierarchy=Core.buildHierarchyIndex(document),replaced=new Set(document.droneTraining.gates.flatMap(g=>[g.entityId,...hierarchy.descendants(g.entityId)]));
+  if(layout?.outdoors)environment.add(landscape(layout));
   const floor=new THREE.Mesh(new THREE.PlaneGeometry(document.world.worldSize,document.world.worldSize),layout?fieldMaterial(layout):new THREE.MeshStandardMaterial({color:0x646d70,roughness:.95}));floor.rotation.x=-Math.PI/2;floor.position.set(document.world.worldSize/2,-.015,document.world.worldSize/2);environment.add(floor);
   library.retain(new Set(Object.keys(document.assets)));
   const pending=[];
@@ -204,8 +207,8 @@ export function createTrainingView(host,initialCourse,onReady,onError){
   }else controls.update();
   if(scene.fog){
    const close=mode==='first'||mode==='follow';
-   scene.fog.near=close?26:camera.far;
-   scene.fog.far=close?48:camera.far+1;
+   scene.fog.near=close?(outdoors?18:26):camera.far;
+   scene.fog.far=close?(outdoors?165:48):camera.far+1;
   }
   renderer.render(scene,camera);
  }

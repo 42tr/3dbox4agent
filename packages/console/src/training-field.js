@@ -15,15 +15,25 @@ export function fieldLayout(doc){
   points.push(gatePose(entity,gate).center);
  }
  points.push(finish.position);
- return {size:doc.world.worldSize,points:points.map(([x,,z])=>[x,z])};
+ const style=start.config.trainingField;
+ return {size:doc.world.worldSize,outdoors:style==='valley'||style==='airfield',lights:style==='airfield',points:points.map(([x,,z])=>[x,z])};
 }
 
-export function fieldMaterial({size,points}){
+export function fieldMaterial({size,points,outdoors}){
  const canvas=document.createElement('canvas');
  canvas.width=canvas.height=1536;
  const ctx=canvas.getContext('2d');
  ctx.scale(canvas.width/size,canvas.height/size);
- ctx.fillStyle='#28434b';ctx.fillRect(0,0,size,size);
+ ctx.fillStyle=outdoors?'#89aa70':'#28434b';ctx.fillRect(0,0,size,size);
+ if(outdoors){
+  for(let i=0;i<32;i+=2){
+   ctx.fillStyle='#d9e5921c';ctx.fillRect(0,i*size/32,size,size/32);
+  }
+  for(let i=0;i<5000;i++){
+   ctx.fillStyle=i%2?'#355d3425':'#d8e68e38';
+   ctx.fillRect((i*.618034%1)*size,(i*.754878%1)*size,.16,.08);
+  }
+ }
  function stroke(color,width,dash=[]){
   ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.stroke();
  }
@@ -31,7 +41,7 @@ export function fieldMaterial({size,points}){
  for(let i=0;i<=size;i+=Math.max(5,size/100)){
   ctx.moveTo(0,i);ctx.lineTo(size,i);ctx.moveTo(i,0);ctx.lineTo(i,size);
  }
- stroke('#38565e',.06);
+ if(!outdoors)stroke('#38565e',.06);
  ctx.lineJoin=ctx.lineCap='round';
  ctx.beginPath();
  for(const point of points)ctx.lineTo(...point);
