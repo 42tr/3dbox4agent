@@ -169,7 +169,11 @@ export function SceneEditor({initialTraining,onClose,sourceScene,onApply,onShowR
    await localScenes.save(docRef.current,serverRevision);
    signal.throwIfAborted();
    const next:Document=Route.blankScene();
-   if(tutorial)next.name='我的三环路线';
+   if(tutorial){
+    next.name='我的三环路线';
+    const start=next.entities.find((e:any)=>e.id===next.droneTraining.startEntityId);
+    start.config.trainingField=true;
+   }
    openDocument(next);setPanel('training');setLibraryOpen(true);
    if(tutorial)setLesson({courseId:next.droneTraining.courseId});
   });

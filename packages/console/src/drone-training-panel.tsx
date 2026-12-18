@@ -17,7 +17,7 @@ import {readTrainingPointer,writeTrainingPointer} from './drone-history-client';
 import type {TrainingSession as Session,TrainingPose as Pose,TrainingEvent,TrainingArchive as Archive,HistoryTracking} from './drone-training-types';
 import type {TrainingCourse as Course,FlightDraft,CourseReference,BaselineCheck} from './drone-course-types';
 
-const manualFrameMs=50; // One World simulation tick.
+const worldTickMs=50; // One World simulation tick.
 const statuses:Record<string,string>={ready:'待起飞',countdown:'起飞倒计时',running:'训练中',paused:'已暂停',completed:'课程完成',failed:'时间已到'};
 const eventNames:Record<string,string>={gate_passed:'通过器材',collision:'发生碰撞',miss:'偏离开口',wrong_direction:'逆向穿越',wrong_order:'顺序错误',completed:'完成课程',time_limit:'超过时限',takeoff:'完成起飞',start:'开始训练',pause:'暂停',resume:'继续',baseline:'基准飞行',hover:'悬停',recovered:'恢复练习',finish_reached:'到达终点'};
 async function releaseSession(s:Session){try{return await request('sessions/'+s.sessionId,{method:'DELETE',keepalive:true},s.token)}catch(e){if(e instanceof TrainingRequestError&&[401,404].includes(e.status))return;throw e}}
@@ -114,7 +114,7 @@ export function DroneTrainingPanel({onFly,onClose,initialDraft,initialReference,
   return ()=>{cancelled=true;viewRef.current?.dispose();viewRef.current=null};
  },[course]);
  useEffect(()=>{if(visualCourse)viewRef.current?.configure(visualCourse,editing?selectedEquipment:null)},[visualCourse,editing,selectedEquipment,course]);
- useEffect(()=>{if(state&&visualCourse)viewRef.current?.update(editing?{...state,position:visualCourse.spawn,velocity:[0,0,0],yaw:visualCourse.spawnYaw||0,tick:0,next:0,status:'ready',speed:0}:state,{instant:!!archive&&!playing,intervalMs:archive?50/replay.speed:(keyboardRef.current||touchArmedRef.current)?manualFrameMs:100})},[state,editing,visualCourse,archive,playing,replay.speed]);
+ useEffect(()=>{if(state&&visualCourse)viewRef.current?.update(editing?{...state,position:visualCourse.spawn,velocity:[0,0,0],yaw:visualCourse.spawnYaw||0,tick:0,next:0,status:'ready',speed:0}:state,{instant:!!archive&&!playing,intervalMs:archive?50/replay.speed:(keyboardRef.current||touchArmedRef.current)?worldTickMs:100})},[state,editing,visualCourse,archive,playing,replay.speed]);
  useEffect(()=>{viewRef.current?.view(view)},[view]);
  useEffect(()=>{viewRef.current?.roof(roof)},[roof]);
  useEffect(()=>{viewRef.current?.envelope(envelope)},[envelope]);
@@ -130,19 +130,19 @@ export function DroneTrainingPanel({onFly,onClose,initialDraft,initialReference,
    if(session.current===s){accept(data);if(type==='reset')sequence.current=0}if(['start','resume','reset'].includes(type))setNotice('');return true
   }catch(e){if(alive.current)setError((e as Error).message);return false}finally{busyRef.current=false;if(alive.current)setBusy(false)}
  }
- const manualFlight=state?.status==='running'&&!state.baseline&&(keyboard||touchArmed)&&!archive;
+ const tickFlight=state?.status==='running'&&(state.baseline||keyboard||touchArmed)&&!archive;
  useEffect(()=>{
   let cancelled=false,timer:ReturnType<typeof setTimeout>;
   async function poll(){
    const s=session.current;
-   let delay=manualFlight?manualFrameMs:100;
+   let delay=tickFlight?worldTickMs:100;
    if(s&&!archive){
     try{
-     const query=manualFlight?'?afterTick='+s.state.tick:'';
+     const query=tickFlight?'?afterTick='+s.state.tick:'';
      const data=await request('sessions/'+s.sessionId+query,{},s.token);
      if(!cancelled&&session.current===s){
       accept(data);
-      if(manualFlight&&data.tickPolling&&data.state.status==='running')delay=0;
+      if(tickFlight&&data.tickPolling&&data.state.status==='running')delay=0;
      }
     }catch(e){
      if(!cancelled&&session.current===s){
@@ -158,7 +158,7 @@ export function DroneTrainingPanel({onFly,onClose,initialDraft,initialReference,
    if(!cancelled)timer=setTimeout(poll,delay);
   }
   void poll();return ()=>{cancelled=true;clearTimeout(timer)};
- },[archive,manualFlight]);
+ },[archive,tickFlight]);
  useEffect(()=>{
   const controlled=new Set([...Object.values(bindings),...slowKeyCodes(bindings)]);
   function down(e:KeyboardEvent){
