@@ -1,5 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
+const path=require('node:path');
 const {setTimeout:delay}=require('node:timers/promises');
 const {startFixture}=require('../fixtures/leaderboard-server');
 const {mcpClient}=require('../../scripts/run-transport-experiment');
@@ -34,12 +35,29 @@ const {runWorker,referenceAdapter}=require('../../scripts/leaderboard-worker');
     await callB('cancel_run',{run_id:run.run_id,control_epoch:run.control_epoch,request_id:'cancel-evaluation'});
     for(let i=0;i<40;i++){if((await callB('get_run',{run_id:run.run_id})).status==='cancelled')break;await delay(250)}
     await request('/leaderboard/v1/trials/'+workB.trials[0].id+'/retry',operator,{expected_attempt:0},409);
-    const result=await runWorker({call:callA,candidateId:candidate.id,adapter:referenceAdapter,reference:true,log:()=>{}});
-    assert.equal(result.executed,1);assert.equal(result.infrastructure_errors,0);
+    const worker={candidateId:candidate.id,batchId:batch.id,usageDir:path.join(fixture.dir,'usage'),
+      adapter:referenceAdapter,reference:true,log:()=>{}};
+    let sent;
+    await assert.rejects(runWorker({...worker,call:async(name,args)=>{
+      if(name==='report_evaluation_usage'){sent=args;throw Error('usage delivery interrupted');}
+      return callA(name,args);
+    }}),/delivery interrupted/);
+    const before=await request('/leaderboard/v1/batches/'+batch.id);
+    assert.equal(before.entries.find(e=>e.candidate.id===candidate.id).usage_samples,0);
+    assert.equal(before.entries.find(e=>e.candidate.id===candidate.id).cost_usd,null);
+    assert.equal(sent.run_id,before.trials.find(t=>t.candidate_id===candidate.id).run_id);
+    assert.equal(sent.attempt,0);
+    await assert.rejects(callA('report_evaluation_usage',{...sent,attempt:1}),/evaluation_attempt_conflict/);
+    await assert.rejects(callA('report_evaluation_usage',{...sent,run_id:run.run_id}),/evaluation_run_conflict/);
+    await fixture.restartControl();
+    const result=await runWorker({...worker,call:callA});
+    assert.equal(result.executed,0);assert.equal(result.infrastructure_errors,0);
+    await callA('report_evaluation_usage',sent);
     board=await request('/leaderboard/v1/batches/'+batch.id);
     assert.equal(board.ranked,true);assert.equal(board.finished,2);
     const winner=board.entries.find(e=>e.candidate.id===candidate.id),loser=board.entries.find(e=>e.candidate.id===cancelled.id);
     assert.equal(winner.rank,1);assert.equal(winner.successful,1);assert.equal(winner.input_tokens,0);assert.equal(winner.cost_usd,0);
+    assert.equal(winner.usage_samples,1);
     assert.equal(loser.rank,2);assert.equal(loser.expected,1);assert.equal(loser.success_rate,0);assert.equal(loser.cost_usd,null);
     assert.equal(board.scoring_policy.version,'composite-v2');
     assert(winner.score.total>70);assert(loser.score.total<=10);

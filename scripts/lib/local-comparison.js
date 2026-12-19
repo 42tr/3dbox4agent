@@ -27,17 +27,20 @@ async function executeAgent(workerData,signal) {
 }
 
 async function localComparison({baseline, candidate, suite, repetitions, manifest, out, signal}) {
+  for (const [name,value] of Object.entries({baseline,candidate,manifest,suite,out})) {
+    if (value !== undefined && (typeof value !== 'string' || !value.trim())) throw Error('invalid_'+name);
+  }
   if (!manifest && !['transport-interruption-v1','transport-interruption-v2'].includes(suite))
     throw Error('unsupported_comparison_suite');
   candidate ??= require.resolve('../../examples/evaluation/nearest');
   const driver = createHash('sha256');
-  for (const module of ['../leaderboard-worker','../../packages/control/src/transport-agent'])
+  for (const module of ['../leaderboard-worker','./evaluation-usage','../../packages/control/src/transport-agent'])
     driver.update(await fs.readFile(require.resolve(module),{signal}));
   const driverSha = driver.digest('hex');
   const adapters = await Promise.all([baseline,candidate].map(async file => {
-    const source = file ? require.resolve(path.resolve(file)) : require.resolve('../leaderboard-worker');
+    const source = file === undefined ? require.resolve('../leaderboard-worker') : require.resolve(path.resolve(file));
     const sha = createHash('sha256').update(await fs.readFile(source,{signal})).digest('hex');
-    return {file:file && source,version:path.basename(source)+'-'+sha.slice(0,10),sha};
+    return {file:file === undefined ? undefined : source,version:path.basename(source)+'-'+sha.slice(0,10),sha};
   }));
   const server = await startEvaluationServer({signal});
   const post = (route, body) => server.request(route,server.operator,body);
@@ -64,7 +67,7 @@ async function localComparison({baseline, candidate, suite, repetitions, manifes
       name:'Local regression',candidate_ids:ids,repetitions});
     for (const [index,entry] of adapters.entries()) {
       await executeAgent({file:entry.file,endpoint:server.controlBase+'/mcp/control',token:user.token,
-        candidateId:ids[index],batchId:batch.id},signal);
+        candidateId:ids[index],batchId:batch.id,usageDir:path.join(server.dir,'usage')},signal);
     }
     const board = await server.request('/leaderboard/v1/batches/'+batch.id);
     const report = compareBoard(board,...ids);

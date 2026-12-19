@@ -80,7 +80,11 @@ module.exports = async ({call, run, trial, candidate}) => {
 node scripts/leaderboard-worker.js ./my-agent-adapter.js
 ```
 
-用 `BOX_EVALUATION_BATCH` 指定批次 ID。省略时处理该组合所有可领取的批次。Worker 优先恢复执行中的试题。领取接口以试题 ID 和尝试序号保证幂等，网络断开后使用原试题重试；不要新建试题绕过失败。任意 MCP 客户端也可直接使用这三个工具，无需使用参考 Worker。
+用 `BOX_EVALUATION_BATCH` 指定批次 ID。省略时处理该组合所有可领取的批次。Worker 会在服务端按批次和组合筛选，优先恢复执行中的试题。直接调用 `box_list_evaluation_trials` 时可传 `batch_id`、`candidate_id` 和 `limit`（1–100，默认 100）。按从新到旧的顺序读取，将返回的 `next_cursor` 作为下次请求的 `cursor` 并保持筛选条件，直至返回 `null`。
+
+适配器返回用量后，Worker 先把标识、Token 数和可选费用写到 `.3dbox/worker-usage/`，收到服务端确认才清除待发记录。网络中断后在同一目录重跑原命令即可补报，已完成的任务不会重新计分。容器或多工作目录运行时，用 `BOX_EVALUATION_USAGE_DIR` 指向同一持久化目录。请勿把该目录提交到仓库。
+
+自行实现上报时，将 `trial_id`、当前 `attempt` 和 `run_id` 一起交给 `box_report_evaluation_usage`。管理员补跑后，旧尝试的待发记录会标为 `.superseded`，不计入新尝试。适配器过早返回的记录标为 `.unfinished`，需先继续完成原运行。若适配器在返回用量前崩溃，需依靠适配器自身日志恢复，Worker 无法补造数值。
 
 ## 模型兼容性检查
 

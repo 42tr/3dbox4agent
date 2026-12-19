@@ -2,7 +2,6 @@
 use super::*;
 use rusqlite::{params, OptionalExtension, Transaction};
 use serde::Serialize;
-use std::collections::BTreeSet;
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -208,10 +207,23 @@ pub(super) fn runtime_digest(run: &Value) -> Option<String> {
     fields.remove("instanceId");
     Some(hash(&runtime.to_string()))
 }
-fn current_run<'a>(t: &Value, runs: &'a [Value]) -> Option<&'a Value> {
-    runs.iter().find(|r| {
-        r["evaluation"]["trial_id"] == t["id"] && r["evaluation"]["attempt"] == t["attempt"]
-    })
+fn current_run(tx: &Transaction<'_>, t: &Value) -> Result<Value> {
+    let raw: Option<String> = tx
+        .query_row(
+            "SELECT body FROM task_runs WHERE json_extract(body,'$.evaluation.trial_id')=?1
+            AND json_extract(body,'$.evaluation.attempt')=?2",
+            params![
+                field(t, "id")?,
+                t["attempt"]
+                    .as_u64()
+                    .context("invalid_evaluation_attempt")?
+            ],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(serde_json::from_str(
+        &raw.context("evaluation_not_finished")?,
+    )?)
 }
 fn infrastructure_reason(r: &Value) -> bool {
     matches!(
@@ -224,29 +236,22 @@ fn infrastructure_reason(r: &Value) -> bool {
         )
     )
 }
-fn measured_trial(s: &RunService, t: &Value, runs: &[Value]) -> Result<Value> {
-    let Some(r) = current_run(t, runs) else {
-        let mut pending = t.clone();
-        pending["status"] = json!("pending");
-        return Ok(pending);
-    };
+fn measured_trial(
+    mut out: Value,
+    r: &Value,
+    usage: Value,
+    execution: Value,
+    calls: u64,
+    failures: u64,
+) -> Value {
+    if r.is_null() {
+        out["status"] = json!("pending");
+        return out;
+    }
     let finished = terminal(r);
     let invalid = finished && infrastructure_reason(r);
     let conditions = r["conditions"].as_array();
     let complete = conditions.map(|v| v.iter().filter(|c| c["done"] == true).count());
-    let (calls, failures) = s.store.tool_counts(field(r, "run_id")?)?;
-    let usage = s.store.transaction(|tx| {
-        let raw: Option<String> = tx
-            .query_row(
-                "SELECT body FROM evaluation_usage WHERE trial=?",
-                [field(t, "id")?],
-                |r| r.get(0),
-            )
-            .optional()?;
-        raw.map(|v| serde_json::from_str::<Value>(&v).map_err(Into::into))
-            .transpose()
-    })?;
-    let mut out = t.clone();
     out["status"] = json!(if invalid {
         "infrastructure_error"
     } else if finished {
@@ -286,49 +291,128 @@ fn measured_trial(s: &RunService, t: &Value, runs: &[Value]) -> Result<Value> {
     out["archive_status"] = r["archive_status"].clone();
     out["archive_start"] = r["archive_start"].clone();
     out["runtime_digest"] = json!(runtime_digest(r));
-    out["usage"] = json!(usage);
+    out["usage"] = usage;
     out["experiment_score"] = r["experiment_score"].clone();
-    out["execution_report"] = s.store.transaction(|tx| {
-        let raw: Option<String> = tx
-            .query_row(
-                "SELECT body FROM evaluation_execution_reports WHERE trial=? AND attempt=?",
-                params![field(t, "id")?, t["attempt"].as_u64().unwrap_or(0)],
-                |r| r.get(0),
-            )
-            .optional()?;
-        Ok(raw
-            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
-            .filter(|report| report["run_id"] == r["run_id"])
-            .unwrap_or(Value::Null))
-    })?;
-    Ok(out)
+    out["execution_report"] = execution;
+    out
 }
 
-pub(super) fn work(s: &RunService, p: &Principal, filter: Option<&str>) -> Result<Value> {
+// Select the page before joining measurements. Every read uses one SQLite
+// snapshot, including usage, event counts and the current retry attempt.
+#[derive(Default)]
+struct TrialQuery<'a> {
+    batch: Option<&'a str>,
+    candidate: Option<&'a str>,
+    owner: Option<&'a str>,
+    cursor: Option<u64>,
+    limit: Option<usize>,
+}
+
+fn measured_trials(
+    tx: &Transaction<'_>,
+    query: TrialQuery<'_>,
+) -> Result<(Vec<Value>, Option<i64>)> {
+    // Omit unused predicates so SQLite can seek by batch or candidate.
+    let mut filters = vec!["t.rowid < ?1"];
+    if query.batch.is_some() {
+        filters.push("t.batch = ?2");
+    }
+    if query.candidate.is_some() {
+        filters.push("t.candidate = ?3");
+    }
+    if query.owner.is_some() {
+        filters.push("t.candidate IN (SELECT id FROM evaluation_candidates WHERE json_extract(body,'$.integration_id') = ?4)");
+    }
+    // Unary + strips the TEXT affinity of p.id so the expression index on
+    // json_extract can seek by both trial and attempt instead of scanning runs.
+    let sql = format!(
+        "WITH page AS MATERIALIZED (
+            SELECT t.rowid AS seq,t.id,t.body,json_extract(t.body,'$.attempt') AS attempt
+            FROM evaluation_trials t WHERE {}
+            ORDER BY t.rowid DESC LIMIT ?5
+         ), selected AS MATERIALIZED (
+            SELECT p.*,r.id AS run_id,r.body AS run_body
+            FROM page p LEFT JOIN task_runs r
+              ON json_extract(r.body,'$.evaluation.trial_id')=+p.id
+             AND json_extract(r.body,'$.evaluation.attempt')=p.attempt
+         ), counts AS (
+            SELECT run,SUM(json_extract(body,'$.kind')='tool.started') AS calls,
+                   SUM(json_extract(body,'$.kind')='tool.failed') AS failures
+            FROM run_events WHERE run IN (SELECT run_id FROM selected) GROUP BY run
+         )
+         SELECT s.seq,s.body,s.run_body,u.body,e.body,COALESCE(c.calls,0),COALESCE(c.failures,0)
+         FROM selected s
+         LEFT JOIN counts c ON c.run=s.run_id
+         LEFT JOIN evaluation_usage u ON u.trial=s.id AND json_extract(u.body,'$.attempt')=s.attempt
+         LEFT JOIN evaluation_execution_reports e ON e.trial=s.id AND e.attempt=s.attempt
+            AND json_extract(e.body,'$.run_id')=s.run_id
+         ORDER BY s.seq DESC",
+        filters.join(" AND ")
+    );
+    let mut stmt = tx.prepare(&sql)?;
+    let mut rows = stmt.query(params![
+        query.cursor.unwrap_or(i64::MAX as u64),
+        query.batch,
+        query.candidate,
+        query.owner,
+        query.limit.map_or(-1, |n| n as i64 + 1)
+    ])?;
+    let mut trials = Vec::new();
+    let mut last = None;
+    while let Some(row) = rows.next()? {
+        if query.limit == Some(trials.len()) {
+            return Ok((trials, last));
+        }
+        last = Some(row.get(0)?);
+        let value = |i: usize| -> Result<Value> {
+            let raw: Option<String> = row.get(i)?;
+            Ok(match raw {
+                Some(raw) => serde_json::from_str(&raw)?,
+                None => Value::Null,
+            })
+        };
+        trials.push(measured_trial(
+            value(1)?,
+            &value(2)?,
+            value(3)?,
+            value(4)?,
+            row.get(5)?,
+            row.get(6)?,
+        ));
+    }
+    Ok((trials, None))
+}
+
+pub(super) fn work(s: &RunService, p: &Principal, input: &Value) -> Result<Value> {
     ensure!(!p.operator, "integration_token_required");
-    let (candidates, trials) = s.store.transaction(|tx| {
-        Ok((
-            all(tx, "evaluation_candidates")?,
-            all(tx, "evaluation_trials")?,
-        ))
+    let candidate = input["candidate_id"].as_str();
+    let query = TrialQuery {
+        batch: input["batch_id"].as_str(),
+        candidate,
+        owner: candidate.is_none().then_some(p.id.as_str()),
+        cursor: input["cursor"].as_u64(),
+        limit: Some(input["limit"].as_u64().unwrap_or(100) as usize),
+    };
+    let (candidates, trials, next_cursor) = s.store.transaction(|tx| {
+        let mut stmt = tx.prepare(if candidate.is_some() {
+            "SELECT body FROM evaluation_candidates WHERE json_extract(body,'$.integration_id')=?1 AND id=?2"
+        } else {
+            "SELECT body FROM evaluation_candidates WHERE json_extract(body,'$.integration_id')=?1 ORDER BY rowid DESC"
+        })?;
+        let filters = std::iter::once(p.id.as_str()).chain(candidate);
+        let candidates = stmt
+            .query_map(rusqlite::params_from_iter(filters), |row| row.get::<_, String>(0))?
+            .map(|raw| Ok(serde_json::from_str::<Value>(&raw?)?))
+            .collect::<Result<Vec<_>>>()?;
+        if candidates.is_empty() {
+            return Ok((candidates, Vec::new(), None));
+        }
+        let (trials, cursor) = measured_trials(tx, query)?;
+        Ok((candidates, trials, cursor))
     })?;
-    let ids: BTreeSet<&str> = candidates
-        .iter()
-        .filter(|c| c["integration_id"] == p.id && filter.is_none_or(|f| c["id"] == f))
-        .filter_map(|c| c["id"].as_str())
-        .collect();
-    let runs = s.store.runs()?;
-    let rows = trials
-        .iter()
-        .filter(|t| {
-            t["candidate_id"]
-                .as_str()
-                .is_some_and(|id| ids.contains(id))
-        })
-        .map(|t| measured_trial(s, t, &runs))
-        .collect::<Result<Vec<_>>>()?;
     Ok(
-        json!({"trials":rows,"candidates":candidates.into_iter().filter(|c| c["integration_id"] == p.id).collect::<Vec<_>>(),"workflow":"Start a pending trial with box_start_evaluation_trial; execute the returned run with the existing box tools. Resume running trials instead of starting another attempt. Platform failures require an administrator retry."}),
+        json!({"trials":trials,"candidates":candidates,"next_cursor":next_cursor,
+        "workflow":"Follow next_cursor before starting pending trials. Resume running trials first. Platform failures require an administrator retry."}),
     )
 }
 
@@ -379,14 +463,18 @@ pub(super) async fn start(s: &RunService, p: &Principal, id: &str) -> Result<Val
 
 pub(super) fn usage(s: &RunService, p: &Principal, input: Value) -> Result<Value> {
     ensure!(!p.operator, "integration_token_required");
-    let (t, _) = trial(s, p, field(&input, "trial_id")?)?;
-    let runs = s.store.runs()?;
-    ensure!(
-        current_run(&t, &runs).is_some_and(terminal),
-        "evaluation_not_finished"
-    );
-    let body = json!({"attempt":t["attempt"],"input_tokens":input["input_tokens"],"output_tokens":input["output_tokens"],"cost_usd":input.get("cost_usd"),"source":"client_reported"});
     s.store.transaction(|tx| {
+        let t = read(tx, "evaluation_trials", field(&input, "trial_id")?)?;
+        let candidate = read(tx, "evaluation_candidates", field(&t, "candidate_id")?)?;
+        ensure!(candidate["integration_id"] == p.id, "forbidden");
+        // Old clients omit both fields. Updated workers bind every replay to
+        // an exact attempt and run in the same transaction as the write.
+        let guarded = input.get("attempt").is_some() || input.get("run_id").is_some();
+        ensure!(!guarded || input["attempt"] == t["attempt"], "evaluation_attempt_conflict");
+        let run = current_run(tx, &t)?;
+        ensure!(!guarded || input["run_id"] == run["run_id"], "evaluation_run_conflict");
+        ensure!(terminal(&run), "evaluation_not_finished");
+        let body = json!({"attempt":t["attempt"],"input_tokens":input["input_tokens"],"output_tokens":input["output_tokens"],"cost_usd":input.get("cost_usd"),"source":"client_reported"});
         let old: Option<String> = tx
             .query_row(
                 "SELECT body FROM evaluation_usage WHERE trial=?",
@@ -405,9 +493,8 @@ pub(super) fn usage(s: &RunService, p: &Principal, input: Value) -> Result<Value
                 params![field(&t, "id")?, body.to_string()],
             )?;
         }
-        Ok(())
-    })?;
-    Ok(body)
+        Ok(body)
+    })
 }
 
 fn average(rows: &[&Value], key: &str) -> Value {
@@ -530,21 +617,19 @@ fn board(s: &RunService, id: &str) -> Result<Value> {
                 )
             })
             .collect::<Result<Vec<_>>>()?;
-        let t = all(tx, "evaluation_trials")?
-            .into_iter()
-            .filter(|v| v["batch_id"] == id)
-            .collect::<Vec<_>>();
-        Ok((b, c, t))
+        let (rows, _) = measured_trials(
+            tx,
+            TrialQuery {
+                batch: Some(id),
+                ..Default::default()
+            },
+        )?;
+        Ok((b, c, rows))
     })?;
-    let runs = s.store.runs()?;
-    let rows = trials
-        .iter()
-        .map(|t| {
-            let mut row = measured_trial(s, t, &runs)?;
-            row["score"] = trial_score(&row, &batch["suite"]);
-            Ok(row)
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let mut rows = trials;
+    for row in &mut rows {
+        row["score"] = trial_score(row, &batch["suite"]);
+    }
     let finalized = |t: &&Value| {
         matches!(
             t["status"].as_str(),
@@ -887,17 +972,14 @@ fn register_execution_report(
             && input.evidence_sha256.bytes().all(|c| c.is_ascii_hexdigit()),
         "invalid_execution_report"
     );
-    let trial = s
-        .store
-        .transaction(|tx| read(tx, "evaluation_trials", &id))?;
-    let runs = s.store.runs()?;
-    let run = current_run(&trial, &runs).context("evaluation_not_finished")?;
-    ensure!(
-        terminal(run) && run["run_id"] == input.run_id && run["result"]["success"] != true,
-        "evaluation_report_not_allowed"
-    );
     let body = json!({"run_id":input.run_id,"outcome":input.outcome,"evidence_sha256":input.evidence_sha256,"source":"operator_reported"});
     s.store.transaction(|tx| {
+        let trial = read(tx, "evaluation_trials", id)?;
+        let run = current_run(tx, &trial)?;
+        ensure!(
+            terminal(&run) && run["run_id"] == input.run_id && run["result"]["success"] != true,
+            "evaluation_report_not_allowed"
+        );
         tx.execute(
             "INSERT OR IGNORE INTO evaluation_execution_reports VALUES(?,?,?)",
             params![id, trial["attempt"].as_u64().unwrap_or(0), body.to_string()],
@@ -1049,24 +1131,22 @@ async fn retry(
     Path(id): Path<String>,
     Json(input): Json<Value>,
 ) -> ApiResult {
-    let p = operator(&s, &h)?;
+    operator(&s, &h)?;
     let expected = input["expected_attempt"]
         .as_u64()
         .context("invalid_evaluation_attempt")?;
     if expected >= 5 {
         return Err(anyhow!("evaluation_retry_limit").into());
     }
-    let (t, _) = trial(&s, &p, &id)?;
-    let runs = s.store.runs()?;
     s.store.transaction(|tx| {
         let mut latest = read(tx, "evaluation_trials", &id)?;
         if latest["attempt"].as_u64() == Some(expected + 1) {
             return Ok(());
         }
         ensure!(latest["attempt"] == expected, "evaluation_attempt_conflict");
-        let run = current_run(&t, &runs).context("evaluation_not_finished")?;
+        let run = current_run(tx, &latest)?;
         ensure!(
-            terminal(run) && infrastructure_reason(run),
+            terminal(&run) && infrastructure_reason(&run),
             "evaluation_retry_not_allowed"
         );
         ensure!(expected < 5, "evaluation_retry_limit");
@@ -1464,6 +1544,71 @@ mod tests {
             "a".repeat(64)
         );
     }
+    #[test]
+    fn trial_pages_are_scoped_and_stable_across_newer_inserts() {
+        let f = fixture();
+        let a = registered(&f.s, "agent-a");
+        let b = registered(&f.s, "agent-b");
+        let first = batch(&f.s, &[a.clone(), b.clone()], 5);
+        let p = Principal {
+            id: "integration".into(),
+            operator: false,
+            scopes: json!({}),
+        };
+        let page = work(&f.s, &p, &json!({"candidate_id":a["id"],"limit":2})).unwrap();
+        assert_eq!(page["candidates"].as_array().unwrap().len(), 1);
+        assert_eq!(page["trials"].as_array().unwrap().len(), 2);
+        let second = register_batch(
+            &f.s,
+            json!({
+                "request_id":"second","name":"second","candidate_ids":[a["id"]],
+                "suite_id":"transport-interruption-v1"
+            }),
+        )
+        .unwrap();
+        let tail = work(
+            &f.s,
+            &p,
+            &json!({"candidate_id":a["id"],"cursor":page["next_cursor"]}),
+        )
+        .unwrap();
+        assert!(tail["next_cursor"].is_null());
+        let combined: Vec<_> = [&page, &tail]
+            .iter()
+            .flat_map(|r| r["trials"].as_array().unwrap())
+            .collect();
+        assert_eq!(combined.len(), 5);
+        let scoped = work(
+            &f.s,
+            &p,
+            &json!({"candidate_id":a["id"],"batch_id":first["id"]}),
+        )
+        .unwrap();
+        assert_eq!(json!(combined), scoped["trials"]);
+        let both = work(&f.s, &p, &json!({"batch_id":first["id"]})).unwrap();
+        assert_eq!(both["trials"].as_array().unwrap().len(), 10);
+        let unrelated = work(
+            &f.s,
+            &p,
+            &json!({"candidate_id":b["id"],"batch_id":second["id"]}),
+        )
+        .unwrap();
+        assert_eq!(unrelated["trials"], json!([]));
+        let other = Principal {
+            id: "another".into(),
+            operator: false,
+            scopes: json!({}),
+        };
+        for query in [
+            json!({}),
+            json!({"candidate_id":a["id"],"batch_id":first["id"]}),
+        ] {
+            let denied = work(&f.s, &other, &query).unwrap();
+            assert_eq!(denied["trials"], json!([]));
+            assert_eq!(denied["candidates"], json!([]));
+        }
+    }
+
     #[tokio::test]
     async fn retry_requires_platform_failure_and_usage_is_scoped_and_immutable() {
         let f = fixture();
@@ -1503,7 +1648,7 @@ mod tests {
                 .unwrap();
         assert_eq!(next["attempt"], 1);
         assert_eq!(next["previous_attempts"][0]["run_id"], r["run_id"]);
-        finish(&f.s, &next, "cancelled", "operator_cancelled");
+        let current = finish(&f.s, &next, "cancelled", "operator_cancelled");
         assert!(retry(
             State(f.s.clone()),
             h,
@@ -1518,6 +1663,20 @@ mod tests {
             scopes: json!({}),
         };
         let u = json!({"trial_id":t["id"],"input_tokens":7,"output_tokens":3});
+        for (attempt, run_id) in [
+            (0, &r["run_id"]),
+            (1, &r["run_id"]),
+            (0, &current["run_id"]),
+        ] {
+            let mut stale = u.clone();
+            stale["attempt"] = json!(attempt);
+            stale["run_id"] = run_id.clone();
+            assert!(usage(&f.s, &p, stale).is_err());
+        }
+        let mut guarded = u.clone();
+        guarded["attempt"] = json!(1);
+        guarded["run_id"] = current["run_id"].clone();
+        usage(&f.s, &p, guarded).unwrap();
         usage(&f.s, &p, u.clone()).unwrap();
         usage(&f.s, &p, u.clone()).unwrap();
         assert!(usage(

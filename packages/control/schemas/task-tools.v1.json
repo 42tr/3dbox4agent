@@ -1,8 +1,17 @@
 [
   {
     "name": "box_list_evaluation_trials",
-    "description": "List evaluation trials assigned to this Agent integration. Resume running trials; start pending trials with box_start_evaluation_trial. Conditions, seeds and budgets are fixed by the evaluation batch.",
-    "inputSchema": {"type":"object","properties":{"candidate_id":{"type":"string","minLength":1,"maxLength":160}}}
+    "description": "List assigned evaluation trials, newest first. Filter by batch_id and candidate_id. Continue with cursor=next_cursor until null. Resume running trials before starting pending ones.",
+    "inputSchema": {
+      "type":"object",
+      "properties":{
+        "candidate_id":{"type":"string","minLength":1,"maxLength":160},
+        "batch_id":{"type":"string","minLength":1,"maxLength":80},
+        "cursor":{"type":"integer","minimum":1},
+        "limit":{"type":"integer","minimum":1,"maximum":100,"default":100}
+      },
+      "additionalProperties":false
+    }
   },
   {
     "name": "box_start_evaluation_trial",
@@ -11,8 +20,20 @@
   },
   {
     "name": "box_report_evaluation_usage",
-    "description": "Report total model usage after an evaluation trial finishes. Values are explicitly client-reported and may be submitted once; identical retries are safe. Omit cost_usd when unavailable.",
-    "inputSchema": {"type":"object","properties":{"trial_id":{"type":"string","minLength":1,"maxLength":80},"input_tokens":{"type":"integer","maximum":1000000000},"output_tokens":{"type":"integer","maximum":1000000000},"cost_usd":{"type":"number","maximum":1000000}},"required":["trial_id","input_tokens","output_tokens"]}
+    "description": "Report total usage after an evaluation trial finishes. Include both attempt and run_id to guard retries. Identical submissions are safe. Omit cost_usd when unavailable.",
+    "inputSchema": {
+      "type":"object",
+      "properties":{
+        "trial_id":{"type":"string","minLength":1,"maxLength":80},
+        "attempt":{"type":"integer","maximum":5},
+        "run_id":{"type":"string","minLength":1,"maxLength":80},
+        "input_tokens":{"type":"integer","maximum":1000000000},
+        "output_tokens":{"type":"integer","maximum":1000000000},
+        "cost_usd":{"type":"number","maximum":1000000}
+      },
+      "required":["trial_id","input_tokens","output_tokens"],
+      "additionalProperties":false
+    }
   },
   {
     "name": "box_get_capabilities",

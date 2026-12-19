@@ -64,14 +64,20 @@ impl Store {
           CREATE TABLE IF NOT EXISTS control_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS task_runs(id TEXT PRIMARY KEY,owner TEXT NOT NULL,request TEXT NOT NULL,signature TEXT NOT NULL,body TEXT NOT NULL,UNIQUE(owner,request));
           CREATE INDEX IF NOT EXISTS task_runs_active_owner ON task_runs(owner) WHERE json_extract(body,'$.status') IN ('starting','running','stopping');
+          CREATE UNIQUE INDEX IF NOT EXISTS task_runs_evaluation_attempt
+            ON task_runs(json_extract(body,'$.evaluation.trial_id'),json_extract(body,'$.evaluation.attempt'))
+            WHERE json_extract(body,'$.evaluation.trial_id') IS NOT NULL;
           CREATE TABLE IF NOT EXISTS run_events(run TEXT NOT NULL,seq INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(run,seq));
           CREATE TABLE IF NOT EXISTS run_commands(run TEXT NOT NULL,tool TEXT NOT NULL,request TEXT NOT NULL,signature TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(run,tool,request));
           CREATE TABLE IF NOT EXISTS integrations(id TEXT PRIMARY KEY,hash TEXT NOT NULL UNIQUE,body TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS evaluation_suites(id TEXT PRIMARY KEY,body TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS evaluation_candidates(id TEXT PRIMARY KEY,body TEXT NOT NULL);
+          CREATE INDEX IF NOT EXISTS evaluation_candidates_owner ON evaluation_candidates(json_extract(body,'$.integration_id'));
           CREATE TABLE IF NOT EXISTS evaluation_batches(id TEXT PRIMARY KEY,request TEXT NOT NULL UNIQUE,signature TEXT NOT NULL,body TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS evaluation_trials(id TEXT PRIMARY KEY,batch TEXT NOT NULL,candidate TEXT NOT NULL,body TEXT NOT NULL);
           CREATE INDEX IF NOT EXISTS evaluation_trials_batch ON evaluation_trials(batch);
+          CREATE INDEX IF NOT EXISTS evaluation_trials_batch_candidate ON evaluation_trials(batch,candidate);
+          CREATE INDEX IF NOT EXISTS evaluation_trials_candidate ON evaluation_trials(candidate);
           CREATE TABLE IF NOT EXISTS evaluation_usage(trial TEXT PRIMARY KEY,body TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS evaluation_execution_reports(trial TEXT NOT NULL,attempt INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(trial,attempt));
           INSERT OR IGNORE INTO control_meta VALUES('schema_version','1');")?;
@@ -84,13 +90,6 @@ impl Store {
         let result = operation(&tx)?;
         tx.commit()?;
         Ok(result)
-    }
-
-    pub(crate) fn tool_counts(&self, run: &str) -> Result<(u64, u64)> {
-        Ok(self.0.lock().unwrap().query_row(
-            "SELECT COALESCE(SUM(json_extract(body,'$.kind')='tool.started'),0), COALESCE(SUM(json_extract(body,'$.kind')='tool.failed'),0) FROM run_events WHERE run=?",
-            [run], |row| Ok((row.get(0)?, row.get(1)?)),
-        )?)
     }
 
     pub fn get_meta(&self, key: &str) -> Result<Option<String>> {

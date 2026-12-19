@@ -62,6 +62,14 @@ const delayed = require('../../examples/evaluation/delayed');
     const other = await post('/leaderboard/v1/batches',{name:'其他批次',request_id:'other',
       suite_id:'transport-interruption-v1',candidate_ids:ids,repetitions:1});
     const call = mcpClient(fixture.consoleBase+'/control/mcp/control',user.token);
+    const page = await call('list_evaluation_trials',{candidate_id:ids[0],batch_id:batch.id,limit:2});
+    const tail = await call('list_evaluation_trials',{candidate_id:ids[0],batch_id:batch.id,cursor:page.next_cursor});
+    assert.equal(page.trials.length,2);
+    assert.equal(tail.trials.length,4);
+    assert.equal(tail.next_cursor,null);
+    assert.equal(new Set([...page.trials,...tail.trials].map(t=>t.id)).size,6);
+    assert([...page.trials,...tail.trials].every(t=>t.batch_id===batch.id && t.candidate_id===ids[0]));
+    await assert.rejects(call('list_evaluation_trials',{limit:101}),/invalid_arguments/);
     const execute = (i,adapter) => runWorker({call,adapter,candidateId:ids[i],batchId:batch.id,log:()=>{}});
     let count = 0, lost;
     // Simulate process loss after one finished trial and a committed assignment,

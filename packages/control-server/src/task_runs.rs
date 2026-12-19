@@ -586,7 +586,7 @@ impl RunService {
             return self.create(p, input).await;
         }
         match name {
-            "box_list_evaluation_trials" => return leaderboard::work(self, p, input["candidate_id"].as_str()),
+            "box_list_evaluation_trials" => return leaderboard::work(self, p, &input),
             "box_start_evaluation_trial" => return leaderboard::start(self, p, field(&input, "trial_id")?).await,
             "box_report_evaluation_usage" => return leaderboard::usage(self, p, input),
             _ => {}
