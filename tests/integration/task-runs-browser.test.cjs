@@ -160,9 +160,10 @@ async function verifyRunnerEquipmentForm(context, url, base) {
     await panel.getByRole('button',{name:'启动实验'}).click();
     const restock = panel.getByRole('button',{name:'补货续跑',exact:true});
     await restock.waitFor({timeout:105000});
-    const submittedBranch = page.waitForResponse(r=>r.url().endsWith('/restock') && r.request().method()==='POST');
-    await restock.click();
-    const queued = await submittedBranch;
+    const [queued] = await Promise.all([
+      page.waitForResponse(r=>r.url().endsWith('/restock') && r.request().method()==='POST'),
+      restock.click(),
+    ]);
     assert.equal(queued.status(),202);
     const {restockFromRunId,runId} = await queued.json();
     const row = panel.getByRole('listitem').filter({hasText:'从 '+restockFromRunId.slice(0,8)+' 补货续跑'});
@@ -180,9 +181,11 @@ async function verifyRunnerEquipmentForm(context, url, base) {
     await toggle.focus();
     await toggle.press('Enter');
     await comparison.getByRole('alert').waitFor();
-    const loaded = page.waitForResponse(r=>r.url().endsWith('/restock-comparison') && r.ok());
-    await comparison.getByRole('button',{name:'重试'}).click();
-    const summary = await (await loaded).json();
+    const [loaded] = await Promise.all([
+      page.waitForResponse(r=>r.url().endsWith('/restock-comparison') && r.ok()),
+      comparison.getByRole('button',{name:'重试'}).click(),
+    ]);
+    const summary = await loaded.json();
     const target = summary.orders.find(order=>order.id===summary.replenishment.orderId);
     const targetTable = comparison.getByRole('table',{name:new RegExp(target.id)});
     await targetTable.getByRole('cell',{name:/等待备件 · 消耗 0 件/}).waitFor();
@@ -211,12 +214,12 @@ async function verifyRunnerEquipmentForm(context, url, base) {
       if (!await comparison.evaluate(el=>el.open)) await toggle.click();
     }
     async function verifyJump(button, id, seq, popup=false) {
-      const destination = popup ? context.waitForEvent('page') : Promise.resolve(page);
-      const report = context.waitForEvent('response',r=>r.url().endsWith('/runs/'+id+'/report') && r.ok());
       await button.focus();
-      await button.press('Enter');
-      const opened = await destination;
-      const archived = await report;
+      const [opened, archived] = await Promise.all([
+        popup ? context.waitForEvent('page') : page,
+        context.waitForEvent('response',r=>r.url().endsWith('/runs/'+id+'/report') && r.ok()),
+        button.press('Enter'),
+      ]);
       assert.equal(archived.frame().page(),opened);
       if (popup) assert(await opened.evaluate(()=>window.opener===null));
       const {frames} = await archived.json();
@@ -506,14 +509,26 @@ async function verifyContentionResults(page,url,base,token) {
     const action = await api('/tools/box_submit_action', token, {...args, agent_id: agent.id,
       action: {requestId: 'execute', type: 'execute_task', taskId: task.id,
         targetTick: view.observation.tick + 1, expiresTick: view.observation.tick + 40}});
-    const advancing = mcpTool('box_advance', {...args, request_id: 'advance',
-      expected_revision: action.world_revision, max_ticks: 25, until: []});
+    // Record the transient UI before starting the call. On a busy renderer
+    // the progress bar can disappear between two Playwright round trips.
+    await feed.evaluate(panel => {
+      const observer = new MutationObserver(() => {
+        const bar = panel.querySelector('progress');
+        if (bar?.value > 0 && bar.checkVisibility({visibilityProperty: true})) {
+          window.observedAdvance = {value: bar.value, max: bar.max};
+          observer.disconnect();
+        }
+      });
+      observer.observe(panel, {subtree: true, childList: true, attributes: true, attributeFilter: ['value']});
+    });
     const progress = feed.getByRole('progressbar');
-    await progress.waitFor();
-    await page.waitForFunction(() => document.querySelector('.mc-feed progress')?.value > 0);
-    const advance = await advancing;
+    const advance = await mcpTool('box_advance', {...args, request_id: 'advance',
+      expected_revision: action.world_revision, max_ticks: 25, until: []});
     await progress.waitFor({state: 'detached'});
     await feed.getByText(new RegExp(`^已推进 ${advance.executed} 步`)).waitFor();
+    const observed = await page.evaluate(() => window.observedAdvance);
+    assert.equal(observed?.max, 25, 'expected a visible, advancing progress bar');
+    assert(observed.value > 0 && observed.value <= advance.executed);
     assert.doesNotMatch(await feed.locator('.mc-agent-run-heading').innerText(), /世界正在推进/);
     assert.match(await feed.locator('.mc-agent-events li').first().innerText(), /推进世界/);
     await page.waitForFunction(() => document.querySelector('.mc-feed .mc-agent-meta')?.textContent.includes('1/5'));
@@ -651,9 +666,11 @@ async function verifyContentionResults(page,url,base,token) {
     await fallbackImage.waitFor();
     assert.match(await fallbackImage.getAttribute('src'), /^data:image\/svg\+xml/);
     assert.equal(await fallback.locator('.mc-camera > span').count(), 0);
-    const rotation = fallback.waitForResponse(response => new URL(response.url()).pathname.endsWith('/drone-1/camera'));
-    await dragCamera(fallback, fallbackImage);
-    assert((await rotation).ok());
+    const [rotation] = await Promise.all([
+      fallback.waitForResponse(response => new URL(response.url()).pathname.endsWith('/drone-1/camera')),
+      dragCamera(fallback, fallbackImage),
+    ]);
+    assert(rotation.ok());
     await fallback.locator('.mc-camera img[alt="无人机 1 仿真摄像头画面"][src^="blob:"]').waitFor();
     await fallback.getByRole('slider', {name: '回放时间'}).fill('0');
     await fallback.locator('.mc-camera img[alt="无人机 1 仿真摄像头画面"][src^="data:"]').waitFor();
@@ -692,6 +709,7 @@ async function verifyContentionResults(page,url,base,token) {
     await verifyTransportResults(replayPage,url,base,token,api);
     await verifyContentionResults(replayPage,url,base,token);
     await verifyRunnerEquipmentForm(context,url,base);
+    await replayPage.bringToFront();
     const cookies=await page.context().cookies();
     const sessionCookie=cookies.find(cookie=>cookie.name==='threebox_console_session');
     assert(sessionCookie.httpOnly&&sessionCookie.sameSite==='Lax');
@@ -701,6 +719,7 @@ async function verifyContentionResults(page,url,base,token) {
     await replayPage.waitForURL('**/login?**');
     // The original tab detects revocation while polling, and returns to login too.
     await page.waitForURL('**/login?**');
+    await page.close();
     const denied=await fetch(url+'/console-api/runs/v1/runs/'+run.run_id+'/report',{
       headers:{cookie:'threebox_console_session='+sessionCookie.value},
     });
@@ -715,19 +734,27 @@ async function verifyContentionResults(page,url,base,token) {
     await replayPage.getByRole('button', {name: '运行设置', exact: true}).click();
     const settings = replayPage.getByRole('dialog', {name: '场景与世界设置'});
     await settings.getByLabel('随机种子').fill('77');
-    const created = replayPage.waitForResponse(response => response.request().method()==='POST' &&
-      new URL(response.url()).pathname==='/control/sessions');
-    await settings.getByRole('button', {name: '应用并重新开始', exact: true}).click();
-    const receipt = await created;
+    const [receipt] = await Promise.all([
+      replayPage.waitForResponse(response => response.request().method()==='POST' &&
+        new URL(response.url()).pathname==='/control/sessions'),
+      settings.getByRole('button', {name: '应用并重新开始', exact: true}).click(),
+    ]);
     assert.equal(receipt.status(), 201);
     const editableSession = await receipt.json();
     assert.equal(receipt.request().postDataJSON().seed, 77);
+    // POST succeeds before history is loaded and the old world is replaced.
+    // Both worlds have the same heading and source badge.
+    const attached = () => replayPage.waitForFunction(id => remoteId === id && !busy, editableSession.sessionId);
+    await attached();
     await settings.getByRole('heading', {name: '当前查看的世界', exact: true}).waitFor();
     await replayPage.locator('.mc-source').filter({hasText:/^世界服务$/}).waitFor();
-    assert.match(await settings.locator('.mc-settings-current').innerText(), /种子\s+77/);
+    const currentWorld = settings.locator('.mc-settings-current');
+    await currentWorld.getByText('77', {exact:true}).waitFor();
+    assert.match(await currentWorld.innerText(), /种子\s+77/);
     await settings.getByRole('button', {name: '关闭实验工具'}).click();
     await replayPage.locator('.mc-header .mc-source').getByText('世界服务', {exact: true}).waitFor();
     await replayPage.reload();
+    await attached();
     await replayPage.locator('.mc-header .mc-source').getByText('世界服务', {exact: true}).waitFor();
     await replayPage.setViewportSize({width:1536,height:1028});
 
@@ -745,10 +772,11 @@ async function verifyContentionResults(page,url,base,token) {
     await operations.getByRole('button', {name:'移动目标',exact:true}).click();
     await operations.getByLabel('移动目标 X').waitFor();
     const scan = operations.getByRole('button', {name:'扫描周边',exact:true});
-    const submitted = replayPage.waitForResponse(response => response.request().method()==='POST' &&
-      new URL(response.url()).pathname.endsWith(`/sessions/${editableSession.sessionId}/agents/drone-1/actions`));
-    await scan.click();
-    const submittedResponse = await submitted;
+    const [submittedResponse] = await Promise.all([
+      replayPage.waitForResponse(response => response.request().method()==='POST' &&
+        new URL(response.url()).pathname.endsWith(`/sessions/${editableSession.sessionId}/agents/drone-1/actions`)),
+      scan.click(),
+    ]);
     assert(submittedResponse.ok());
     const {action:scanAction}=await submittedResponse.json();
     assert.equal(scanAction.type,'scan');
@@ -808,6 +836,7 @@ async function verifyContentionResults(page,url,base,token) {
     assert.equal(afterPlayback.revision,completedSession.revision);
     assert.equal(afterPlayback.running,false);
     assert.deepEqual(replayWrites,[]);
+    await replayPage.close();
 
     const local=await browser.newPage({viewport:{width:1440,height:1000}});
     local.on('pageerror',error=>errors.push(error.message));
