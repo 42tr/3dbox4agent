@@ -3,57 +3,52 @@
 const fs = require('node:fs');
 const {spawn} = require('node:child_process');
 
-const suite = process.argv[2];
-if (!suite) {
-  console.error('Usage: node scripts/run-tests.js <suite-file> [--jobs N]');
-  process.exit(2);
-}
-const jobsIndex = process.argv.indexOf('--jobs');
-const jobs = jobsIndex === -1 ? 1 : Number(process.argv[jobsIndex + 1]);
-if (!Number.isInteger(jobs) || jobs < 1 || jobs > 16) {
-  console.error('--jobs must be an integer from 1 to 16');
-  process.exit(2);
-}
-const commands = fs.readFileSync(suite, 'utf8').split('\n')
-  .map(line => line.trim()).filter(line => line && !line.startsWith('#'));
-if (!commands.length) throw Error('empty test suite');
-
-let cursor = 0;
-const failures = [];
-const started = Date.now();
-
-function execute(index) {
-  const command = commands[index];
-  return new Promise(resolve => {
-    const child = spawn(command, {shell: true, stdio: 'inherit', env: process.env});
-    child.on('error', error => {
-      failures.push({index, command, error: error.message});
-      resolve();
-    });
-    child.on('exit', (code, signal) => {
-      if (code !== 0) failures.push({index, command, error: signal || `exit ${code}`});
-      resolve();
-    });
-  });
+function readSuite(file) {
+  const commands = fs.readFileSync(file,'utf8').split('\n')
+    .map(line=>line.trim()).filter(line=>line && !line.startsWith('#'));
+  if (!commands.length) throw Error('empty test suite');
+  return commands;
 }
 
-async function worker() {
-  while (true) {
-    const index = cursor++;
-    if (index >= commands.length) return;
-    await execute(index);
+async function runTests(commands,{jobs=1,env=process.env,failFast=false,verbose=false}={}) {
+  if (!Number.isInteger(jobs) || jobs<1 || jobs>16) throw Error('--jobs must be an integer from 1 to 16');
+  if (!commands.length) throw Error('empty test suite');
+  let cursor=0;
+  const failures=[], started=Date.now();
+
+  async function worker() {
+    while (cursor<commands.length && !(failFast && failures.length)) {
+      const index=cursor++, command=commands[index], start=Date.now();
+      if (verbose) console.log('['+(index+1)+'/'+commands.length+'] '+command);
+      const error = await new Promise(resolve=>{
+        const child = spawn(command,{shell:true,stdio:'inherit',env});
+        child.once('error',err=>resolve(err.message));
+        child.once('close',(code,signal)=>resolve(code===0?null:signal || 'exit '+code));
+      });
+      if (error) failures.push({index,command,error});
+      if (verbose) console.log('  '+(error || 'passed')+' ('+((Date.now()-start)/1000).toFixed(1)+'s)');
+    }
   }
-}
 
-Promise.all(Array.from({length: Math.min(jobs, commands.length)}, worker)).then(() => {
-  const seconds = ((Date.now() - started) / 1000).toFixed(1);
+  await Promise.all(Array.from({length:Math.min(jobs,commands.length)},worker));
+  const seconds=((Date.now()-started)/1000).toFixed(1);
   if (!failures.length) {
-    console.log(`\n${commands.length} test commands passed in ${seconds}s (${jobs} worker${jobs === 1 ? '' : 's'})`);
-    return;
+    console.log(`\n${commands.length} test commands passed in ${seconds}s (${jobs} worker${jobs===1?'':'s'})`);
+    return true;
   }
-  console.error(`\n${failures.length} of ${commands.length} test commands failed in ${seconds}s:`);
-  for (const failure of failures) {
-    console.error(`  #${failure.index + 1} [${failure.error}] ${failure.command}`);
-  }
-  process.exitCode = 1;
-});
+  console.error(`\n${failures.length} of ${cursor} test commands failed in ${seconds}s:`);
+  for (const failure of failures) console.error(`  #${failure.index+1} [${failure.error}] ${failure.command}`);
+  return false;
+}
+
+if (require.main===module) {
+  (async()=>{
+    const suite=process.argv[2];
+    if (!suite) throw Error('Usage: node scripts/run-tests.js <suite-file> [--jobs N]');
+    const jobsIndex=process.argv.indexOf('--jobs');
+    const jobs=jobsIndex===-1?1:Number(process.argv[jobsIndex+1]);
+    if (!await runTests(readSuite(suite),{jobs})) process.exitCode=1;
+  })().catch(error=>{console.error(error.message);process.exitCode=2;});
+}
+
+module.exports={readSuite,runTests};

@@ -83,6 +83,14 @@ node tests/relay-actions.test.js
 node tests/relay-mixed.test.js
 node tests/relay-server.test.js
 node tests/relay-ui.test.js
+node tests/construction.test.js
+node tests/construction-native.test.js
+node tests/construction-world.test.js
+node tests/construction-lifecycle.test.js
+node tests/construction-actions.test.js
+node tests/construction-mixed.test.js
+node tests/construction-server.test.js
+node tests/construction-ui.test.js
 node tests/materials.test.js
 node tests/materials-native.test.js
 node tests/materials-mixed.test.js
@@ -345,3 +353,5 @@ node tests/plan-review-ui.test.js
 node tests/plan-review-server.test.js
 
 python3 tests/data_backup_test.py
+node --test tests/evaluation-report.test.js tests/evaluation-pilot.test.js tests/evaluation-worker.test.js packages/console/tests/transport-demo.test.js
+node --test tests/release-checks.test.js

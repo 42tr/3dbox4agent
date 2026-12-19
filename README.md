@@ -34,9 +34,9 @@ docker run -d --name 3dbox4agent --restart unless-stopped \
 
 ### Apple Silicon 自动构建镜像
 
-每次向任意分支推送提交时，GitHub Actions 会使用原生 ARM64 runner 构建 `Dockerfile` 的 `standalone` 目标，并发布到 `ghcr.io/42tr/3dbox4agent`；也支持在 Actions 页面手动触发。镜像平台为 `linux/arm64`，可在 Apple Silicon Mac 的 Docker Desktop / Colima 中运行，不是 macOS 容器。
+推送任意分支或手动触发构建时，GitHub Actions 会在 ARM64 机器上构建 `standalone` 目标，先将 `sha-<完整提交 SHA>` 候选镜像推送到 `ghcr.io/42tr/3dbox4agent`，再按摘要拉取并验收。镜像平台为 `linux/arm64`，可在 Apple Silicon Mac 的 Docker Desktop 或 Colima 中运行。
 
-默认分支更新 `latest` 和 `arm64` 标签；各分支另有 `branch-<分支名>` 标签（特殊字符由 Docker Metadata Action 规范化），每次提交有 `sha-<完整提交 SHA>` 标签。获取默认分支镜像：
+全部回归、容器验收和离线包构建通过后，发布任务会确认提交仍是分支最新版本。它用同一镜像摘要更新 `branch-<分支名>`，仅默认分支还更新 `latest` 和 `arm64`。检查失败、取消或提交已过期时保留原有标签。用以下命令获取通过验收的默认分支镜像。
 
 ```sh
 docker pull --platform linux/arm64 ghcr.io/42tr/3dbox4agent:arm64
@@ -104,6 +104,20 @@ npm run test:container-rust   # Docker 原生后端验收
 ```
 
 运行 `npm test` 会构建原生后端并执行 `tests/default.suite` 中的主回归清单，结束后汇总所有失败命令。`npm run test:parallel` 使用 4 个 worker 并行执行同一清单，也可用 `node scripts/run-tests.js tests/default.suite --jobs N` 调整并行度。涉及 Python 实时流时安装 `./sdk/python[grpc-stream]`。
+
+### 发布前检查
+
+准备 Docker 和 Playwright Chromium 后执行 `npm run test:release`。此命令只做本机检查，不推送镜像。默认套件按四组常规回归、两组长仿真及对应专项拆分。发布检查还会执行类型检查、Control 联调、Agent 对照、任务浏览器和单容器验收。结束时按组显示状态和耗时，未选中的组显示 `not run`。
+
+```sh
+python3 -m pip install './sdk/python[grpc-stream]'
+npx playwright install chromium
+npm run test:release -- --list
+npm run test:release -- task-browser agent-evaluation
+npm run test:release
+```
+
+本机按组顺序执行，共用已完成的构建。推送后 GitHub Actions 从[同一清单](scripts/run-release-checks.js)生成并行任务，容器组在两种架构的镜像构建中执行。拉取请求只运行非容器检查。Agent 报告保存在本机 `.3dbox/validation/release-*/`，远端保留 7 天。
 
 ## 指南
 

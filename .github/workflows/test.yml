@@ -1,71 +1,35 @@
 name: Test
 
 on:
-  push:
-    branches: ['**']
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
 
 jobs:
-  smoke:
-    name: Typecheck and regression tests
+  plan:
+    name: Select release checks
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.groups.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Install dependencies
-        run: npm ci
-      - name: Build Console and native backends
-        run: |
-          npm run build
-          npm run build:rust-physics
-          cargo build --locked --manifest-path packages/control-server/Cargo.toml
-      - name: Typecheck Console
-        run: npm run typecheck:ui
-      - name: Run contract and server regressions
-        run: |
-          node tests/scene-native-contract.test.js
-          node tests/kinematic-agent-collision.test.js
-          node tests/camera-server.test.js
-          node tests/history-limit.test.js
-          node tests/session-lifecycle.test.js
-          node tests/rust-world-initialization-server.test.js
-          node tests/charging.test.js
-          node tests/configurable-energy.test.js
-          node tests/return-energy.test.js
-          node tests/rust-world-advance.test.js
-          node tests/rust-action-advance.test.js
-          node tests/surface-world.test.js
-          node tests/echelon-world.test.js
-          node tests/evidence-mission.test.js
-          node tests/openai-policy.test.js
-          python3 tests/policy_compare_runtime_test.py
-          node tests/remote-access.test.js
-          node tests/world-supervisor.test.js
-          node tests/runner-token-reload.test.js
-          node tests/integration/build-image.test.js
-          node tests/integration/standalone.test.js
-          node tests/integration/runner.test.js
-          node tests/integration/task-runs.test.js
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
-      - name: Console browser smoke test
-        run: node tests/integration/task-runs-browser.test.cjs
+      - id: groups
+        run: echo "matrix=$(node scripts/run-release-checks.js --matrix)" >> "$GITHUB_OUTPUT"
 
-  agent-evaluation:
-    name: Deterministic Agent comparisons
+  checks:
+    name: ${{ matrix.name }}
+    needs: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -77,28 +41,22 @@ jobs:
           python-version: '3.11'
       - uses: dtolnay/rust-toolchain@stable
       - run: npm ci
-      - name: Check fixed trials, interruption recovery and paired evidence
-        run: |
-          npm run test:comparison
-          cargo test --locked --manifest-path packages/control-server/Cargo.toml
-          node tests/integration/leaderboard.test.js
-      - name: Verify CLI pass, regression, service failure and flight reports
+      - name: Install Python SDK transports for the default regressions
+        if: startsWith(matrix.name, 'default-')
+        run: python3 -m pip install './sdk/python[grpc-stream]'
+      - name: Install Chromium
+        if: matrix.chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run release checks
         env:
+          GROUP: ${{ matrix.name }}
           BOX_COMPARISON_OUTPUT: comparison-results
-        run: |
-          node tests/integration/comparison-cli.test.js
-          cat comparison-results/pass/comparison.md >> "$GITHUB_STEP_SUMMARY"
-      - run: npx playwright install --with-deps chromium
-      - name: Verify first comparison, event playback and editor publication
-        env:
-          BOX_TEST_MANIFEST: comparison-results/route.json
-        run: |
-          node tests/integration/transport-browser.test.cjs
-          node tests/integration/leaderboard-browser.test.cjs
-      - name: Rerun the exported route on an independent stack
-        run: npm run eval:compare -- --local --manifest comparison-results/route.json --gate --out comparison-results/route
+        run: npm run test:release -- "$GROUP"
+      - name: Show comparison
+        if: matrix.name == 'agent-evaluation'
+        run: cat comparison-results/pass/comparison.md >> "$GITHUB_STEP_SUMMARY"
       - name: Save isolated reports and replay files
-        if: always()
+        if: always() && matrix.name == 'agent-evaluation'
         uses: actions/upload-artifact@v4
         with:
           name: agent-evaluation
