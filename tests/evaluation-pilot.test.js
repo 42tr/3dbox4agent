@@ -6,7 +6,7 @@ const {checkPilot} = require('../scripts/check-evaluation-pilot');
 const empty = require('../examples/evaluation/pilot.json');
 
 const report = batch_id=>({format:'3dbox-comparison-v1',domain:'transport',status:'regression',
-  batch_id,baseline:{id:'a',agent_version:'v1'},candidate:{id:'b',agent_version:'v2'},
+  batch_id,suite_digest:'a'.repeat(64),baseline:{id:'a',agent_version:'v1'},candidate:{id:'b',agent_version:'v2'},
   cases:[{status:'regression',seed:42,repeat:1,deltas:{reassignment_delay:7}}]});
 const project = id=>({id,comparisons:[
   {at:'2027-01-01T10:00:00+08:00',report:id+'-a.json'},
@@ -63,4 +63,20 @@ test('reused batches, false findings and repeated participants are rejected',()=
   assert.throws(()=>checkPilot(data,report),/does not match/);
   data.firstUse.push(data.firstUse[0]);
   assert.throws(()=>checkPilot(data,report),/unique/);
+});
+
+test('reuse and its finding must belong to two distinct batches on one verified suite',()=>{
+  const data=sample();
+  const mixed = id=>({...report(id),suite_digest:(id.endsWith('-b.json')?'b':'a').repeat(64)});
+  assert.equal(checkPilot(data,mixed).reuse.qualified,0);
+  for (const missing of [null,undefined,'','  ',42]) {
+    const pending=checkPilot(data,id=>({...report(id),suite_digest:missing})).reuse;
+    assert.equal(pending.qualified,0);
+    assert.equal(pending.projects[0].pendingSuiteDigest,2);
+    assert.equal(pending.projects[0].validComparisons,0);
+  }
+  data.projects[0].comparisons.push({at:'2027-01-08T08:00:00Z',report:'One-c.json'});
+  // The finding is in B, so a second A alone is insufficient.
+  assert.equal(checkPilot(data,mixed).reuse.qualified,0);
+  assert.equal(checkPilot(data,id=>id==='One-c.json'?{...report(id),suite_digest:'b'.repeat(64)}:mixed(id)).reuse.qualified,1);
 });

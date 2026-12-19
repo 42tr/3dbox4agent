@@ -3,8 +3,8 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const {parseArgs} = require('node:util');
-const {FORMAT,compareBoard,compareDemo,compareFlights,markdown} = require('../packages/control/src/evaluation-report');
-const {runTransportExperiment,mcpClient} = require('./run-transport-experiment');
+const {FORMAT,compareBoard,compareFlights,markdown} = require('../packages/control/src/evaluation-report');
+const {demoComparison} = require('./lib/demo-comparison');
 
 function parse(args) {
   const flag = {type:'boolean'}, string = {type:'string'};
@@ -12,6 +12,9 @@ function parse(args) {
     baseline:string,candidate:string,suite:string,manifest:string,repetitions:string,
     out:string,timeout:string,gate:flag,help:flag}});
   if (values.help) return values;
+  for (const [name,value] of Object.entries(values)) {
+    if (typeof value === 'string' && !value.trim()) throw Error('--'+name+' cannot be blank');
+  }
   if ([values.local,values.demo,values.batch,values.flights].filter(Boolean).length !== 1)
     throw Error('Choose one of --local, --demo, --batch ID or --flights');
   if ((values.flights || values.batch) && (!values.baseline || !values.candidate))
@@ -19,7 +22,7 @@ function parse(args) {
   if (!values.local && (values.manifest || values.suite || values.repetitions)) throw Error('Local suite options require --local');
   if (values.suite && values.manifest) throw Error('Choose --suite or --manifest');
   if (values.demo && (values.gate || values.baseline || values.candidate)) throw Error('Demo controllers are fixed and unranked');
-  if (values.batch && !/^[a-f0-9-]{36}$/.test(values.batch)) throw Error('Invalid batch ID');
+  if (values.batch && !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(values.batch)) throw Error('Invalid batch ID');
   const repetitions = Number(values.repetitions ?? 1), timeout = Number(values.timeout ?? 600);
   if (!Number.isInteger(repetitions) || repetitions<1 || repetitions>5 ||
       !Number.isInteger(timeout) || timeout<1 || timeout>3600) throw Error('Invalid repetitions (1–5) or timeout (1–3600s)');
@@ -48,15 +51,7 @@ async function evaluate(options,signal) {
   if (options.demo) {
     const token = process.env.BOX_CONTROL_TOKEN;
     if (!token) throw Object.assign(Error('Set BOX_CONTROL_TOKEN to an Agent integration token'),{code:'missing_integration_token'});
-    const call = mcpClient(endpoint,token,signal);
-    const capabilities = await call('get_capabilities',{scene_id:'industrial-park-v2'});
-    if (!capabilities.experiments.some(e=>e.id==='transport-interruption-v1')) throw Error('transport_unavailable');
-    const runs = [];
-    for (const controller of ['nearest','external']) {
-      const run = await runTransportExperiment(call,controller,r=>console.error(controller,consoleBase+'#run='+r.run_id));
-      runs.push(run);
-    }
-    return compareDemo(...runs,consoleBase);
+    return demoComparison({endpoint,token,consoleBase,signal});
   }
   const response = await fetch(control+'/leaderboard/v1/public/batches/'+options.batch,{signal,redirect:'error'});
   if (!response.ok) throw Object.assign(Error('Board HTTP '+response.status),{status:response.status});
@@ -85,12 +80,22 @@ async function main(args) {
     return 0;
   }
   await fs.mkdir(options.out,{recursive:true});
-  const signal = AbortSignal.timeout(options.timeout*1000);
+  const stop = new AbortController();
+  const interrupt = ()=>stop.abort(Error('comparison_interrupted'));
+  const signal = AbortSignal.any([stop.signal,AbortSignal.timeout(options.timeout*1000)]);
+  if (options.demo) {
+    process.once('SIGINT',interrupt);
+    process.once('SIGTERM',interrupt);
+  }
   let report;
   try { report = await evaluate(options,signal); }
   catch (error) {
     console.error(error.message);
-    report = {format:FORMAT,status:'error',error:errorCode(error,signal)};
+    report = {format:FORMAT,status:'error',error:stop.signal.aborted?'comparison_interrupted':errorCode(error,signal)};
+    if (error.cleanup) report.cleanup = error.cleanup;
+  } finally {
+    process.off('SIGINT',interrupt);
+    process.off('SIGTERM',interrupt);
   }
   const code = exitCode(report,options.gate);
   report.timeout_seconds = options.timeout;

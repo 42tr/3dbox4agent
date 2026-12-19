@@ -11,6 +11,7 @@ const {tmpdir} = require('node:os');
 const {evaluate} = require('../../scripts/evaluate-drone');
 const {createTrainingService} = require('../../packages/world/server/drone-training-service');
 const {unwrapArchive,locateEvent} = require('../../packages/world/src/replay');
+const {startEvaluationServer} = require('../../scripts/lib/evaluation-server');
 
 async function command(out,args,expected,env={}) {
   const child = spawn(process.execPath,['scripts/evaluate-comparison.js',...args,'--out',out],{
@@ -28,10 +29,49 @@ async function command(out,args,expected,env={}) {
   return report;
 }
 
+async function demoTimeout(dir) {
+  const stack=await startEvaluationServer();
+  let stalled=false;
+  const proxy=http.createServer(async(req,res)=>{
+    // Hang the first advance after creation, leaving a real, active Control run.
+    if (req.headers['mcp-name']==='box_advance') { stalled=true; req.resume(); return; }
+    const chunks=[];
+    for await (const chunk of req) chunks.push(chunk);
+    const headers={...req.headers};
+    delete headers.host;
+    delete headers.connection;
+    const response=await fetch(stack.controlBase+req.url,{method:req.method,headers,
+      body:req.method==='POST'?Buffer.concat(chunks):undefined});
+    res.writeHead(response.status,{'content-type':response.headers.get('content-type')});
+    res.end(await response.text());
+  });
+  try {
+    const auth=await stack.request('/runs/v1/integrations',stack.operator,{label:'CLI retry',max_concurrency:1});
+    proxy.listen(0,'127.0.0.1');await once(proxy,'listening');
+    const env={BOX_CONTROL_TOKEN:auth.token,BOX_MCP_URL:'http://127.0.0.1:'+proxy.address().port+'/mcp/control'};
+    const timed=await command(path.join(dir,'demo-timeout'),['--demo','--timeout','5'],2,env);
+    assert(stalled);
+    assert.equal(timed.error,'comparison_timeout');
+    assert.deepEqual(timed.cleanup.unresolved_run_ids,[]);
+    assert.deepEqual(timed.cleanup.runs.map(r=>r.status),['cancelled']);
+    assert.equal((await stack.request('/runs/v1/runs/'+timed.cleanup.runs[0].run_id)).status,'cancelled');
+    const retry=await command(path.join(dir,'demo-retry'),['--demo'],0,
+      {...env,BOX_MCP_URL:stack.controlBase+'/mcp/control'});
+    assert.equal(retry.summary.incomplete,0);
+    assert(!JSON.stringify(timed).includes(auth.token));
+    console.log('Timed-out demo freed the single available slot before retry');
+  } finally {
+    proxy.closeAllConnections();
+    await new Promise(resolve=>proxy.close(resolve));
+    await stack.close();
+  }
+}
+
 (async()=>{
   const dir=await fs.mkdtemp(path.join(tmpdir(),'comparison-cli-'));
   const root=process.env.BOX_COMPARISON_OUTPUT || dir;
   try {
+    await demoTimeout(dir);
     const stalled = path.join(dir,'stalled.js');
     await fs.writeFile(stalled,'module.exports = () => new Promise(() => { setInterval(()=>{},1000) });');
     const timed = await command(path.join(dir,'timeout'),
@@ -78,6 +118,7 @@ async function command(out,args,expected,env={}) {
       const paths=[];
       for(const seed of [42,42]) {
         const r=await evaluate({baseUrl:url,courses:[{presetId:'hall-basic-v1'}],seeds:[seed],stepTicks:8});
+        assert.deepEqual(r.plan,{courseCount:1,seeds:[seed],repeats:1});
         assert.equal(r.summary.completionRate,1,JSON.stringify(r.results));
         const file=path.join(dir,'flight-'+paths.length+'.json');
         paths.push(file);
@@ -87,6 +128,13 @@ async function command(out,args,expected,env={}) {
       assert.deepEqual(flights.cases[0].deltas,{misses:0,collisions:0,seconds:0});
       assert(flights.cases[0].baseline.drone.radius>0);
       assert.equal(flights.courses[flights.cases[0].baseline.course_hash].sequence.length,3);
+      for (const file of paths) {
+        const source=JSON.parse(await fs.readFile(file,'utf8'));
+        source.results=[];
+        await fs.writeFile(file,JSON.stringify(source));
+      }
+      const missing=await command(path.join(dir,'missing-flights'),['--flights','--baseline',paths[0],'--candidate',paths[1],'--gate'],2);
+      assert(missing.cases[0].issues.includes('missing_trial'));
       console.log('Flight pair: same course, engine, body and physics, zero delta');
     } finally {
       service.close();

@@ -128,3 +128,126 @@ test('bounded CLI rejects ambiguous modes, incomplete comparisons and invalid bu
   for (const args of [[],['--demo','--local'],['--flights'],['--local','--timeout','0'],
     ['--local','--repetitions','6'],['--batch','bad','--baseline','a','--candidate','b']]) assert.throws(()=>parse(args));
 });
+
+test('CLI distinguishes missing defaults from empty shell arguments before any World starts',()=>{
+  for (const flag of ['--baseline','--candidate','--out','--suite','--manifest','--batch','--timeout','--repetitions']) {
+    for (const value of ['',' \t ']) assert.throws(()=>parse(['--local',flag,value]),new RegExp(flag));
+  }
+  assert.equal(parse(['--local']).suite,'transport-interruption-v2');
+  assert.doesNotThrow(()=>parse(['--local','--baseline','same.js','--candidate','same.js']));
+});
+
+function flightReport() {
+  return {format:'3dbox-drone-evaluation-v1',policy:'baseline',budget:{maxTicks:5000,stepTicks:8},
+    plan:{courseCount:1,seeds:[42,43],repeats:2},summary:{attempts:4,completed:4},
+    results:[42,43].flatMap(seed=>[0,1].map(repeat=>({seed,repeat,courseIndex:0,courseHash:'hall',
+      completed:true,outcome:'completed',seconds:18,collisions:0,misses:0,engineHash:'engine',
+      physics:'kinematic-3d-v1',drone:{shape:{radius:0.35,height:0.4},axes:[1,2,3]}})))};
+}
+
+test('planned flight pairs include missing rows even when both files dropped a whole seed',()=>{
+  const a=flightReport(), b=flightReport();
+  for (const r of [a,b]) {
+    r.results.splice(2);
+    r.summary.completed=2;
+  }
+  const result=compareFlights(a,b);
+  assert.equal(result.summary.planned,4);
+  assert.equal(result.summary.incomplete,2);
+  assert.equal(result.summary.distribution.seconds.count,2);
+  assert.deepEqual(result.cases.slice(2).map(r=>[r.seed,r.repeat,r.issues]),[[43,1,['missing_trial']],[43,2,['missing_trial']]]);
+  assert.equal(exitCode(result,true),2);
+  a.results[1].seed=44;
+  assert(compareFlights(a,b).cases.some(row=>row.issues.includes('unexpected_trial')));
+  assert.throws(()=>compareFlights(a,{...b,plan:{courseCount:1,seeds:[42,42],repeats:2}}),/invalid_drone_plan/);
+  assert.throws(()=>compareFlights(a,{...b,plan:{...a.plan,repeats:1e9}}),/invalid_drone_plan/);
+  assert.throws(()=>compareFlights(a,{...b,results:[b.results[0],b.results[0]]}),/duplicate_drone_trial/);
+});
+
+test('flight validation checks declared counts, result consistency and legacy grid holes',()=>{
+  const a=flightReport(), b=flightReport();
+  b.results[0].outcome='timeout';
+  assert.equal(exitCode(compareFlights(a,b),true),2);
+  b.results[0].completed=false;
+  assert.equal(exitCode(compareFlights(a,b),true),2);
+  b.summary.completed--;
+  assert.equal(exitCode(compareFlights(a,b),true),1);
+  delete a.plan;
+  assert.match(markdown(compareFlights(a,a)),/旧报告缺少评测计划/);
+  a.results.splice(2);
+  a.summary.completed=2;
+  assert(compareFlights(a,a).cases[0].issues.includes('attempts_mismatch'));
+  a.summary.attempts=2;
+  a.results[1].repeat=2;
+  assert(compareFlights(a,a).cases[0].issues.includes('invalid_trial_grid'));
+});
+
+test('flight comparisons ignore JSON object order and preserve array order',()=>{
+  const a=flightReport(), b=flightReport();
+  b.budget={stepTicks:8,maxTicks:5000};
+  b.results[1].drone={axes:[1,2,3],shape:{height:0.4,radius:0.35}};
+  assert.equal(exitCode(compareFlights(a,b),true),0);
+  b.results[1].drone.axes.reverse();
+  assert(compareFlights(a,b).cases[1].issues.includes('course_mismatch'));
+  a.courseDetails={hall:{sequence:['gate-a','gate-b']}};
+  b.courseDetails={hall:{sequence:['gate-b','gate-a']}};
+  assert(compareFlights(a,b).cases[0].issues.includes('course_mismatch'));
+});
+
+test('demo cleanup resolves a lost create response by request ID and leaves other runs alone',async t=>{
+  const {demoComparison}=require('../scripts/lib/demo-comparison');
+  const endpoint='http://127.0.0.1:8787/control/mcp/control';
+  const stop=new AbortController(),seen=[];
+  let requestId;
+  const own={run_id:randomUUID(),status:'running',control_epoch:3,config:{experiment:{id:'transport-interruption-v1'}}};
+  t.mock.method(globalThis,'fetch',async(url,init)=>{
+    if (String(url).endsWith('/control/runs/v1/runs')) {
+      assert(!init.signal.aborted);
+      return Response.json({runs:[{...own,run_id:randomUUID(),request_id:randomUUID()},
+        {...own,run_id:randomUUID(),request_id:requestId,evaluation:{trial_id:'keep'}},
+        {...own,request_id:requestId}]});
+    }
+    assert.equal(String(url),endpoint);
+    const {params:{name,arguments:args}}=JSON.parse(init.body);
+    const ok=structuredContent=>Response.json({result:{structuredContent}});
+    if (name==='box_get_capabilities') return ok({experiments:[own.config.experiment]});
+    if (name==='box_create_run') {
+      requestId=args.request_id;
+      stop.abort(Error('lost response'));
+      throw stop.signal.reason;
+    }
+    seen.push(name);
+    assert(!init.signal.aborted);
+    assert.equal(args.run_id,own.run_id);
+    if (name==='box_get_run') return ok(own);
+    assert.equal(args.control_epoch,own.control_epoch);
+    return ok({...own,status:'cancelled'});
+  });
+  await assert.rejects(demoComparison({endpoint,token:'test',consoleBase:'/',signal:stop.signal}),err=>{
+    assert.equal(err.message,'lost response');
+    assert.deepEqual(err.cleanup,{runs:[{run_id:own.run_id,status:'cancelled'}],
+      unresolved_run_ids:[],unresolved_request_ids:[]});
+    return true;
+  });
+  assert.deepEqual(seen,['box_get_run','box_cancel_run']);
+});
+
+test('failed demo cleanup keeps the original cause and reports the unresolved run',async t=>{
+  const {demoComparison}=require('../scripts/lib/demo-comparison');
+  const id=randomUUID();
+  t.mock.method(globalThis,'fetch',async(url,{body})=>{
+    const {params:{name}}=JSON.parse(body);
+    const ok=structuredContent=>Response.json({result:{structuredContent}});
+    if (name==='box_get_capabilities') return ok({experiments:[{id:'transport-interruption-v1'}]});
+    if (name==='box_create_run') return ok({run_id:id,status:'running'});
+    if (name==='box_advance') return Response.json({result:{isError:true,structuredContent:{code:'world_session_lost'}}});
+    return new Response('',{status:503});
+  });
+  await assert.rejects(demoComparison({endpoint:'http://localhost/mcp/control',token:'test',consoleBase:'/',
+    signal:new AbortController().signal}),err=>{
+    assert.equal(err.code,'world_session_lost');
+    assert.deepEqual(err.cleanup.unresolved_run_ids,[id]);
+    assert(markdown({status:'error',error:err.code,cleanup:err.cleanup}).includes(id));
+    return true;
+  });
+});

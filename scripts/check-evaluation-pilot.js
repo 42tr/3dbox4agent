@@ -65,10 +65,14 @@ function checkPilot(input,loadReport) {
           (note.metric==='acceptance' && row.regressions?.includes('acceptance'))));
         check(located,'Finding does not match a change in '+project.id);
       }
-      return {when,eligible,located};
+      const digest = typeof report.suite_digest==='string' ? report.suite_digest.trim() : '';
+      return {when,eligible,located,digest};
     }).filter(row=>row.eligible);
-    const qualified = rows.some(a=>a.located && rows.some(b=>a!==b && Math.abs(a.when-b.when)<=14*86400000));
-    return {id:project.id,validComparisons:rows.length,located:rows.some(r=>r.located),qualified};
+    const verified = rows.filter(row=>row.digest);
+    const qualified = verified.some(a=>a.located && verified.some(b=>
+      a!==b && a.digest===b.digest && Math.abs(a.when-b.when)<=14*86400000));
+    return {id:project.id,validComparisons:verified.length,pendingSuiteDigest:rows.length-verified.length,
+      located:verified.some(r=>r.located),qualified};
   });
   const observedSteps = Array.from(steps.values(),s=>({...s,seconds:distribution(s.seconds)}));
   const firstUse = {observed:cohort.length,within15Minutes:successful.length,

@@ -23,6 +23,8 @@ export BOX_CONSOLE_URL=http://127.0.0.1:8787
 npm run eval:compare -- --demo --out .3dbox/demo
 ```
 
+示例超时、报错或收到中断信号时，命令会另用最多 10 秒检查本次创建的运行，取消未完成项并等待释放名额。错误报告的 `cleanup.runs` 记录状态。若服务不可达，按 `unresolved_run_ids` 或 `unresolved_request_ids` 到任务运行记录核对。正式评测批次保留断线续跑能力。
+
 ## 本地回归
 
 准备 Node.js 22.13+、Python 3.11+ 和 Rust，在仓库根目录运行以下命令。无需登录已部署的环境，临时 World 与 Control 仅监听本机，使用独立数据目录，结束后清理。
@@ -34,6 +36,8 @@ npm run eval:compare -- --local --candidate examples/evaluation/nearest.js --rep
 ```
 
 默认基线为参考外部 Agent，默认候选为 [nearest.js](../examples/evaluation/nearest.js)。指定 `--baseline ./old.js --candidate ./new.js` 可比较两个适配器。适配器以当前用户身份在本地的 Node 工作线程中执行，只加载自己信任的代码。示例中的 `selectAgent(task, observation)` 返回设备 ID。需要模型或其他动作时使用[完整适配器协议](leaderboard.md#执行参考策略)和正式批次，准确登记模型与用量。
+
+使用默认配置时省略相应参数。显式传入空字符串或纯空白值（例如脚本中未赋值的 `--candidate "$NEW_AGENT"`）会在创建临时服务前指出参数名并返回 2。可以显式指定相同适配器来核对确定性。
 
 内置套件 `transport-interruption-v2` 运行 42、43、44 三个种子，每个种子默认 1 次，最多 5 次。第 50 步结束时，World 让正在执行 deliver 的车辆退出。若此时未派车，或没有后续重新分配，无法通过中断验收。每次运行固定为运动学、最多 1000 步和 1800 秒。整个命令的默认超时为 600 秒，可用 `--timeout 900` 调整。快速验证可指定 `--suite transport-interruption-v1`，它只运行种子 42，并固定对 vehicle-4 注入故障。
 
@@ -104,3 +108,5 @@ npm run eval:compare -- --flights --baseline old-flight.json --candidate new-fli
 ```
 
 飞行报告独立比较漏环、碰撞和完成秒数。JSON 按课程摘要保留起点、穿环顺序、环门几何和时限，每个样本还包含内核指纹、机体与动力学参数。使用命令行评测自定义脚本时也会记录策略入口文件的 SHA-256。与园区报告共用配对和统计格式，不合并分数。原无人机报告的重复序号从 0 开始，对照报告统一从第 1 次显示。
+
+新生成的飞行报告在 `plan` 中固定课程数、种子列表和每个种子的重复次数。缺少任一计划项、重复或超出计划、完成状态矛盾、汇总与明细冲突时，检查返回 2。比较对象时忽略字段排列，数组仍按顺序比较。旧报告缺少计划时，`plans_available` 为 `false`，只能核对已有的汇总、明细及可见轮次，无法排除双方同时省略且汇总中也没有体现的整组试题。

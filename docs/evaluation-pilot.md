@@ -48,6 +48,8 @@ npm run eval:pilot -- .3dbox/pilot/observations.json
 
 再次运行 `npm run eval:pilot -- .3dbox/pilot/observations.json`。工具检查重复批次、时间窗、版本差异和报告中对应的非零差值。`finding.metric` 可选 `reassignment_delay`、`total_ticks` 或 `acceptance`。未完成批次不能计入。工具无法自行验证说明文字的因果关系，也不能鉴定参与者身份。
 
+同一项目内，只有 `suite_digest` 相同且非空的两份独立批次才可组成一次复用。定位记录须出自这两个批次之一。不同试题的报告可留在历史记录中，缺失摘要的批次会列入 `pendingSuiteDigest`，待核验后再计入有效对照。
+
 `willingToRepeat` 只记录初次接入后的实际答复，未答复时省略。尚无批次的项目可以填 `"comparisons": []`。`followUp` 在两个项目表示愿意继续后显示 `ready`，已收到至少两个答复但愿意继续的项目不足两个时显示 `interview`，其余显示 `pending`。口头意愿不会折算为复用次数。
 
 首批 5 人中至少 4 人在 900 秒内独立完成，且符合条件的项目至少 3 个，输出才会显示 `met: true`。资料不足显示 `pending`，首批未达标显示 `revise`。数据格式错误时退出码为 2。试用结果不阻断代码合并。
