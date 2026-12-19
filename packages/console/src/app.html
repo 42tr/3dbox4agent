@@ -223,7 +223,23 @@ function startStream(id,credential,token){if(token!==epoch||id!==remoteId||obser
  ws.onopen=()=>{if(token!==epoch||id!==remoteId){ws.close();return}ws.send(JSON.stringify({type:'subscribe',sessionId:id,token:credential,afterRevision:revision,encoding:'protobuf-v2'}))};
  function recover(force=false){if(token!==epoch||id!==remoteId)return;if(force)recoveryForce=true;if(recovering)return;recovering=true;(async()=>{do{if(recoveryForce){stopReplayPlayback();frames=[];revision=-1;viewIndex=0;recoveryForce=false}await syncRemote(id,token)}while(token===epoch&&id===remoteId&&(recoveryForce||revision<highestSeen))})().catch(error=>{if(token===epoch&&id===remoteId)showError(error)}).finally(()=>{if(token===epoch)recovering=false})}
  ws.onmessage=event=>{if(token!==epoch||id!==remoteId||socket!==ws)return;let data;try{data=typeof event.data==='string'?JSON.parse(event.data):SandboxStreamProtobuf.decode(new Uint8Array(event.data))}catch{ws.close(4002,'invalid stream payload');return}if(['ready','frame','delta'].includes(data.type)&&Number.isSafeInteger(data.revision))highestSeen=Math.max(highestSeen,data.revision);if(recovering&&!frames.length&&['frame','delta'].includes(data.type))return;if(data.type==='ready'){streamReady=true;streamEncoding=data.encoding||'full-v1';streamBackoff=250;clearTimeout(pollTimer);if(data.revision>revision)recover();applyRemote({...data,frames:[]},id,token)}else if(data.type==='frame'){if(data.revision>revision+1)recover();else applyRemote({...data,frames:[{revision:data.revision,world:data.world,cameraFrames:data.cameraFrames}]},id,token)}else if(data.type==='delta'){if(data.revision<=revision){applyRemote({...data,frames:[]},id,token);return}if(data.baseRevision!==revision||data.revision!==revision+1){recover();return}try{const next=SandboxDelta.apply(state,data.patch);applyRemote({...data,frames:[{revision:data.revision,world:next,cameraFrames:data.cameraFrames}]},id,token)}catch{recover(true)}}else if(data.type==='status')applyRemote({...data,frames:[]},id,token)};
- ws.onerror=()=>ws.close();ws.onclose=event=>{if(token!==epoch||id!==remoteId||socket!==ws)return;socket=null;streamReady=false;if(event.code===1008){clearTimeout(pollTimer);if(remoteObserver)endObserver();else stopRemoteAccess('会话已关闭或凭据失效','session_closed');return}schedulePoll(token);socketRetry=setTimeout(()=>startStream(id,credential,token),streamBackoff);streamBackoff=Math.min(streamBackoff*2,5000)};
+ ws.onerror=()=>ws.close();
+ ws.onclose=event=>{
+  if(token!==epoch||id!==remoteId||socket!==ws)return;
+  // World closes idle sockets after five seconds. A slow initial render can
+  // delay subscribe past that deadline while the session itself is healthy.
+  const subscribeTimeout=!streamReady&&event.reason==='authentication timeout';
+  socket=null;streamReady=false;
+  if(event.code===1008&&!subscribeTimeout){
+   clearTimeout(pollTimer);
+   if(remoteObserver)endObserver();
+   else stopRemoteAccess('会话已关闭或凭据失效','session_closed');
+   return;
+  }
+  schedulePoll(token);
+  socketRetry=setTimeout(()=>startStream(id,credential,token),streamBackoff);
+  streamBackoff=Math.min(streamBackoff*2,5000);
+ };
 }
 async function remoteAction(action,data={}){if(remoteObserver||busy||!remoteId||importedArchive||remoteFailure||remoteStale||observerEnded||viewIndex!==frames.length-1)return false;busy=true;render();const id=remoteId,token=epoch;try{await request('/sessions/'+id+'/'+action,'POST',data);await syncRemote(id,token);return token===epoch}catch(e){if(token===epoch)showError(e);return false}finally{if(token===epoch){busy=false;render()}}}
 const closingSessions=new Map();

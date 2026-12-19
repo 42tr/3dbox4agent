@@ -45,6 +45,32 @@ async function boot(address,{available=true,opener=false}={}){
   assert.equal(result.context.observerAvailable,true);
   assert.equal(result.context.raySettingsAvailable,true);
  }
+ // A slow first render can delay subscribe past the World handshake deadline.
+ // Keep the same session and require a new subscription, including for observers.
+ for(const observer of [false,true]){
+  const {context:c,streams}=await boot('http://127.0.0.1:8787/');
+  const polls=[],stops=[],retries=[];
+  Object.assign(c,{
+   remoteId:'session',remoteObserver:observer,streamReady:false,streamBackoff:250,pollTimer:null,
+   schedulePoll:token=>polls.push(token),clearTimeout(){},
+   setTimeout:(fn,ms)=>retries.push({fn,ms}),
+   endObserver:()=>stops.push('observer'),stopRemoteAccess:(_,kind)=>stops.push(kind),
+  });
+  c.startStream('session',c.remoteToken,1);
+  const first=c.socket;
+  first.onclose({code:1008,reason:'authentication timeout'});
+  assert.deepEqual(stops,[]);
+  assert.deepEqual(polls,[1]);
+  assert.equal(retries.length,1);
+  assert.equal(retries[0].ms,250);
+  retries[0].fn();
+  assert.equal(streams.length,2);
+  assert.notEqual(c.socket,first);
+  assert.equal(c.remoteId,'session');
+  c.socket.onclose({code:1008,reason:'credential revoked'});
+  assert.deepEqual(stops,[observer?'observer':'session_closed']);
+  assert.equal(retries.length,1);
+ }
  const staticPage=await boot('https://show.42tr.cn/3dbox4agent/',{available:false});
  assert.equal(staticPage.context.serverSettingsAvailable,false);
  assert.match(staticPage.context.connectionError,/世界服务不可用/);
