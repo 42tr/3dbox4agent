@@ -1,3 +1,4 @@
+import {compareBoard,comparisonLabels,markdown,reasonText} from '../../control/src/evaluation-report';
 import React,{useEffect,useRef,useState} from 'react';
 import {ArrowClockwise,ArrowSquareOut,Plus,Trophy} from '@phosphor-icons/react';
 import {consoleFetch,loginUrl,useConsoleSession} from './console-session';
@@ -6,7 +7,7 @@ import droneStyles from './drone-leaderboard.css';
 import {randomUUID} from '../../scene-core/src/browser-crypto.js';
 
 type Candidate={id:string;integration_id?:string;agent_name:string;agent_version:string;provider:string;model:string;model_version:string;settings?:Record<string,unknown>;config_sha256:string;agent_config_sha256:string};
-type Suite={id:string;name:string;scene_id:string;seeds:number[];digest:string;config:{max_ticks:number;max_wall_seconds:number};objective:{instruction:string};scoring_version:string};
+type Suite={id:string;name:string;scene_id:string;seeds:number[];digest:string;config:{experiment?:{id:string};transport_route?:{warehouse:number[];site:number[]};max_ticks:number;max_wall_seconds:number};objective:{instruction:string};scoring_version:string};
 type Batch={compatibility_only?:boolean;id:string;name:string;suite:Suite;candidate_ids:string[];repetitions:number;runtime_digest:string|null;created_at:number};
 type ScoreKey='acceptance'|'completion'|'elapsed'|'ticks'|'tools';
 type Score=Record<ScoreKey|'total',number|null>;
@@ -14,9 +15,9 @@ type ScorePolicy={version:string;max_score:number;wall_budget_seconds:number;tic
 type Trial={execution_report?:{outcome:string;evidence_sha256:string;source:string};id:string;candidate_id:string;seed:number;repeat:number;attempt:number;status:string;score:Score;run_id?:string;success?:boolean;tick?:number;reason?:string;elapsed_seconds?:number;task_completed?:number;task_total?:number;tool_calls?:number;archive_status?:string;previous_attempts:{run_id:string;reason:string;attempt:number}[]};
 type Entry={execution_issue?:string|null;candidate:Candidate;rank:number|null;score:Score;expected:number;finished:number;successful:number;success_rate:number;completion_ticks:number|null;completion_samples:number;elapsed_seconds:number|null;tool_calls:number|null;tool_failures:number;usage_samples:number;input_tokens:number|null;output_tokens:number|null;cost_usd:number|null};
 type Board={batch:Batch;status:string;ranked:boolean;expected:number;finished:number;entries:Entry[];trials:Trial[];scoring:string;scoring_policy:ScorePolicy};
-type Integration={id:string;label:string;revoked:boolean;expires_at:number};
+type Integration={transport_demo?:boolean;id:string;label:string;revoked:boolean;expires_at:number};
 const statusLabels:Record<string,string>={pending:'待领取',running:'执行中',completed:'已通过',failed:'失败',timeout:'超时',cancelled:'已取消',infrastructure_error:'平台故障'};
-const reasonLabels:Record<string,string>={execution_failed:'执行未完成',objective_satisfied:'目标验收通过',world_failed:'世界执行失败',spare_part_exhausted:'备件已耗尽',maintenance_evidence_incomplete:'维修或复核证据不完整',tick_budget_exhausted:'达到仿真步数上限',wall_budget_exhausted:'达到实际时间上限',budget_exhausted:'运行预算已用尽',operator_cancelled:'管理员已停止运行',agent_cancelled:'Agent 已停止运行',world_session_lost:'World 会话中断',session_limit:'World 并发会话已满',evaluation_runtime_mismatch:'运行环境与本批次不一致',evaluation_runtime_unavailable:'无法核验运行环境'};
+const reasonLabels:Record<string,string>={transport_interruption_missing:'未在故障时运输或缺少重新派车证据',execution_failed:'执行未完成',objective_satisfied:'目标验收通过',world_failed:'世界执行失败',spare_part_exhausted:'备件已耗尽',maintenance_evidence_incomplete:'维修或复核证据不完整',tick_budget_exhausted:'达到仿真步数上限',wall_budget_exhausted:'达到实际时间上限',budget_exhausted:'运行预算已用尽',operator_cancelled:'管理员已停止运行',agent_cancelled:'Agent 已停止运行',world_session_lost:'World 会话中断',session_limit:'World 并发会话已满',evaluation_runtime_mismatch:'运行环境与本批次不一致',evaluation_runtime_unavailable:'无法核验运行环境'};
 const reasonLabel=(reason?:string)=>reason?reasonLabels[reason]||statusLabels[reason]||reason:'—';
 const errorLabels:Record<string,string>={forbidden:'当前账号没有评测管理权限。',integration_not_found:'接入凭据已失效，请选择有效凭据。',evaluation_scope_mismatch:'接入凭据不支持这套评测的场景或时间预算。',request_id_conflict:'这次请求的配置发生变化，请刷新后重新提交。',evaluation_retry_not_allowed:'只有平台故障可以补跑，任务失败和超时会保留在成绩中。',suite_version_unavailable:'该套件的运行环境已升级，请使用当前版本创建新批次。',invalid_evaluation_field:'请填写完整的名称和版本信息。',invalid_evaluation_settings:'执行配置必须是 JSON 对象，且不超过 4 KB。',evaluation_retry_limit:'平台故障已达到补跑上限。'};
 async function request<T>(route:string,options:RequestInit={}):Promise<T>{
@@ -56,7 +57,7 @@ export function LeaderboardPanel({active,onDroneReplay}:{active:boolean;onDroneR
 function AgentLeaderboardPanel({active}:{active:boolean}){
   const session=useConsoleSession();
   const [suites,setSuites]=useState<Suite[]>([]),[candidates,setCandidates]=useState<Candidate[]>([]),[batches,setBatches]=useState<Batch[]>([]),[integrations,setIntegrations]=useState<Integration[]>([]);
-  const [suiteId,setSuiteId]=useState(''),[batchId,setBatchId]=useState(''),[board,setBoard]=useState<Board|null>(null);
+  const [suiteId,setSuiteId]=useState(()=>new URLSearchParams(location.search).get('evaluationSuite')||''),[batchId,setBatchId]=useState(''),[board,setBoard]=useState<Board|null>(null);
   const [tab,setTab]=useState<'ranking'|'matrix'|'batches'>('ranking'),[form,setForm]=useState<'candidate'|'batch'|null>(null);
   const [error,setError]=useState(''),[notice,setNotice]=useState(''),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[refresh,setRefresh]=useState(0);
   const [filtersExpanded,setFiltersExpanded]=useState(false);
@@ -87,7 +88,7 @@ function AgentLeaderboardPanel({active}:{active:boolean}){
     void Promise.all([
       request<{candidates:Candidate[]}>('/candidates',{signal:abort.signal}),
       consoleFetch('/runs/v1/integrations',{signal:abort.signal}).then(async response=>{if(!response.ok)throw Error('无法读取 Agent 接入凭据。');return response.json() as Promise<{integrations:Integration[]}>}),
-    ]).then(([c,i])=>{if(!abort.signal.aborted){setCandidates(c.candidates);setIntegrations(i.integrations.filter(x=>!x.revoked&&x.expires_at>Date.now()/1000))}})
+    ]).then(([c,i])=>{if(!abort.signal.aborted){setCandidates(c.candidates);setIntegrations(i.integrations.filter(x=>!x.transport_demo&&!x.revoked&&x.expires_at>Date.now()/1000))}})
       .catch(e=>{if(!abort.signal.aborted)setError(e instanceof Error?e.message:'无法读取管理配置。')});
     return()=>abort.abort();
   },[active,session.authenticated,form,detailId,refresh]);
@@ -129,7 +130,7 @@ function AgentLeaderboardPanel({active}:{active:boolean}){
     const key=sort as 'completion_ticks'|'elapsed_seconds'|'tool_calls';return (a[key]??Infinity)-(b[key]??Infinity);
   });
   const detail=availableEntries.find(e=>e.candidate.id===detailId),detailTrials=board?.trials.filter(t=>t.candidate_id===detailId)||[];
-  const compared=availableEntries.filter(e=>selected.includes(e.candidate.id));
+  const compared=selected.map(id=>availableEntries.find(e=>e.candidate.id===id)).filter((e):e is Entry=>!!e);
   const caseKeys=[...new Set(board?.trials.map(t=>`${t.seed}:${t.repeat}`)||[])];
   const activeCandidates=candidates.filter(c=>integrations.some(i=>i.id===c.integration_id));
 
@@ -154,9 +155,10 @@ function AgentLeaderboardPanel({active}:{active:boolean}){
       <button className="lb-button is-primary" disabled={busy||!integrations.length}>{busy?'正在登记…':'保存组合'}</button>
     </form>}
     <div className="lb-filters">
-      <label>评测套件<select aria-label="评测套件" value={suiteId} disabled={!suites.length||busy} onChange={e=>setSuiteId(e.target.value)}>{!suites.length&&<option value="">{loading?'正在加载…':'暂无套件'}</option>}{suites.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+      <label>评测套件<select aria-label="评测套件" value={suiteId} disabled={!suites.length||busy} onChange={e=>setSuiteId(e.target.value)}>{!suites.length&&<option value="">{loading?'正在加载…':'暂无套件'}</option>}{suites.map(s=><option key={s.id} value={s.id}>{s.name}{s.config.transport_route?' · '+s.digest.slice(0,8):''}</option>)}</select></label>
       <label className="lb-batch-filter">评测批次<select aria-label="评测批次" value={batchId} disabled={!filteredBatches.length||busy} onChange={e=>setBatchId(e.target.value)}>{!filteredBatches.length&&<option value="">暂无批次</option>}{filteredBatches.map(b=><option key={b.id} value={b.id}>{b.name} · {new Date(b.created_at*1000).toLocaleDateString('zh-CN')}</option>)}</select></label>
     </div>
+    {suite?.config.transport_route&&<p className="lb-muted">自定义路线 · 仓储点 [{suite.config.transport_route.warehouse.join(', ')}] → 作业点 [{suite.config.transport_route.site.join(', ')}] · 版本 {suite.digest.slice(0,12)}</p>}
     {session.authenticated&&form==='batch'&&<form className="lb-form" onSubmit={saveBatch}>
       <div className="lb-section-heading"><h3>创建固定评测批次</h3><button type="button" className="lb-text-button" onClick={()=>setForm(null)}>收起</button></div>
       <div className="lb-fields"><label>批次名称<input aria-label="批次名称" required maxLength={160} value={batchName} onChange={e=>setBatchName(e.target.value)} placeholder="例如：规划策略版本对比"/></label><label>每个种子重复次数<select aria-label="每个种子重复次数" value={repetitions} onChange={e=>setRepetitions(Number(e.target.value))}>{[1,2,3,4,5].map(n=><option key={n} value={n}>{n} 次</option>)}</select></label></div>
@@ -178,7 +180,7 @@ function AgentLeaderboardPanel({active}:{active:boolean}){
         {!entries.length&&<p className="lb-message">没有符合筛选条件的组合。<button type="button" className="lb-text-button" onClick={()=>{setAgentFilter('');setModelFilter('')}}>清除筛选</button></p>}
         <div className="lb-compare-bar"><span>已选 {selected.length} 个组合，最多 4 个</span><div><button type="button" className="lb-text-button" disabled={!selected.length} onClick={()=>{setSelected([]);setComparing(false)}}>清空</button><button type="button" className="lb-button" disabled={selected.length<2} onClick={()=>{setComparing(true);setDetailId('')}}>按相同种子对比</button></div></div>
       </>:<Matrix entries={entries} open={id=>{setDetailId(id);setComparing(false)}}/>}
-      {comparing&&compared.length>=2&&<section className="lb-detail" aria-label="逐次运行对比"><div className="lb-section-heading"><h3>相同种子的逐次对比</h3><button type="button" className="lb-text-button" onClick={()=>setComparing(false)}>收起</button></div><div className="lb-table-scroll"><table className="lb-table"><thead><tr><th scope="col">种子 / 重复</th>{compared.map(e=><th key={e.candidate.id} scope="col">{agentName(e.candidate)}<small>{modelName(e.candidate)}</small></th>)}</tr></thead><tbody>{caseKeys.map(key=><tr key={key}><th scope="row">{key.replace(':',' / 第 ')} 次</th>{compared.map(e=>{const t=board.trials.find(t=>`${t.seed}:${t.repeat}`===key&&t.candidate_id===e.candidate.id);return <td key={e.candidate.id}><TrialStatus trial={t}/>{t&&<><strong>{scoreNumber(t.score.total)} / 100 分</strong><small>{t.tick==null?'—':`T+${t.tick}`} · {t.reason?reasonLabel(t.reason):'等待执行结果'}</small><RunLink trial={t} authenticated={session.authenticated}/></>}</td>})}</tr>)}</tbody></table></div></section>}
+      {comparing&&compared.length>=2&&<section className="lb-detail" aria-label="逐次运行对比"><div className="lb-section-heading"><h3>相同种子的逐次对比</h3><button type="button" className="lb-text-button" onClick={()=>setComparing(false)}>收起</button></div><TransportDiff board={board} ids={selected} authenticated={session.authenticated} swap={()=>setSelected(old=>[...old].reverse())}/><div className="lb-table-scroll"><table className="lb-table"><thead><tr><th scope="col">种子 / 重复</th>{compared.map(e=><th key={e.candidate.id} scope="col">{agentName(e.candidate)}<small>{modelName(e.candidate)}</small></th>)}</tr></thead><tbody>{caseKeys.map(key=><tr key={key}><th scope="row">{key.replace(':',' / 第 ')} 次</th>{compared.map(e=>{const t=board.trials.find(t=>`${t.seed}:${t.repeat}`===key&&t.candidate_id===e.candidate.id);return <td key={e.candidate.id}><TrialStatus trial={t}/>{t&&<><strong>{scoreNumber(t.score.total)} / 100 分</strong><small>{t.tick==null?'—':`T+${t.tick}`} · {t.reason?reasonLabel(t.reason):'等待执行结果'}</small><RunLink trial={t} authenticated={session.authenticated}/></>}</td>})}</tr>)}</tbody></table></div></section>}
       {detail&&<section className="lb-detail" aria-label="组合详情"><div className="lb-section-heading"><h3>{agentName(detail.candidate)} / {modelName(detail.candidate)}</h3><button type="button" className="lb-text-button" onClick={()=>setDetailId('')}>收起</button></div>
         <ScoreBreakdown score={detail.score} policy={board.scoring_policy}/>
         {detail.execution_issue&&<p className="lb-message">该组合无法使用当前 Agent 的文本执行协议，已保留实际接入检查结果，不参与执行排名。协议兼容性由管理员依据 CLI 日志申报。</p>}
@@ -186,7 +188,7 @@ function AgentLeaderboardPanel({active}:{active:boolean}){
         <details><summary>固定执行配置与评测指纹</summary><pre>{JSON.stringify({candidate:candidates.find(c=>c.id===detail.candidate.id)||detail.candidate,suite_digest:board.batch.suite.digest,acceptance_version:board.batch.suite.scoring_version,scoring_version:board.scoring_policy.version,runtime_digest:board.batch.runtime_digest},null,2)}</pre></details>
         <div className="lb-table-scroll"><table className="lb-table"><thead><tr><th scope="col">种子 / 重复</th><th scope="col">结果</th><th scope="col">得分 / 分项</th><th scope="col">任务进度</th><th scope="col">仿真步数</th><th scope="col">结束原因</th><th scope="col">证据</th></tr></thead><tbody>{detailTrials.map(t=><tr key={t.id}><th scope="row">{t.seed} / {t.repeat}<small>尝试 {t.attempt+1}</small></th><td><TrialStatus trial={t}/></td><td><strong>{scoreNumber(t.score.total)} / 100</strong><small>验收 {scoreNumber(t.score.acceptance)} · 完成度 {scoreNumber(t.score.completion)}</small><small>耗时 {scoreNumber(t.score.elapsed)} · 步数 {scoreNumber(t.score.ticks)} · 工具 {scoreNumber(t.score.tools)}</small></td><td>{t.task_total?`${t.task_completed} / ${t.task_total}`:'—'}</td><td>{t.tick??'—'}</td><td>{t.execution_report?.outcome==='unsupported_protocol'?'模型不支持当前 Agent 协议':reasonLabel(t.reason)}{session.authenticated&&t.status==='infrastructure_error'&&<button type="button" className="lb-text-button" disabled={busy} onClick={()=>void perform(async()=>{await request('/trials/'+t.id+'/retry',{method:'POST',body:JSON.stringify({expected_attempt:t.attempt})});setRefresh(x=>x+1);setNotice('已安排平台故障补跑，等待 Agent 领取。')})}>补跑此试题</button>}</td><td><RunLink trial={t} authenticated={session.authenticated}/>{t.execution_report&&<details><summary>接入检查证据摘要</summary><p className="lb-muted">来源：管理员申报 · {t.execution_report.outcome}</p><pre>{t.execution_report.evidence_sha256}</pre></details>}{t.previous_attempts.length>0&&<details><summary>历史补跑记录</summary>{t.previous_attempts.map(a=><p key={a.run_id}><a href={runHref(a.run_id,session.authenticated)}>尝试 {a.attempt+1}</a> · {reasonLabel(a.reason)}</p>)}</details>}</td></tr>)}</tbody></table></div>
       </section>}
-      {session.authenticated&&<details className="lb-connect"><summary>让 Agent 领取本批次试题</summary><p>使用登记组合对应的接入凭据连接现有 MCP，调用 <code>box_list_evaluation_trials</code>，再用 <code>box_start_evaluation_trial</code> 领取。返回运行后沿用观察、分配、动作和推进工具，服务端会自动验收。</p><p>先恢复执行中的试题；网络中断后使用原试题 ID 重试。任务失败和超时保留在成绩中。</p></details>}
+      {session.authenticated&&<details className="lb-connect"><summary>让 Agent 领取本批次试题</summary><p>批次 ID <code>{board.batch.id}</code>。将对应组合 ID 和批次 ID 分别设置到 BOX_EVALUATION_CANDIDATE 和 BOX_EVALUATION_BATCH。</p>{availableEntries.map(e=><p key={e.candidate.id}>{agentName(e.candidate)} · <code>{e.candidate.id}</code></p>)}<p>使用登记组合对应的接入凭据连接现有 MCP，调用 <code>box_list_evaluation_trials</code>，再用 <code>box_start_evaluation_trial</code> 领取。返回运行后沿用观察、分配、动作和推进工具，服务端会自动验收。</p><p>先恢复执行中的试题；网络中断后使用原试题 ID 重试。任务失败和超时保留在成绩中。</p></details>}
     </>}
     </div>
   </section>;
@@ -197,4 +199,37 @@ function Matrix({entries,open}:{entries:Entry[];open:(id:string)=>void}){
   const colKey=(c:Candidate)=>`${c.provider} / ${modelName(c)}`;
   const rows=[...new Map(entries.map(e=>[rowKey(e.candidate),e.candidate])).entries()],columns=[...new Set(entries.map(e=>colKey(e.candidate)))];
   return <><p className="lb-muted">同批次的实际测试组合；格内为综合得分、通过率和样本数，点击查看逐次结果。配置不同的 Agent 分行展示。</p><div className="lb-table-scroll"><table className="lb-table lb-matrix"><caption className="lb-sr-only">Agent 与模型组合综合得分矩阵</caption><thead><tr><th scope="col">Agent / 执行配置</th>{columns.map(c=><th key={c} scope="col">{c}</th>)}</tr></thead><tbody>{rows.map(([key,c])=><tr key={key}><th scope="row">{agentName(c)}<small>配置 {c.agent_config_sha256.slice(0,8)}</small></th>{columns.map(col=>{const matches=entries.filter(e=>rowKey(e.candidate)===key&&colKey(e.candidate)===col);return <td key={col}>{matches.length?matches.map(e=><button key={e.candidate.id} type="button" className="lb-matrix-cell" onClick={()=>open(e.candidate.id)}><strong>{scoreNumber(e.score.total)}<span className="lb-score-unit"> / 100</span></strong><small>通过率 {percent(e.success_rate)} · {e.successful} / {e.expected} 次{e.execution_issue?' · 协议不兼容':e.rank==null?' · 评测中':''}</small></button>):<span className="lb-muted">未测试</span>}</td>})}</tr>)}</tbody></table></div></>;
+}
+
+function downloadReport(filename:string,data:string,type:string) {
+  const url=URL.createObjectURL(new Blob([data],{type}));
+  const a=document.createElement('a');a.href=url;a.download=filename;a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function TransportDiff({board,ids,authenticated,swap}:{board:Board;ids:string[];authenticated:boolean;swap:()=>void}){
+  if (ids.length!==2 || !['transport-interruption-v1','transport-interruption-v2'].includes(board.batch.suite.config.experiment?.id||'')) return null;
+  const report=compareBoard(board,ids[0],ids[1],location.origin+'/');
+  const {summary}=report;
+  const signed=(n:number|null)=>n==null?'—':(n>0?'+':'')+n;
+  const file='transport-'+board.batch.id.slice(0,8);
+  const [baseline,candidate]=comparisonLabels(report);
+  return <section className="lb-diff" aria-label="运输中断差异">
+    <div className="lb-section-heading"><h3>运输中断差异</h3><div className="lb-actions">
+      <button type="button" className="lb-button" onClick={swap}>互换基线</button>
+      <button type="button" className="lb-button" onClick={()=>downloadReport(file+'.json',JSON.stringify(report,null,2),'application/json')}>导出 JSON</button>
+      <button type="button" className="lb-button" onClick={()=>downloadReport(file+'.md',markdown(report),'text/markdown')}>导出 Markdown</button>
+    </div></div>
+    <p>基线 {baseline} → 候选 {candidate}。正数表示候选多用的步数。</p>
+    <p role="status">共 {summary.planned} 对 · 退化 {summary.regressions} 对 · 不完整 {summary.incomplete} 对 · 重新派车差值中位数 {signed(summary.distribution.reassignment_delay.median)} 步</p>
+    <div className="lb-table-scroll"><table className="lb-table"><thead><tr><th>种子 / 轮次</th><th>重新派车（步）</th><th>总步数</th><th>判断</th><th>基线事件</th><th>候选事件</th></tr></thead>
+      <tbody>{report.cases.map((row:any)=><tr key={row.seed+':'+row.repeat}>
+        <th scope="row">{row.seed} / {row.repeat}</th>
+        <td>{row.baseline?.metrics.reassignment_delay??'—'} → {row.candidate?.metrics.reassignment_delay??'—'}（{signed(row.deltas.reassignment_delay)}）</td>
+        <td>{row.baseline?.metrics.total_ticks??'—'} → {row.candidate?.metrics.total_ticks??'—'}（{signed(row.deltas.total_ticks)}）</td>
+        <td><strong>{row.status==='regression'?'退化':row.status==='incomplete'?'不可比较':'通过'}</strong><small>{row.issues.map(reasonText).join(' · ')}</small></td>
+        {[row.baseline,row.candidate].map((r,i)=><td key={i}>{authenticated?
+          [r?.replay.fault,r?.replay.reassignment].map((m,j)=>m?.href&&<a className="lb-run-link" key={j} href={m.href} target="_blank" rel="noopener">{j?'派车':'故障'} T+{m.tick}</a>):'登录查看'}</td>)}
+      </tr>)}</tbody>
+    </table></div>
+  </section>;
 }

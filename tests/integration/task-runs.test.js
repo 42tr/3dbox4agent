@@ -18,6 +18,17 @@ const operator = 'task-run-test-operator';
 process.env.BOX_ALLOWED_HOSTS = 'threebox.example';
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+// A full multi-hundred-frame archive can exceed five seconds in a debug build.
+async function waitForArchive(client, run) {
+  const deadline = Date.now()+30000;
+  while (run.status==='stopping' && Date.now()<deadline) {
+    await delay(250);
+    run = await client.call('get_run',{run_id:run.run_id});
+  }
+  assert.notEqual(run.status,'stopping','Archive timeout in phase '+run.phase+' at revision '+run.world_revision);
+  return run;
+}
+
 async function start(world, dir) {
   const child = spawn(path.join(target, 'debug/threebox-control-server'), [], {env: {...process.env,
     WORLD_URL: world, CONTROL_BIND: '127.0.0.1:0', BOX_CONTROL_DATA_DIR: dir,
@@ -267,7 +278,7 @@ function assertProgress(progress, token) {
       run = result.run;
     }
     assert.equal(run.status, 'stopping', JSON.stringify(run));
-    for (let i = 0; i < 20 && run.status === 'stopping'; i++) { await delay(250); run = await legacy.call('get_run', {run_id: id}); }
+    run = await waitForArchive(legacy,run);
     assert.equal(run.status, 'completed'); assert.equal(run.result.success, true); assert.equal(run.conditions.filter(c => c.done).length, 5);
     assert.equal(run.maintenance_order.status,'accepted');
     assert.equal(run.archive_status, 'ready', JSON.stringify(run));
@@ -432,9 +443,18 @@ function assertProgress(progress, token) {
           ...action, requestId: key, targetTick: current.tick + 1, expiresTick: current.tick + 40,
         }});
       }
-      const outcome = await modern.call('advance', {...primitiveArgs, request_id: 'step-' + key,
-        expected_revision: queued.world_revision, max_ticks: ticks, until: []});
-      if (outcome.run.status !== 'running') return outcome.run;
+      // Control may stop an advance after two seconds, even while an accepted
+      // action is moving. Only request the outstanding simulation steps.
+      let remaining = ticks, revision = queued.world_revision;
+      while (remaining > 0) {
+        const outcome = await modern.call('advance', {...primitiveArgs, request_id: 'step-' + key + '-' + remaining,
+          expected_revision:revision, max_ticks:remaining, until:[]});
+        if (outcome.run.status !== 'running') return outcome.run;
+        assert(outcome.executed>0 && outcome.executed<=remaining,JSON.stringify(outcome));
+        remaining -= outcome.executed;
+        if (remaining) assert.equal(outcome.stop_reason,'wall_budget');
+        revision = outcome.run.world_revision;
+      }
       const receipt = (await primitiveObservation(agentId)).actions.find(row => row.requestId === key);
       assert.equal(receipt.status, 'completed', JSON.stringify(receipt));
       return receipt;
@@ -473,11 +493,7 @@ function assertProgress(progress, token) {
         if (operation === 'self_test') assert.equal(result.result.passed,true);
       }
     }
-    let finishedPrimitive = await modern.call('get_run', {run_id:primitiveRun.run_id});
-    for (let i=0;i<20&&finishedPrimitive.status==='stopping';i++) {
-      await delay(250);
-      finishedPrimitive=await modern.call('get_run', {run_id:primitiveRun.run_id});
-    }
+    const finishedPrimitive = await waitForArchive(modern,await modern.call('get_run', {run_id:primitiveRun.run_id}));
     assert.equal(finishedPrimitive.status,'completed',JSON.stringify(finishedPrimitive));
     assert.equal(finishedPrimitive.result.success,true);
     assert.equal(finishedPrimitive.maintenance_order.status,'accepted');
@@ -491,6 +507,8 @@ function assertProgress(progress, token) {
     assert.equal(commands.find(c=>c.workOperation==='self_test').requestId,test.requestId);
     assert.equal(consumedQuantity,1);
     const primitiveReport=await http(base,'/runs/v1/runs/'+primitiveRun.run_id+'/report',operator);
+    assert.equal(finishedPrimitive.archive_start.tick,primitiveReport.frames[0].tick);
+    assert.equal(finishedPrimitive.archive_start.revision,primitiveReport.coverage.revisionRange[0]);
     assert.deepEqual(unwrapArchive(primitiveReport).archive.maintenance_order,finishedPrimitive.maintenance_order);
 
     // Pause fences old writes; cancellation doesn't wait for an advance lock.

@@ -58,6 +58,9 @@ test('Console sessions protect records and replay, persist and revoke without ex
   }
   assert.equal((await request('/console-api/runs/v1/tools/box_create_run',{cookie})).status,404);
   assert.equal((await request('/console-api/mcp/control',{cookie})).status,404);
+  assert.equal((await request('/console-api/transport-demo',{method:'POST',body:{}})).status,401);
+  assert.equal((await request('/console-api/transport-demo',{cookie,method:'POST',body:{},headers:{origin:'https://attacker.example'}})).status,403);
+  assert.equal((await (await request('/console-api/transport-demo',{cookie})).json()).status,'idle');
   assert.equal((await request('/console-api/leaderboard/v1/trials/trial-1/start',{cookie,method:'POST',body:{}})).status,404);
   assert.equal((await request('/console-api/leaderboard/v1/candidates',{cookie,method:'POST',body:{}})).status,200);
   assert.equal((await request('/console-api/leaderboard/v1/candidates',{cookie,method:'POST',body:{},headers:{origin:'https://attacker.example'}})).status,403);

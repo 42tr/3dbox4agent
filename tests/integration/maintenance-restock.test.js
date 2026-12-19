@@ -47,7 +47,11 @@ async function verify(physicsBackend, rules) {
     assert.equal(result.world.actions.find(a=>a.requestId==='scan-after-restock').result.kind,'normal');
     assert.deepEqual(receipt.orders[0],ended.maintenanceContention.orders[0]);
     assert.deepEqual(receipt.orders.map(o=>o.status),['accepted','accepted']);
-    assert.equal(receipt.orders[1].firstDispatchTick,131);
+    assert.equal(receipt.replenishment.tick,120);
+    assert.equal(receipt.orders[1].firstDispatchTick,receipt.replenishment.tick+1);
+    assert.equal(receipt.orders[1].waitTicks,84);
+    assert.equal(result.world.events.find(e=>e.kind==='task_assigned' && e.taskId==='deliver-aux').tick,
+      receipt.orders[1].firstDispatchTick);
     assert.equal(receipt.consumedQuantity,2);
     assert.equal(receipt.availableKits,0);
     const config = {sceneId,seed:42,policy:'nearest'};

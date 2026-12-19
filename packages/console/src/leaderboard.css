@@ -13,3 +13,10 @@
 .lb-formula thead th:nth-last-child(2),.lb-score-breakdown thead th:nth-last-child(2){text-align:left}
 .lb-ranking .lb-total-score strong{color:#c1ceff;font-size:18px}.lb-ranking td:nth-child(5){white-space:normal;min-width:190px;max-width:260px;overflow-wrap:anywhere}
 .lb-score-breakdown{margin-bottom:16px}.lb-score-unit{font-size:11px;color:var(--lb-muted);font-weight:400}
+.lb-diff{margin:16px 0 24px;border-top:1px solid var(--lb-line);padding-top:16px}
+.lb-diff .lb-section-heading{flex-wrap:wrap;gap:8px}
+.lb-diff .lb-run-link{margin-right:10px}
+.lb-diff .lb-table thead th:nth-last-child(2){text-align:left}
+.lb-diff p,.lb-connect code{overflow-wrap:anywhere}
+.lb-diff p{margin:8px 0;color:var(--lb-muted)}
+.lb-diff p[role=status]{color:#dbe5ff;font-variant-numeric:tabular-nums}

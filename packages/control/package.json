@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "exports": {
+    "./transport-agent": "./src/transport-agent.js",
     "./contracts": "./src/control-contracts.js",
     "./http-forward": "./src/control-http-forward.js",
     "./agent-client": "./src/agent-control-client.js",

@@ -14,6 +14,7 @@ use axum::{
 };
 use reqwest::Client;
 use serde::Deserialize;
+use serde_json::value::{to_raw_value, RawValue};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
@@ -32,6 +33,34 @@ mod leaderboard;
 
 const MAX_ARCHIVE_BYTES: usize = 50 * 1024 * 1024;
 const MAX_ARCHIVE_FRAMES: usize = 5000;
+
+// Keep only the encoded frames between history pages. The byte limit and
+// archive use exactly the same representation, without rebuilding a large DOM.
+struct ArchiveFrames {
+    first: i64,
+    start: Value,
+    frames: Vec<Box<RawValue>>,
+}
+
+impl ArchiveFrames {
+    fn encode(&self, report: &Value) -> Result<Vec<u8>> {
+        use serde::ser::{SerializeMap, Serializer};
+        let fields = report.as_object().context("invalid_archive_metadata")?;
+        let mut bytes = Vec::new();
+        let mut serializer = serde_json::Serializer::new(&mut bytes);
+        let mut output = serializer.serialize_map(Some(fields.len()))?;
+        // Preserve field ordering and the artifact digest used by older reports.
+        for (key, value) in fields {
+            if key == "frames" {
+                output.serialize_entry(key, &self.frames)?;
+            } else {
+                output.serialize_entry(key, value)?;
+            }
+        }
+        output.end()?;
+        Ok(bytes)
+    }
+}
 const MAX_RUN_EVENTS: u64 = 50000;
 
 static TRANSPORT_EXPERIMENT: LazyLock<Value> = LazyLock::new(|| {
@@ -41,8 +70,16 @@ static TRANSPORT_EXPERIMENT: LazyLock<Value> = LazyLock::new(|| {
     .expect("embedded transport experiment")
 });
 
-fn transport_score(snapshot: &Value) -> Result<Value> {
-    let preset = &*TRANSPORT_EXPERIMENT;
+static TRANSPORT_MULTI: LazyLock<Value> = LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../world/experiments/transport-interruption-v2.json"
+    ))
+    .expect("embedded multi-seed transport experiment")
+});
+
+fn transport_score(snapshot: &Value, experiment: &Value) -> Result<Value> {
+    let multi = experiment["id"] == TRANSPORT_MULTI["id"];
+    let preset = if multi { &*TRANSPORT_MULTI } else { &*TRANSPORT_EXPERIMENT };
     ensure!(
         snapshot["experimentId"] == preset["id"],
         "world_experiment_unavailable"
@@ -55,7 +92,7 @@ fn transport_score(snapshot: &Value) -> Result<Value> {
         e["kind"] == "device_fault"
             && e["targeted"] == true
             && e["tick"] == preset["fault_tick"]
-            && e["agentId"] == preset["agent_id"]
+            && if multi { e["taskId"] == preset["task_id"] } else { e["agentId"] == preset["agent_id"] }
     });
     let recovery = snapshot["metrics"]["faultRecovery"]["records"]
         .as_array()
@@ -63,7 +100,7 @@ fn transport_score(snapshot: &Value) -> Result<Value> {
             rows.iter().find(|r| {
                 r["taskId"] == preset["task_id"]
                     && r["faultTick"] == preset["fault_tick"]
-                    && r["failedAgentId"] == preset["agent_id"]
+                    && fault.is_some_and(|e| r["failedAgentId"] == e["agentId"])
             })
         });
     let assigned = recovery.and_then(|r| {
@@ -131,6 +168,19 @@ fn scene(id: &str) -> Result<Value> {
         _ => bail!("scene_not_supported"),
     };
     Ok(serde_json::from_str(source)?)
+}
+
+// Custom suites pin the two endpoints, all other park properties remain embedded.
+fn run_scene(id: &str, config: &Value) -> Result<Value> {
+    let mut sc = scene(id)?;
+    if let Some(route) = config.get("transport_route") {
+        ensure!(id == PARK_SCENE && config["experiment"]["id"] == TRANSPORT_MULTI["id"], "invalid_transport_template");
+        sc["resource"] = route.clone();
+        for task in sc["tasks"].as_array_mut().context("invalid_transport_tasks")? {
+            if task["id"] != "inspect" { task["target"] = route["site"].clone(); }
+        }
+    }
+    Ok(sc)
 }
 
 // The same bounded schema validation is used for MCP, HTTP and stdio.
@@ -324,6 +374,9 @@ impl RunService {
             o.remove("maintenance_order");
             o.remove("maintenance_contention");
         }
+        if r["config"]["experiment"].is_object() && terminal(r) {
+            out["runtime_digest"] = json!(leaderboard::runtime_digest(r));
+        }
         out["console_url"] = json!(format!(
             "{}/#run={}",
             self.console_url.trim_end_matches('/'),
@@ -451,7 +504,7 @@ impl RunService {
                     "world_maintenance_evidence_unavailable");
                 r["maintenance_contention"] = snapshot["maintenanceContention"].clone();
             }
-            if r["config"]["experiment"].is_object() { r["experiment_score"] = transport_score(snapshot)?; }
+            if r["config"]["experiment"].is_object() { r["experiment_score"] = transport_score(snapshot, &r["config"]["experiment"])?; }
             let ids=r["objective"]["task_ids"].as_array().cloned().unwrap_or_default();let tasks=world["tasks"].as_array().context("invalid_world_response")?;
             r["conditions"]=json!(ids.iter().map(|id|json!({"task_id":id,"done":tasks.iter().any(|t|t["id"]==*id&&t["status"]=="done")})).collect::<Vec<_>>());Ok(())},"world.updated",json!({"events":events.iter().skip(from).collect::<Vec<_>>()}))
     }
@@ -479,13 +532,15 @@ impl RunService {
         );
         let missing_evidence = done && (missing_review || (run["require_maintenance_evidence"] == true
             && run["objective"]["type"] == "scene_completed" && run["maintenance_order"]["status"] != "accepted"));
-        let failed = world_failed || missing_evidence;
+        let missing_interruption = done && run["config"]["experiment"]["id"] == TRANSPORT_MULTI["id"]
+            && (run["experiment_score"]["interrupted"] != true || !run["experiment_score"]["reassignment"].is_object());
+        let failed = world_failed || missing_evidence || missing_interruption;
         if done || failed {
             let reason = if world_failed && exhausted && snapshot.get("simulationError").is_none() && snapshot.get("sessionError").is_none() {
                 "spare_part_exhausted"
             } else if world_failed { "world_failed" } else if missing_evidence {
                 "maintenance_evidence_incomplete"
-            } else { "objective_satisfied" };
+            } else if missing_interruption { "transport_interruption_missing" } else { "objective_satisfied" };
             self.store.edit(id, |r| {
                 if r["status"] == "running" {
                     r["status"] = json!("stopping");
@@ -708,13 +763,22 @@ impl RunService {
                 config[k] = v.clone()
             }
         }
+        if p.scopes["transport_demo"] == true {
+            ensure!(config["experiment"]["id"] == TRANSPORT_EXPERIMENT["id"] && evaluation.is_none(), "forbidden");
+        }
         let mut executor = "external_mcp";
         if let Some(experiment) = input["config"].get("experiment") {
-            let preset = &*TRANSPORT_EXPERIMENT;
+            // v2 and published routes can only be supplied by a pinned evaluation trial.
+            let multi = evaluation.is_some() && experiment["id"] == TRANSPORT_MULTI["id"];
+            let preset = if multi { &*TRANSPORT_MULTI } else { &*TRANSPORT_EXPERIMENT };
+            let valid_seed = if multi {
+                preset["seeds"].as_array().is_some_and(|seeds| seeds.contains(&config["seed"]))
+                    && experiment["controller"] == "external"
+            } else { config["seed"] == preset["seed"] };
             ensure!(
                 experiment["id"] == preset["id"]
                     && input["scene_id"] == preset["scene_id"]
-                    && config["seed"] == preset["seed"]
+                    && valid_seed
                     && config["physics_mode"] == preset["physics_mode"]
                     && config["execution_mode"] == "agent"
                     && input["objective"]["type"] == "scene_completed"
@@ -740,7 +804,7 @@ impl RunService {
             "budget_exhausted"
         );
         let mut objective = input["objective"].clone();
-        let sc = scene(field(&input, "scene_id")?)?;
+        let sc = run_scene(field(&input, "scene_id")?, &config)?;
         let tasks = sc["tasks"].as_array().unwrap();
         if objective["type"] == "scene_completed" {
             ensure!(objective.get("task_ids").is_none(), "objective_unsupported");
@@ -791,6 +855,9 @@ impl RunService {
             let mut creation = json!({"creationKey":r["creation_key"],"sceneId":r["scene_id"],"seed":c["seed"],"physicsMode":c["physics_mode"],"executionMode":c["execution_mode"],"dispatchMode":c["dispatch_mode"]});
             if let Some(experiment) = c.get("experiment") {
                 creation["experimentId"] = experiment["id"].clone();
+                if c.get("transport_route").is_some() {
+                    creation["scene"] = run_scene(field(&r, "scene_id")?, c)?;
+                }
             }
             // Rows written by older Controls must retry with their original payload.
             if let Some(expires_at) = r["creation_expires_at"].as_u64() {
@@ -1351,7 +1418,7 @@ impl RunService {
         through: i64,
         persisted: bool,
         byte_limit: usize,
-    ) -> Result<(i64, Vec<Value>)> {
+    ) -> Result<ArchiveFrames> {
         let session = field(&run["session"], "id")?;
         let token = field(&run["session"], "admin_token")?;
         let root = if persisted {
@@ -1361,18 +1428,20 @@ impl RunService {
         };
         let mut after = -1;
         let mut first = None;
+        let mut start = Value::Null;
         let mut frames = Vec::new();
         let mut bytes = 0;
         loop {
             let camera = if persisted { "&camera=0" } else { "" };
             let route = format!("{root}?after={after}&through={through}&limit=64{camera}");
-            let page = self.world("GET", &route, Some(token), None).await?;
+            let mut page = self.world("GET", &route, Some(token), None).await?;
             ensure!(page["sessionId"] == session, "invalid_world_history");
-            let rows = page["frames"].as_array().context("invalid_world_history")?;
+            let truncated = page["truncated"] == true;
+            let rows = page["frames"].as_array_mut().context("invalid_world_history")?;
             ensure!(!rows.is_empty(), "invalid_world_history");
             for row in rows {
                 let revision = row["revision"].as_i64().context("invalid_world_history")?;
-                if first.is_some() || persisted || page["truncated"] != true {
+                if first.is_some() || persisted || !truncated {
                     ensure!(revision == after + 1, "invalid_world_history");
                 }
                 ensure!(
@@ -1381,26 +1450,32 @@ impl RunService {
                 );
                 first.get_or_insert(revision);
                 after = revision;
-                let mut world = row["world"].clone();
+                let camera = row.get_mut("cameraFrames").filter(|v| v.is_object()).map(Value::take);
+                let world = row.get_mut("world").context("invalid_world_history")?;
                 ensure!(world.is_object(), "invalid_world_history");
-                if row["cameraFrames"].is_object() {
-                    world["cameraFrames"] = row["cameraFrames"].clone();
+                if let Some(camera) = camera {
+                    world["cameraFrames"] = camera;
                 }
-                bytes += serde_json::to_vec(&world)?.len() + 1;
+                if frames.is_empty() {
+                    start = json!({"revision":revision,"tick":world["tick"],
+                        "last_event_seq":world["events"].as_array().and_then(|events|events.last()).map(|e|&e["seq"])});
+                }
+                let encoded = to_raw_value(world)?;
+                bytes += encoded.get().len() + 1;
                 ensure!(
                     bytes <= byte_limit && frames.len() < MAX_ARCHIVE_FRAMES,
                     "archive_too_large"
                 );
-                frames.push(world);
+                frames.push(encoded);
             }
             if after == through {
                 break;
             }
             ensure!(page["nextAfter"] == after, "invalid_world_history");
         }
-        Ok((first.context("invalid_world_history")?, frames))
+        Ok(ArchiveFrames { first: first.context("invalid_world_history")?, start, frames })
     }
-    async fn archive(&self, id: &str, run: &Value) -> Result<String> {
+    async fn archive(&self, id: &str, run: &Value) -> Result<(String, Value)> {
         let snapshot = self.snapshot(run).await?;
         let through = snapshot["revision"]
             .as_i64()
@@ -1408,7 +1483,7 @@ impl RunService {
         let world = &snapshot["world"];
         let mut report = json!({
             "format":"3dbox-prototype-v1", "source":"server", "recordingContext":run["recording_context"],
-            "config":{"seed":run["config"]["seed"],"policy":world["policy"],"sceneId":run["scene_id"],"scene":scene(field(run, "scene_id")?)?},
+            "config":{"seed":run["config"]["seed"],"policy":world["policy"],"sceneId":run["scene_id"],"scene":run_scene(field(run, "scene_id")?, &run["config"])?},
             "metrics":snapshot["metrics"], "events":world["events"],
             "coverage":{"start":"partial", "end":if world["done"] == true {"finished"} else {"unfinished"},"revisionRange":[through,through]},
             "frames":[]
@@ -1421,7 +1496,7 @@ impl RunService {
         }
         if let Some(experiment) = run["config"].get("experiment") {
             report["config"]["experiment"] = experiment.clone();
-            report["experiment_score"] = transport_score(&snapshot)?;
+            report["experiment_score"] = transport_score(&snapshot, experiment)?;
         }
         let result_fields = ["maintenance_order", "maintenance_contention", "experiment_score"];
         if result_fields.iter().any(|key| report[*key] != run[*key]) {
@@ -1450,7 +1525,7 @@ impl RunService {
         } else if !persisted {
             Some("journal_unavailable".to_string())
         } else { None };
-        let (first, frames) = match self
+        let frames = match self
             .archive_frames(run, through, persisted, byte_limit)
             .await
         {
@@ -1464,6 +1539,7 @@ impl RunService {
             }
             result => result?,
         };
+        let first = frames.first;
         if first == 0 {
             report["coverage"]["start"] = json!("complete");
         }
@@ -1471,14 +1547,13 @@ impl RunService {
         report["coverage"]["source"] = json!(archive_source);
         report["coverage"]["fallbackReason"] = json!(fallback_reason);
         report["historyTruncated"] = json!(first > 0);
-        report["frames"] = Value::Array(frames);
-        let bytes = serde_json::to_vec(&report)?;
+        let bytes = frames.encode(&report)?;
         ensure!(bytes.len() <= MAX_ARCHIVE_BYTES, "archive_too_large");
         let digest = hash(std::str::from_utf8(&bytes)?);
         let path = self.data_dir.join(format!("task-{id}.json"));
         tokio::task::spawn_blocking(move || crate::run_store::write_artifact(&path, &bytes))
             .await??;
-        Ok(digest)
+        Ok((digest, frames.start))
     }
     async fn finalize(&self, id: &str) -> Result<()> {
         let r = self.store.run(id)?;
@@ -1505,7 +1580,8 @@ impl RunService {
                     id,
                     |r| {
                         match archive {
-                            Ok(digest) => {
+                            Ok((digest, start)) => {
+                                r["archive_start"] = start;
                                 r["archive_status"] = json!("ready");
                                 r["artifact_sha256"] = json!(digest)
                             }
@@ -1719,12 +1795,14 @@ impl RunService {
             input.as_object().is_some_and(|m| m.keys().all(|k| [
                 "label",
                 "max_concurrency",
-                "max_wall_seconds"
+                "max_wall_seconds",
+                "transport_demo"
             ]
             .contains(&k.as_str()))),
             "invalid_arguments"
         );
-        ensure!(self.store.integrations()?.len() < 64, "integration_limit");
+        let demo = input.get("transport_demo").map(|v| v.as_bool().context("invalid_arguments"))
+            .transpose()?.unwrap_or(false);
         let max = input
             .get("max_concurrency")
             .map(|v| v.as_u64().context("invalid_limits"))
@@ -1741,8 +1819,15 @@ impl RunService {
         );
         let id = Uuid::new_v4().to_string();
         let token = secret();
-        let b = json!({"id":id,"label":label,"scenes":[PARK_SCENE,CONTENTION_SCENE],"roles":["drone","vehicle","robot"],"coordinator":true,"max_concurrency":max,"max_wall_seconds":wall,"expires_at":now()+30*86400,"revoked":false});
-        self.store.put_integration(&id, &hash(&token), &b)?;
+        let mut b = json!({"id":id,"label":label,"scenes":[PARK_SCENE,CONTENTION_SCENE],"roles":["drone","vehicle","robot"],"coordinator":true,"max_concurrency":max,"max_wall_seconds":wall,"expires_at":now()+30*86400,"revoked":false});
+        if demo {
+            b["transport_demo"] = json!(true);
+            b["expires_at"] = json!(now()+600);
+            b["max_wall_seconds"] = json!(300);
+            b["max_concurrency"] = json!(1);
+            b["scenes"] = json!([PARK_SCENE]);
+        }
+        self.store.enroll_integration(&id, &hash(&token), &b, now())?;
         Ok(json!({"integration":b,"token":token,"mcp_url":"/control/mcp/control"}))
     }
     pub fn revoke(&self, p: &Principal, id: &str) -> Result<Value> {

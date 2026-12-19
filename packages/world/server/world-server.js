@@ -19,7 +19,7 @@ const {requestOriginError}=require('./request-origin');
 const {createControlForwarder}=require('@42tr/3dbox4agent-control/http-forward');
 const SceneDiagnostics=require('../src/scene-diagnostics');
 const {maintenanceOrder,maintenanceContention,createRestockedBranch}=require('../src/maintenance-order');
-const transportExperiment=require('../experiments/transport-interruption-v1.json');
+const transportEvaluation=require('./transport-evaluation');
 const IndustrialParkDomain=require('../src/industrial-park-domain');
 const Delta=require('../src/delta');
 const StreamProtobuf=require('../src/stream-protobuf');
@@ -66,7 +66,7 @@ function createServer({trainingDataDir=process.env.BOX_TRAINING_DATA_DIR,trainin
  const creations=createRegistry();
  let catalogWorkers=0;const sessions=new Map(),wss=new WebSocketServer({noServer:true,maxPayload:8192,perMessageDeflate:false});
  // Diagnostic fingerprint, not an attestation: files can change after modules load.
- const runtimeFiles=['packages/world/src/industrial-park-domain.js','packages/world/src/maintenance-order.js','packages/world/scenes/industrial-park-contention-v1.json','packages/world/experiments/transport-interruption-v1.json','packages/world/scenes/industrial-park-v2.json','examples/scenes/shore-surface.json','examples/scenes/shore-sea-state.json','examples/scenes/shore-echelons.json','examples/scenes/shore-rescue.json','packages/world/src/echelons.js','packages/world/src/surface-domain.js','src/operating-power.js','packages/world/src/operating-power.js','src/rescue.js','packages/world/src/rescue.js','src/construction.js','packages/world/src/construction.js','src/relay.js','packages/world/src/relay.js','src/materials.js','packages/world/src/materials.js','src/thermal.js','packages/world/src/thermal.js','src/elevation.js','packages/world/src/elevation.js','src/engine.js','packages/world/src/world-core.js','packages/world/src/scene-edits.js','packages/world/src/device-capabilities.js','packages/world/src/device-telemetry.js','packages/world/src/flight.js','packages/world/src/task-operations.js','packages/world/src/rover-survey.js','packages/world/src/world-runtime.js','packages/world/src/control-api.js','packages/control/src/control-contracts.js','packages/control/schemas/action.v1.schema.json','src/recording-context.js','packages/world/src/recording-context.js','src/navigation.js','packages/world/src/navigation.js','src/sensors.js','packages/world/src/sensors.js','packages/world/src/scene-diagnostics.js','src/replay.js','packages/world/src/replay.js','src/stream-protobuf.js','packages/world/src/stream-protobuf.js','proto/stream.proto','server/physics.js','packages/world/server/physics.js','server/world-server.js','packages/world/server/world-server.js','packages/world/server/world-worker.js','packages/world/server/world-supervisor.js','packages/world/server/public-experiment-assets.js','packages/world/server/event-journal.js','packages/world/server/camera-renderer.js','packages/world/server/world-transaction.js','package-lock.json'],root=path.join(__dirname,'../../..');
+ const runtimeFiles=['packages/world/src/industrial-park-domain.js','packages/world/src/maintenance-order.js','packages/world/scenes/industrial-park-contention-v1.json','packages/world/experiments/transport-interruption-v1.json','packages/world/experiments/transport-interruption-v2.json','packages/world/server/transport-evaluation.js','packages/world/scenes/industrial-park-v2.json','examples/scenes/shore-surface.json','examples/scenes/shore-sea-state.json','examples/scenes/shore-echelons.json','examples/scenes/shore-rescue.json','packages/world/src/echelons.js','packages/world/src/surface-domain.js','src/operating-power.js','packages/world/src/operating-power.js','src/rescue.js','packages/world/src/rescue.js','src/construction.js','packages/world/src/construction.js','src/relay.js','packages/world/src/relay.js','src/materials.js','packages/world/src/materials.js','src/thermal.js','packages/world/src/thermal.js','src/elevation.js','packages/world/src/elevation.js','src/engine.js','packages/world/src/world-core.js','packages/world/src/scene-edits.js','packages/world/src/device-capabilities.js','packages/world/src/device-telemetry.js','packages/world/src/flight.js','packages/world/src/task-operations.js','packages/world/src/rover-survey.js','packages/world/src/world-runtime.js','packages/world/src/control-api.js','packages/control/src/control-contracts.js','packages/control/schemas/action.v1.schema.json','src/recording-context.js','packages/world/src/recording-context.js','src/navigation.js','packages/world/src/navigation.js','src/sensors.js','packages/world/src/sensors.js','packages/world/src/scene-diagnostics.js','src/replay.js','packages/world/src/replay.js','src/stream-protobuf.js','packages/world/src/stream-protobuf.js','proto/stream.proto','server/physics.js','packages/world/server/physics.js','server/world-server.js','packages/world/server/world-server.js','packages/world/server/world-worker.js','packages/world/server/world-supervisor.js','packages/world/server/public-experiment-assets.js','packages/world/server/event-journal.js','packages/world/server/camera-renderer.js','packages/world/server/world-transaction.js','package-lock.json'],root=path.join(__dirname,'../../..');
  const serverFiles = names => names.flatMap(name => [`server/${name}.js`, `packages/world/server/${name}.js`]);
  const rustFiles = names => names.map(name => `rust/physics/src/${name}.rs`);
  if(physicsBackend==='rust')runtimeFiles.push(...serverFiles(['rust-physics']));
@@ -203,10 +203,7 @@ function createServer({trainingDataDir=process.env.BOX_TRAINING_DATA_DIR,trainin
   try{
    worldRuntime.step(world,session.physics);
    // Publish the step and its scheduled intervention together, under one step receipt.
-   if(session.experimentId&&world.tick===transportExperiment.fault_tick&&!world.done){
-    const result=E.injectFault(world,{agentId:transportExperiment.agent_id});
-    if(!result.ok&&result.reason!=='agent_unavailable')throw Error(result.reason);
-   }
+   if(session.experimentId)transportEvaluation.intervene(world,session.experimentId);
   }catch{freezeFailedSession(session);throw Object.assign(Error('world_step_failed'),{status:503})}
   if(world.done){stop(session);session.statusRevision++}
   record(session);return true;
@@ -240,20 +237,16 @@ function createServer({trainingDataDir=process.env.BOX_TRAINING_DATA_DIR,trainin
    }
    if(req.method==='POST'&&url.pathname==='/scene-diagnostics'){
     const input=await body(req,65536);if(!input||typeof input!=='object'||Array.isArray(input)||(input.scene===undefined)===(input.sceneId===undefined))throw Error('provide exactly one scene or sceneId');
-    const scene=input.scene===undefined?E.getScene(input.sceneId):input.scene;return json(res,200,{version:1,...SceneDiagnostics.analyze(scene)});
+    const scene=input.scene===undefined?E.getScene(input.sceneId):input.scene;
+    if(input.transportRoute===true)transportEvaluation.validateRoute(scene);
+    return json(res,200,{version:1,...(input.transportRoute===true?{transportValidated:true}:{}),...SceneDiagnostics.analyze(scene)});
    }
    if(req.method==='POST'&&url.pathname==='/sessions'){
     const input=await body(req,65536);
     const created=await creations.run(input,async()=>{
     if(sessions.size>=maxSessions)throw Object.assign(Error('session_limit'),{status:429});
     if(input.scene!==undefined&&input.sceneId!==undefined&&input.scene?.id!==input.sceneId)throw Object.assign(Error('scene_id_mismatch'),{status:400});const scene=E.withLinkProfile(input.scene===undefined?E.getScene(input.sceneId??E.scene.id):input.scene,input.linkProfile??'default');
-    if(input.experimentId!==undefined&&(input.experimentId!==transportExperiment.id||
-      input.scene!==undefined||scene.id!==transportExperiment.scene_id||(input.seed??42)!==transportExperiment.seed||
-      (input.physicsMode??'kinematic')!==transportExperiment.physics_mode||(input.policy??'nearest')!=='nearest'||
-      (input.linkProfile??'default')!=='default'||input.sensorMode==='rapier'||
-      !((input.dispatchMode==='external'&&input.executionMode==='agent')||
-        ((input.dispatchMode??'rule')==='rule'&&(input.executionMode??'auto')==='auto'))))
-     throw Object.assign(Error('invalid_experiment_config'),{status:400});
+    if(input.experimentId!==undefined)transportEvaluation.validateExperiment(input,scene);
     if(input.sensorMode!==undefined&&!['geometry','rapier'].includes(input.sensorMode))throw Object.assign(Error('invalid_sensor_mode'),{status:400});
     if(input.sensorMode==='rapier'&&(physicsBackend!=='rust'||input.physicsMode!=='rapier'))throw Object.assign(Error('ray_sensor_backend_unavailable'),{status:400});
     const world=worldRuntime.create(input.seed??42,input.policy??'nearest',scene,{dispatchMode:input.dispatchMode??'rule',physicsMode:input.physicsMode??'kinematic',executionMode:input.executionMode??'auto'},NativeInitialization?.create);if(Navigation)E.bindNavigation(world,Navigation);if(TaskRules)E.bindTaskRules(world,TaskRules);if(CommunicationRules)E.bindCommunicationRules(world,CommunicationRules);if(world.physicsMode==='rapier'){await Physics.initialize();if(sessions.size>=maxSessions)throw Object.assign(Error('session_limit'),{status:429})}const physics=world.physicsMode==='rapier'?Physics.createPhysics(world):null;try{if(input.sensorMode==='rapier'){if(NativeInitialization)NativeInitialization.finishRay(world,physics);E.bindRaySensors(world,physics,!!NativeInitialization)}bindNativeWorld(world,physics)}catch(error){physics?.free();worldRuntime.dispose(world);throw error}const {session,adminToken}=registerSession(world,scene,physics,null,input.experimentId);return {...state(session),scene,recordingContext:session.recordingContext,adminToken};

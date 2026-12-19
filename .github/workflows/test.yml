@@ -61,3 +61,47 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Console browser smoke test
         run: node tests/integration/task-runs-browser.test.cjs
+
+  agent-evaluation:
+    name: Deterministic Agent comparisons
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - name: Check fixed trials, interruption recovery and paired evidence
+        run: |
+          npm run test:comparison
+          cargo test --locked --manifest-path packages/control-server/Cargo.toml
+          node tests/integration/leaderboard.test.js
+      - name: Verify CLI pass, regression, service failure and flight reports
+        env:
+          BOX_COMPARISON_OUTPUT: comparison-results
+        run: |
+          node tests/integration/comparison-cli.test.js
+          cat comparison-results/pass/comparison.md >> "$GITHUB_STEP_SUMMARY"
+      - run: npx playwright install --with-deps chromium
+      - name: Verify first comparison, event playback and editor publication
+        env:
+          BOX_TEST_MANIFEST: comparison-results/route.json
+        run: |
+          node tests/integration/transport-browser.test.cjs
+          node tests/integration/leaderboard-browser.test.cjs
+      - name: Rerun the exported route on an independent stack
+        run: npm run eval:compare -- --local --manifest comparison-results/route.json --gate --out comparison-results/route
+      - name: Save isolated reports and replay files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-evaluation
+          path: comparison-results/
+          retention-days: 7
+          if-no-files-found: warn

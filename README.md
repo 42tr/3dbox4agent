@@ -4,7 +4,21 @@
 
 所有仿真（包括场景试运行）仅由 World 服务执行。浏览器负责配置、控制、静态编辑、渲染和已有快照的只读回放，不再提供浏览器本地仿真或故障回退。必须通过 HTTP/HTTPS 访问 Console 并连接 World 才能推进世界；服务不可用时仍可编辑草稿及查看已有记录。
 
-“断开连接”只停止查看，世界可能继续运行；“结束会话”须管理权限和明确确认。查看回放不会暂停或删除在线世界，可返回在线世界或关闭回放。尚无服务端任务支持的批量／对照实验暂禁用执行，仅保留已有报告读取。
+“断开连接”只停止查看，世界可能继续运行；“结束会话”须管理权限和明确确认。查看回放不会暂停或删除在线世界，可返回在线世界或关闭回放。旧版浏览器批量实验只读取已有报告。园区运输中断的批次由 Control 管理，World 执行，外部 Agent 通过 MCP 领取试题。
+
+## 第一次比较两个策略
+
+已配置登录的 Console 中，打开 **实验 → Agent 任务 → 运行两种策略**。示例分别运行内置调度和外部参考 Agent，自动归档。点击「车辆接单」查看恢复时刻。无需模型账号。
+
+本机有 Node.js、Rust 和 Python 时，可在仓库根目录独立运行确定性对照。临时服务只监听本机，结束后保留报告和回放。
+
+```sh
+npm ci
+cargo build --locked --manifest-path packages/control-server/Cargo.toml
+npm run eval:compare -- --local --candidate examples/evaluation/nearest.js --gate
+```
+
+默认比较三个种子。查看 `.3dbox/comparison/comparison.md` 和 `comparison.json`。更多用法见[自定义试题、策略对照和回归测试](docs/agent-comparison.md)。开发与试用进度见[半年路线图](docs/roadmap-2027-h1.md)。
 
 ## 启动
 
@@ -16,7 +30,7 @@ docker run -d --name 3dbox4agent --restart unless-stopped \
   -p 127.0.0.1:8787:8787 -v 3dbox-data:/var/lib/3dbox 3dbox4agent:latest
 ```
 
-打开 `http://127.0.0.1:8787/`。登录配置、Rust 原生后端、跨架构构建与镜像导出见[单镜像部署指南](docs/docker-standalone.md)。
+打开 `http://127.0.0.1:8787/`。上面的命令提供普通预览。使用一键评测时，先按[配置登录](docs/docker-standalone.md#配置登录)生成密码哈希，创建容器时加入 `--env-file .env`。Rust 原生后端、跨架构构建与镜像导出见[单镜像部署指南](docs/docker-standalone.md)。
 
 ### Apple Silicon 自动构建镜像
 
@@ -60,7 +74,7 @@ npm ci
 npm run build
 ```
 
-直接打开 `packages/console/dist/index.html` 可以在浏览器中离线运行仿真。修改页面、场景或渲染代码后，重新构建页面。
+通过 HTTP/HTTPS 访问 Console，连接 World 后才能运行仿真。双击构建产物无法离线推进世界。修改页面、场景或渲染代码后，重新构建页面。
 
 要运行服务端仿真，分别启动：
 
@@ -83,6 +97,7 @@ npm run start:python --workspace @42tr/3dbox4agent-agent -- --fault none --archi
 
 ```sh
 npm run test:ui               # Console 与类型检查
+npm run test:comparison       # 运输中断试题、断线恢复与差异报告
 npm run test:control-server   # Console、Rust Control、Runner 和 World 联调
 npm run test:container        # Docker 集成验收
 npm run test:container-rust   # Docker 原生后端验收

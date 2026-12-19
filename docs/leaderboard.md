@@ -10,15 +10,19 @@
 4. 外部 Agent 使用对应凭据连接原有 MCP，调用 `box_list_evaluation_trials`，再用 `box_start_evaluation_trial` 领取试题。试题返回普通任务运行；沿用观察、任务分配、设备动作和推进工具，直到服务端验收结束。
 5. Console 每 4 秒更新当前批次。整个批次完成且运行环境一致后才显示正式名次。可按相同种子与重复序号对比 2–4 个组合，或在矩阵中查看已测试的组合；详情连接现有实时运行和三维回放。
 
-## 首期套件
+## 固定套件
 
 | 套件 | 场景 / 目标 | 固定种子 | 预算 |
 | --- | --- | --- | --- |
 | `park-chain-v1` | 园区完整任务链，含维修和复核证据 | 42、43、44 | 3000 步 / 1800 秒 |
 | `park-contention-v1` | 备件竞争中优先恢复主设备，完成 `verify` 并满足复核条件 | 42、43、44 | 3000 步 / 1800 秒 |
 | `transport-interruption-v1` | 园区完整任务链，固定第 50 步的运输设备故障 | 42 | 1000 步 / 1800 秒 |
+| `transport-interruption-v2` | 第 50 步中断当前承运车，重新派车并完成工单 | 42、43、44 | 1000 步 / 1800 秒 |
+| `transport-route-…` | 从编辑器发布的多种子运输中断路线 | 42、43、44 | 1000 步 / 1800 秒 |
 
-首期统一使用运动学、`agent` 执行模式和外部分配。每次调用最多推进 100 步，模型思考不会推进仿真。运输中断的注入、任务是否实际中断、重新分配和恢复延迟由现有 `experiment_score` 提供证据；完整验收占综合评分的主要权重。
+v1 固定让 vehicle-4 退出。v2 选择第 50 步正在执行 deliver 的车辆，缺少中断或重新派车证据不能通过。v2 只在固定批次中启动。选择两个组合后可互换基线、查看派车差值、打开事件快照并导出差异报告。见[完整对照指南](agent-comparison.md)。
+
+统一使用运动学、`agent` 执行模式和外部分配。每次调用最多推进 100 步，模型思考不会推进仿真。运输中断的注入、任务是否实际中断、重新分配和恢复延迟由现有 `experiment_score` 提供证据；完整验收占综合评分的主要权重。
 
 样本只代表这些固定试题，首期没有跨套件总榜，也不据少量运行宣称统计显著性。增加种子或改变任务、预算、物理后端时应创建新版本套件。
 
@@ -76,7 +80,7 @@ module.exports = async ({call, run, trial, candidate}) => {
 node scripts/leaderboard-worker.js ./my-agent-adapter.js
 ```
 
-Worker 优先恢复执行中的试题。领取接口以试题 ID 和尝试序号保证幂等，网络断开后使用原试题重试；不要新建试题绕过失败。任意 MCP 客户端也可直接使用这三个工具，无需使用参考 Worker。
+用 `BOX_EVALUATION_BATCH` 指定批次 ID。省略时处理该组合所有可领取的批次。Worker 优先恢复执行中的试题。领取接口以试题 ID 和尝试序号保证幂等，网络断开后使用原试题重试；不要新建试题绕过失败。任意 MCP 客户端也可直接使用这三个工具，无需使用参考 Worker。
 
 ## 模型兼容性检查
 
@@ -98,10 +102,11 @@ Worker 优先恢复执行中的试题。领取接口以试题 ID 和尝试序号
 | `GET /leaderboard/v1/batches` | 列出批次及固定配置 |
 | `POST /leaderboard/v1/batches` | 创建批次，`request_id` 保证幂等 |
 | `GET /leaderboard/v1/batches/:id` | 批次进度、排名、指标及逐次结果 |
+| `POST /leaderboard/v1/suites` | 管理员提交名称和编译后的园区路线，校验通过后发布不可变试题 |
 | `POST /leaderboard/v1/trials/:id/execution-report` | 管理员申报执行协议结论及日志摘要 |
 | `POST /leaderboard/v1/trials/:id/retry` | 补跑平台故障，提交 `expected_attempt` |
 
-新增 `evaluation_candidates`、`evaluation_batches`、`evaluation_trials`、`evaluation_usage`、`evaluation_execution_reports` 表。试题关联通过 Run 创建事务内的服务端 `evaluation` 字段写入，避免网络中断或重启造成已启动运行失去归属。
+新增 `evaluation_suites`、`evaluation_candidates`、`evaluation_batches`、`evaluation_trials`、`evaluation_usage`、`evaluation_execution_reports` 表。试题关联通过 Run 创建事务内的服务端 `evaluation` 字段写入，避免网络中断或重启造成已启动运行失去归属。
 
 ## 验证
 

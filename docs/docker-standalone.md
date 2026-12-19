@@ -75,6 +75,8 @@ BOX_CONSOLE_PASSWORD_HASH=scrypt:替换为完整的哈希输出
 
 启动时在 `docker run` 中加入 `--env-file .env`。已有容器需先执行 `docker stop 3dbox4agent` 和 `docker rm 3dbox4agent`，再用相同数据卷重新运行。环境变量只在创建容器时读取。
 
+登录后打开 **实验 → Agent 任务 → 运行两种策略**。确认两张结果卡均显示通过，再点击「车辆接单」核对事件。如果运行名额已满，先等待手头的实验完成。查看[运输中断对照指南](agent-comparison.md)了解接入自己的策略和导出回放的方法。
+
 通过域名访问时配置 `BOX_ALLOWED_HOSTS` 和 `BOX_CONSOLE_URL`，反向代理设置见[部署指南](../deploy/README.md#端口与-https)。
 
 ## 原生 Rust 后端与构建参数

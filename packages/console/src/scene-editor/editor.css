@@ -135,3 +135,6 @@
 .scene-editor .se-lesson-track li { flex:1; padding-top:3px; border-top:3px solid #446268; color:#a8c4c7; font-size:11px; text-align:center }
 .scene-editor .se-lesson-track [data-done=true] { border-color:#71dcc7; color:#89e9d7 }
 .scene-editor .se-lesson-track [aria-current=step] { border-color:#ffda8b; color:#ffda8b }
+.scene-editor .se-transport a{color:#c5d2ff;display:inline-block;margin-top:8px;text-underline-offset:3px}
+.scene-editor .se-transport fieldset{min-width:0}
+.scene-editor .se-transport .se-launch-limits{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}

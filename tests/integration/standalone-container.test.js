@@ -49,7 +49,9 @@ async function build() {
       assert.equal(current.Running, true, 'Container exited during startup');
       return current.Health?.Status === 'healthy';
     });
+    const bootStart=Date.now();
     await ready();
+    console.log('Standalone readiness (ms):',Date.now()-bootStart);
     assert.equal(docker('inspect', '--format', '{{.Config.User}}', name), 'node');
     let base = 'http://' + docker('port', name, '8787/tcp');
     let cookie;
@@ -81,6 +83,21 @@ async function build() {
     await api('/scene-api/v1/scenes', {body: scene, status: 201});
     const operator = docker('exec', name, 'cat', '/var/lib/3dbox/operator.token');
     assert.match(operator, /^[a-f0-9]{64}$/);
+
+    const demoStart=Date.now();
+    await api('/console-api/transport-demo',{body:{},status:202});
+    const demo=await until(async()=>{
+      const result=await api('/console-api/transport-demo');
+      return result.status==='running' ? null : result;
+    },180000);
+    assert.equal(demo.status,'finished',JSON.stringify(demo));
+    assert.equal(demo.runs.length,2);
+    assert(demo.runs.every(r=>r.archive_status==='ready'&&r.result?.success&&r.experiment_score?.interrupted));
+    assert.equal(demo.runs[0].runtime_digest,demo.runs[1].runtime_digest);
+    const replay=await api('/console-api/runs/v1/runs/'+demo.runs[1].run_id+'/report');
+    const assigned=demo.runs[1].experiment_score.reassignment;
+    assert(replay.frames.some(f=>f.tick===assigned.tick&&f.events.some(e=>e.seq===assigned.seq)));
+    console.log('Standalone demo and replay (ms):',Date.now()-demoStart);
 
     const session = await api('/control/sessions', {body: {seed: 42}, status: 201});
     const stepped = await api('/control/sessions/' + session.sessionId + '/step', {body: {count: 1}, token: session.adminToken});
@@ -117,6 +134,10 @@ async function build() {
     assert.equal(docker('exec', name, 'cat', '/var/lib/3dbox/operator.token'), operator);
     // The same browser session, scene, completed run and replay survive restart.
     assert.equal((await api('/auth/session')).authenticated, true);
+    assert.equal((await api('/console-api/transport-demo')).status,'idle');
+    const restored=await api('/console-api/runs/v1/runs/'+demo.runs[1].run_id+'/report');
+    assert.deepEqual(restored.experiment_score,replay.experiment_score);
+    assert.equal(restored.frames.length,replay.frames.length);
     assert.equal((await api('/scene-api/v1/scenes/container-scene')).document.name, scene.name);
     assert.equal((await api(route)).status, 'completed');
     await api(route + '/report');

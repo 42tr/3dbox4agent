@@ -82,9 +82,22 @@ fn suites() -> Vec<Value> {
             json!({"type":"scene_completed","instruction":"完成园区任务链，应对固定运输设备故障并完成恢复"}),
             json!([42]),
             {
-                let mut c = common;
+                let mut c = common.clone();
                 c["max_ticks"] = TRANSPORT_EXPERIMENT["max_ticks"].clone();
                 c["experiment"] = json!({"id":"transport-interruption-v1","controller":"external"});
+                c
+            },
+        ),
+        (
+            "transport-interruption-v2",
+            "运输中断恢复 · 多种子",
+            PARK_SCENE,
+            json!({"type":"scene_completed","instruction":"第 50 步前派出运输车，承运车故障后重新派车，完成维修与复核"}),
+            TRANSPORT_MULTI["seeds"].clone(),
+            {
+                let mut c = common;
+                c["max_ticks"] = TRANSPORT_MULTI["max_ticks"].clone();
+                c["experiment"] = json!({"id":TRANSPORT_MULTI["id"],"controller":"external"});
                 c
             },
         ),
@@ -93,8 +106,85 @@ fn suites() -> Vec<Value> {
         let mut suite = json!({"id":id,"name":name,"scene_id":scene_id,"objective":objective,"seeds":seeds,"config":config,
             "scene_sha256":hash(&scene(scene_id).expect("embedded scene").to_string()),
             "scoring_version":"acceptance-v1","evaluator_sha256":hash(&format!("{}{}",include_str!("task_runs.rs"),include_str!("leaderboard.rs")))});
+        if suite["id"] == TRANSPORT_MULTI["id"] {
+            suite["intervention"] = TRANSPORT_MULTI.clone();
+        }
         suite["digest"] = json!(hash(&suite.to_string())); suite
     }).collect()
+}
+
+fn route_suite(name: &str, route: &Value) -> Result<Value> {
+    let mut suite = suites()
+        .into_iter()
+        .find(|v| v["id"] == TRANSPORT_MULTI["id"])
+        .context("suite_not_found")?;
+    suite["name"] = json!(name);
+    suite["config"]["transport_route"] = route.clone();
+    suite["scene_sha256"] = json!(hash(&run_scene(PARK_SCENE, &suite["config"])?.to_string()));
+    // The template digest is part of the immutable version, including its evaluator.
+    let digest = hash(&suite.to_string());
+    suite["id"] = json!(format!("transport-route-{}", &digest[..24]));
+    suite["digest"] = json!(digest);
+    Ok(suite)
+}
+
+fn available(suite: &Value) -> bool {
+    if let Some(route) = suite["config"].get("transport_route") {
+        return route_suite(suite["name"].as_str().unwrap_or_default(), route)
+            .is_ok_and(|current| current == *suite);
+    }
+    suites().iter().any(|v| v["digest"] == suite["digest"])
+}
+
+fn catalog(s: &RunService) -> Result<Vec<Value>> {
+    let mut list = suites();
+    let versions = s.store.transaction(|tx| all(tx, "evaluation_suites"))?;
+    list.extend(versions);
+    Ok(list)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Publication {
+    name: String,
+    scene: Value,
+}
+
+async fn publish_suite(
+    State(s): State<RunService>,
+    h: HeaderMap,
+    Json(input): Json<Publication>,
+) -> ApiResult {
+    operator(&s, &h)?;
+    let name = input.name.trim();
+    text_field(name)?;
+    // World checks the compiled scene, never accepts free-form agent settings or scripts.
+    let validation = s
+        .world(
+            "POST",
+            "/scene-diagnostics",
+            None,
+            Some(json!({"scene":input.scene,"transportRoute":true})),
+        )
+        .await?;
+    if validation["transportValidated"] != true {
+        return Err(anyhow!("transport_validation_unavailable").into());
+    }
+    let suite = route_suite(name, &input.scene["resource"])?;
+    if run_scene(PARK_SCENE, &suite["config"])? != input.scene {
+        return Err(anyhow!("invalid_transport_template").into());
+    }
+    let saved = s.store.transaction(|tx| {
+        let id = field(&suite, "id")?;
+        tx.execute(
+            "INSERT OR IGNORE INTO evaluation_suites VALUES(?,?)",
+            params![id, suite.to_string()],
+        )?;
+        let saved = read(tx, "evaluation_suites", id)?;
+        ensure!(saved == suite, "suite_version_conflict");
+        Ok(saved)
+    })?;
+    Ok(Json(saved))
 }
 
 fn candidate(s: &RunService, id: &str) -> Result<Value> {
@@ -109,7 +199,7 @@ fn trial(s: &RunService, p: &Principal, id: &str) -> Result<(Value, Value)> {
     ensure!(p.operator || c["integration_id"] == p.id, "forbidden");
     Ok((t, c))
 }
-fn runtime_digest(run: &Value) -> Option<String> {
+pub(super) fn runtime_digest(run: &Value) -> Option<String> {
     let mut runtime = run["recording_context"]["runtime"].clone();
     let fields = runtime.as_object_mut()?;
     if fields.get("sourceSha256")?.as_object()?.is_empty() {
@@ -194,6 +284,7 @@ fn measured_trial(s: &RunService, t: &Value, runs: &[Value]) -> Result<Value> {
     };
     out["tool_failures"] = json!(failures);
     out["archive_status"] = r["archive_status"].clone();
+    out["archive_start"] = r["archive_start"].clone();
     out["runtime_digest"] = json!(runtime_digest(r));
     out["usage"] = json!(usage);
     out["experiment_score"] = r["experiment_score"].clone();
@@ -248,10 +339,7 @@ pub(super) async fn start(s: &RunService, p: &Principal, id: &str) -> Result<Val
         .store
         .transaction(|tx| read(tx, "evaluation_batches", field(&t, "batch_id")?))?;
     let suite = &b["suite"];
-    ensure!(
-        suites().iter().any(|v| v["digest"] == suite["digest"]),
-        "suite_version_unavailable"
-    );
+    ensure!(available(suite), "suite_version_unavailable");
     let mut config = suite["config"].clone();
     config["seed"] = t["seed"].clone();
     let input = json!({"request_id":format!("eval-{}-{}",id,t["attempt"]),"scene_id":suite["scene_id"],"objective":suite["objective"],"config":config});
@@ -574,6 +662,7 @@ fn public_reason(value: &Value) -> Value {
             | "world_failed"
             | "spare_part_exhausted"
             | "maintenance_evidence_incomplete"
+            | "transport_interruption_missing"
             | "tick_budget_exhausted"
             | "wall_budget_exhausted"
             | "budget_exhausted"
@@ -679,6 +768,30 @@ fn public_board(value: &Value) -> Value {
                 ],
             );
             row["reason"] = public_reason(&trial["reason"]);
+            if trial["archive_start"].is_object() {
+                row["archive_start"] = public_fields(
+                    &trial["archive_start"],
+                    &["tick", "revision", "last_event_seq"],
+                );
+            }
+            if trial["experiment_score"].is_object() {
+                let score = &trial["experiment_score"];
+                let mut public = public_fields(
+                    score,
+                    &[
+                        "completed",
+                        "total_ticks",
+                        "interrupted",
+                        "reassignment_delay",
+                    ],
+                );
+                for key in ["fault", "reassignment"] {
+                    if score[key].is_object() {
+                        public[key] = public_fields(&score[key], &["seq", "tick", "agent_id"]);
+                    }
+                }
+                row["experiment_score"] = public;
+            }
             if trial["execution_report"].is_object() {
                 row["execution_report"] = public_fields(
                     &trial["execution_report"],
@@ -701,8 +814,8 @@ fn public_board(value: &Value) -> Value {
     out
 }
 
-async fn public_suites() -> Json<Value> {
-    Json(json!({"suites":suites()}))
+async fn public_suites(State(s): State<RunService>) -> ApiResult {
+    Ok(Json(json!({"suites":catalog(&s)?})))
 }
 async fn public_batches(State(s): State<RunService>) -> ApiResult {
     let batches = s.store.transaction(|tx| {
@@ -726,7 +839,10 @@ pub(super) fn router() -> Router<RunService> {
         .route("/leaderboard/v1/public/suites", get(public_suites))
         .route("/leaderboard/v1/public/batches", get(public_batches))
         .route("/leaderboard/v1/public/batches/{id}", get(public_get_board))
-        .route("/leaderboard/v1/suites", get(list_suites))
+        .route(
+            "/leaderboard/v1/suites",
+            get(list_suites).post(publish_suite),
+        )
         .route(
             "/leaderboard/v1/candidates",
             get(list_candidates).post(create_candidate),
@@ -806,7 +922,7 @@ fn operator(s: &RunService, h: &HeaderMap) -> Result<Principal> {
 }
 async fn list_suites(State(s): State<RunService>, h: HeaderMap) -> ApiResult {
     operator(&s, &h)?;
-    Ok(Json(json!({"suites":suites()})))
+    Ok(Json(json!({"suites":catalog(&s)?})))
 }
 async fn list_candidates(State(s): State<RunService>, h: HeaderMap) -> ApiResult {
     operator(&s, &h)?;
@@ -843,6 +959,7 @@ fn register_candidate(s: &RunService, raw: Value) -> Result<Value> {
             .integrations()?
             .iter()
             .any(|(_, b)| b["id"] == v.integration_id
+                && b["transport_demo"] != true
                 && b["revoked"] != true
                 && b["expires_at"].as_u64().unwrap_or(0) > now()),
         "integration_not_found"
@@ -882,7 +999,7 @@ fn register_batch(s: &RunService, raw: Value) -> Result<Value> {
     );
     v.candidate_ids.sort();
     v.candidate_ids.dedup();
-    let suite = suites()
+    let suite = catalog(s)?
         .into_iter()
         .find(|s| s["id"] == v.suite_id)
         .context("suite_not_found")?;
@@ -890,6 +1007,7 @@ fn register_batch(s: &RunService, raw: Value) -> Result<Value> {
     let saved = s.store.transaction(|tx| {
         let existing: Option<(String,String)> = tx.query_row("SELECT signature,body FROM evaluation_batches WHERE request=?",[&v.request_id],|r| Ok((r.get(0)?,r.get(1)?))).optional()?;
         if let Some((sig,body)) = existing { ensure!(sig==signature,"request_id_conflict"); return Ok(serde_json::from_str::<Value>(&body)?); }
+        ensure!(available(&suite), "suite_version_unavailable");
         let candidates = v.candidate_ids.iter().map(|id|read(tx,"evaluation_candidates",id)).collect::<Result<Vec<_>>>()?;
         for c in &candidates {
             let owner: Option<String> = tx.query_row("SELECT body FROM integrations WHERE id=?",[field(c,"integration_id")?],|r|r.get(0)).optional()?;

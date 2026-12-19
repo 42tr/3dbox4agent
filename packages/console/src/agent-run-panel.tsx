@@ -1,12 +1,13 @@
 import {randomUUID} from '../../scene-core/src/browser-crypto.js';
 import React, {useEffect, useRef, useState, useSyncExternalStore} from 'react';
+import {TransportDemo} from './transport-demo';
 import {consoleFetch,useConsoleSession} from './console-session';
 
 type ExperimentMark = {seq:number; tick:number; agent_id:string};
 type ExperimentScore = {completed:boolean; total_ticks:number; interrupted:boolean; fault:ExperimentMark|null; reassignment:ExperimentMark|null; reassignment_delay:number|null};
 type Run = {config?:{experiment?:{id:string;controller:'nearest'|'external'}}; experiment_score?:ExperimentScore; recording_context?:{runtime?:Record<string,unknown>}; run_id:string; owner_label:string; status:string; phase:string; control_epoch:number; tick:number; world_revision:number; event_cursor?:number; objective:{instruction:string}; conditions?:{task_id:string;done:boolean}[]; archive_status:string; can_observe:boolean; result?:{success:boolean;reason:string}; reason?:string};
 type RunEvent = {seq:number;run_id:string;kind:string;tick:number;world_revision:number;occurred_at_ms:number;payload:Record<string,any>};
-type Integration = {id:string;label:string;expires_at:number;revoked:boolean};
+type Integration = {transport_demo?:boolean;id:string;label:string;expires_at:number;revoked:boolean};
 type Access = {format:string;sessionId:string;observerToken:string};
 type Advance = {callId:string;startTick:number;maxTicks:number};
 type EventStream = {runId:string;events:RunEvent[];cursor:number;tick:number;connection:string;operationAgentId:string;advance?:Advance};
@@ -285,13 +286,14 @@ export function AgentRunPanel({active,canObserve,observerRunId,openObserver,open
     async function update(){try{const data=await request<{runs:Run[]}>('/runs',{signal:abort.signal});if(abort.signal.aborted)return;setRuns(data.runs);setError('');}catch(e){if(!abort.signal.aborted)setError(e instanceof Error?e.message:'无法读取运行')}finally{if(!abort.signal.aborted)timer=setTimeout(update,1000)}}
     void update();return()=>{abort.abort();clearTimeout(timer)};
   },[authenticated,active,selected]);
-  useEffect(()=>{if(active&&authenticated)void request<{integrations:Integration[]}>('/integrations').then(v=>setIntegrations(v.integrations)).catch(()=>setIntegrations([]))},[active,authenticated]);
+  useEffect(()=>{if(active&&authenticated)void request<{integrations:Integration[]}>('/integrations').then(v=>setIntegrations(v.integrations.filter(i=>!i.transport_demo))).catch(()=>setIntegrations([]))},[active,authenticated]);
   async function perform(fn:()=>Promise<void>){setBusy(true);setActionError('');try{await fn()}catch(e){setActionError(e instanceof Error?e.message:'操作失败')}finally{setBusy(false)}}
   async function command(name:string){if(!current)return;const key=current.run_id+':'+name+':'+current.control_epoch;let id=requests.current.get(key);if(!id){id=randomUUID();requests.current.set(key,id)}const next=await request<Run>(`/runs/${current.run_id}/commands/${name}`,{method:'POST',body:JSON.stringify({control_epoch:current.control_epoch,request_id:id})});requests.current.delete(key);setRuns(rows=>rows.map(r=>r.run_id===next.run_id?next:r));}
   return <section className="mc-runner-panel mc-agent-panel" aria-label="Agent 任务">
     <p>将 Control 配置为 MCP 服务，在外部 Agent 中提出任务。这里查看同一次运行的三维状态、工具记录和验收结果。</p>
     {!authenticated&&<p role="status">{session.loading?'正在检查登录状态…':session.error||'请联系管理员配置 Console 登录账号。'}</p>}
     {!!(error||actionError)&&<p role="alert">{error||actionError}</p>}
+    {authenticated&&<TransportDemo active={active}/>}
     <h2>任务运行</h2>
     <ul className="mc-runner-runs">{runs.map(run=><li key={run.run_id} className={selected===run.run_id?'mc-agent-selected':''}><div><b>{run.objective.instruction}</b><small>{run.owner_label} · {run.run_id.slice(0,8)}</small><small>{terminal(run)?labels[run.status]:labels[run.phase]||run.phase} · T+{run.tick}</small></div><button className="mc-pill" onClick={()=>setSelected(run.run_id)}>选择运行</button></li>)}</ul>
     {authenticated&&!runs.length&&<p>暂无运行。签发接入凭据后，让外部 Agent 创建任务。</p>}

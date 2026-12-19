@@ -71,7 +71,7 @@ World 全局快照通过 `maintenanceOrder` 提供工单。MCP 运行收尾后�
 | `order-maintenance-001` | `equipment-main` 主设备 | `deliver`、`repair`、`verify` |
 | `order-maintenance-002` | `equipment-aux` 辅助设备 | `deliver-aux`、`repair-aux`、`verify-aux` |
 
-种子 42、运动学、规则调度下，两单于 T+37 就绪。运输车在 T+38 接下主设备工单，T+91 交接，机器人在 T+124 安装并自检，无人机在 T+130 复核通过。此时另一单仍在等待备件，首派等待为 93 步。首派等待从确认完成算到第一次派车，尚未派车时算到当前快照。可分配数量会在配送预留时减少，已消耗数量在安装时增加。若运输中撤单，掉落的备件可被另一单重新领取。常规设备扫描采集主工位状态，单独修好辅助设备后，主工位仍报告异常。
+种子 42、运动学、规则调度下，两单于 T+37 就绪。运输车在 T+38 接下主设备工单，T+91 交接，机器人在 T+114 安装并自检，无人机在 T+120 复核通过。此时另一单仍在等待备件，首派等待为 83 步。首派等待从确认完成算到第一次派车，尚未派车时算到当前快照。可分配数量会在配送预留时减少，已消耗数量在安装时增加。若运输中撤单，掉落的备件可被另一单重新领取。常规设备扫描采集主工位状态，单独修好辅助设备后，主工位仍报告异常。
 
 World 全局快照提供 `maintenanceContention`，MCP 收尾结果和回放归档提供 `maintenance_contention`。每单分别记录优先级、首派等待、阻塞资源、设备状态和验收证据。最后一件备件用尽后，仍有一张未完成工单，完整场景目标会以 `spare_part_exhausted` 结束。要评测主设备能否恢复，创建 `all_tasks_done` 目标并指定 `task_ids: ["verify"]`。
 
@@ -93,11 +93,11 @@ node scripts/run-scene.js packages/world/scenes/industrial-park-contention-v1.js
 node scripts/run-scene.js packages/world/scenes/industrial-park-contention-v1.json 42 --restock
 ```
 
-在种子 42 的规则调度下，T+130 补货，T+131 辅助设备首次派车，距就绪 94 步。T+206 交接，T+239 安装并自检，T+251 独立复核通过。最终两单各消耗一件。输出中的 `maintenance_contention.replenishment.stockoutSeq` 指向原缺件事件，两张工单的 `batchId` 分别对应各自使用的批次。
+在种子 42 的规则调度下，T+120 补货，T+121 辅助设备首次派车，距就绪 84 步。T+208 交接，T+231 安装并自检，T+243 独立复核通过。最终两单各消耗一件。输出中的 `maintenance_contention.replenishment.stockoutSeq` 指向原缺件事件，两张工单的 `batchId` 分别对应各自使用的批次。
 
 服务端需要在创建原会话前启用 `BOX_EVENT_JOURNAL_DIR` 和 `BOX_REPLAY_JOURNAL=1`。在 Console **本机事件日志** 下载原会话凭据，断开当前查看后导入凭据（断开不会结束原世界）。读取事件日志后，在缺件结束的版本选择 **缺件后补入 1 件备件**，点击 **从日志创建分支**，再开始运行。原会话保留缺件时的结果，分支拥有独立的访问凭据。
 
-通过 API 可用源日志管理员令牌调用 `POST /event-journals/{sessionId}/fork`，提交源日志版本号和干预类型，例如 `{"revision":130,"intervention":"restock_maintenance_kit"}`。版本号以日志为准。成功时返回新会话的第 0 版快照，状态为暂停。尚未缺件、工单均已完成或失败原因不同的版本会返回 `409 maintenance_stockout_required`。
+通过 API 可用源日志管理员令牌调用 `POST /event-journals/{sessionId}/fork`，提交源日志版本号和干预类型，例如 `{"revision":120,"intervention":"restock_maintenance_kit"}`。版本号以日志为准。成功时返回新会话的第 0 版快照，状态为暂停。尚未缺件、工单均已完成或失败原因不同的版本会返回 `409 maintenance_stockout_required`。
 
 ## 在会话中执行设备工单
 

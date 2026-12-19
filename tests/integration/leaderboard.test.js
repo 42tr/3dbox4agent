@@ -9,7 +9,7 @@ const {runWorker,referenceAdapter}=require('../../scripts/leaderboard-worker');
   const fixture=await startFixture(),{request,operator}=fixture;
   try{
     const suites=(await request('/leaderboard/v1/suites')).suites;
-    assert.equal(suites.length,3);assert.deepEqual(suites.find(s=>s.id==='transport-interruption-v1').seeds,[42]);
+    assert.equal(suites.length,4);assert.deepEqual(suites.find(s=>s.id==='transport-interruption-v2').seeds,[42,43,44]);assert.deepEqual(suites.find(s=>s.id==='transport-interruption-v1').seeds,[42]);
     await request('/leaderboard/v1/suites','invalid',undefined,401);
     const a=await request('/runs/v1/integrations',operator,{label:'Reference agent'}),b=await request('/runs/v1/integrations',operator,{label:'Cancelled agent'});
     await request('/leaderboard/v1/candidates',a.token,undefined,403);

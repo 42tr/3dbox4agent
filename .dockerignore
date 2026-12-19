@@ -43,6 +43,8 @@ packages/console/dist/
 !sdk/python/
 !sdk/python/**
 !examples/
+!examples/evaluation/
+!examples/evaluation/**
 !examples/scenes/
 !examples/scenes/**
 !examples/experiments/

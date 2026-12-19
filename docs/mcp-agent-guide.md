@@ -120,6 +120,8 @@ box_get_capabilities
 
 ## 运输中断评测
 
+首次体验可登录 Console，打开 **实验 → Agent 任务 → 运行两种策略**。要比较自己的两个版本，可使用[多种子固定批次与本地回归](agent-comparison.md)。批次版 `transport-interruption-v2` 固定三个种子，在第 50 步中断当前承运车，使用 `box_start_evaluation_trial` 领取。下面的 `box_create_run` 示例保留单种子行为。
+
 预设 `transport-interruption-v1` 使用园区 v2、种子 42、运动学物理和 1000 步上限。第 50 步推进结束时，World 在同一个快照中使运输车 `vehicle-4` 退出。两种策略均从第 0 步开始，使用完整的五任务工单。用 `box_get_capabilities` 的 `experiments` 字段查看固定参数。
 
 配置已签发的 Agent 接入令牌后，可以从仓库根目录运行一组对照。脚本通过任务级 HTTP MCP 执行，先打印 Console 链接，归档完成后输出验收结果。默认端点为本机 Control，通过 `BOX_MCP_URL` 可指定部署的任务 MCP 地址。

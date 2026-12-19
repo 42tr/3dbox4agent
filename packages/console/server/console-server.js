@@ -9,6 +9,7 @@ const {createControlProxy} = require('@42tr/3dbox4agent-control/http-forward');
 const {requestOriginError} = require('@42tr/3dbox4agent-control/request-origin');
 const {loadDeploymentInfo, renderDeploymentPage} = require('./deployment-info');
 const {createConsoleAuth, browserWriteAllowed, json} = require('./console-auth');
+const {createTransportDemo} = require('./transport-demo');
 const {serveLogin} = require('./login-page');
 
 const streamHeaders = ['host', 'origin', 'connection', 'upgrade', 'sec-websocket-key',
@@ -59,6 +60,7 @@ function createConsoleServer({
   }
   const proxy = createControlProxy(controlUrl, {preserveOrigin: true});
   const auth = createConsoleAuth(authOptions);
+  const transportDemo = createTransportDemo(controlUrl, auth.operatorToken);
   const sceneProxy = createControlProxy(sceneUrl);
   const html = fs.readFileSync(htmlPath);
   const htmlGzip = zlib.gzipSync(html, {level: 6});
@@ -99,6 +101,10 @@ function createConsoleServer({
       const session = auth.session(req);
       if (!session) return json(res, 401, {error: 'login_required'});
       const target = req.url.slice('/console-api'.length);
+      if (target === '/transport-demo') {
+        if (req.method !== 'GET' && !browserWriteAllowed(req)) return json(res,403,{error:'invalid_origin'});
+        return transportDemo(req,res);
+      }
       // Only browser management routes may borrow the operator identity.
       const taskRoute = /^\/runs\/v1\/(?:integrations(?:\/[a-zA-Z0-9-]+)?|runs(?:\/[a-zA-Z0-9-]+(?:\/(?:report|observer|events(?:\/stream)?|commands\/(?:pause_run|resume_run|cancel_run)))?)?)$/;
       const runnerRoute = /^\/runners\/v1\/(?:runners(?:\/[a-zA-Z0-9-]+)?|runs(?:\/[a-zA-Z0-9-]+(?:\/(?:report|scene|observer|cancel|restock|restock-comparison))?)?)$/;

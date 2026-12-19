@@ -67,6 +67,7 @@ impl Store {
           CREATE TABLE IF NOT EXISTS run_events(run TEXT NOT NULL,seq INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(run,seq));
           CREATE TABLE IF NOT EXISTS run_commands(run TEXT NOT NULL,tool TEXT NOT NULL,request TEXT NOT NULL,signature TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(run,tool,request));
           CREATE TABLE IF NOT EXISTS integrations(id TEXT PRIMARY KEY,hash TEXT NOT NULL UNIQUE,body TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS evaluation_suites(id TEXT PRIMARY KEY,body TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS evaluation_candidates(id TEXT PRIMARY KEY,body TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS evaluation_batches(id TEXT PRIMARY KEY,request TEXT NOT NULL UNIQUE,signature TEXT NOT NULL,body TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS evaluation_trials(id TEXT PRIMARY KEY,batch TEXT NOT NULL,candidate TEXT NOT NULL,body TEXT NOT NULL);
@@ -283,6 +284,24 @@ impl Store {
     }
     pub fn events(&self, id: &str, after: u64, limit: u64) -> Result<Vec<Value>> {
         self.query_values("SELECT body FROM run_events WHERE run=? AND seq>? ORDER BY seq LIMIT ?", params![id, after, limit])
+    }
+    pub fn enroll_integration(&self, id: &str, hash: &str, body: &Value, now: u64) -> Result<()> {
+        self.transaction(|tx| {
+            // Demo identities are disposable. Run ownership and archives live on
+            // the run itself. Keep normal integrations, including revoked ones.
+            tx.execute(
+                "DELETE FROM integrations WHERE json_extract(body,'$.transport_demo') = 1
+                 AND (json_extract(body,'$.revoked') = 1 OR json_extract(body,'$.expires_at') <= ?)",
+                [now],
+            )?;
+            let count: u64 = tx.query_row("SELECT COUNT(*) FROM integrations", [], |r| r.get(0))?;
+            anyhow::ensure!(count < 64, "integration_limit");
+            tx.execute(
+                "INSERT INTO integrations VALUES(?,?,?)",
+                params![id, hash, body.to_string()],
+            )?;
+            Ok(())
+        })
     }
     pub fn put_integration(&self, id: &str, hash: &str, body: &Value) -> Result<()> {
         self.0.lock().unwrap().execute("INSERT INTO integrations VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET hash=excluded.hash,body=excluded.body",params![id,hash,body.to_string()])?;

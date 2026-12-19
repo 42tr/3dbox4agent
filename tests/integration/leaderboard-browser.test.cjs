@@ -1,11 +1,55 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {mkdirSync}=require('node:fs');
+const {readFile}=require('node:fs/promises');
 const path=require('node:path');
 const {chromium}=require(process.env.BOX_PLAYWRIGHT_MODULE||'playwright');
 const {startFixture}=require('../fixtures/leaderboard-server');
 const {mcpClient}=require('../../scripts/run-transport-experiment');
 const {runWorker,referenceAdapter}=require('../../scripts/leaderboard-worker');
+const {compareBoard,markdown}=require('../../packages/control/src/evaluation-report');
+const delayed=require('../../examples/evaluation/delayed');
+
+async function checkRegression({fixture,call,baseline,candidate,page,screenshots}){
+  const batch=await fixture.request('/leaderboard/v1/batches',fixture.operator,{
+    request_id:'browser-delay',name:'延迟派车回归',candidate_ids:[baseline.id,candidate.id],
+    suite_id:'transport-interruption-v1',repetitions:1,
+  });
+  for(const [id,adapter] of [[baseline.id,referenceAdapter],[candidate.id,delayed]]){
+    const result=await runWorker({call,adapter,candidateId:id,batchId:batch.id,log:()=>{}});
+    assert.equal(result.executed,1);
+  }
+  const board=await fixture.request('/leaderboard/v1/batches/'+batch.id);
+  const ref=compareBoard(board,baseline.id,candidate.id,fixture.consoleBase+'/');
+  assert.equal(ref.cases[0].deltas.reassignment_delay,7);
+  await page.goto(fixture.consoleBase+'/#leaderboard');
+  await page.getByLabel('评测批次',{exact:true}).selectOption(batch.id);
+  for(const c of [baseline,candidate])await page.getByRole('checkbox',{name:new RegExp('对比 .*'+c.model_version)}).check();
+  await page.getByRole('button',{name:'按相同种子对比'}).click();
+  const diff=page.getByRole('region',{name:'运输中断差异'});
+  await diff.getByText(/退化 1 对/).waitFor();
+  assert.match(await diff.innerText(),/reference-v1.*→.*reference-v2/);
+  assert.match(await diff.innerText(),/0 → 7（\+7）/);
+  assert.match(await diff.innerText(),/149 → 156（\+7）/);
+  await diff.screenshot({path:path.join(screenshots,'transport-regression.png')});
+  for(const ext of ['JSON','Markdown']){
+    const [download]=await Promise.all([page.waitForEvent('download'),diff.getByRole('button',{name:'导出 '+ext}).click()]);
+    const output=await readFile(await download.path(),'utf8');
+    if(ext==='JSON')assert.deepEqual(JSON.parse(output),JSON.parse(JSON.stringify(ref)));
+    else assert.equal(output,markdown(ref));
+  }
+  const [event]=await Promise.all([page.context().waitForEvent('page'),diff.getByRole('link',{name:'派车 T+57'}).click()]);
+  try{
+    await event.waitForFunction(()=>document.querySelector('.mc-source')?.textContent.includes('导入回放') &&
+      document.querySelector('.mc-tick')?.textContent==='T+0057',null,{polling:150,timeout:60000});
+    assert.equal(event.url(),ref.cases[0].candidate.replay.reassignment.href);
+  }finally{await event.close()}
+  await diff.getByRole('button',{name:'互换基线'}).click();
+  await diff.getByText(/退化 0 对/).waitFor();
+  assert.match(await diff.innerText(),/reference-v2.*→.*reference-v1/);
+  assert.match(await diff.innerText(),/7 → 0（-7）/);
+  assert.match(await diff.innerText(),/156 → 149（-7）/);
+}
 
 (async()=>{
   const fixture=await startFixture();let browser,page;
@@ -59,6 +103,20 @@ const {runWorker,referenceAdapter}=require('../../scripts/leaderboard-worker');
     await panel.getByRole('button',{name:'按相同种子对比',exact:true}).click();
     await panel.getByRole('region',{name:'逐次运行对比',exact:true}).waitFor();
     assert.equal(await panel.getByRole('region',{name:'逐次运行对比',exact:true}).getByRole('link',{name:/打开回放|查看运行/}).count(),2);
+    const diff=panel.getByRole('region',{name:'运输中断差异'});
+    await diff.getByText(/不完整 1 对/).waitFor();
+    const exportComparison=async()=>{
+      const [download]=await Promise.all([page.waitForEvent('download'),diff.getByRole('button',{name:'导出 JSON'}).click()]);
+      return JSON.parse(await readFile(await download.path(),'utf8'));
+    };
+    const original=await exportComparison();
+    assert.equal(original.baseline.id,winner.id);
+    assert.equal(original.cases[0].deltas.reassignment_delay,null);
+    assert(original.cases[0].baseline.replay.reassignment.href.includes('&event='));
+    await diff.getByRole('button',{name:'互换基线'}).click();
+    assert.equal((await exportComparison()).baseline.id,cancelled.id);
+    await diff.scrollIntoViewIfNeeded();
+    await page.screenshot({path:path.join(screenshots,'transport-comparison.png')});
     await panel.getByRole('tab',{name:'Agent × 模型矩阵',exact:true}).click();
     await panel.locator('.lb-matrix-cell').first().waitFor();
     assert.equal(await panel.locator('.lb-matrix tbody tr').count(),1,'same Agent settings form one matrix row');
@@ -142,6 +200,11 @@ const {runWorker,referenceAdapter}=require('../../scripts/leaderboard-worker');
       await publicPanel.locator('.lb-ranking').getByText(/协议不兼容/).waitFor();
       assert.equal(await publicPanel.locator('.lb-ranking .lb-rank').last().textContent(),'—');
     }finally{await visitor.close()}
+    await page.close();
+    page=await context.newPage();
+    page.on('pageerror',error=>errors.push(error.message));
+    await checkRegression({fixture,call,baseline:winner,candidate:cancelled,page,screenshots});
+    assert.deepEqual(errors,[]);
     console.log('leaderboard browser: empty state, registration, batch creation, live results, comparison, matrix, keyboard navigation, mobile layout and replay passed');
   }catch(error){if(page)await page.screenshot({path:path.join(screenshots,'leaderboard-failure.png'),fullPage:true}).catch(()=>{});throw error;}
   finally{if(browser)await browser.close();await fixture.close();}
