@@ -1,5 +1,5 @@
 //! Immutable reusable tool profile and mechanical-fault episode identity.
-use napi::{Error,Result};
+use crate::error::{Error, Result};
 use serde::{Deserialize,Serialize};
 #[derive(Clone,PartialEq,Deserialize,Serialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]

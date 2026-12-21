@@ -5,8 +5,9 @@ set -euo pipefail
 : "${GITHUB_REPOSITORY:?}" "${GITHUB_REF_NAME:?}" "${GITHUB_SHA:?}" "${DEFAULT_BRANCH:?}"
 : "${IMAGE_DIGEST:?}" "${BRANCH_TAG:?}"
 image="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
-[[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
-[[ "$BRANCH_TAG" == "$image:branch-"* && "$BRANCH_TAG" != *$'\n'* ]]
+# Bash 3.2 does not apply errexit to a standalone [[ ... ]] condition.
+[[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
+[[ "$BRANCH_TAG" == "$image:branch-"* && "$BRANCH_TAG" != *$'\n'* ]] || exit 1
 tags=("$BRANCH_TAG")
 if [[ "$GITHUB_REF_NAME" == "$DEFAULT_BRANCH" ]]; then
   tags+=("$image:latest" "$image:arm64")

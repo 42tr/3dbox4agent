@@ -34,6 +34,12 @@ impl WorldControl{
     },
     FrameKind::Scan|FrameKind::Rescue=>{},
     FrameKind::Move{target,resume}=>{
+     #[cfg(feature="native")]
+     if next_actions.advance_flight(row.index,now as u32,&mut next_motion,environment,&mut next_resources,&mut next_tasks,&mut next_control,&mut next_ledger)?{continue}
+     #[cfg(feature="native")]
+     let directional=next_actions.refresh_direction(row.index,&mut next_motion,environment)?;
+     #[cfg(not(feature="native"))]
+     let directional=false;
      let task=next_tasks.ending_tasks()?.0.into_iter().find(|t|t.status==TaskStatus::Active&&t.assignee.as_deref()==Some(row.agent.as_str())&&Some(t.id.as_str())==resume.as_deref());
      if let Some(task)=&task{
       let(_,goal)=next_resources.work_owner(task,&a,&e,now as u32)?;let air=e.mobility.as_deref().map_or(e.role=="drone",|m|m=="air");
@@ -42,7 +48,7 @@ impl WorldControl{
      }
      if let Some(p)=next_physics.as_mut(){next_motion.advance_route_events_rapier(index as f64,expected,environment,&next_resources,&next_tasks,&next_actions,&mut next_control,&mut next_ledger,p)?;}else{next_motion.advance_route_events(index as f64,expected,environment,&next_resources,&next_tasks,&next_actions,&mut next_control,&mut next_ledger)?;}
      let(_,_,e,_)=next_motion.activation_components(&row.agent)?;
-     if e.blocked_ticks==Some(10)&&e.collision_replans.unwrap_or(0)<3&&!e.route.is_empty(){next_motion.replan_collision_events(index as f64,expected,environment,&next_resources,&next_tasks,&next_actions,&mut next_control,&mut next_ledger)?;}
+     if !directional&&e.blocked_ticks==Some(10)&&e.collision_replans.unwrap_or(0)<3&&!e.route.is_empty(){next_motion.replan_collision_events(index as f64,expected,environment,&next_resources,&next_tasks,&next_actions,&mut next_control,&mut next_ledger)?;}
      next_actions.settle_travel_events(action_index,expected,&mut next_motion,environment,&mut next_resources,&mut next_tasks,&mut next_control,&mut next_ledger)?;continue
     },
    }
@@ -54,6 +60,7 @@ impl WorldControl{
  }
 }
 
+#[cfg_attr(not(feature = "node"), allow(dead_code))]
 #[napi]
 impl WorldControl{
  #[napi]

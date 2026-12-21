@@ -27,7 +27,7 @@ function checkHistory(frames){const a={format:'3dbox-prototype-v2',config:{seed:
  Physics.createPhysics=s=>{const p=originalPhysics(s);return {...p,replaceObstacles(obs){p.replaceObstacles(obs);if(failPhysics){failPhysics=false;throw Error('after static colliders changed')}}}};
  Perceptions.create=(s,p)=>{const v=originalPerceptions(s,p);return {...v,refresh(world){v.refresh(world);if(failPerceptions){failPerceptions=false;throw Error('after sensor refresh')}}}};
  try{for(const [i,options] of [{},{physicsBackend:'wasm'},{physicsBackend:'rust',taskBackend:'rust',communicationBackend:'rust',navigationBackend:'rust'}].entries()){
-  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'scene-edit-')),server=createServer({...options,journalDir:dir,replayJournal:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'scene-edit-')),server=require('./service-fixtures').createServer({...options,journalDir:dir,replayJournal:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));
   try{
    const base='http://127.0.0.1:'+server.address().port;async function api(route,method='GET',data,token,status=200,geometry){const r=await fetch(base+route,{method,headers:{...(token?{authorization:'Bearer '+token}:{}),...(data!==undefined?{'content-type':'application/json'}:{}),...(geometry===undefined?{}:{'x-3dbox-geometry-revision':String(geometry)})},body:data===undefined?undefined:JSON.stringify(data)}),v=await r.json();assert.equal(r.status,status,JSON.stringify(v));return v}
    const created=await api('/sessions','POST',{scene,seed:42,dispatchMode:'external',...(i?{physicsMode:'rapier',...(i===2?{sensorMode:'rapier'}:{})}:{})},undefined,201),root='/sessions/'+created.sessionId,token=created.adminToken;
@@ -36,7 +36,7 @@ function checkHistory(frames){const a={format:'3dbox-prototype-v2',config:{seed:
    await api(root+'/run','POST',{},token);assert.equal((await api(root+'/scene-geometry','POST',q,token,409)).error,'world_running');await api(root+'/pause','POST',{},token);
    let current=await api(root,'GET',undefined,token);assert.equal((await api(root+'/scene-geometry','POST',command('stale',current.revision+1),token,409)).error,'world_revision_changed');
    const input=command('http-first',current.revision);const p=await api(root+'/scene-geometry-preview','POST',input,token);assert.equal(p.obstacles.length,1);assert.deepEqual((await api(root,'GET',undefined,token)).world,current.world);
-   if(i===2){const lidar=(await api(root+'/agents/agent-rover/lidar','POST',{count:36,range:30},token)).distances;
+   if(i===2&&!process.env.BOX_BACKEND_BIN){const lidar=(await api(root+'/agents/agent-rover/lidar','POST',{count:36,range:30},token)).distances;
     for(const failure of ['physics','perceptions']){if(failure==='physics')failPhysics=true;else failPerceptions=true;const failed=await api(root+'/scene-geometry','POST',input,token,503);assert.equal(failed.rollbackRestored,true);const saved=await api(root,'GET',undefined,token);assert.equal(saved.revision,current.revision);assert.deepEqual(saved.world,current.world);assert.deepEqual((await api(root+'/agents/agent-rover/lidar','POST',{count:36,range:30},token)).distances,lidar)}
    }
    current=await api(root+'/scene-geometry','POST',input,token);assert.equal(current.world.geometryEdits.revision,1);assert.equal(current.world.obstacles.length,1);assert.equal(current.receipt.geometryRevision,1);assert.equal((await api(root+'/scene-geometry','POST',input,token)).duplicate,true);

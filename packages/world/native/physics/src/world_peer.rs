@@ -8,7 +8,7 @@ use crate::{
     world_ledger::WorldLedger,
     world_motion::WorldMotion,
 };
-use napi::bindgen_prelude::*;
+use crate::error::{Error, Result};
 use napi_derive::napi;
 use serde::{Deserialize,Serialize};
 use std::collections::{BTreeMap,HashSet};
@@ -79,7 +79,7 @@ impl WorldPeer{
   let(_,_,_,m)=motion.activation_components(ids.first().ok_or_else(invalid)?)?;let(e,_)=environment.time_context(now,&ids)?;let(c,l,done)=control.peer_events_context(now,&ids,self.seed,ledger)?;let binding=[m,e,c,l];if self.event_binding.is_some_and(|b|b!=binding){return Err(invalid())}Ok((binding,actors,done))
  }
  fn event_device(a:&crate::world_motion::Motion,e:&crate::world_execution::Execution)->Device{Device{id:a.id.clone(),x:a.x,y:a.y,disabled:e.disabled,relay_ready:e.deployable_relay.map(|_|e.relay_ready()&&a.battery>5.0)}}
- fn event_position(a:&crate::world_motion::Motion,e:&crate::world_execution::Execution)->[f64;3]{let air=e.mobility.as_deref().map_or(e.role=="drone",|m|m=="air");[a.x,a.y,if air{16.0}else{1.5}]}
+ fn event_position(a:&crate::world_motion::Motion,e:&crate::world_execution::Execution,env:&crate::world_environment::WorldEnvironment)->[f64;3]{[a.x,a.y,e.sensor_z(env.elevation(a.x,a.y))]}
  fn event_commit(&mut self,next:Self,control:&mut WorldControl,next_control:WorldControl,ledger:&mut WorldLedger,next_ledger:WorldLedger)->Result<()>{next_control.validate_commit(&next_ledger)?;*self=next;*control=next_control;*ledger=next_ledger;Ok(())}
  pub(crate) fn finalization_context(&self,now:u64,agents:&[String],seed:u32)->Result<u64>{if self.seed!=seed{return Err(invalid())}Ok(self.time_context(now,now,agents)?.0)}
  pub(crate) fn time_identity(&self,agents:&[String])->Result<u64>{self.active()?;if self.agents.iter().map(|a|&a.id).ne(agents.iter()){return Err(invalid())}Ok(self.checkpoint_id)}
@@ -93,6 +93,7 @@ impl WorldPeer{
   let route=p.route();let hop=p.hop.unwrap_or(0);p.id>0&&p.id<self.peer.next_id&&p.sent_tick<=now&&p.expires_tick==p.sent_tick+self.peer.config.ttl&&p.due_tick>p.sent_tick&&p.due_tick<=MAX_TICK+20000&&p.text.len()<=self.peer.config.max_bytes&&!blank(&p.text)&&route.len()<=5&&route.iter().all(|id|self.agents.iter().any(|a|a.id==*id))&&route.iter().copied().collect::<HashSet<_>>().len()==route.len()&&hop<=route.len()-2&&p.via.as_ref().is_none_or(|v|!v.is_empty()&&p.hop.is_some())&&(p.via.is_some()||p.hop.is_none())&&p.tx_remaining.is_none_or(|n|n<=p.text.len()as u64)&&if inbox{p.received_tick.is_some_and(|t|t<=now&&t>=p.due_tick&&t<=p.expires_tick)&&hop==route.len()-2&&p.tx_remaining.is_none()}else{p.received_tick.is_none()}
  }
 }
+#[cfg_attr(not(feature = "node"), allow(dead_code))]
 #[napi]
 impl WorldPeer{
  #[napi(constructor)]
@@ -127,7 +128,7 @@ impl WorldPeer{
  pub fn advance_events(&mut self,expected:f64,motion:&WorldMotion,environment:&WorldEnvironment,control:&mut WorldControl,ledger:&mut WorldLedger)->Result<String>{
   let(binding,actors,done)=self.event_context(expected,motion,environment,control,ledger)?;if done{return Err(invalid())}
   let devices:Vec<_>=actors.iter().map(|(_,a,e)|Self::event_device(a,e)).collect();let mut obstructions=Vec::new();
-  for p in &self.peer.queue{let route=p.route();let hop=p.hop.unwrap_or(0);let a=actors.iter().find(|(_,a,_)|a.id==route[hop]).ok_or_else(invalid)?;let b=actors.iter().find(|(_,a,_)|a.id==route[hop+1]).ok_or_else(invalid)?;let obstructed=self.peer.config.line_of_sight==Some(true)&&!environment.peer_visible(Self::event_position(&a.1,&a.2),Self::event_position(&b.1,&b.2))?;obstructions.push(serde_json::json!({"id":p.id,"obstructed":obstructed}));}
+  for p in &self.peer.queue{let route=p.route();let hop=p.hop.unwrap_or(0);let a=actors.iter().find(|(_,a,_)|a.id==route[hop]).ok_or_else(invalid)?;let b=actors.iter().find(|(_,a,_)|a.id==route[hop+1]).ok_or_else(invalid)?;let obstructed=self.peer.config.line_of_sight==Some(true)&&!environment.peer_visible(Self::event_position(&a.1,&a.2,environment),Self::event_position(&b.1,&b.2,environment))?;obstructions.push(serde_json::json!({"id":p.id,"obstructed":obstructed}));}
   let context=serde_json::json!({"agents":devices.iter().map(|a|{let mut v=serde_json::json!({"id":a.id,"x":a.x,"y":a.y,"disabled":a.disabled});if let Some(ready)=a.relay_ready{v["relayReady"]=ready.into()}v}).collect::<Vec<_>>(),"obstructions":obstructions});
   let mut next=self.clone();let mut next_control=control.clone();let mut next_ledger=ledger.clone();let result=next.advance(encode(&context)?,expected)?;let effects:Vec<Effect>=decode(&result)?;
   for effect in &effects{let p=&effect.packet;let hop=effect.hop;
@@ -186,3 +187,31 @@ impl WorldPeer{
 }
 
 crate::world_checkpoint::world_checkpoint!(WorldPeer);
+
+#[cfg(feature = "native")]
+impl WorldPeer {
+    pub(crate) fn project(&self) -> Result<serde_json::Value> {
+        serde_json::to_value(&self.peer).map_err(|_| invalid())
+    }
+}
+
+pub(crate) struct PeerObservation {
+    pub(crate) range: f64,
+    pub(crate) bytes_per_tick: Option<u64>,
+    pub(crate) line_of_sight: Option<bool>,
+    pub(crate) interrupted: bool,
+    pub(crate) inbox: serde_json::Value,
+}
+impl WorldPeer {
+    pub(crate) fn observation(&self, agent: &str, now: u64) -> Result<PeerObservation> {
+        self.active()?;
+        let config = &self.peer.config;
+        Ok(PeerObservation {
+            range: config.range,
+            bytes_per_tick: config.bytes_per_tick,
+            line_of_sight: config.line_of_sight,
+            interrupted: self.peer.outages.iter().any(|o| o.agent_id == agent && now <= o.until_tick),
+            inbox: serde_json::to_value(self.peer.inboxes.get(agent)).map_err(|_| invalid())?,
+        })
+    }
+}

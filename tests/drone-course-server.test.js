@@ -1,10 +1,9 @@
 'use strict';
 const assert=require('node:assert/strict'),http=require('node:http'),crypto=require('node:crypto'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
-const {createTrainingService}=require('../packages/world/server/drone-training-service');
 const C=require('../packages/world/src/drone-training/course'),R=require('../packages/world/src/drone-training/runtime');
 (async()=>{
  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'drone-courses-')),operator='test-course-operator';let service,server,base;
- async function start(){service=createTrainingService({courseDataDir:directory,operatorToken:operator});server=http.createServer(async(req,res)=>{if(!await service.handle(req,res,new URL(req.url,'http://localhost'))){res.writeHead(404);res.end('{}')}});await new Promise(r=>server.listen(0,'127.0.0.1',r));base='http://127.0.0.1:'+server.address().port}
+ async function start(){({service,server}=require('./service-fixtures').training({courseDataDir:directory,operatorToken:operator}));await new Promise(r=>server.listen(0,'127.0.0.1',r));base='http://127.0.0.1:'+server.address().port}
  async function stop(){service.close();server.closeAllConnections();await new Promise(r=>server.close(r))}
  const key=()=>crypto.randomBytes(24).toString('hex');
  async function call(route,method='GET',value,token){const response=await fetch(base+'/training/v1/'+route,{method,headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},body:value===undefined?undefined:JSON.stringify(value)});return {code:response.status,...await response.json()}}

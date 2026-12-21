@@ -6,7 +6,8 @@ const {parseArgs} = require('node:util');
 const {readSuite,runTests} = require('./run-tests');
 
 const native = ['npm run build','npm run build:rust-physics'];
-const control = [...native,'cargo build --locked --manifest-path packages/control-server/Cargo.toml'];
+const backend = [...native,'npm run build:backend:debug'];
+const control = [...backend,'cargo build --locked --manifest-path packages/control-server/Cargo.toml'];
 
 function releaseGroups({reuseImage=false}={}) {
   const groups = new Map();
@@ -18,20 +19,24 @@ function releaseGroups({reuseImage=false}={}) {
   const shards = Array.from({length:4},(_,i)=>add('default-'+(i+1),native));
   const world = add('sim-world',native);
   const action = add('sim-action',native);
+  const rust = add('rust-backend',backend);
   const server = add('control',control);
   const browser = add('task-browser',control,true);
-  const agent = add('agent-evaluation',control,true);
+  const agent = add('agent-evaluation',backend,true);
 
   // Partition the existing suite, so a new default test also runs before release.
   let index = 0;
   for (const command of readSuite('tests/default.suite')) {
     if (/tests\/(rust-world-advance|surface-world)\.test\.js$/.test(command)) world.push(command);
     else if (/tests\/(rust-action-advance|echelon-world)\.test\.js$/.test(command)) action.push(command);
+    // These commands launch the Rust executable, including via the legacy CLI.
+    else if (/tests\/(integration\/standalone|runner-token-reload|server-bind|event-journal)\.test\.js$/.test(command)) rust.push(command);
     else if (command.includes('tests/world-service-only-ui.test.js')) browser.push(command);
     else if (command.includes('tests/evaluation-report.test.js')) agent.push(command);
     else if (command.includes('tests/release-checks.test.js')) server.push(command);
     else shards[index++%shards.length].push(command);
   }
+  rust.push('cargo test --locked --manifest-path packages/backend/Cargo.toml','node tests/backend-contracts.js');
   server.push('npm run typecheck:ui','node tests/integration/runner.test.js','node tests/integration/task-runs.test.js');
   browser.push('node tests/integration/task-runs-browser.test.cjs');
   agent.push(

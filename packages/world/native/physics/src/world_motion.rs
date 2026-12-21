@@ -8,7 +8,7 @@ use crate::{
     world_resources::WorldResources,
     world_tasks::WorldTasks,
 };
-use napi::bindgen_prelude::*;
+use crate::error::{Error, Result};
 use napi_derive::napi;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -70,6 +70,17 @@ impl WorldMotion {
         self.active()?;let execution=self.execution.as_ref().ok_or_else(invalid)?;
         if execution.len()!=self.agents.len(){return Err(invalid())}
         self.agents.iter().zip(execution).enumerate().map(|(i,(a,e))|{if a.id!=e.id{return Err(invalid())}Ok((i,a.clone(),e.clone()))}).collect()
+    }
+    pub(crate) fn observed_agent(&self, id: &str) -> Result<Option<(&Motion, &super::world_execution::Execution)>> {
+        self.active()?;
+        let Some((index, agent)) = self.agents.iter().enumerate().find(|(_, a)| a.id == id) else {
+            return Ok(None);
+        };
+        let execution = self.execution.as_ref().and_then(|rows| rows.get(index)).ok_or_else(invalid)?;
+        if execution.id != agent.id {
+            return Err(invalid());
+        }
+        Ok(Some((agent, execution)))
     }
     pub(crate) fn activation_components(&self,id:&str)->Result<(usize,Motion,super::world_execution::Execution,u64)>{
         self.active()?;let i=self.agents.iter().position(|a|a.id==id).ok_or_else(invalid)?;
@@ -183,6 +194,7 @@ impl WorldMotion {
     }
 }
 
+#[cfg_attr(not(feature = "node"), allow(dead_code))]
 #[napi]
 impl WorldMotion {
     #[napi(constructor)]
@@ -349,3 +361,19 @@ impl WorldMotion {
 }
 
 crate::world_checkpoint::world_checkpoint!(WorldMotion);
+
+#[cfg(feature = "native")]
+impl WorldMotion {
+    pub(crate) fn project(&self) -> Result<serde_json::Value> {
+        let execution = self.execution.as_ref().ok_or_else(invalid)?;
+        let mut agents = Vec::with_capacity(self.agents.len());
+        for (agent, state) in self.agents.iter().zip(execution) {
+            let mut row = serde_json::to_value(state).map_err(|_| invalid())?;
+            let position = serde_json::to_value(agent).map_err(|_| invalid())?;
+            let serde_json::Value::Object(fields) = position else { return Err(invalid()) };
+            row.as_object_mut().ok_or_else(invalid)?.extend(fields);
+            agents.push(row);
+        }
+        Ok(serde_json::Value::Array(agents))
+    }
+}

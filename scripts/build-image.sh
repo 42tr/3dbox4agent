@@ -12,7 +12,7 @@ usage() {
   --network MODE      host、default 或 none；Linux 默认 host，其他系统默认 default
   -h, --help          显示帮助
 
-可用 PIP_INDEX_URL 和 NPM_REGISTRY 环境变量覆盖依赖下载源。
+可用 NPM_REGISTRY 覆盖前端依赖下载源。
 部署包输出到 .3dbox/releases/，成功后打印完整路径。
 HELP
 }
@@ -100,7 +100,6 @@ build_args=(
   --load
   --progress=plain
   --network "$build_network"
-  --build-arg "PIP_INDEX_URL=${PIP_INDEX_URL:-https://pypi.org/simple}"
   --build-arg "NPM_REGISTRY=${NPM_REGISTRY:-https://registry.npmjs.org}"
 )
 if [[ "$build_network" == host ]]; then build_args+=(--allow=network.host); fi
@@ -111,10 +110,9 @@ for build_proxy_key in HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY http_proxy http
 done
 
 build_release_image() {
-  local image="$1" dockerfile="$2"
-  shift 2
+  local image="$1" target="$2"
   printf '构建镜像：%s\n' "$image"
-  docker "${build_args[@]}" --file "$dockerfile" -t "$image" "$@" .
+  docker "${build_args[@]}" --file Dockerfile --target "$target" -t "$image" .
 }
 
 release_image_id_for() {
@@ -141,9 +139,9 @@ cleanup() {
 trap cleanup EXIT
 
 printf '目标平台：%s\n构建网络：%s\n' "$release_platform" "$build_network"
-build_release_image "$release_image" packages/world/Dockerfile --target world-rust
+build_release_image "$release_image" world-rust
 release_image_id="$(release_image_id_for "$release_image")"
-build_release_image "$release_control_image" packages/control-server/Dockerfile
+build_release_image "$release_control_image" control
 release_control_id="$(release_image_id_for "$release_control_image")"
 deployment_info_backup="$(mktemp "$build_root/.3dbox-deployment-info.XXXXXX")"
 cp "$build_root/deployment-info.json" "$deployment_info_backup"
@@ -151,11 +149,11 @@ python3 "$build_root/deploy/write-deployment-info.py" \
   --repository "$build_root" --commit "$source_commit" \
   --branch "$(git rev-parse --abbrev-ref HEAD)" \
   --output "$build_root/deployment-info.json"
-build_release_image "$release_console_image" packages/console/Dockerfile
+build_release_image "$release_console_image" console
 release_console_id="$(release_image_id_for "$release_console_image")"
-build_release_image "$release_agent_image" packages/agent/Dockerfile
+build_release_image "$release_agent_image" runner
 release_agent_id="$(release_image_id_for "$release_agent_image")"
-build_release_image "$release_scene_image" packages/scene-service/Dockerfile
+build_release_image "$release_scene_image" scene
 release_scene_id="$(release_image_id_for "$release_scene_image")"
 
 mkdir -p "$build_root/.3dbox/releases"
@@ -175,7 +173,7 @@ BOX_SCENE_IMAGE=$release_scene_image
 BOX_PLATFORM=$release_platform
 BOX_HTTP_BIND=127.0.0.1
 BOX_HTTP_PORT=8787
-BOX_WORLD_WORKERS=2
+BOX_WORLD_WORKERS=16
 BOX_RUNNER_OPERATOR_TOKEN=$runner_operator_token
 ENV
 chmod 600 "$package_dir/.env"

@@ -31,7 +31,7 @@ use uuid::Uuid;
 #[path = "leaderboard.rs"]
 mod leaderboard;
 
-const MAX_ARCHIVE_BYTES: usize = 50 * 1024 * 1024;
+const MAX_ARCHIVE_BYTES: usize = crate::artifact::MAX_BYTES;
 const MAX_ARCHIVE_FRAMES: usize = 5000;
 
 // Keep only the encoded frames between history pages. The byte limit and
@@ -43,11 +43,10 @@ struct ArchiveFrames {
 }
 
 impl ArchiveFrames {
-    fn encode(&self, report: &Value) -> Result<Vec<u8>> {
+    fn encode(&self, report: &Value, out: &mut dyn std::io::Write) -> Result<()> {
         use serde::ser::{SerializeMap, Serializer};
         let fields = report.as_object().context("invalid_archive_metadata")?;
-        let mut bytes = Vec::new();
-        let mut serializer = serde_json::Serializer::new(&mut bytes);
+        let mut serializer = serde_json::Serializer::new(out);
         let mut output = serializer.serialize_map(Some(fields.len()))?;
         // Preserve field ordering and the artifact digest used by older reports.
         for (key, value) in fields {
@@ -58,7 +57,7 @@ impl ArchiveFrames {
             }
         }
         output.end()?;
-        Ok(bytes)
+        Ok(())
     }
 }
 const MAX_RUN_EVENTS: u64 = 50000;
@@ -129,10 +128,7 @@ pub fn now() -> u64 {
         .as_secs()
 }
 pub fn hash(s: &str) -> String {
-    Sha256::digest(s.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    crate::hex(&Sha256::digest(s.as_bytes()))
 }
 fn secret() -> String {
     format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
@@ -154,9 +150,12 @@ pub fn bearer(headers: &HeaderMap) -> Option<&str> {
         .strip_prefix("Bearer ")
         .filter(|s| !s.is_empty())
 }
-pub fn tool_definitions() -> Vec<Value> {
+static TOOL_DEFINITIONS: LazyLock<Vec<Value>> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../control/schemas/task-tools.v1.json"))
         .expect("embedded tool schema")
+});
+pub fn tool_definitions() -> Vec<Value> {
+    TOOL_DEFINITIONS.clone()
 }
 const PARK_SCENE: &str = "industrial-park-v2";
 const CONTENTION_SCENE: &str = "industrial-park-contention-v1";
@@ -356,7 +355,12 @@ impl RunService {
             .clone()
     }
     pub fn summary(&self, r: &Value) -> Value {
-        let mut out = r.clone();
+        self.summarize(r.clone())
+    }
+    fn summarize(&self, mut out: Value) -> Value {
+        let finished = terminal(&out);
+        let stopping = out["status"] == "stopping";
+        let can_observe = out["session"]["observer_token"].is_string() && !finished;
         let o = out.as_object_mut().unwrap();
         for key in [
             "session",
@@ -369,25 +373,25 @@ impl RunService {
         ] {
             o.remove(key);
         }
-        if !terminal(r) && r["status"] != "stopping" {
+        if !finished && !stopping {
             o.remove("experiment_score");
             o.remove("maintenance_order");
             o.remove("maintenance_contention");
         }
-        if r["config"]["experiment"].is_object() && terminal(r) {
-            out["runtime_digest"] = json!(leaderboard::runtime_digest(r));
+        if out["config"]["experiment"].is_object() && finished {
+            out["runtime_digest"] = json!(leaderboard::runtime_digest(&out));
         }
         out["console_url"] = json!(format!(
             "{}/#run={}",
             self.console_url.trim_end_matches('/'),
-            r["run_id"].as_str().unwrap()
+            out["run_id"].as_str().unwrap()
         ));
-        out["can_observe"] = json!(r["session"]["observer_token"].is_string() && !terminal(r));
-        out["next_actions"] = if terminal(r) {
+        out["can_observe"] = json!(can_observe);
+        out["next_actions"] = if finished {
             json!(["box_get_events"])
-        } else if r["phase"] == "paused" {
+        } else if out["phase"] == "paused" {
             json!(["box_resume_run"])
-        } else if r["executor_kind"] == "builtin_nearest" {
+        } else if out["executor_kind"] == "builtin_nearest" {
             json!(["box_advance"])
         } else {
             json!([
@@ -400,9 +404,19 @@ impl RunService {
         out
     }
     pub fn list(&self, p: &Principal) -> Result<Value> {
-        Ok(
-            json!({"runs":self.store.runs()?.iter().filter(|r|p.operator||r["owner_id"]==p.id).map(|r|self.summary(r)).collect::<Vec<_>>()}),
-        )
+        let mut runs = if p.operator {
+            self.store.runs()?
+        } else {
+            self.store.runs_by_owner(&p.id)?
+        };
+        // Keep the body-level ownership check as well, including for imported rows.
+        runs.retain(|r| p.operator || r["owner_id"] == p.id);
+        for run in &mut runs {
+            *run = self.summarize(run.take());
+        }
+        let mut result = Value::Object(Default::default());
+        result["runs"] = Value::Array(runs);
+        Ok(result)
     }
     pub fn capabilities(&self, p: &Principal) -> Value {
         let scenes = [PARK_SCENE, CONTENTION_SCENE].into_iter()
@@ -426,10 +440,11 @@ impl RunService {
         };
         if let Some(mut b) = body {
             // Internal transport hint, not part of the signed creation payload.
-            if method == "POST" && route == "/sessions" {
-                if b.as_object_mut().and_then(|v| v.remove("creationReplayOnly")) == Some(json!(true)) {
-                    req = req.header("x-3dbox-creation-replay-only", "1");
-                }
+            if method == "POST"
+                && route == "/sessions"
+                && b.as_object_mut().and_then(|v| v.remove("creationReplayOnly")) == Some(json!(true))
+            {
+                req = req.header("x-3dbox-creation-replay-only", "1");
             }
             req = req.json(&b)
         };
@@ -567,8 +582,8 @@ impl RunService {
             ensure!(window.1 < 120, "rate_limited");
             window.1 += 1;
         }
-        let schema = tool_definitions()
-            .into_iter()
+        let schema = TOOL_DEFINITIONS
+            .iter()
             .find(|t| t["name"] == name)
             .context("unknown_tool")?;
         validate(&input, &schema["inputSchema"])?;
@@ -1547,13 +1562,12 @@ impl RunService {
         report["coverage"]["source"] = json!(archive_source);
         report["coverage"]["fallbackReason"] = json!(fallback_reason);
         report["historyTruncated"] = json!(first > 0);
-        let bytes = frames.encode(&report)?;
-        ensure!(bytes.len() <= MAX_ARCHIVE_BYTES, "archive_too_large");
-        let digest = hash(std::str::from_utf8(&bytes)?);
         let path = self.data_dir.join(format!("task-{id}.json"));
-        tokio::task::spawn_blocking(move || crate::run_store::write_artifact(&path, &bytes))
-            .await??;
-        Ok((digest, frames.start))
+        tokio::task::spawn_blocking(move || {
+            let digest = crate::artifact::write_report(&path, |out| frames.encode(&report, out))?;
+            Ok((digest, frames.start))
+        })
+        .await?
     }
     async fn finalize(&self, id: &str) -> Result<()> {
         let r = self.store.run(id)?;
@@ -1702,6 +1716,11 @@ impl RunService {
                     .lock()
                     .unwrap()
                     .retain(|_, lock| Arc::strong_count(lock) > 1);
+                let window = now();
+                svc.rate_windows
+                    .lock()
+                    .unwrap()
+                    .retain(|_, (second, _)| *second >= window);
                 for r in runs {
                     let Some(id) = r["run_id"].as_str() else {
                         continue;
@@ -1769,14 +1788,16 @@ impl RunService {
             json!({"format":"3dbox-observer-access-v1","sessionId":r["session"]["id"],"observerToken":r["session"]["observer_token"]}),
         )
     }
-    pub fn report(&self, p: &Principal, id: &str) -> Result<Value> {
+    fn report_file(&self, p: &Principal, id: &str) -> Result<(PathBuf, Option<String>)> {
         ensure!(p.operator, "forbidden");
-        self.authorized(p, id)?;
-        let r = self.store.run(id)?;
-        ensure!(r["archive_status"] == "ready", "replay_unavailable");
-        Ok(serde_json::from_slice(&std::fs::read(
-            self.data_dir.join(format!("task-{id}.json")),
-        )?)?)
+        let run = self.authorized(p, id)?;
+        ensure!(run["archive_status"] == "ready", "replay_unavailable");
+        let path = self.data_dir.join(format!("task-{id}.json"));
+        Ok((path, run["artifact_sha256"].as_str().map(str::to_owned)))
+    }
+    pub fn report(&self, p: &Principal, id: &str) -> Result<Value> {
+        let (path, _) = self.report_file(p, id)?;
+        Ok(serde_json::from_slice(&std::fs::read(path)?)?)
     }
     pub fn integrations(&self, p: &Principal) -> Result<Value> {
         ensure!(p.operator, "forbidden");
@@ -2023,8 +2044,13 @@ async fn observe(
 async fn observer(State(s): State<RunService>, Path(id): Path<String>, h: HeaderMap) -> ApiResult {
     Ok(Json(s.observer(&principal(&s, &h)?, &id).await?))
 }
-async fn report(State(s): State<RunService>, Path(id): Path<String>, h: HeaderMap) -> ApiResult {
-    Ok(Json(s.report(&principal(&s, &h)?, &id)?))
+async fn report(
+    State(s): State<RunService>,
+    Path(id): Path<String>,
+    h: HeaderMap,
+) -> std::result::Result<Response, ApiError> {
+    let (path, checksum) = s.report_file(&principal(&s, &h)?, &id)?;
+    Ok(crate::artifact::download(path, checksum).await.context("replay_unavailable")?)
 }
 #[derive(Deserialize)]
 struct EventQuery {

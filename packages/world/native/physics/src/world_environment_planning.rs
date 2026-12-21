@@ -60,6 +60,7 @@ impl WorldEnvironment {
         self.planning_binding=Some(context.binding);*motion=next_motion;*control=next_control;*ledger=next_ledger;Ok(())
     }
 }
+#[cfg_attr(not(feature = "node"), allow(dead_code))]
 #[napi]
 impl WorldEnvironment {
     #[napi]

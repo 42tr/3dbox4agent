@@ -1,6 +1,6 @@
 //! Optional per-tick electrical base load. Movement/work thermal sources are separate.
 use serde::{Deserialize,Serialize};
-use napi::bindgen_prelude::*;
+use crate::error::{Error, Result};
 use napi_derive::napi;
 use crate::world_motion::WorldMotion;
 
@@ -33,6 +33,7 @@ impl WorldMotion{
   *self=next;Ok(depleted)
  }
 }
+#[cfg_attr(not(feature = "node"), allow(dead_code))]
 #[napi]
 impl WorldMotion{
  #[napi]

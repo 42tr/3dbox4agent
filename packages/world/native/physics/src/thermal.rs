@@ -1,5 +1,5 @@
 //! Optional abstract heat budget, coupled to actual energy use and fixed ticks.
-use napi::{Error,Result};
+use crate::error::{Error, Result};
 use serde::{Deserialize,Serialize};
 const MAX_TICK:u32=10_000_000;
 fn invalid()->Error{Error::from_reason("invalid thermal state")}

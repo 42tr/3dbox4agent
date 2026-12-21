@@ -1,5 +1,5 @@
 'use strict';
-const assert=require('node:assert/strict'),{spawn}=require('node:child_process'),path=require('node:path'),{createServer}=require('../server/world-server');
+const assert=require('node:assert/strict'),{spawn}=require('node:child_process'),path=require('node:path'),{createServer}=require('./service-fixtures');
 (async()=>{
  const server=createServer();await new Promise(r=>server.listen(0,'127.0.0.1',r));const url=`http://127.0.0.1:${server.address().port}`;
  const env={...process.env,PYTHONPATH:[process.env.BOX_STREAM_TEST_DEPS||'',process.env.PYTHONPATH||''].filter(Boolean).join(path.delimiter)};

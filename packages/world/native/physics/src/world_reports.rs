@@ -15,7 +15,7 @@ use crate::{
     world_tasks::WorldTasks,
 };
 use crate::ordered_map::OrderedMap;
-use napi::bindgen_prelude::*;
+use crate::error::{Error, Result};
 use napi_derive::napi;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -612,6 +612,7 @@ impl WorldReports {
             && sent == delivered + failed + queue as u64
     }
 }
+#[cfg_attr(not(feature = "node"), allow(dead_code))]
 #[napi]
 impl WorldReports {
     #[napi(constructor)]
@@ -1325,3 +1326,26 @@ impl WorldReports {
 }
 
 crate::world_checkpoint::world_checkpoint!(WorldReports);
+
+#[cfg(feature = "native")]
+impl WorldReports {
+    pub(crate) fn project(&self) -> Result<serde_json::Value> {
+        serde_json::to_value(&self.state).map_err(|_| invalid())
+    }
+}
+
+impl WorldReports {
+    pub(crate) fn observed_evidence(&self, agent: &str) -> Result<serde_json::Value> {
+        self.active()?;
+        let rows: Vec<_> = self.state.evidence_reports.iter().flatten()
+            .filter(|row| row.agent_id == agent).collect();
+        serde_json::to_value(rows).map_err(|_| invalid())
+    }
+
+    pub(crate) fn observed_samples(&self, agent: &str) -> Result<serde_json::Value> {
+        self.active()?;
+        let rows: Vec<_> = self.state.sample_reports.iter().flatten()
+            .filter(|row| row.agent_id == agent).collect();
+        serde_json::to_value(rows).map_err(|_| invalid())
+    }
+}

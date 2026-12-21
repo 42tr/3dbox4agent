@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),crypto=require('node:crypto'),http=require('node:http'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
-const {buildLeaderboard}=require('../packages/world/server/drone-leaderboard'),{createTrainingService}=require('../packages/world/server/drone-training-service'),S=require('../packages/world/src/drone-training/scene-course'),O=require('../packages/scene-core/src/training-options'),{trainingScene}=require('./fixtures/drone-scene');
+const {buildLeaderboard}=require('../packages/world/server/drone-leaderboard'),S=require('../packages/world/src/drone-training/scene-course'),O=require('../packages/scene-core/src/training-options'),{trainingScene}=require('./fixtures/drone-scene');
 const key=()=>crypto.randomUUID(),stamp=i=>new Date(Date.UTC(2026,11,9,0,0,i)).toISOString();
 function row(i,overrides={}){return {id:key(),createdAt:stamp(i),finalized:true,outcome:'completed',courseName:'固定训练课',courseHash:'a'.repeat(64),engineHash:'b'.repeat(64),courseReference:{id:'course',version:1},courseSource:'saved',mode:'manual',elapsed:30,collisions:0,passed:1,total:1,...overrides}}
 function scored(r,penalty=5){return {...r,score:O.score({scoring:{...O.defaultScoring(),collisionPenaltySeconds:penalty}},{elapsed:r.elapsed,collisions:r.collisions,status:r.outcome})}}
@@ -18,7 +18,7 @@ test('bounded pagination and tied ranks stay global; removed records recalculate
 });
 test('private HTTP leaderboard derives real completions, preserves deleted-course records and persists unchanged across restart',async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'drone-ranking-'));let server,service,base;
- async function start(){service=createTrainingService({courseDataDir:dir,operatorToken:'test-private'});server=http.createServer(async(req,res)=>{if(!await service.handle(req,res,new URL(req.url,'http://localhost')))res.end('{}')});await new Promise(r=>server.listen(0,'127.0.0.1',r));base='http://127.0.0.1:'+server.address().port+'/training/v1/'}
+ async function start(){({service,server}=require('./service-fixtures').training({courseDataDir:dir,operatorToken:'test-private'}));await new Promise(r=>server.listen(0,'127.0.0.1',r));base='http://127.0.0.1:'+server.address().port+'/training/v1/'}
  async function stop(){service.close();server.closeAllConnections();await new Promise(r=>server.close(r))}
  async function call(route,method='GET',value,token='test-private'){const res=await fetch(base+route,{method,headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:value===undefined?undefined:JSON.stringify(value)});return {status:res.status,...await res.json()}}
  async function ok(...args){const r=await call(...args);assert(r.status<300,JSON.stringify(r));return r}

@@ -1,6 +1,6 @@
 //! Owned map configuration and bounded, timed physical/terrain disturbances.
 use crate::{token};
-use napi::bindgen_prelude::*;
+use crate::error::{Error, Result};
 use napi_derive::napi;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -106,7 +106,10 @@ impl WorldEnvironment {
         self.check()?;let actors=motion.lifecycle_agents()?;if before.len()!=actors.len()||before.iter().zip(&actors).any(|((id,_),(_,a,_))|id!=&a.id){return Err(invalid())}let mut events=Vec::new();
         for((_,start),(_,a,e))in before.iter().zip(&actors){for z in &self.state.risk_zones{let inside=|p:[f64;2]|p[0]>=z.x&&p[0]<=z.x+z.w&&p[1]>=z.y&&p[1]<=z.y+z.h;if !inside(*start)&&inside([a.x,a.y]){events.push(serde_json::json!({"message":format!("{} 进入风险区域「{}」",e.name,z.name),"type":"warning","kind":"risk_zone_entered","agentId":a.id,"zoneId":z.id}))}}}Ok(events)
     }
-    pub(crate) fn observation_map(&self)->Result<serde_json::Value>{self.check()?;Ok(serde_json::json!({"sensorRange":self.state.sensor_range}))}
+    pub(crate) fn sensor_range(&self) -> Result<f64> {
+        self.check()?;
+        Ok(self.state.sensor_range)
+    }
     pub(crate) fn observed_return_energy(&self,id:&str,start:[f64;2],rate:f64,speed:f64,operating:Option<f64>)->Result<Option<f64>>{
         // Published static geometry and base terrain only. Live closures and
         // effects must not leak through this authorized return estimate.
@@ -199,7 +202,7 @@ impl WorldEnvironment {
         Ok(crate::world_perceptions::visible_heightfield(from,to,blocks,self.state.heightfield.as_ref()))
     }
     pub(crate) fn peer_visible(&self,from:[f64;3],to:[f64;3])->Result<bool>{
-        self.check()?;let point=|p:[f64;3]|[p[0],p[1],p[2]+if p[2]==16.0{0.0}else{self.elevation(p[0],p[1])}];let(from,to)=(point(from),point(to));use crate::world_perceptions::Block;
+        self.check()?;use crate::world_perceptions::Block;
         let blocks=self.state.obstacles.iter().map(|b|Block{x:b.x,y:b.y,w:b.w,h:b.h,height:b.height}).chain(self.blocks().map(|b|Block{x:b.x,y:b.y,w:b.w,h:b.h,height:b.height}));
         Ok(crate::world_perceptions::visible_heightfield(from,to,blocks,self.state.heightfield.as_ref()))
     }
@@ -228,6 +231,7 @@ impl WorldEnvironment {
     }
     fn valid_dates(start:u64,end:u64,tick:u64) -> bool {start<=tick&&end>=tick&&end>start&&end-start<=1000}
 }
+#[cfg_attr(not(feature = "node"), allow(dead_code))]
 #[napi]
 impl WorldEnvironment {
     #[napi(constructor)]
@@ -301,3 +305,14 @@ impl WorldEnvironment {
 }
 
 crate::world_checkpoint::world_checkpoint!(WorldEnvironment);
+
+#[cfg(feature = "native")]
+impl WorldEnvironment {
+    pub(crate) fn project(&self) -> Result<serde_json::Value> {
+        serde_json::to_value(&self.state).map_err(|_| invalid())
+    }
+}
+
+#[cfg(feature="native")]
+#[path="primitive_geometry.rs"]
+pub(crate) mod primitive;

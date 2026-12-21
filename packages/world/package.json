@@ -3,8 +3,8 @@
   "private": true,
   "version": "0.1.0",
   "scripts": {
-    "start": "node server/world-supervisor.js",
-    "start:single": "node server/world-server.js",
+    "start": "cd ../.. && cargo run --locked --release --manifest-path packages/backend/Cargo.toml -- world",
+    "start:single": "cd ../.. && cargo run --locked --release --manifest-path packages/backend/Cargo.toml -- world",
     "build:native": "node scripts/build-rust-physics.js",
     "test": "node tests/replay.test.js"
   },

@@ -26,7 +26,7 @@ if [[ "$1" == buildx && "$2" == build ]]; then
   if [[ -n "$BUILD_TEST_EXIT" ]]; then exit "$BUILD_TEST_EXIT"; fi
   while [[ $# -gt 0 ]]; do
     if [[ "$1" == --platform ]]; then printf '%s' "$2" > "$BUILD_TEST_PLATFORM"; fi
-    if [[ "$1" == --file && "$2" == packages/control-server/Dockerfile && -n "$BUILD_TEST_CONTROL_EXIT" ]]; then
+    if [[ "$1" == --target && "$2" == control && -n "$BUILD_TEST_CONTROL_EXIT" ]]; then
       exit "$BUILD_TEST_CONTROL_EXIT"
     fi
     shift
@@ -81,7 +81,7 @@ exec "$BUILD_TEST_REAL_GZIP" "$@"
   assert.equal(settings.BOX_IMAGE,saved[4]);assert.equal(settings.BOX_PLATFORM,saved[2]);assert.equal(settings.BOX_HTTP_BIND,'127.0.0.1');
   assert.match(settings.BOX_RUNNER_OPERATOR_TOKEN, /^[0-9a-f]{64}$/);
   const compose=YAML.parse(fs.readFileSync(path.join(bundle,'compose.yaml'),'utf8'));
-  const services=['world','control','console','runner'];
+  const services=['world','control','console','runner','scene'];
   const imageKeys=['BOX_IMAGE','BOX_CONTROL_IMAGE','BOX_CONSOLE_IMAGE','BOX_AGENT_IMAGE','BOX_SCENE_IMAGE'];
   const images=[saved[4],saved[3]+':control',saved[3]+':console',saved[3]+':agent',saved[3]+':scene'];
   for(const [index, service] of services.entries()){
@@ -113,8 +113,9 @@ exec "$BUILD_TEST_REAL_GZIP" "$@"
  const first=run([],{http_proxy:'http://user:test@127.0.0.1:7890',HTTPS_PROXY:'http://127.0.0.1:7890'});
  assert.equal(first.status,0,first.stderr);
  const built=calls();
- assert.deepEqual(built.map(call=>call.args[call.args.indexOf('--file')+1]),
-  ['packages/world/Dockerfile','packages/control-server/Dockerfile','packages/console/Dockerfile','packages/agent/Dockerfile','packages/scene-service/Dockerfile']);
+ assert(built.every(call=>call.args[call.args.indexOf('--file')+1]==='Dockerfile'));
+ assert.deepEqual(built.map(call=>call.args[call.args.indexOf('--target')+1]),
+  ['world-rust','control','console','runner','scene']);
  assert(built.every(call=>call.cwd===root&&call.args.includes('linux/amd64')&&call.args.includes('http_proxy')));
  const initial=built[0];assert.equal(initial.cwd,root);
  assert(initial.args.includes('linux/amd64'));assert(initial.args.includes('world-rust'));assert(initial.args.includes('--load'));
@@ -132,7 +133,7 @@ exec "$BUILD_TEST_REAL_GZIP" "$@"
  const custom=run(['--arch','arm64','--image','registry.example/3dbox:custom','--network','default'],{PIP_INDEX_URL:'https://pypi.example/simple',NPM_REGISTRY:'https://npm.example'});
  assert.equal(custom.status,0,custom.stderr);
  const overridden=calls()[0].args;assert(overridden.includes('linux/arm64'));assert(overridden.includes('registry.example/3dbox:custom'));
- assert(!overridden.includes('--allow=network.host'));assert(overridden.includes('PIP_INDEX_URL=https://pypi.example/simple'));assert(overridden.includes('NPM_REGISTRY=https://npm.example'));
+ assert(!overridden.includes('--allow=network.host'));assert(!overridden.some(arg=>arg.startsWith('PIP_INDEX_URL=')));assert(overridden.includes('NPM_REGISTRY=https://npm.example'));
  assert.equal(result()[1],'arm64');assert.equal(result()[4],'registry.example/3dbox:custom');checkPackage(result());
 
  const resultFile=path.join(root,'.3dbox/builds/last-build.env'),lastSuccess=fs.readFileSync(resultFile,'utf8');

@@ -1,5 +1,5 @@
 //! A bounded piecewise planar map, shared by navigation, kinematic grounding and rays.
-use napi::bindgen_prelude::*;
+use crate::error::{Error, Result};
 use serde::{Deserialize,Serialize};
 
 fn default_slope()->f64{20.0}
@@ -10,7 +10,7 @@ pub(crate) struct Heightfield{
  #[serde(default="default_slope")]pub(crate) max_slope_degrees:f64,
 }
 #[derive(Clone,Copy,Debug)]
-pub(crate) struct Grade{pub(crate) speed:f64,pub(crate) energy:f64,pub(crate) blocked:bool,pub(crate) degrees:f64}
+pub(crate) struct Grade{pub(crate) speed:f64,pub(crate) energy:f64,pub(crate) blocked:bool,#[cfg_attr(not(feature="native"), allow(dead_code))] pub(crate) degrees:f64}
 #[derive(Clone,Copy,Debug,Serialize)]
 pub(crate) struct Rect{pub(crate) x:f64,pub(crate) y:f64,pub(crate) w:f64,pub(crate) h:f64}
 impl Heightfield{

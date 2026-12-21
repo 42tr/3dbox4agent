@@ -1,6 +1,6 @@
 //! Deterministic world creation from configuration and a seed, never a host frame.
 use crate::{present, bounded_token as token};
-use napi::bindgen_prelude::*;
+use crate::error::{Error, Result};
 use napi_derive::napi;
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value,Map};
@@ -160,3 +160,15 @@ fn create(input:&str,physics:Option<&PhysicsWorld>)->Result<String>{
 pub fn initialize_world(input:String)->Result<String>{create(&input,None)}
 #[napi]
 pub fn initialize_world_ray(input:String,physics:&PhysicsWorld)->Result<String>{create(&input,Some(physics))}
+
+#[cfg(feature = "native")]
+pub fn validate_scene(value: &Value) -> Result<()> {
+    let scene: Scene = serde_json::from_value(value.clone()).map_err(|_| invalid())?;
+    scene.validate()?;
+    if !crate::world_tasks::valid_dependencies(
+        scene.tasks.iter().map(|t| (t.id.as_str(), t.depends_on.as_slice())),
+    ) {
+        return Err(invalid());
+    }
+    Ok(())
+}

@@ -1,6 +1,6 @@
 //! Discrete optional task consumables; held units remain part of physical stock.
 use crate::{object_key as token};
-use napi::{Error,Result};
+use crate::error::{Error, Result};
 use serde::{Deserialize,Serialize};
 use std::collections::HashSet;
 const MAX:u32=1_000_000;

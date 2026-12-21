@@ -1,5 +1,4 @@
 'use strict';
-// Compatibility entry point. The World supervisor lives in packages/world/server.
-const WorldSupervisor = require('../packages/world/server/world-supervisor');
-module.exports = WorldSupervisor;
-if (require.main === module) WorldSupervisor.run();
+// The executable is Rust. Preserve the reference factory for module-level tests.
+if (require.main === module) require('../scripts/lib/backend').execBackend('world');
+else module.exports = require('../packages/world/server/world-supervisor');

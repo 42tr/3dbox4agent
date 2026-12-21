@@ -1,12 +1,12 @@
 # Runner 接入协议 v1
 
-内置 Runner 默认随 Compose 常驻，`/health` 返回注册状态和当前运行 ID。Console 通过 Control 配置和启动实验，Runner 主动向 Control 请求任务。默认入口为 `/runners/v1`，浏览器通过同源 `/control/runners/v1` 访问。
+单进程和 Compose 部署默认启用内置 Runner。Runner 的 `/health` 返回注册状态、活动数量 `active` 和所有运行编号 `runIds`，同时保留首个运行编号 `runId`。Runner 主动向 Control 的 `/runners/v1` 请求任务。已登录的浏览器通过 Console 的同源 `/console-api/runners/v1` 管理实验。
 
 ## 注册和领取任务
 
-1. 部署管理员必须配置非空的 `BOX_RUNNER_OPERATOR_TOKEN`；未配置时所有 operator 接口统一返回 `runner_operator_token_required`。按 [Console 登录指南](console-login.md) 配置账号并登录后，在 **Runner 实验 → 外部 Runner 接入** 签发 `runnerId` 和 `runnerToken`；浏览器不再输入管理令牌。
+1. 单进程部署首次启动会自动保存管理令牌。多容器或独立部署需为 Console 和 Control 配置同一个 `BOX_RUNNER_OPERATOR_TOKEN`。缺少令牌时 Control 的管理接口返回 `runner_operator_token_required`。按 [Console 登录指南](console-login.md) 配置账号并登录后，在 **Runner 实验 → 外部 Runner 接入** 签发 `runnerId` 和 `runnerToken`。
 2. 外部进程持 Runner Token 调用 `POST /runners/{runnerId}/register`，提交 `protocolVersion: 1` 和 `capabilities`。能力包括场景、物理模式、故障模式、策略标识、协调器上限和并发数。重连时重新注册。
-3. 调用 `POST /runners/{runnerId}/claim` 领取任务。无任务时返回 `{"job":null}`。有任务时返回 `job`，内含 `runId`、`leaseToken`、`leaseSeconds` 和 `config`。空闲 Runner 应定期领取以更新在线状态。内置 Runner 每 0.5 秒检查队列。
+3. 调用 `POST /runners/{runnerId}/claim` 领取任务。无任务时返回 `{"job":null}`。有任务时返回 `job`，内含 `runId`、`leaseToken`、`leaseSeconds` 和 `config`。空闲 Runner 应定期领取以更新在线状态。内置 Runner 使用可选的 `Prefer: wait=5` 请求头，队列为空时最多等待 5 秒。有可用任务或凭据被撤销时会提前返回。未携带请求头的外部客户端仍会立即收到响应，旧版 Control 忽略该请求头时内置 Runner 每 0.5 秒重试一次。
 4. 使用 Lease Token 调用 `POST /runs/{runId}/heartbeat` 续约。当前租约为 15 秒，建议每 2 秒续约。租约失效时停止本地执行，Control 会回收这次运行及会话。重新执行时由 Console 提交新的运行。
 5. 结束时调用 `POST /runs/{runId}/finish`，提交 `status` 为 `completed`、`failed` 或 `timeout`，可带简短的 `reason` 代码。Control 会核验 World 是否完成，保存可用回放并关闭会话。停止由 Console 发起，Runner 从租约拒绝响应获知。
 
@@ -29,6 +29,8 @@ Runner 可在注册时用 `capabilities.equipmentCommandScenes` 声明能按设�
 该入口使用 World 的事件快照日志。Compose 默认启用。单独部署时需在源实验开始前设置 `BOX_EVENT_JOURNAL_DIR` 和 `BOX_REPLAY_JOURNAL=1`。Control 在缺件归档时保存日志版本和分支所需的凭据。升级前已归档的记录可继续回放，新的缺件记录可从这里续跑。日志过期或 World 运行版本不匹配时，续跑记录会给出失败原因。
 
 ## 运行会话
+
+内置 Runner 申请会话时，如果 World 暂时没有名额，会保持续租并重试。等待计入实验的 `timeoutSeconds`。重试仅适用于创建会话收到的明确容量拒绝，包括 `429 session_limit`、`server_busy`、`session_busy` 和 `creation_registry_full`。重试间隔从 250 毫秒增长到 1 秒。该机制不会自动重发推进指令。等待期间可以取消运行。
 
 使用 Lease Token 调用 `POST /runs/{runId}/session`。Control 根据已验证的运行配置创建独立 World 会话，重复调用返回同一个会话。响应包含 `sessionId`、场景和初始快照。World 管理员凭据由 Control 保管且不会直接返回给 Runner；但 Runner 属于半可信执行者，其 Lease Token 可通过 Control 读取本运行的权威全局快照并注入故障，不能访问其他运行或会话。
 
@@ -69,13 +71,16 @@ Runner 可在注册时用 `capabilities.equipmentCommandScenes` 声明能按设�
 
 ## 在外部主机运行参考实现
 
-在具备项目源码和 Python 3.11 的主机运行以下命令，填入 Control 的 HTTPS 地址和 Console 签发的凭据：
+在项目根目录编译 Rust 程序。填入 Control 的 HTTPS 地址和 Console 签发的凭据。凭据也可通过 `BOX_RUNNER_TOKEN_FILE` 指向私有文件，Runner 重新注册会重读该文件。
 
 ```sh
 export BOX_CONTROL_URL=https://control.example.com
 export BOX_RUNNER_ID=已签发的RunnerID
 export BOX_RUNNER_TOKEN=已签发的RunnerToken
-python3 packages/agent/python/runner_web.py
+export BOX_RUNNER_CONCURRENCY=4
+cargo run --release --locked --manifest-path packages/backend/Cargo.toml -- runner
 ```
+
+Runner 默认同时执行最多 4 份租约，可设置 `BOX_RUNNER_CONCURRENCY` 为 1 至 4。注册时的并发数取此配置和 `BOX_WORLD_WORKERS` 中较小的值。单独运行时健康端口为 `127.0.0.1:8790`，可设置 `BOX_RUNNER_PORT`。已部署 Rust 二进制的主机可直接运行 `threebox-backend runner`。
 
 替换策略或语言时，可参照 [Runner HTTP 客户端](../packages/agent/python/runner_client.py) 实现同一协议。使用 `npm run test:control-server` 验证内置 Runner、独立协议客户端、租约边界和回放。

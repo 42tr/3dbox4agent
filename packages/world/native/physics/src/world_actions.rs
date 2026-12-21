@@ -9,10 +9,17 @@ use crate::{
     world_resources::WorldResources,
     world_tasks::WorldTasks,
 };
-use napi::bindgen_prelude::*;
+use crate::error::{Error, Result};
 use napi_derive::napi;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+
+#[cfg(feature="native")]
+#[path="primitive_actions.rs"]
+pub(crate) mod primitive;
+#[cfg(feature="native")]
+#[path="primitive_flight.rs"]
+mod flight;
 
 const MAX_TICK: u32=10_000_000;
 fn invalid() -> Error {Error::from_reason("invalid world actions input")}
@@ -33,7 +40,10 @@ enum Phase {Travel,Waiting,Charging}
 enum LifecycleEvent {Cancel(f64),Travel(f64),Run}
 #[derive(Clone,PartialEq,Deserialize,Serialize)]
 #[serde(deny_unknown_fields)]
-struct Point {x:f64,y:f64}
+struct Point {x:f64,y:f64,
+    #[cfg(feature="native")]
+    #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")]z:Option<f64>,
+}
 impl Point {fn valid(&self,size:f64)->bool{[self.x,self.y].iter().all(|n|n.is_finite()&&(0.0..=size).contains(n))}}
 #[derive(Clone,PartialEq,Deserialize,Serialize)]
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
@@ -41,14 +51,33 @@ enum ScanResult {
     Anomaly {position:[f64;2],#[serde(rename="observedTick")]observed_tick:u32},
     Normal {position:[f64;2],#[serde(rename="observedTick")]observed_tick:u32},
     NotDetected {#[serde(rename="observedTick")]observed_tick:u32},
+    #[cfg(feature="native")]
+    #[serde(untagged)]
+    Extra(serde_json::Value),
 }
 impl ScanResult {
-    fn observed(&self)->u32{match self{Self::Anomaly{observed_tick,..}|Self::Normal{observed_tick,..}|Self::NotDetected{observed_tick}=>*observed_tick}}
-    fn valid(&self,now:u32,size:f64)->bool{self.observed()<=now&&match self{Self::Anomaly{position,..}|Self::Normal{position,..}=>position.iter().all(|n|n.is_finite()&&(0.0..=size).contains(n)),Self::NotDetected{..}=>true}}
+    fn observed(&self)->u32{match self{Self::Anomaly{observed_tick,..}|Self::Normal{observed_tick,..}|Self::NotDetected{observed_tick}=>*observed_tick,
+        #[cfg(feature="native")]
+        Self::Extra(v)=>v["observedTick"].as_u64().unwrap_or_default() as u32,
+    }}
+    fn valid(&self,now:u32,size:f64)->bool{self.observed()<=now&&match self{Self::Anomaly{position,..}|Self::Normal{position,..}=>position.iter().all(|n|n.is_finite()&&(0.0..=size).contains(n)),Self::NotDetected{..}=>true,
+        #[cfg(feature="native")]
+        Self::Extra(_)=>false,
+    }}
 }
 #[derive(Clone,Deserialize,Serialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 struct Action {
+    #[cfg(feature="native")]
+    #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")]operation:Option<crate::world_tasks::operation::Operation>,
+    #[cfg(feature="native")]
+    #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")]operation_assignment_id:Option<u32>,
+    #[cfg(feature="native")]
+    #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")]flight:Option<flight::Flight>,
+    #[cfg(feature="native")]
+    #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")]direction:Option<primitive::Direction>,
+    #[cfg(feature="native")]
+    #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")]survey:Option<primitive::Survey>,
     agent_id:String,request_id:String,#[serde(rename="type")]kind:Kind,
     #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")]target:Option<Point>,
     #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")]task_id:Option<String>,
@@ -66,20 +95,55 @@ struct Action {
     #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")]result:Option<ScanResult>,
 }
 impl Action {
+    fn explicit_operation(&self)->bool{
+        #[cfg(feature="native")]
+        {self.operation.is_some()}
+        #[cfg(not(feature="native"))]
+        {false}
+    }
+    fn tracked_move(&self)->bool{
+        #[cfg(feature="native")]
+        {self.direction.is_some()||self.flight.is_some()}
+        #[cfg(not(feature="native"))]
+        {false}
+    }
+    fn partial_direction(&self)->bool{
+        #[cfg(feature="native")]
+        if self.direction.is_some(){
+            return matches!(&self.result,Some(ScanResult::Extra(v)) if v["remainingM"].as_f64().unwrap_or_default()>1e-5)
+        }
+        false
+    }
+    fn result_valid(&self,now:u32,size:f64)->bool{
+        #[cfg(feature="native")]
+        if let Some(ScanResult::Extra(value))=&self.result {
+            if let Some(op)=self.operation{
+                return self.kind==Kind::WorkTask&&self.status==Status::Completed&&self.progress.is_some_and(|n|n>0)&&
+                    value["operation"]==serde_json::json!(op)&&value["assignmentId"]==serde_json::json!(self.operation_assignment_id)&&value["observedTick"]==serde_json::json!(self.updated_tick)
+            }
+            return self.kind==Kind::Move&&self.tracked_move()&&value["position"].is_object()||
+                self.kind==Kind::Scan&&self.survey.is_some()&&self.progress==Some(3)&&self.status==Status::Completed&&
+                matches!(value["kind"].as_str(),Some("terrain_scan"|"access_point"));
+        }
+        self.result.as_ref().is_none_or(|r|self.kind==Kind::Scan&&matches!(self.status,Status::Accepted|Status::Completed)&&self.progress==Some(3)&&r.valid(now,size))
+    }
     fn valid(&self,now:u32,size:f64)->bool {
+        #[cfg(feature="native")]
+        if self.operation.is_some()!=self.operation_assignment_id.is_some()||self.operation.is_some()&&(self.kind!=Kind::WorkTask||
+            self.operation_assignment_id==Some(0)||self.status==Status::Completed&&self.result.is_none()){return false}
         token(&self.agent_id)&&token(&self.request_id)&&self.submitted_tick<=now
             &&self.target_tick>self.submitted_tick&&self.expires_tick>=self.target_tick
             &&self.expires_tick as u64<=self.submitted_tick as u64+100
             &&match self.kind{Kind::Move=>self.target.as_ref().is_some_and(|p|p.valid(size))&&self.task_id.is_none(),Kind::ExecuteTask|Kind::WorkTask=>self.target.is_none()&&self.task_id.as_deref().is_some_and(token),_=>self.target.is_none()&&self.task_id.is_none()}
             &&if self.kind==Kind::Rescue{self.target_agent_id.as_deref().is_some_and(|id|token(id)&&id!=self.agent_id)&&self.observed_tick.is_some_and(|n|n<=self.submitted_tick)&&self.fault_seq.is_some_and(|n|n>0)&&self.fault_generation.is_some_and(|n|n>0)}else{self.target_agent_id.is_none()&&self.observed_tick.is_none()&&self.fault_seq.is_none()&&self.fault_generation.is_none()}
             &&self.resume_task_id.as_deref().is_none_or(|id|token(id)&&matches!(self.kind,Kind::Move|Kind::Charge))
-            &&self.progress.is_none_or(|p|self.kind==Kind::Scan&&p<=3||self.kind==Kind::Rescue&&p<=100)
+            &&self.progress.is_none_or(|p|self.kind==Kind::Scan&&p<=3||self.kind==Kind::Rescue&&p<=100||self.explicit_operation()&&p<=10000)
             &&(self.kind!=Kind::Scan||!matches!(self.status,Status::Accepted|Status::Failed|Status::Completed)||self.progress.is_some())
             &&(self.kind!=Kind::Rescue||!matches!(self.status,Status::Accepted|Status::Completed)||self.progress.is_some())
             &&self.phase.is_none_or(|_|self.kind==Kind::Charge)
             &&self.energy_added.is_none_or(|n|self.kind==Kind::Charge&&n.is_finite()&&(0.0..=80.0).contains(&n))
             &&(self.kind!=Kind::Charge||!matches!(self.status,Status::Accepted|Status::Failed|Status::Completed)||self.phase.is_some()&&self.energy_added.is_some())
-            &&self.result.as_ref().is_none_or(|r|self.kind==Kind::Scan&&matches!(self.status,Status::Accepted|Status::Completed)&&self.progress==Some(3)&&r.valid(now,size))
+            &&self.result_valid(now,size)
             &&self.reason.as_ref().is_none_or(|r|!r.is_empty()&&r.encode_utf16().count()<=100)
             &&match self.status{
                 Status::Pending=>self.updated_tick.is_none()&&self.reason.is_none(),
@@ -92,7 +156,7 @@ impl Action {
             }
     }
     fn same_intent(&self,b:&Self)->bool{self.agent_id==b.agent_id&&self.request_id==b.request_id&&self.kind==b.kind&&self.target==b.target&&self.task_id==b.task_id&&self.target_agent_id==b.target_agent_id&&self.observed_tick==b.observed_tick&&self.fault_seq==b.fault_seq&&self.fault_generation==b.fault_generation&&self.target_tick==b.target_tick&&self.expires_tick==b.expires_tick}
-    fn submission(&self,now:u32)->bool{self.status==Status::Pending&&self.submitted_tick==now&&self.updated_tick.is_none()&&self.reason.is_none()&&self.resume_task_id.is_none()&&self.progress.is_none()&&self.phase.is_none()&&self.energy_added.is_none()&&self.result.is_none()}
+    fn submission(&self,now:u32)->bool{self.status==Status::Pending&&self.submitted_tick==now&&self.updated_tick.is_none()&&self.reason.is_none()&&self.resume_task_id.is_none()&&self.progress.is_none()&&self.phase.is_none()&&self.energy_added.is_none()&&(self.result.is_none()||self.tracked_move())}
 }
 #[derive(Clone, Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
@@ -121,6 +185,7 @@ struct LifecycleState {
 #[napi]
 #[derive(Clone)]
 pub struct WorldActivationTicket {owner:u64,identity:u64,index:usize,tick:u32,binding:[u64;6],fingerprint:String,plan:String,used:bool}
+#[cfg_attr(not(feature = "node"), allow(dead_code))]
 #[napi]
 impl WorldActivationTicket {
     #[napi]
@@ -146,7 +211,7 @@ impl WorldActions {
  pub(crate) fn waiting_charge(&self,agent:&str)->Result<bool>{self.active()?;Ok(self.actions.iter().any(|a|a.agent_id==agent&&a.kind==Kind::Charge&&a.status==Status::Accepted&&a.phase==Some(Phase::Waiting)))}
 
  pub(crate) fn report_scan(&self,agent:&str,request:&str,now:u32)->Result<Option<serde_json::Value>>{
-  self.active()?;if now<self.last_tick{return Err(invalid())}self.actions.iter().find(|a|a.agent_id==agent&&a.request_id==request&&a.kind==Kind::Scan&&a.status==Status::Completed&&a.result.is_some()).map(|a|serde_json::to_value(a.result.as_ref().unwrap()).map_err(|_|invalid())).transpose()
+  self.active()?;if now<self.last_tick{return Err(invalid())}self.actions.iter().find(|a|a.agent_id==agent&&a.request_id==request&&a.kind==Kind::Scan&&a.status==Status::Completed&&matches!(a.result,Some(ScanResult::Anomaly{..}|ScanResult::Normal{..}|ScanResult::NotDetected{..}))).map(|a|serde_json::to_value(a.result.as_ref().unwrap()).map_err(|_|invalid())).transpose()
  }
  pub(crate) fn report_wait(&self,agent:&str,request:&str,task:&str)->Result<bool>{self.active()?;Ok(self.actions.iter().any(|a|a.agent_id==agent&&a.request_id==request&&a.status==Status::Accepted&&a.resume_task_id.as_deref()==Some(task)))}
  pub(crate) fn operating_action_event(&self,index:usize,name:&str)->Result<serde_json::Value>{self.active()?;let a=self.actions.get(index).ok_or_else(invalid)?;if !matches!(a.status,Status::Failed|Status::Rejected)||a.reason.as_deref()!=Some("energy_depleted"){return Err(invalid())}Self::lifecycle_action_fact(a,name,a.status)}
@@ -281,6 +346,21 @@ impl WorldActions {
   let reachable=if action.kind==Kind::WorkTask{if let Some(goal)=waypoint{environment.activation_reachable([agent.x,agent.y],goal,air)?}else{false}}else{false};
   let result=crate::action_activation_precondition(serde_json::json!({"tick":now,"expiresTick":action.expires_tick,"actionType":action.kind,"executionMode":mode,"agentId":agent.id,"agentDisabled":execution.disabled,"agentStatus":execution.status,"battery":agent.battery,"capabilities":execution.capabilities,"taskStatus":task.as_ref().map(|t|t.status),"taskAssignee":task.as_ref().and_then(|t|t.assignee.as_deref()),"hasAssignedTask":assigned_task.is_some(),"withinReach":reachable}).to_string())?;
   let mut reason=if result.is_empty(){None}else{Some(result)};
+  #[cfg(feature="native")]
+  if action.survey.is_some()&&reason.as_deref()==Some("missing_capability"){reason=None}
+  #[cfg(feature="native")]
+  if action.is_landing()&&reason.as_deref()==Some("low_battery")&&agent.battery>0.0{reason=None}
+  #[cfg(feature="native")]
+  if reason.is_none()&&action.kind==Kind::WorkTask{
+    let task=task.as_ref().ok_or_else(invalid)?;
+    let failure=if air&&(execution.landed==Some(true)||!environment.flight_map().valid(execution.pose(&agent,environment))){Some("out_of_reach")}
+    else if let Some(op)=action.operation{
+        if action.operation_assignment_id!=task.assignment_id{Some("assignment_changed")}
+        else{task.operation_block(op,&agent,&execution,&resources.project()?,ledger.entries()?)}
+    }else if task.sample_full(&execution,ledger.entries()?){Some("sample_slots_full")}
+    else if task.operation_state.is_some(){Some("operation_required")}else{None};
+    reason=failure.map(String::from);
+  }
   if reason.is_none()&&action.kind==Kind::Rescue{reason=self.rescue_reason(action,motion,environment,Some(ledger),i)?;}
   let mut goal=None;let mut route_kind=None;
   if reason.is_none(){
@@ -375,11 +455,21 @@ impl WorldActions {
      effects.push(serde_json::json!({"kind":"action_failed","reason":"energy_depleted"}));
      effects.push(serde_json::json!({"kind":"energy_depleted","actionId":current.request_id}));
     }else if progress>=3{
-     let air=execution.mobility.as_deref().unwrap_or(if execution.role=="drone"{"air"}else{"ground"})=="air";
-     let visible=environment.stationary_visible([agent.x,agent.y,if air{16.0}else{1.5+environment.elevation(agent.x,agent.y)}],site,execution.sensor_range,physics)?;
+     #[cfg(feature="native")]
+     if let Some(survey)=&current.survey{
+        execution.status=crate::world_execution::Status::Idle;
+        next.updated_tick=Some(now);
+        match self.survey_result(survey,&agent,&execution,environment,now)?{
+            Ok(value)=>{next.status=Status::Completed;next.result=Some(ScanResult::Extra(value));effects.push(serde_json::json!({"kind":"action_completed"}))}
+            Err(reason)=>{next.status=Status::Failed;next.reason=Some(reason.into());effects.push(serde_json::json!({"kind":"action_failed","reason":reason}))}
+        }
+     }
+     if next.status==Status::Accepted{
+     let visible=environment.stationary_visible([agent.x,agent.y,execution.sensor_z(environment.elevation(agent.x,agent.y))],site,execution.sensor_range,physics)?;
      next.result=Some(if !visible{ScanResult::NotDetected{observed_tick:now}}else if anomaly{ScanResult::Anomaly{position:site,observed_tick:now}}else{ScanResult::Normal{position:site,observed_tick:now}});
      execution.status=crate::world_execution::Status::Idle;next.status=Status::Completed;next.updated_tick=Some(now);
      effects.push(serde_json::json!({"kind":"action_completed"}));
+     }
     }
     }
    },
@@ -408,6 +498,7 @@ impl WorldActions {
   self.actions[i]=next;self.last_tick=now;self.stationary_binding=Some(binding);self.stationary_ticks.insert(i,now);Ok(result)
  }
 }
+#[cfg_attr(not(feature = "node"), allow(dead_code))]
 #[napi]
 impl WorldActions {
     #[napi(constructor)]
@@ -420,7 +511,7 @@ impl WorldActions {
             if !agents.contains(&a.agent_id)||a.target_agent_id.as_ref().is_some_and(|id|!agents.contains(id))||!a.valid(initial.tick,initial.world_size)||indices.insert((a.agent_id.clone(),a.request_id.clone()),i).is_some(){return Err(invalid());}
             // A committed scan result belongs to a completed scan. Updates may
             // temporarily attach the result immediately before completing it.
-            if a.result.is_some()&&a.status!=Status::Completed{return Err(invalid());}
+            if a.result.is_some()&&a.status!=Status::Completed&&!a.tracked_move(){return Err(invalid());}
         }
         if initial.actions.iter().filter(|a|a.status==Status::Accepted&&a.phase==Some(Phase::Charging)).count()>1{return Err(invalid());}
         // A committed accepted scan with progress, or an at-station charge,
@@ -517,7 +608,14 @@ impl WorldActions {
             effects.push(serde_json::json!({"kind":"action_failed","reason":"agent_unavailable"}));
         }else{
             if !matches!(current.kind,Kind::Move|Kind::Charge)||current.kind==Kind::Charge&&current.phase!=Some(Phase::Travel)||state.execution.status!=crate::world_execution::Status::Manual{return Err(invalid())}
-            if state.execution.lifecycle_waiting()||state.agent.battery>0.0&&state.execution.blocked_ticks.unwrap_or(0)<60&&!state.execution.route.is_empty(){self.lifecycle_binding=Some(state.binding);self.last_tick=now;return Ok("[]".into())}
+            let collision=state.execution.blocked_ticks.unwrap_or(0)>=60||current.tracked_move()&&state.execution.collision_active==Some(true);
+            #[cfg(feature="native")]
+            if let Some(direction)=&current.direction{
+                next.result=Some(ScanResult::Extra(direction.result(&state.agent)));
+            }
+            if state.execution.lifecycle_waiting()||state.agent.battery>0.0&&!collision&&!state.execution.route.is_empty(){
+                self.actions[i]=next;self.lifecycle_binding=Some(state.binding);self.last_tick=now;return Ok("[]".into())
+            }
             if state.agent.battery<=0.0{
                 let mut dropped=false;
                 if let Some(t)=&state.task{
@@ -532,7 +630,7 @@ impl WorldActions {
                 state.execution.disabled=true;state.execution.status=crate::world_execution::Status::Fault;state.execution.route.clear();
                 next.status=Status::Failed;next.reason=Some("energy_depleted".into());next.updated_tick=Some(now);
                 effects.push(serde_json::json!({"kind":"energy_depleted","actionId":current.request_id,"taskId":state.task.as_ref().map(|t|&t.id),"returning":current.kind==Kind::Charge}));
-            }else if state.execution.blocked_ticks.unwrap_or(0)>=60{
+            }else if collision{
                 state.execution.route.clear();state.execution.status=if state.task.is_some(){crate::world_execution::Status::Assigned}else{crate::world_execution::Status::Idle};
                 if current.kind==Kind::Charge{state.execution.task_needs_route=if state.task.is_some()&&state.mode=="agent"{Some(true)}else{None};}
                 next.status=Status::Failed;next.reason=Some("collision_blocked".into());next.updated_tick=Some(now);effects.push(serde_json::json!({"kind":"action_failed","reason":"collision_blocked"}));
@@ -541,7 +639,13 @@ impl WorldActions {
                 next.phase=Some(Phase::Waiting);
             }else{
                 state.execution.status=if state.task.is_some(){crate::world_execution::Status::Assigned}else{crate::world_execution::Status::Idle};
-                next.status=Status::Completed;next.updated_tick=Some(now);effects.push(serde_json::json!({"kind":"action_completed"}));
+                next.updated_tick=Some(now);
+                if next.partial_direction(){
+                    next.status=Status::Failed;next.reason=Some("movement_blocked".into());
+                    effects.push(serde_json::json!({"kind":"action_failed","reason":"movement_blocked"}));
+                }else{
+                    next.status=Status::Completed;effects.push(serde_json::json!({"kind":"action_completed"}));
+                }
             }
         }
         if !next.valid(now,self.world_size)||!state.execution.valid(state.agent.distance){return Err(invalid())}
@@ -580,7 +684,7 @@ impl WorldActions {
         let state=self.activation_state(i,now,motion,environment,resources,tasks,control,ledger)?;
         environment.dispatch_context(now as u64,&motion.lifecycle_agents()?)?;
         let mut route=None;let mut wait=false;
-        if let Some(goal)=state.goal{
+        if let Some(goal)=state.goal.filter(|_|!self.actions[i].tracked_move()){
             let reach=self.interaction_radius(&self.actions[i].request_id)?;
             route=environment.interaction_route(&state.agent.id,[state.agent.x,state.agent.y],goal,reach,true,false)?;
             if route.is_none()&&!state.air&&environment.activation_roadblock()?.is_some(){
@@ -602,21 +706,29 @@ impl WorldActions {
     #[napi]
     pub fn commit_activation(&mut self,ticket:&mut WorldActivationTicket,input:String,motion:&mut WorldMotion,environment:&WorldEnvironment,resources:&WorldResources,tasks:&WorldTasks,control:&WorldControl,ledger:&WorldLedger)->Result<String>{
         self.active()?;if ticket.used||ticket.owner!=self.checkpoint_id||self.activation_ticket!=Some(ticket.identity)||input.len()>256*1024{return Err(invalid())}
-        let route:ActivationRoute=serde_json::from_str(&input).map_err(|_|invalid())?;
+        #[allow(unused_mut)]
+        let mut route:ActivationRoute=serde_json::from_str(&input).map_err(|_|invalid())?;
         let mut state=self.activation_state(ticket.index,ticket.tick,motion,environment,resources,tasks,control,ledger)?;
         if state.binding!=ticket.binding||state.fingerprint!=ticket.fingerprint{return Err(invalid())}
         if route.wait&&(route.route.is_some()||state.goal.is_none()||state.air||environment.activation_roadblock()?.is_none())||state.goal.is_none()&&(route.route.is_some()||route.wait){return Err(invalid())}
         let mut next=self.actions[ticket.index].clone();let mut cleared_wait=None;let mut started_wait=None;
+        #[cfg(feature="native")]
+        if state.reason.is_none(){next.prepare_device(&mut state,environment,&mut route.route)?}
         if state.reason.is_none()&&state.goal.is_some()&&route.route.is_none()&&!route.wait{state.reason=Some("unreachable_target".into())}
         if let Some(reason)=&state.reason{next.status=Status::Rejected;next.reason=Some(reason.clone());}
         else{
             let task_action=matches!(next.kind,Kind::ExecuteTask|Kind::WorkTask);
             if task_action{
+                if next.explicit_operation(){next.progress=Some(0)}
                 if next.kind==Kind::ExecuteTask&&state.execution.task_needs_route==Some(true){state.execution.route=route.route.unwrap_or_default();state.execution.task_needs_route=None;}
                 state.execution.status=crate::world_execution::Status::Working;
             }else{
                 let assigned_move=next.kind==Kind::Move&&state.mode=="primitive"&&state.assigned_task.is_some();let assigned_charge=next.kind==Kind::Charge&&matches!(state.mode,"agent"|"primitive")&&state.assigned_task.is_some();
-                if assigned_charge{cleared_wait=state.execution.activation_clear_wait()?}
+                #[cfg(feature="native")]
+                let clear_wait=assigned_charge||next.flight.is_some();
+                #[cfg(not(feature="native"))]
+                let clear_wait=assigned_charge;
+                if clear_wait{cleared_wait=state.execution.activation_clear_wait()?}
                 state.execution.route=route.route.unwrap_or_default();if assigned_move||assigned_charge{next.resume_task_id=state.assigned_task.as_ref().map(|t|t.id.clone())}
                 state.execution.status=crate::world_execution::Status::Manual;
                 if matches!(next.kind,Kind::Scan|Kind::Rescue){next.progress=Some(0)}else if next.kind==Kind::Charge{next.phase=Some(Phase::Travel);next.energy_added=Some(0.0)}
@@ -661,3 +773,29 @@ impl WorldActions {
 }
 
 crate::world_checkpoint::world_checkpoint!(WorldActions);
+
+#[cfg(feature = "native")]
+impl WorldActions {
+    pub(crate) fn project(&self) -> Result<serde_json::Value> {
+        serde_json::to_value(&self.actions).map_err(|_| invalid())
+    }
+}
+#[cfg(feature = "native")]
+impl WorldActions {
+    pub(crate) fn lookup(&self, agent: &str, request: &str) -> Option<usize> {
+        self.indices.get(&(agent.to_owned(), request.to_owned())).copied()
+    }
+    pub(crate) fn len(&self) -> usize { self.actions.len() }
+    pub(crate) fn interruption_event(&self, index: usize, name: &str) -> Result<serde_json::Value> {
+        let action = self.actions.get(index).ok_or_else(invalid)?;
+        Self::lifecycle_action_fact(action, name, action.status)
+    }
+}
+
+impl WorldActions {
+    pub(crate) fn observed_actions(&self, agent: &str) -> Result<serde_json::Value> {
+        self.active()?;
+        let rows: Vec<_> = self.actions.iter().filter(|row| row.agent_id == agent).collect();
+        serde_json::to_value(rows).map_err(|_| invalid())
+    }
+}

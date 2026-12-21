@@ -36,3 +36,4 @@ coverage/
 # Private standalone snapshots and restore rollback directories
 /backups/
 /docker-data.before-restore-*/
+packages/backend/target/

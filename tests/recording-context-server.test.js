@@ -8,7 +8,7 @@ const C=require('../src/recording-context'),R=require('../src/replay'),{createSe
  async function request(route,method='GET',body,token){const r=await fetch(base+route,{method,headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},body:body===undefined?undefined:JSON.stringify(body)});return [r.status,await r.json()]}
  async function required(...args){const [status,value]=await request(...args);assert(status>=200&&status<300,JSON.stringify({route:args[0],status,error:value.error}));return value}
  try{
-  for(const backend of ['js','rust']){
+  for(const backend of process.env.BOX_BACKEND_BIN ? ['rust'] : ['js','rust']){
    const options=backend==='rust'?{physicsBackend:'rust',taskBackend:'rust',communicationBackend:'rust',navigationBackend:'rust'}:{};
    await start(options);const health=await required('/health');
    const created=await required('/sessions','POST',{seed:42,physicsMode:'rapier'}),root='/sessions/'+created.sessionId,token=created.adminToken,ctx=C.fromSession(created);

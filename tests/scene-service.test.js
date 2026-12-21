@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
-const {createSceneServer}=require('../packages/scene-service/src/server'),{createConsoleServer}=require('../packages/console/server/console-server'),{hashPassword}=require('../packages/console/server/console-auth');
+const {createSceneServer,createConsoleServer}=require('./service-fixtures'),{hashPassword}=require('../packages/console/server/console-auth');
 const Core=require('../packages/scene-core'),{importBundle}=require('../packages/scene-core/src/bundle');
 const listen=s=>new Promise(r=>s.listen(0,'127.0.0.1',()=>r('http://127.0.0.1:'+s.address().port)));
 const close=s=>new Promise(r=>{s.closeAllConnections();s.close(r)});

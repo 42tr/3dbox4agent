@@ -2,36 +2,15 @@
 use anyhow::{Context, Result};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde_json::{json, Value};
-
-pub fn write_artifact(path: &Path, bytes: &[u8]) -> Result<()> {
-    use std::io::Write;
-    let temporary = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
-    let result = (|| -> Result<()> {
-        let mut options = fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut file = options.open(&temporary)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        fs::rename(&temporary, path)?;
-        #[cfg(unix)]
-        fs::File::open(path.parent().context("artifact parent")?)?.sync_all()?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(temporary);
-    }
-    result
-}
 use std::{
     fs,
     path::Path,
     sync::{Arc, Mutex},
 };
+
+pub fn write_artifact(path: &Path, bytes: &[u8]) -> Result<()> {
+    Ok(crate::artifact::atomic_write(path, bytes)?)
+}
 
 #[derive(Clone)]
 pub struct Store(Arc<Mutex<Connection>>);
@@ -112,15 +91,25 @@ impl Store {
     }
     fn query_values(&self, sql: &str, params: impl rusqlite::Params) -> Result<Vec<Value>> {
         let db = self.0.lock().unwrap();
-        let mut query = db.prepare(sql)?;
+        let mut query = db.prepare_cached(sql)?;
         let rows = query.query_map(params, |r| r.get::<_, String>(0))?;
         rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
     }
     pub fn runs(&self) -> Result<Vec<Value>> {
         self.query_values("SELECT body FROM task_runs ORDER BY rowid DESC", [])
     }
+    pub(crate) fn runs_by_owner(&self, owner: &str) -> Result<Vec<Value>> {
+        self.query_values("SELECT body FROM task_runs WHERE owner=? ORDER BY rowid DESC", [owner])
+    }
     pub fn active_runs(&self) -> Result<Vec<Value>> {
-        self.query_values("SELECT body FROM task_runs WHERE json_extract(body,'$.status') IN ('starting','running','stopping') ORDER BY rowid DESC", [])
+        // Without an index hint SQLite may prefer a rowid scan to sorting the few
+        // live rows, parsing every archived JSON body on every sweeper tick.
+        self.query_values(
+            "SELECT body FROM task_runs INDEXED BY task_runs_active_owner
+             WHERE json_extract(body,'$.status') IN ('starting','running','stopping')
+             ORDER BY rowid DESC",
+            [],
+        )
     }
     pub fn create(
         &self,

@@ -111,10 +111,10 @@ node scripts/run-scene.js packages/world/scenes/industrial-park-contention-v1.js
 
 `agent` 模式每条命令执行一个完整阶段。`primitive` 模式下，设备可从 `client.equipment_commands()["assignments"]` 读取当前派工、作业点和工序。`waypoint` 表示备件或工位的位置。地面配送和维修设备尚未到场时，`approachPoint` 给出作业范围内可直接传给 `move` 的停靠坐标。到场后重新查询，按 `available` 中的 `workOperation` 提交一道工序。运输车装货后，作业点随之更新为交接点。
 
-| 任务后端 | 配送工序 | 维修工序 | 复核工序 |
+| 服务版本 | 配送工序 | 维修工序 | 复核工序 |
 | --- | --- | --- | --- |
-| JavaScript | `dock_pickup` → `load` → `dock_delivery` → `unload` → `handoff` | `diagnose` → `remove` → `install` → `self_test` | `verify` |
-| Rust | `load` → `handoff` | `repair`（含安装与自检） | `verify` |
+| 当前 Rust 服务及原 JavaScript 模式 | `dock_pickup` → `load` → `dock_delivery` → `unload` → `handoff` | `diagnose` → `remove` → `install` → `self_test` | `verify` |
+| 旧版 Node 服务的 Rust 扩展 | `load` → `handoff` | `repair`（含安装与自检） | `verify` |
 
 使用设备凭据创建 Python `AgentClient` 后，读取可执行命令，沿用当前分配编号提交。每个新意图生成一个请求 ID，网络重试时复用原 ID 和全部参数。
 
@@ -164,7 +164,7 @@ MCP 通过 `box_observe` 的 `equipment` 视图读取当前派工，并由 `box_
 | `ready` | 从 `available` 取出命令，使用当前派工编号提交。 |
 | `blocked` | 查看工序的 `reason`（若有），等作业条件恢复后重新查询。 |
 
-例如，运输车中途故障时，接班车的取件点是备件实际落下的位置。JavaScript 任务后端的机器人若在安装后被撤回，接班机器人会看到 `self_test`，到场即可自检。上一台设备仍可查自己的命令回执，新的派工信息只出现在接班设备的查询中。
+例如，运输车中途故障时，接班车的取件点是备件实际落下的位置。执行细分工序的机器人若在安装后被撤回，接班机器人会看到 `self_test`，到场即可自检。上一台设备仍可查自己的命令回执，新的派工信息只出现在接班设备的查询中。
 
 启动本机 World 服务后，在仓库根目录运行下面的多进程示例，可让 Python Agent 自动完成一次故障接班。
 

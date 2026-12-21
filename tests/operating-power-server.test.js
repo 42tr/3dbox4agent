@@ -1,5 +1,5 @@
 'use strict';
-const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{spawn}=require('node:child_process'),R=require('../src/replay'),PB=require('../src/stream-protobuf'),WebSocket=require('ws'),{fixture}=require('./operating-power-support'),{createServer}=require('../server/world-server');
+const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{spawn}=require('node:child_process'),R=require('../src/replay'),PB=require('../src/stream-protobuf'),WebSocket=require('ws'),{fixture}=require('./operating-power-support'),{createServer}=require('./service-fixtures');
 (async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-operating-power-')),server=createServer({physicsBackend:'rust',taskBackend:'rust',communicationBackend:'rust',navigationBackend:'rust',journalDir:dir,replayJournal:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port,owned=[],sockets=[];
  const req=require('./world-http').request(base,{checkStatus:true,alwaysJson:true});

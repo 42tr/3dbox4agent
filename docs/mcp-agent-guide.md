@@ -167,7 +167,7 @@ Console 的「设备操作」面板也可提交方位角与距离，并在动作
 
 设备 HTTP 客户端可以请求 `GET /sessions/{sessionId}/observations/{agentId}?include=device`。Python SDK 提供 `device_snapshot()`、`action_status(request_id)` 和 `move_direction(request_id, bearing_deg, distance_m, target_tick, expires_tick)`。
 
-在 JavaScript 运动学仿真中，可通过 `box_submit_action` 发送以下动作。先查询 `availableActions`，使用设备当时提供的距离范围。
+在运动学模式（`physicsMode: "kinematic"`）下，可通过 `box_submit_action` 发送以下动作。先查询 `availableActions`，使用设备当时提供的距离范围。
 
 ```json
 {"requestId":"move-east","type":"move","direction":{"bearingDeg":90,"distanceM":5},"targetTick":1,"expiresTick":21}
@@ -177,7 +177,7 @@ Console 的「设备操作」面板也可提交方位角与距离，并在动作
 
 ### 勘察车地形扫描与采样
 
-在使用 JavaScript 任务后端的 World 会话中，空闲勘察车可提交 `type: "scan"` 和 `survey: {"mode":"terrain_scan","bearingDeg":90,"radiusM":12}`。半径最小 2 米，最大值取设备感知范围与 30 米中的较小值。仿真在指定方位左右各 30° 的扇区沿五条射线测量。动作完成后，`result.points` 返回无遮挡观测点的坐标、高程、坡度与相对扫描起点的直线通行判定。
+在 World 会话中，空闲勘察车可提交 `type: "scan"` 和 `survey: {"mode":"terrain_scan","bearingDeg":90,"radiusM":12}`。半径最小 2 米，最大值取设备感知范围与 30 米中的较小值。仿真在指定方位左右各 30° 的扇区沿五条射线测量。动作完成后，`result.points` 返回无遮挡观测点的坐标、高程、坡度与相对扫描起点的直线通行判定。
 
 提交 `type: "scan"` 和 `survey: {"mode":"mark_access_point","scanRequestId":"scan-1","pointIndex":0}`，可标记本机一次扫描中的通行点。索引从 0 开始。动作完成时会从当前位置重新检查点是否仍在扫描范围内，以及直线路线能否通行。标记坐标保存在该动作的 `result.position`，随后可作为移动目标或通过设备消息共享。
 
@@ -187,7 +187,7 @@ Console 的「设备操作」面板也可提交方位角与距离，并在动作
 
 ### 无人机升降与三维航点
 
-JavaScript 运动学后端为飞行设备提供 `ascend`、`descend` 和 `move_to_3d`。在 Console 的「设备操作」中，垂直飞行表单接收升降距离，「移动目标」中的 Z 字段接收相对场景基准面的高度。
+运动学模式为飞行设备提供 `ascend`、`descend` 和 `move_to_3d`。在 Console 的「设备操作」中，垂直飞行表单接收升降距离，「移动目标」中的 Z 字段接收相对场景基准面的高度。
 
 - `type: "move", vertical: {deltaM: 5}` 上升 5 米。下降使用负数，单次距离为 0.5–20 米。可用范围会随当前位置的地面高度和飞机当前高度变化。
 - `type: "move", target: {x: 112, y: 70, z: 21}` 飞往三维航点。航线检查离地 2–35 米的飞行范围、建筑和地形净空，必要时尝试绕行或改变巡航高度。
@@ -205,11 +205,11 @@ JavaScript 运动学后端为飞行设备提供 `ascend`、`descend` 和 `move_t
 | 着陆 | `{mode: "land", x: 112, y: 70}` 飞到落点后垂直下降。落点须在陆地、无障碍且坡度最多 12°。 |
 | 悬停 | `{mode: "hover", durationTicks: 5}` 保持位置和高度 1–60 个仿真步。动作结果返回 `heldTicks` 和 `remainingTicks`。 |
 
-默认内置场景中的无人机以空中状态开始。触地后，设备快照中的 `status.flightState` 会显示为 `landed`，`pose.z` 继续使用机体中心的高度。低空取消着陆后，可以重新着陆或起飞。Python SDK 提供 `takeoff()`、`land()` 和 `hover()`。三项动作支持 JavaScript 运动学后端。
+默认内置场景中的无人机以空中状态开始。触地后，设备快照中的 `status.flightState` 会显示为 `landed`，`pose.z` 继续使用机体中心的高度。低空取消着陆后，可以重新着陆或起飞。Python SDK 提供 `takeoff()`、`land()` 和 `hover()`。三项动作均使用运动学模式。
 
 ## 运输和维修分步工序
 
-创建 MCP 运行时设置 `config.execution_mode: "primitive"`，或在 Console 的世界设置中选择「单体分步执行」。读取设备观察的 `taskOperationsAvailable` 判断底层 `work_task` 是否支持细分工序。为 `true` 时，`assignedTasks[].workOperation` 会返回下一道工序、执行步数和当前阻塞原因。Rust 任务后端返回 `false`，通用 `work_task` 只需任务 ID。在园区设备工单接口中，两种后端都会在设备到场后给出可提交的 `workOperation`。
+创建 MCP 运行时设置 `config.execution_mode: "primitive"`，或在 Console 的世界设置中选择「单体分步执行」。读取设备观察的 `taskOperationsAvailable` 判断底层 `work_task` 是否支持细分工序。为 `true` 时，`assignedTasks[].workOperation` 会返回下一道工序、执行步数和当前阻塞原因。Rust 服务在分步模式下支持细分工序。连接旧版服务时，如果此字段为 `false` 或缺失，通用 `work_task` 只需任务 ID。园区设备工单接口会在设备到场后给出可提交的 `workOperation`。
 
 | 任务 | 工序顺序 |
 | --- | --- |
@@ -247,7 +247,7 @@ Console 可以暂停、恢复、停止运行或打开已归档回放。暂停、
 - 取消立即阻止后续写入，已在执行的单步允许结算，随后归档。已验收的终态不会被迟到的取消改写。
 - 任务结果与回放状态独立。归档失败会显示相应错误；历史被截断时回放标记为部分覆盖。
 
-运行数据位于 `BOX_CONTROL_DATA_DIR`，缺省继承 `BOX_RUNNER_DATA_DIR`，再缺省为 `.3dbox/control`。事务数据库为 `control.sqlite3`；现有 Runner 状态首次启动时导入 SQLite，原 JSON 备份为 `runner-state.json.migrated`，旧回放文件保持可读。部署升级前保留整个数据目录的备份。首期只支持一个 Control 写实例。
+运行数据位于 `BOX_CONTROL_DATA_DIR`，缺省继承 `BOX_RUNNER_DATA_DIR`，再缺省为 `.3dbox/control`。事务数据库为 `control.sqlite3`。Control 首次导入旧 JSON 时保留 `runner-state.json.migrated` 备份，将已结束的 Runner 运行单独保存在 `runner_history` 表，旧回放文件保持可读。升级前保留整个数据目录的备份，回退时同时恢复数据，详见[数据和升级](rust-backend.md#数据和升级)。同一份数据库只支持一个 Control 写实例。
 
 历史运行和请求回执保留在 Control 中，创建配额按身份的活动运行数计算。创建结果未确认时，以相同 `request_id` 重试。World 的创建回执可在运行截止时间内重试，最长 30 分钟。会话关闭后释放快照和凭据，保留足以拒绝重复创建的记录。单个运行达到 50000 条记录后拒绝新的执行命令。每个身份工具调用上限为 120 次/秒，业务事件流并发上限为 64。
 

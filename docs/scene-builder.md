@@ -77,7 +77,7 @@
 
 ## 服务器保存
 
-服务端保存需要 Console 登录账号，以及新增的 Scene 服务。Node.js 使用 22.13 或更新版本。Console 与 Scene 服务使用同一个非空 `BOX_RUNNER_OPERATOR_TOKEN`，也可分别配置相同的 `BOX_SCENE_TOKEN`；令牌仅配置在服务端。
+服务端保存需要 Console 登录账号，以及 Rust Scene 服务。默认单容器和多容器部署均已包含。Console 与 Scene 服务使用同一个非空 `BOX_RUNNER_OPERATOR_TOKEN`，也可分别配置相同的 `BOX_SCENE_TOKEN`；令牌仅配置在服务端。
 
 在已有本地开发配置下，启动 Scene 服务：
 
@@ -167,6 +167,6 @@ npm run test:scene-geometry-ui
 
 浏览器验证使用 Playwright Chromium，覆盖单模型及整场景导入、取消预览、更新冲突、引用删除保护、模板跨场景复用和迁移、精确位置、服务器保存、工程包、独立试运行、工作台应用、草稿恢复和小屏幕布局。
 
-固定版本验证启动真实 Rust Control、World 和 Python Runner，覆盖旧 Runner 拒绝、缓存摘要损坏、重启/Scene 离线重试、新草稿不影响旧版本、运行引用、浏览器启动、实时模型及回放模型。
+固定版本验证启动真实 Rust Control、World 和内置 Rust Runner，覆盖旧 Runner 拒绝、缓存摘要损坏、重启/Scene 离线重试、新草稿不影响旧版本、运行引用、浏览器启动、实时模型及回放模型。
 
 运行时编辑验证覆盖 JS / WASM Rapier / Rust、占用及任务保护、路线绕行与继续完成、碰撞体和观测更新后的故障回滚、日志写入失败、版本围栏、幂等回执、日志分支、v2 回放校验，以及本地/服务端浏览器流程和响应丢失核对。

@@ -22,6 +22,11 @@ test('every default command has a single release group, including construction a
   const byName=Object.fromEntries(groups.map(g=>[g.name,g]));
   assert.equal(byName['sim-world'].commands.length,2);
   assert.equal(byName['sim-action'].commands.length,2);
+  for (const name of ['rust-backend','control','task-browser','agent-evaluation'])
+    assert(byName[name].setup.includes('npm run build:backend:debug'),name);
+  for (const script of ['integration/standalone.test','runner-token-reload.test','server-bind.test','event-journal.test','backend-contracts'])
+    assert(byName['rust-backend'].commands.includes('node tests/'+script+'.js'),script);
+  assert(byName['rust-backend'].commands.includes('cargo test --locked --manifest-path packages/backend/Cargo.toml'));
   assert(byName['task-browser'].commands.includes('node tests/integration/task-runs-browser.test.cjs'));
   assert(byName['agent-evaluation'].commands.includes('node tests/integration/comparison-cli.test.js'));
   assert(byName['control'].commands.includes('npm run typecheck:ui'));
@@ -38,6 +43,8 @@ test('stable tags require all CI shards and the tested container digest',()=>{
   assert(tests.jobs.checks.strategy.matrix.includes('needs.plan.outputs.matrix'));
   assert.equal(tests.jobs.checks.strategy['fail-fast'],false);
   assert(tests.jobs.checks.steps.some(s=>s.run?.includes('npm run test:release -- "$GROUP"')));
+  assert(tests.jobs.checks.steps.some(s=>s.if?.includes('rust-backend') && s.run?.includes('grpc-stream')));
+  for (const job of [arm64,standalone]) assert(job.steps.some(s=>s.run==='npm ci'));
   assert.deepEqual(new Set(promote.needs),new Set(['tests','arm64','standalone','build']));
   assert(promote.if.includes('success()'));
   const metadata=arm64.steps.find(s=>s.id==='meta').with;
@@ -86,4 +93,5 @@ test('promotion skips superseded commits and verifies all tags against the origi
   }
   simulate('main',{INSPECT_DIGEST:'wrong'},1);
   assert.equal(simulate('main',{IMAGE_DIGEST:'wrong'},1),'');
+  assert.equal(simulate('main',{BRANCH_TAG:image+':latest'},1),'');
 });

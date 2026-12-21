@@ -9,7 +9,7 @@ use crate::{
     world_tasks::WorldTasks,
 };
 use crate::world_ledger::WorldLedger;
-use napi::bindgen_prelude::*;
+use crate::error::{Error, Result};
 use napi_derive::napi;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -76,6 +76,7 @@ pub struct WorldTimeTicket{
  owner:u64,identity:u64,tick:u32,binding:[u64;5],phase:u8,used:bool,road_routes:bool,terrain_routes:bool,plan:String,environment:String,peer:String,execution:Option<String>,
  control_before:Option<WorldControl>,ledger_before:Option<WorldLedger>,motion_before:Option<WorldMotion>,environment_before:Option<WorldEnvironment>,tasks_before:Option<WorldTasks>,peer_before:Option<WorldPeer>,
 }
+#[cfg_attr(not(feature = "node"), allow(dead_code))]
 #[napi]
 impl WorldTimeTicket{
  #[napi]
@@ -98,6 +99,8 @@ impl WorldControl{
   Ok((self.checkpoint_id,self.ledger_id,ledger.done()?,self.state.terrain_route_assessments_version==Some(1)))
  }
  pub(crate) fn dispatch_policy(&self)->Result<&'static str>{self.active()?;Ok(match self.state.policy{Policy::Nearest=>"nearest",Policy::Battery=>"battery"})}
+ #[cfg(feature="native")]
+ pub(crate) fn primitive_mode(&self)->bool{matches!(self.state.execution_mode,Some(Execution::Primitive))}
  pub(crate) fn dispatch_mode(&self)->Result<&'static str>{self.active()?;Ok(match self.state.dispatch_mode{Mode::Rule=>"rule",Mode::Networked=>"networked",Mode::External=>"external",Mode::NetworkedExternal=>"networked_external",Mode::NetworkedReported=>"networked_reported"})}
  pub(crate) fn peer_events_context(&self,now:u64,agents:&[String],seed:u32,ledger:&WorldLedger)->Result<(u64,u64,bool)>{
   if now>MAX_TICK||seed!=self.state.seed{return Err(invalid())}let(c,l,_,_,done)=self.assignment_context(now as u32,agents,ledger)?;Ok((c,l,done))
@@ -106,6 +109,8 @@ impl WorldControl{
  pub(crate) fn route_events_context(&self,expected:f64,agents:&[String],tasks:&[String],ledger:&WorldLedger)->Result<(u64,u64,&'static str,bool,bool,bool,bool)>{if !expected.is_finite()||expected.fract()!=0.0||!(1.0..=10_000_000.0).contains(&expected){return Err(invalid())}let(c,l,_)=self.task_events_context(expected as u32,agents,tasks,ledger)?;let(_,_,_,mode,_)=self.lifecycle_context(expected as u32,agents.first().ok_or_else(invalid)?,ledger)?;Ok((c,l,mode,self.state.boundary_monitoring_version==Some(1),self.state.footprint_monitoring_version==Some(1),self.state.risk_monitoring_version==Some(2),matches!(self.state.physics_mode,Physics::Rapier)))}
  pub(crate) fn task_events_context(&self,now:u32,agents:&[String],tasks:&[String],ledger:&WorldLedger)->Result<(u64,u64,bool)>{let(c,l,done,_)=self.proposal_context(now,agents,tasks,ledger)?;if done{return Err(invalid())}Ok((c,l,self.state.recovery_events_version==Some(1)))}
  pub(crate) fn scene_id(&self)->&str{&self.state.scene_id}
+ #[cfg(feature="native")]
+ pub(crate) fn monitors_risks(&self)->bool{self.state.risk_monitoring_version==Some(2)}
  pub(crate) fn task_event(&mut self,ledger:&mut WorldLedger,event:Value)->Result<()>{self.time_event(ledger,event)}
  fn settle_tick_inner(&mut self,expected:f64,motion:&WorldMotion,environment:&WorldEnvironment,tasks:&WorldTasks,actions:&WorldActions,resources:&WorldResources,ledger:&mut WorldLedger)->Result<String>{
   self.validate_commit(ledger)?;let now=self.linked(ledger)?;if now==0||expected!=now as f64||self.ending_tick.is_some_and(|tick|tick>=now){return Err(invalid())}
@@ -113,8 +118,13 @@ impl WorldControl{
   let(_,_,_,m)=motion.activation_components(ids.first().ok_or_else(invalid)?)?;let(e,_)=environment.time_context(now,&ids)?;let(t,_)=tasks.revocation_context("",&actors,&self.tasks)?;let(a,busy_actions)=actions.ending_context(now as u32,&ids)?;let(all,ready)=tasks.ending_tasks()?;
   let roster:Vec<_>=actors.iter().map(|(_,a,e)|(a.id.clone(),e.role.clone(),e.capabilities.iter().any(|c|c=="inspect"))).collect();let(r,_)=resources.proposal_catalog(now,&all,&roster)?;let(_,resource)=resources.assignment_context(None,now as u32)?;let binding=[m,e,t,a,r,ledger.identity()?];if self.ending_binding.is_some_and(|b|b!=binding){return Err(invalid())}
   let mut recovery=Vec::new();let mut outcome=if ledger.done()?{"already_done"}else if all.iter().all(|t|t.status==crate::world_tasks::Status::Done){"completed"}else if busy_actions||all.iter().any(|t|t.status==crate::world_tasks::Status::Active){"continue"}else{"failed"};
+  #[cfg(feature="native")]
+  if outcome=="completed"&&actions.waiting_for_samples(now as u32,ledger.entries()?){outcome="continue"}
   if outcome=="failed"{
-   'candidate:for task in &ready{if Self::ending_precondition(task,&resource).is_some(){continue}for(_,agent,execution)in &actors{if execution.disabled||execution.status!=crate::world_execution::Status::Idle||agent.battery<=5.0||(!execution.capabilities.contains(&task.capability)||task.behavior==crate::world_tasks::Behavior::Deploy&&execution.deployable_relay!=Some(true)){continue}if Self::ending_task_route(task,agent,environment,&resource)?{outcome="continue";break 'candidate}}}
+   'candidate:for task in &ready{if Self::ending_precondition(task,&resource).is_some(){continue}for(_,agent,execution)in &actors{
+    #[cfg(feature="native")]
+    if self.primitive_mode()&&task.sample_full(execution,ledger.entries()?){continue}
+    if execution.disabled||execution.status!=crate::world_execution::Status::Idle||agent.battery<=5.0||(!execution.capabilities.contains(&task.capability)||task.behavior==crate::world_tasks::Behavior::Deploy&&execution.deployable_relay!=Some(true)){continue}if Self::ending_task_route(task,agent,environment,&resource)?{outcome="continue";break 'candidate}}}
    if outcome=="failed"{for(_,agent,execution)in &actors{if execution.disabled||execution.status!=crate::world_execution::Status::Idle||agent.battery<=0.0||agent.battery>5.0{continue}let mut capable=false;for task in &ready{if Self::ending_precondition(task,&resource).is_none()&&execution.capabilities.contains(&task.capability)&&(task.behavior!=crate::world_tasks::Behavior::Deploy||execution.deployable_relay==Some(true))&&Self::ending_task_route(task,agent,environment,&resource)?{capable=true;break}}if capable&&environment.ending_recoverable(&agent.id,[agent.x,agent.y],agent.battery,execution.move_energy_per_unit.unwrap_or(0.045),execution.speed,execution.operating_energy_per_tick)?{recovery.push(agent.id.clone())}}
     if !recovery.is_empty(){outcome="wait_charge"}else if environment.activation_roadblock()?.is_some(){outcome="wait_roadblock"}
    }
@@ -138,11 +148,11 @@ impl WorldControl{
  }
  pub(crate) fn ending_precondition(task:&crate::world_tasks::Task,resources:&Value)->Option<&'static str>{
   use crate::world_tasks::Behavior as B;let part=&resources["state"]["part"];let asset=&resources["state"]["asset"];
-  let reason=match task.behavior{B::Deliver if !matches!(part["location"].as_str(),Some("warehouse"|"ground"))||!part["reservedBy"].is_null()=>Some("part_unavailable"),B::Repair if asset["diagnosis"]!="confirmed"=>Some("anomaly_unconfirmed"),B::Repair if part["location"]!="site"||!part["reservedBy"].is_null()=>Some("part_unavailable"),B::Verify if asset["condition"]!="repaired"=>Some("repair_required"),_=>None};if reason.is_some(){return reason}
+  let reason=match task.behavior{B::Deliver if !matches!(part["location"].as_str(),Some("warehouse"|"ground"))||!part["reservedBy"].is_null()=>Some("part_unavailable"),B::Repair if asset["diagnosis"]!="confirmed"=>Some("anomaly_unconfirmed"),B::Repair if part["location"]!=if task.installed(){"consumed"}else{"site"}||!part["reservedBy"].is_null()=>Some("part_unavailable"),B::Verify if asset["condition"]!="repaired"=>Some("repair_required"),_=>None};if reason.is_some(){return reason}
   if task.material_cost.as_ref().is_some_and(|cost|resources["state"].get("materials").and_then(|v|serde_json::from_value::<crate::materials::State>(v.clone()).ok()).is_none_or(|m|!m.available(cost))){return Some("materials_unavailable")}None
  }
  fn ending_task_route(task:&crate::world_tasks::Task,agent:&crate::world_motion::Motion,environment:&WorldEnvironment,resources:&Value)->Result<bool>{
-  let start=[agent.x,agent.y];if task.behavior==crate::world_tasks::Behavior::Deliver{let position=resources["state"]["part"]["position"].clone();if position.is_null(){return Ok(false)}let from:[f64;2]=serde_json::from_value(position).map_err(|_|invalid())?;let Some(first)=environment.ending_route(&agent.id,start,from,false)?else{return Ok(false)};return Ok(environment.ending_route(&agent.id,if environment.surface_domain()?.is_some(){*first.last().ok_or_else(invalid)?}else{from},task.target,false)?.is_some())}Ok(environment.ending_route(&agent.id,start,task.target,false)?.is_some())
+  let start=[agent.x,agent.y];if task.behavior==crate::world_tasks::Behavior::Deliver&&!task.unloaded(){let position=resources["state"]["part"]["position"].clone();if position.is_null(){return Ok(false)}let from:[f64;2]=serde_json::from_value(position).map_err(|_|invalid())?;let Some(first)=environment.ending_route(&agent.id,start,from,false)?else{return Ok(false)};return Ok(environment.ending_route(&agent.id,if environment.surface_domain()?.is_some(){*first.last().ok_or_else(invalid)?}else{from},task.target,false)?.is_some())}Ok(environment.ending_route(&agent.id,start,task.target,false)?.is_some())
  }
  fn time_event(&mut self,ledger:&mut WorldLedger,event:Value)->Result<()>{let row:Value=decode(&ledger.append(encode(&event)?)?)?;self.observe(row["seq"].as_f64().ok_or_else(invalid)?,ledger)}
  fn time_binding_for(&self,tick:u64,step:u64,motion:&WorldMotion,environment:&WorldEnvironment,tasks:&WorldTasks,peer:&WorldPeer,ledger:&WorldLedger)->Result<[u64;5]>{
@@ -200,6 +210,7 @@ impl WorldControl{
   }Ok(())
  }
 }
+#[cfg_attr(not(feature = "node"), allow(dead_code))]
 #[napi]
 impl WorldControl{
  #[napi(constructor)]
@@ -324,3 +335,10 @@ impl WorldControl{
 }
 
 crate::world_checkpoint::world_checkpoint!(WorldControl);
+
+#[cfg(feature = "native")]
+impl WorldControl {
+    pub(crate) fn project(&self) -> Result<serde_json::Value> {
+        serde_json::to_value(&self.state).map_err(|_| invalid())
+    }
+}

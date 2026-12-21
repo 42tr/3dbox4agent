@@ -12,6 +12,7 @@
   },
   "scripts": {
     "start:python": "python3 python/multi_agent_demo.py",
-    "test": "node tests/llm-policy.test.js"
+    "test": "node tests/llm-policy.test.js",
+    "start": "cd ../.. && cargo run --locked --release --manifest-path packages/backend/Cargo.toml -- runner"
   }
 }

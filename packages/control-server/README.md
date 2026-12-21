@@ -28,7 +28,7 @@ curl -fsS -H "Authorization: Bearer ${BOX_TOKEN}" \
 
 ## Runner
 
-Compose 部署启用版本化的 Runner 接口。Console 通过同源 `/control/runners/v1/*` 管理运行，Runner 通过 `/runners/v1/*` 注册和领取任务。配置、租约和接入示例见 [Runner 协议](../../docs/runner-protocol.md)。
+单进程和 Compose 部署都启用 Runner 接口。登录 Console 后，浏览器通过同源 `/console-api/runners/v1/*` 管理运行。Runner 通过 Control 的 `/runners/v1/*` 注册和领取任务。配置、租约和接入示例见 [Runner 协议](../../docs/runner-protocol.md)。
 
 ## MCP
 
@@ -50,10 +50,9 @@ Compose 部署启用版本化的 Runner 接口。Console 通过同源 `/control/
 先启动 World，然后从仓库根目录执行：
 
 ```sh
-python3 -m pip install './sdk/python[grpc-stream]'
-python3 packages/control-server/gateways/grpc/grpc_gateway.py --world-url http://127.0.0.1:8787
+cargo run --release --locked --manifest-path packages/backend/Cargo.toml -- grpc --world-url http://127.0.0.1:8787
 ```
 
-Python 网关监听 `127.0.0.1:8788`，直接连接 World，支持单次请求、授权观察流和管理员事件流。[gRPC 协议](../control/proto/agent.proto)
+Rust 网关监听 `127.0.0.1:8788`，直接连接 World，支持单次请求、授权观察流和管理员事件流。使用单进程 `standalone` 时，将 World 地址改为 `http://127.0.0.1:8786`。使用 Python 客户端时安装 `python3 -m pip install './sdk/python[grpc-stream]'`。详见 [gRPC 协议](../control/proto/agent.proto)。
 
 可用 `npm run test:control-server` 验证 HTTP、MCP 和 Console 转发。

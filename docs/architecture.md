@@ -6,20 +6,21 @@ Agent × 模型排行榜在 Control 的任务运行之上增加不可变组合�
 
 | 目录 | 职责 |
 | --- | --- |
-| [packages/world](../packages/world) | 仿真内核、会话、物理、HTTP/WebSocket、日志、实验目录与回放。Supervisor 为每个会话启动独立 Worker。 |
-| [packages/control-server](../packages/control-server) | Rust HTTP 与 MCP 服务，管理 Runner 注册、运行队列、租约和回放。转发仿真请求，由 World 校验并执行命令。可选 Python gRPC 网关位于 `gateways/grpc/`。 |
-| [packages/agent](../packages/agent) | JS Agent 运行时、LLM 适配器，以及独立运行的 Python 设备策略、协调器和实验 Runner Web 服务。 |
-| [packages/console](../packages/console) | React/Three.js 控制台、资源及同源入口。离线预览在浏览器里运行 World 的 JS 内核。 |
-| [packages/scene-service](../packages/scene-service) | GLB 资产处理、场景草稿、不可变版本、对象模板库和工程包；使用独立 SQLite 与文件目录。 |
-| [packages/scene-core](../packages/scene-core) | 浏览器与服务端共享的工程校验、确定性编译和工程包格式。 |
+| [packages/backend](../packages/backend) | Rust 服务入口、World 会话与日志、训练、Scene、Console 登录与代理、Runner、gRPC 和单进程启动。 |
+| [packages/world/native/physics](../packages/world/native/physics) | Rust 仿真内核、Rapier 碰撞、地面导航、任务和通信。服务直接调用 Rust 库。 |
+| [packages/world](../packages/world) | 场景与实验数据、浏览器只读辅助函数、导入导出工具和兼容性测试。 |
+| [packages/control-server](../packages/control-server) | Rust HTTP、MCP 和 stdio，管理 Runner 注册、运行队列、租约和回放。World 校验并执行命令。 |
+| [packages/agent](../packages/agent) | 外部 Agent 的 JS 运行时、模型适配器和 Python 客户端示例。 |
+| [packages/console](../packages/console) | React/Three.js 控制台、登录页和静态资源。浏览器只读回放、渲染与编辑。 |
+| [packages/scene-core](../packages/scene-core) | 客户端工程校验、确定性编译和工程包格式。服务端对应实现见 [scene](../packages/backend/src/scene)。 |
 | [packages/control](../packages/control) | [版本化 JSON 信封](../packages/control/schemas)、[Protobuf 定义](../packages/control/proto)及 JS 校验与传输适配。 |
 | [sdk/python](../sdk/python) | 可独立安装的 `box_agent` 客户端。 |
 
-World、Control、Agent、Console 和 Scene 各有 Dockerfile。仓库根目录管理 npm 工作区、Compose 和跨项目测试。根目录的旧脚本与导入路径仍可用，新代码放在对应的项目内。
+根目录 [Dockerfile](../Dockerfile) 使用同一可执行文件构建所有服务镜像。单容器共享一个 Tokio 运行时，多容器按服务拆分。历史服务工厂位于 [tests/reference](../tests/reference)，供旧版协议回归与基准对照使用。详见[部署与性能](rust-backend.md)。
 
 ## 请求和凭据
 
-- 在线 Console 将同源 `/control/*` 发给 Control，将 `/stream` 的 WebSocket 升级转发给 World。在 Docker 中，宿主机的 8787 由 Console 提供，World 使用内部服务地址。
+- 在 Docker 中，宿主机的 8787 由 Console 提供。Console 将 `/stream` 的 WebSocket 升级转发给 World，HTTP 请求通过同源 `/control/*` 接口访问 Control。单进程部署中，`/control/sessions` 和 `/sessions` 及其子路径直接交给同一个 World 路由。浏览器和外部 SDK 都要提供对应的会话或设备凭据。
 - 内置和外部 Runner 都通过 Control 领取运行。Control 创建独立会话并保管管理员凭据，Runner 按租约推进仿真，设备和协调器用各自的凭据提交操作。World 校验并执行动作。停止或失联时，Control 先冻结写入，再归档保留历史并关闭会话。
 - 外部 Agent 通过 `/mcp/control` 或 stdio 创建独立任务运行，按观察、分配、动作与有界推进循环完成目标。Control 保存幂等命令和验收结果；Console 使用 World WebSocket 显示三维状态，使用 `/runs/v1` 的 SSE 显示执行事件。接入令牌与 World 内部凭据分离。
 - 管理员负责配置、推进和签发凭据。观察者读取授权的全局快照与实时流，设备和协调器使用各自范围的观察和操作。导入回放时，Console 使用本地文件中的快照。
@@ -28,15 +29,9 @@ World、Control、Agent、Console 和 Scene 各有 Dockerfile。仓库根目录�
 
 ## 后端与本地配置
 
-`physicsMode` 是会话配置，可选 `kinematic` 或 `rapier`。World 的后端由进程环境决定。在本地构建原生模块并启用原生物理、任务、通信和寻路时运行：
+`physicsMode` 是会话配置，可选 `kinematic` 或 `rapier`。两种方式都由 Rust 执行。直接启动世界服务可运行 `cargo run --locked --release --manifest-path packages/backend/Cargo.toml -- world`。
 
-```sh
-npm run build:rust-physics
-BOX_PHYSICS_BACKEND=rust BOX_TASK_BACKEND=rust BOX_COMM_BACKEND=rust BOX_NAV_BACKEND=rust \
-  BOX_WORLD_API_ONLY=1 npm start --workspace @42tr/3dbox4agent-world
-```
-
-- World 使用 `WORLD_BIND`、`WORLD_PORT` 和 `BOX_WORLD_WORKERS`。默认最多 4 个并发 Worker。空闲且无实时订阅的会话默认 1 小时过期并释放 Worker，可用 `BOX_SESSION_TTL_MS` 调整。持久日志默认保留 7 天，可用 `BOX_JOURNAL_RETENTION_MS` 调整。
+- World 使用 `WORLD_BIND` 和 `WORLD_PORT`。`BOX_WORLD_WORKERS` 限制普通与训练会话总数，默认 16。`BOX_WORLD_PARALLELISM` 限制同时计算的任务数。不同会话独立加锁，同一会话按顺序推进。暂停且无实时订阅的普通会话空闲 1 小时后回收，可用 `BOX_SESSION_TTL_MS` 调整。持久日志默认保留 7 天，可用 `BOX_JOURNAL_RETENTION_MS` 调整。
 - Console 使用 `CONSOLE_BIND`、`CONSOLE_PORT`、`BOX_CONTROL_URL` 和 `BOX_WORLD_URL`。如果修改上游端口，更新 Console 对应的 URL。Control 的设置见[接口指南](../packages/control-server/README.md)。
 - HTTP 服务默认接受 localhost 和 IP 形式的 Host。使用域名访问时，必须把域名加入逗号分隔的 `BOX_ALLOWED_HOSTS`，防止 DNS rebinding；Origin 仍必须与 Host 同源。
 
@@ -52,4 +47,4 @@ World 活动会话和凭据存在内存中，World 重启会结束这些会话�
 
 Control 归档额外记录来源、回退原因及 `historyTruncated`；Console 明示完整历史、窗口或完整性未知，实验结束不等于历史完整。消费完整结果可调用 `requireCompleteArchive`，拒绝窗口、未知或未结束记录。详见 [归档完整性契约](archive-integrity.md)。
 
-资产 GET 使用 64 KiB 高水位流式读取，处理背压和客户端断连；HEAD 仅获取文件元信息。每个场景服务默认同时允许 8 个资产 GET，超限返回 `503 asset_download_busy` 和 `Retry-After: 1`；可用 `createSceneServer({maxAssetDownloads})` 设置正整数预算。该预算限制应用层在途文件流，不是整个服务的全局内存上限。
+资产 GET 使用 64 KiB 高水位流式读取，处理背压和客户端断连；HEAD 仅获取文件元信息。每个场景服务默认同时允许 8 个资产 GET，超限返回 `503 asset_download_busy` 和 `Retry-After: 1`；原生服务的并发下载上限为每个 Scene 实例 8 个。该预算限制应用层在途文件流，不是整个服务的全局内存上限。

@@ -29,7 +29,9 @@ async function verifyEquipmentHandover(rules) {
  assert.notEqual(loaded.agentId,reloaded.agentId);
  assert.equal(handoff.agentId,reloaded.agentId);
  const commands = order.commands;
- assert.deepEqual(commands.map(c=>c.workOperation),native
+ // The Rust HTTP service implements every docking and repair operation.
+ // The older Node add-on exposes only the combined operations.
+ assert.deepEqual(commands.map(c=>c.workOperation),native && !process.env.BOX_BACKEND_BIN
    ? ['load','load','handoff','repair','verify']
    : ['dock_pickup','load','dock_pickup','load','dock_delivery','unload','handoff','diagnose','remove','install','self_test','verify']);
  assert(commands.every(c=>c.status==='completed'));
@@ -43,7 +45,7 @@ async function verifyEquipmentHandover(rules) {
  console.log(rules,'Python equipment worker recovered dropped kit;',commands.length,'completed commands');
 }
 (async()=>{
- for (const rules of ['js','rust']) await verifyEquipmentHandover(rules);
+ for (const rules of process.env.BOX_BACKEND_BIN ? ['rust'] : ['js','rust']) await verifyEquipmentHandover(rules);
  const shortage = await run({},['--scene','industrial-park-contention-v1','--equipment-commands','--fault','none']);
  assert.equal(shortage.exit,1,shortage.error);
  const contention = shortage.report.maintenance_contention;

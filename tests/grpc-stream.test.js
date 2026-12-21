@@ -1,5 +1,5 @@
 'use strict';
-const assert=require('node:assert/strict'),{spawn}=require('node:child_process'),path=require('node:path'),{createServer}=require('../server/world-server');
+const assert=require('node:assert/strict'),{spawn}=require('node:child_process'),path=require('node:path'),{createServer}=require('./service-fixtures');
 (async()=>{const server=createServer();await new Promise(r=>server.listen(0,'127.0.0.1',r));const url=`http://127.0.0.1:${server.address().port}`;
  async function post(p,data,token){const r=await fetch(url+p,{method:'POST',headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},body:JSON.stringify(data)});assert(r.ok);return r.json()}
  try{const s=await post('/sessions',{seed:42,dispatchMode:'external'}),root='/sessions/'+s.sessionId,agent=await post(root+'/agents/vehicle-1/credentials',{},s.adminToken),coord=await post(root+'/coordinator/credentials',{},s.adminToken);

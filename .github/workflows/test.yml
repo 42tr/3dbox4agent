@@ -41,8 +41,8 @@ jobs:
           python-version: '3.11'
       - uses: dtolnay/rust-toolchain@stable
       - run: npm ci
-      - name: Install Python SDK transports for the default regressions
-        if: startsWith(matrix.name, 'default-')
+      - name: Install Python SDK transports for regression and contract tests
+        if: startsWith(matrix.name, 'default-') || matrix.name == 'rust-backend'
         run: python3 -m pip install './sdk/python[grpc-stream]'
       - name: Install Chromium
         if: matrix.chromium
