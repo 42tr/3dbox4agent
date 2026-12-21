@@ -6,6 +6,10 @@
 
 “断开连接”只停止查看，世界可能继续运行；“结束会话”须管理权限和明确确认。查看回放不会暂停或删除在线世界，可返回在线世界或关闭回放。旧版浏览器批量实验只读取已有报告。园区运输中断的批次由 Control 管理，World 执行，外部 Agent 通过 MCP 领取试题。
 
+运行时只需要 Rust 后端和静态资源。默认单容器用一个进程运行 World、Control、Scene、Console 和内置 Runner。需要单独扩容或重启服务时可以使用多容器 Compose。启动方式、资源上限和升级注意事项见 [Rust 后端](docs/rust-backend.md)。
+
+在 Apple M4 上通过 Console 同时推进 8 个园区会话，每步同步回放日志。五轮测试的中位数显示，旧版与 Rust 版的吞吐分别为每秒 449 和 546 次，服务进程树的峰值 RSS 分别为 1,401 和 94 MiB。[并发与资源实测](docs/benchmarks/README.md)列出了测试条件、各轮数据、Linux 容器内存限额测试和复现方法。
+
 ## 第一次比较两个策略
 
 已配置登录的 Console 中，打开 **实验 → Agent 任务 → 运行两种策略**。示例分别运行内置调度和外部参考 Agent，自动归档。点击「车辆接单」查看恢复时刻。无需模型账号。
@@ -14,7 +18,7 @@
 
 ```sh
 npm ci
-cargo build --locked --manifest-path packages/control-server/Cargo.toml
+npm run build:backend
 npm run eval:compare -- --local --candidate examples/evaluation/nearest.js --gate
 ```
 
@@ -30,7 +34,7 @@ docker run -d --name 3dbox4agent --restart unless-stopped \
   -p 127.0.0.1:8787:8787 -v 3dbox-data:/var/lib/3dbox 3dbox4agent:latest
 ```
 
-打开 `http://127.0.0.1:8787/`。上面的命令提供普通预览。使用一键评测时，先按[配置登录](docs/docker-standalone.md#配置登录)生成密码哈希，创建容器时加入 `--env-file .env`。Rust 原生后端、跨架构构建与镜像导出见[单镜像部署指南](docs/docker-standalone.md)。
+打开 `http://127.0.0.1:8787/`。上面的命令提供普通预览。使用一键评测时，先按[配置登录](docs/docker-standalone.md#配置登录)生成密码哈希，创建容器时加入 `--env-file .env`。跨架构构建与镜像导出见[单镜像部署指南](docs/docker-standalone.md)。
 
 ### Apple Silicon 自动构建镜像
 
@@ -50,12 +54,16 @@ docker run -d --name 3dbox4agent --restart unless-stopped \
 
 ### Compose 多容器部署
 
-有 Docker Engine 和 Docker Compose 时，从仓库根目录运行：
+首次在 Bash 或 Zsh 运行时，在 `read` 处输入至少 12 位密码并按回车。升级时请使用原有的账号、密码哈希和管理令牌。
 
 ```sh
-export BOX_RUNNER_OPERATOR_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+docker compose build console
+export BOX_RUNNER_OPERATOR_TOKEN="$(openssl rand -hex 32)"
 export BOX_CONSOLE_USERNAME=admin
-export BOX_CONSOLE_PASSWORD_HASH="$(python3 -c 'import getpass,sys; sys.stdout.write(getpass.getpass("Console password: "))' | node packages/console/server/hash-password.js)"
+read -rs password
+BOX_CONSOLE_PASSWORD_HASH="$(printf '%s' "$password" | docker compose run --rm --no-deps -T console threebox-backend hash-password)"
+unset password
+export BOX_CONSOLE_PASSWORD_HASH
 docker compose up --build --wait
 ```
 
@@ -63,44 +71,38 @@ docker compose up --build --wait
 
 打开 `http://127.0.0.1:8787/`。工作台会自动连接世界服务，新世界就绪后点击 **开始运行**。从 **实验** 菜单打开 **Runner 实验** 可以配置、启动、停止实验和打开回放。Control 的 HTTP 和 MCP 入口在 `127.0.0.1:8789`。用 `BOX_HTTP_PORT` 或 `BOX_CONTROL_PORT` 调整宿主机端口。服务默认仅监听回环地址；使用域名访问时还需设置逗号分隔的 `BOX_ALLOWED_HOSTS`，详见[部署指南](deploy/README.md#端口与-https)。
 
-默认 World 使用 JavaScript 规则，选择 Rapier 物理时使用 WASM。需要原生 Rust 后端时运行 `BOX_IMAGE_TARGET=world-rust docker compose up --build --wait`。
-
 ## 本地开发
 
-使用 Node.js 22.13 或更新版本、Python 3.11 和 Rust 工具链。先在仓库根目录安装依赖并构建 Console：
+使用 Rust、Node.js 22.13+ 和 Python 3.11+。Node 和 Python 用于构建前端、外部 SDK 及开发测试。安装依赖后可直接启动完整应用。
 
 ```sh
 npm ci
-npm run build
+npm start
 ```
 
-通过 HTTP/HTTPS 访问 Console，连接 World 后才能运行仿真。双击构建产物无法离线推进世界。修改页面、场景或渲染代码后，重新构建页面。
+浏览器访问 `http://127.0.0.1:8787/`。场景编辑器支持 GLB 导入、对象模板、任务配置和版本发布，详见[场景编辑器](docs/scene-builder.md)。修改页面后重新构建前端。已有前端构建产物时，执行 `npm run build:backend` 后可从仓库根目录直接运行 `./packages/backend/target/release/threebox-backend standalone`。
 
-要运行服务端仿真，分别启动：
+分开开发时按需使用下列命令。表中地址是各服务单独启动时的默认值。本机单独启动 World 时也可预览已构建的页面，设置 `BOX_WORLD_API_ONLY=1` 可仅开放 API。内置 Runner 通过 Control 注册，需要配置[凭据](docs/runner-protocol.md)。
 
-| 项目 | 命令 | 默认地址 |
+| 服务 | 命令 | 默认地址 |
 | --- | --- | --- |
-| World | `BOX_WORLD_API_ONLY=1 npm start --workspace @42tr/3dbox4agent-world` | `127.0.0.1:8787` |
-| Rust Control | `cargo run --locked --manifest-path packages/control-server/Cargo.toml` | `127.0.0.1:8789` |
-| Console | `npm start --workspace @42tr/3dbox4agent-console` | `127.0.0.1:8780` |
-| Scene（场景服务器保存） | `npm run start:scene` | `127.0.0.1:8791` |
-
-工作台顶部的 **场景编辑器** 支持 GLB 单模型及整场景导入、按稳定标识增量更新、可复用对象模板、对象摆放、任务配置、工程包、试运行及发布版本的 Runner 托管运行；服务器保存还需启动 Scene 服务并复用 Console 的服务端令牌，详见[使用说明](docs/scene-builder.md)。
-
-打开 Console 地址即可自动连接世界。Agent runner 可另开终端启动：
-
-```sh
-npm run start:python --workspace @42tr/3dbox4agent-agent -- --fault none --archive
-```
+| World | `npm run start:world` | `127.0.0.1:8787` |
+| Control | `npm run start:control` | `127.0.0.1:8789` |
+| Console | `npm run start:console` | `127.0.0.1:8780` |
+| Scene | `npm run start:scene` | `127.0.0.1:8791` |
+| Runner | `npm run start:runner` | `127.0.0.1:8790` |
+| gRPC 网关 | `npm run start:grpc` | `127.0.0.1:8788` |
 
 ## 验证
 
 ```sh
+npm run test:backend          # Rust 单元测试、并发与协议回归
+npm run benchmark:backend -- 8 50 5 durable  # 与旧版相同配置、校验最终快照
 npm run test:ui               # Console 与类型检查
 npm run test:comparison       # 运输中断试题、断线恢复与差异报告
 npm run test:control-server   # Console、Rust Control、Runner 和 World 联调
 npm run test:container        # Docker 集成验收
-npm run test:container-rust   # Docker 原生后端验收
+npm run test:container-standalone  # 单容器部署和持久化
 ```
 
 运行 `npm test` 会构建原生后端并执行 `tests/default.suite` 中的主回归清单，结束后汇总所有失败命令。`npm run test:parallel` 使用 4 个 worker 并行执行同一清单，也可用 `node scripts/run-tests.js tests/default.suite --jobs N` 调整并行度。涉及 Python 实时流时安装 `./sdk/python[grpc-stream]`。

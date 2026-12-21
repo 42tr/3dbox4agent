@@ -1,5 +1,4 @@
 'use strict';
-// Compatibility entry point. The World application lives in packages/world/server.
-const WorldServer = require('../packages/world/server/world-server');
-module.exports = WorldServer;
-if (require.main === module) WorldServer.run();
+// The executable is Rust. Preserve the reference factory for module-level tests.
+if (require.main === module) require('../scripts/lib/backend').execBackend('world');
+else module.exports = require('../packages/world/server/world-server');

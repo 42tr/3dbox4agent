@@ -14,13 +14,16 @@ BOX_CONSOLE_URL=https://3dbox.example.com
 BOX_ALLOWED_HOSTS=3dbox.example.com
 ```
 
-运行下列命令输入至少 12 位密码，终端只输出可保存到 `.env` 的哈希，密码不会进入命令历史或进程参数：
+从仓库根目录执行以下命令。在 Bash 或 Zsh 的 `read` 处输入至少 12 位密码，按回车确认。将输出的 scrypt 哈希保存到 `.env`。已有镜像时也可直接使用[容器内的命令](docker-standalone.md#配置登录)。
 
 ```sh
-python3 -c 'import getpass,sys; sys.stdout.write(getpass.getpass("Console password: "))' | node packages/console/server/hash-password.js
+cargo build --release --locked --manifest-path packages/backend/Cargo.toml
+read -rs password
+printf '%s' "$password" | ./packages/backend/target/release/threebox-backend hash-password
+unset password
 ```
 
-重新创建 Console 容器以应用环境变量：`docker compose up -d --build console`。Compose 会把会话目录挂载到 `console-data` 卷；本地启动默认使用 `.3dbox/console`，可通过 `BOX_CONSOLE_DATA_DIR` 修改。首次创建持久目录时运行用户需要写权限，容器镜像已为 `node` 用户配置目录所有权。
+重新创建 Console 容器以应用环境变量：`docker compose up -d --build console`。Compose 会把会话目录挂载到 `console-data` 卷；本地启动默认使用 `.3dbox/console`，可通过 `BOX_CONSOLE_DATA_DIR` 修改。首次创建持久目录时运行用户需要写权限，容器镜像默认以 UID 1000 运行。
 
 ## 会话行为
 

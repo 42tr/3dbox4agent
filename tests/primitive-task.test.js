@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const {spawn}=require('node:child_process');
 const path=require('node:path');
 const E=require('../src/engine'),P=require('../server/physics'),R=require('../src/replay');
-const {createServer}=require('../server/world-server');
+const {createServer}=require('./service-fixtures');
 const schedule=(id,type,tick,extra={})=>({requestId:id,type,targetTick:tick+1,expiresTick:tick+30,...extra});
 
 (async()=>{

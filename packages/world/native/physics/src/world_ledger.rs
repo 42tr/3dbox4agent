@@ -1,9 +1,9 @@
 //! Owned lifecycle state. The JS host may issue commands, but cannot replace the clock or event prefix.
-use napi::bindgen_prelude::*;
+use crate::error::{Error, Result};
 use napi_derive::napi;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{atomic::{AtomicU64, Ordering}, Arc};
 static NEXT_LEDGER_ID: AtomicU64 = AtomicU64::new(1);
 
 const MAX_TICK: u32 = 10_000_000;
@@ -33,7 +33,9 @@ pub struct WorldLedger {
     tick: u32,
     done: bool,
     failed: bool,
-    events: Vec<Value>,
+    // Staged advances and rollback checkpoints share the immutable prefix.
+    // Copy only on append when a checkpoint still references that prefix.
+    events: Arc<Vec<Value>>,
     closed: bool,
 }
 
@@ -45,6 +47,7 @@ impl WorldLedger {
     }
 }
 
+#[cfg_attr(not(feature = "node"), allow(dead_code))]
 #[napi]
 impl WorldLedger {
     #[napi(constructor)]
@@ -61,7 +64,7 @@ impl WorldLedger {
                 || tick < previous || tick > initial.tick as u64 { return Err(invalid()) }
             previous = tick;
         }
-        Ok(Self { checkpoint_id: crate::world_checkpoint::identity(), id: NEXT_LEDGER_ID.fetch_add(1, Ordering::Relaxed), tick: initial.tick, done: initial.done, failed: initial.failed, events: initial.events, closed: false })
+        Ok(Self { checkpoint_id: crate::world_checkpoint::identity(), id: NEXT_LEDGER_ID.fetch_add(1, Ordering::Relaxed), tick: initial.tick, done: initial.done, failed: initial.failed, events: Arc::new(initial.events), closed: false })
     }
 
     #[napi(getter)]
@@ -99,21 +102,20 @@ impl WorldLedger {
         fields.insert("seq".into(), json!(self.events.len() + 1));
         fields.insert("tick".into(), json!(self.tick));
         let encoded = serde_json::to_string(&event).map_err(|_| invalid())?;
-        self.events.push(event);
+        Arc::make_mut(&mut self.events).push(event);
         Ok(encoded)
     }
 
     #[napi]
     pub fn snapshot(&self) -> Result<String> {
         self.active()?;
-        serde_json::to_string(&json!({"tick":self.tick,"done":self.done,"failed":self.failed,"events":self.events})).map_err(|_| invalid())
+        serde_json::to_string(&json!({"tick":self.tick,"done":self.done,"failed":self.failed,"events":self.events.as_ref()})).map_err(|_| invalid())
     }
 
     #[napi]
     pub fn free(&mut self) {
         self.closed = true;
-        self.events.clear();
-        self.events.shrink_to_fit();
+        self.events = Arc::default();
     }
 }
 

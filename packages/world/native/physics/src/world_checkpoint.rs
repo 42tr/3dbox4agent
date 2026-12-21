@@ -1,6 +1,6 @@
 //! Opaque, instance-bound copies used by the host's synchronous commit boundary.
 //! No JSON restoration or caller-supplied state is accepted on this path.
-use napi::{Error, Result};
+use crate::error::{Error, Result};
 use napi_derive::napi;
 use std::{any::Any, sync::atomic::{AtomicU64, Ordering}};
 
@@ -19,6 +19,7 @@ impl WorldCheckpoint {
             .ok_or_else(|| Error::from_reason("checkpoint unavailable"))
     }
 }
+#[cfg_attr(not(feature = "node"), allow(dead_code))]
 #[napi]
 impl WorldCheckpoint {
     #[napi]
@@ -27,16 +28,17 @@ impl WorldCheckpoint {
 
 macro_rules! world_checkpoint {
     ($name:ident) => {
+        #[cfg_attr(not(feature = "node"), allow(dead_code))]
         #[napi]
         impl $name {
             #[napi]
-            pub fn checkpoint(&self) -> napi::Result<crate::world_checkpoint::WorldCheckpoint> {
-                if self.closed { return Err(napi::Error::from_reason("checkpoint owner closed")); }
+            pub fn checkpoint(&self) -> crate::error::Result<crate::world_checkpoint::WorldCheckpoint> {
+                if self.closed { return Err(crate::error::Error::from_reason("checkpoint owner closed")); }
                 Ok(crate::world_checkpoint::WorldCheckpoint::capture(self.checkpoint_id, self))
             }
             #[napi]
-            pub fn rollback(&mut self, checkpoint: &crate::world_checkpoint::WorldCheckpoint) -> napi::Result<()> {
-                if self.closed { return Err(napi::Error::from_reason("checkpoint owner closed")); }
+            pub fn rollback(&mut self, checkpoint: &crate::world_checkpoint::WorldCheckpoint) -> crate::error::Result<()> {
+                if self.closed { return Err(crate::error::Error::from_reason("checkpoint owner closed")); }
                 let saved: Self = checkpoint.restore(self.checkpoint_id)?;
                 *self = saved;
                 Ok(())

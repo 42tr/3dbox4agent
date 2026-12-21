@@ -9,7 +9,7 @@ const {tmpdir} = require('node:os');
 const path = require('node:path');
 const {setTimeout: sleep} = require('node:timers/promises');
 const {createSupervisor} = require('../../packages/world/server/world-supervisor');
-const {createConsoleServer} = require('../../packages/console/server/console-server');
+const {createConsoleServer,createServer} = require('../service-fixtures');
 const {unwrapArchive} = require('../../packages/world/src/replay');
 
 const config = {
@@ -39,9 +39,9 @@ async function close(server) {
 }
 
 async function processAt(executable, args, env, pattern) {
-  const child = spawn(executable, args, {env: {...process.env, ...env}, stdio: ['ignore', 'pipe', 'inherit']});
+  const child = spawn(executable, args, {env: {...process.env, ...env}, stdio: ['ignore', 'pipe', 'pipe']});
   let output = '';
-  child.stdout.on('data', data => { output = (output + data).slice(-8192); });
+  for (const stream of [child.stdout,child.stderr]) stream.on('data', data => { output = (output + data).slice(-8192); });
   const exited = new Promise(resolve => {
     child.once('exit', resolve);
     child.once('error', resolve);
@@ -63,9 +63,9 @@ async function processAt(executable, args, env, pattern) {
   }
 }
 
-async function api(base, route, {method = 'GET', token, data, status = 200} = {}) {
+async function api(base, route, {method = 'GET', token, data, status = 200, prefer} = {}) {
   const response = await fetch(base + route, {
-    method, headers: {...(token && {Authorization: 'Bearer ' + token}),
+    method, headers: {...(token && {Authorization: 'Bearer ' + token}), ...(prefer && {prefer}),
       ...(data !== undefined && {'Content-Type': 'application/json'})},
     body: data === undefined ? undefined : JSON.stringify(data), signal: AbortSignal.timeout(10000),
   });
@@ -76,23 +76,25 @@ async function api(base, route, {method = 'GET', token, data, status = 200} = {}
 
 (async () => {
   const dir = mkdtempSync(path.join(tmpdir(), '3dbox-runner-test-'));
-  const world = createSupervisor({worldOptions: {catalogPath: path.join(dir, 'catalog.sqlite3'),
-    journalDir:path.join(dir,'journals'), replayJournal:true}});
+  const worldOptions = {catalogPath:path.join(dir,'catalog.sqlite3'), journalDir:path.join(dir,'journals'), replayJournal:true};
+  const world = process.env.BOX_BACKEND_BIN ? createServer(worldOptions) : createSupervisor({worldOptions});
   const worldUrl = await listen(world);
   const operator = randomUUID();
   const bootstrapFile = path.join(dir, 'builtin.token');
+  const workerBinary = process.env.BOX_BACKEND_BIN || path.resolve('packages/backend/target/debug/threebox-backend');
   const controlTarget = process.env.CARGO_TARGET_DIR || path.resolve('packages/control-server/target');
-  const binary = path.join(controlTarget, 'debug', 'threebox-control-server');
+  const binary = process.env.BOX_BACKEND_BIN || path.join(controlTarget, 'debug', 'threebox-control-server');
+  const args = process.env.BOX_BACKEND_BIN ? ['control'] : [];
   const controlEnv = {
     WORLD_URL: worldUrl, CONTROL_BIND: '127.0.0.1:0', NO_COLOR: '1', RUST_LOG: 'threebox_control_server=info',
     BOX_RUNNER_DATA_DIR: path.join(dir, 'runs'), BOX_RUNNER_BOOTSTRAP_FILE: bootstrapFile,
     BOX_RUNNER_OPERATOR_TOKEN: operator,
   };
   let control, runner, externalRunner, consoleHost;
-  const startControl = () => processAt(binary, [], controlEnv, /address=(127\.0\.0\.1:\d+)/);
+  const startControl = () => processAt(binary, args, controlEnv, /address=(127\.0\.0\.1:\d+)/);
   try {
     control = await startControl();
-    runner = await processAt('python3', ['packages/agent/python/runner_web.py'], {
+    runner = await processAt(workerBinary, ['runner'], {
       BOX_CONTROL_URL: control.base, BOX_RUNNER_TOKEN_FILE: bootstrapFile, BOX_RUNNER_PORT: '0',
       BOX_RUNNER_TOKEN: '', BOX_RUNNER_ID: 'builtin',
     }, /Runner listening on (127\.0\.0\.1:\d+)/);
@@ -133,7 +135,7 @@ async function api(base, route, {method = 'GET', token, data, status = 200} = {}
     assert.equal(completed.config.sceneId, config.sceneId);
     assert.equal(completed.maintenance_order.status,'accepted');
     assert.equal(completed.maintenance_order.commands,undefined);
-    assert.equal(world.inspectWorkers().filter(worker => worker.state === 'active').length, 0);
+    assert.equal((await api(worldUrl,'/health')).worldProcesses.active,0);
 
     const runEquipment = async (sceneId, fault, status) => {
       const queued = await op('/runs', {method:'POST', status:202, data:{runnerId:'builtin', requestId:randomUUID(),
@@ -233,9 +235,16 @@ async function api(base, route, {method = 'GET', token, data, status = 200} = {}
     assert.equal((await op('/runs/'+beforeDowngrade.runId)).reason,'runner_unsupported_config');
     await op('/runs', {method: 'POST', data: {requestId: randomUUID(), runnerId: external.runnerId,
       config: {...config, physics: 'kinematic'}}, status: 400});
+    const claim = '/runners/' + external.runnerId + '/claim';
+    assert.equal((await worker(claim)).job, null);
+    const waiting = worker(claim, {prefer:'wait=5'});
+    assert.equal(await Promise.race([waiting, sleep(80).then(()=>'pending')]), 'pending');
     const queued = await op('/runs', {method: 'POST', data: {requestId: randomUUID(),
       runnerId: external.runnerId, config: {...config, seed: 77}}, status: 202});
-    const {job} = await worker('/runners/' + external.runnerId + '/claim');
+    const notified = await Promise.race([waiting, sleep(2500).then(() => null)]);
+    assert(notified, 'a queued run must wake a waiting worker before its timeout');
+    const {job} = notified;
+    assert.equal((await worker(claim)).job, null);
     assert.equal(job.runId, queued.runId);
     const jobRoot = '/runs/' + job.runId;
     const leased = (route, options) => worker(jobRoot + route, {token: job.leaseToken, ...options});
@@ -285,7 +294,7 @@ async function api(base, route, {method = 'GET', token, data, status = 200} = {}
     assert.equal(expired.reason, 'runner_lease_expired');
     assert(expired.hasReplay);
     await worker(stalledRoot + '/heartbeat', {token: stalled.leaseToken, status: 409});
-    externalRunner = await processAt('python3', ['packages/agent/python/runner_web.py'], {
+    externalRunner = await processAt(workerBinary, ['runner'], {
       BOX_CONTROL_URL: control.base, BOX_RUNNER_ID: external.runnerId, BOX_RUNNER_TOKEN: external.runnerToken,
       BOX_RUNNER_TOKEN_FILE: '', BOX_RUNNER_PORT: '0',
     }, /Runner listening on (127\.0\.0\.1:\d+)/);
@@ -304,8 +313,11 @@ async function api(base, route, {method = 'GET', token, data, status = 200} = {}
     assert.equal(unwrapArchive(await op(remoteRoot + '/report')).archive.config.seed, 79);
     await externalRunner.stop();
     externalRunner = null;
+    const revoking = worker(claim, {prefer:'wait=5', status:401});
+    await sleep(80);
     await op('/runners/' + external.runnerId, {method: 'DELETE'});
-    await worker('/runners/' + external.runnerId + '/claim', {status: 401});
+    await revoking;
+    await worker(claim, {status: 401});
 
     await runner.stop();
     runner = null;
@@ -367,7 +379,7 @@ async function api(base, route, {method = 'GET', token, data, status = 200} = {}
     await request(sourceRoot+'/restock',{method:'POST',data:{requestId:randomUUID()},status:409});
     assert.deepEqual((await request(sourceRoot+'/report')).maintenance_contention,before);
 
-    const unconfigured = await processAt(binary, [], {
+    const unconfigured = await processAt(binary, args, {
       ...controlEnv, BOX_RUNNER_OPERATOR_TOKEN: '', BOX_RUNNER_DATA_DIR: path.join(dir, 'unconfigured-runs'),
       BOX_RUNNER_BOOTSTRAP_FILE: path.join(dir, 'unconfigured.token'),
     }, /address=(127\.0\.0\.1:\d+)/);

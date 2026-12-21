@@ -10,19 +10,23 @@ const {createInterface} = require('node:readline');
 const {promisify} = require('node:util');
 const {WebSocket} = require('ws');
 const {createSupervisor} = require('../../packages/world/server/world-supervisor');
-const {createConsoleServer} = require('../../packages/console/server/console-server');
+const {createConsoleServer, createServer} = require('../service-fixtures');
 const streamProtobuf = require('../../packages/world/src/stream-protobuf');
 const {createHttpAgentClient} = require('../../packages/control/src/agent-control-client');
 const {createClientAgentRuntime} = require('../../packages/agent/src/agent-runtime');
 const {getScene} = require('../../packages/world/src/world-core');
 
-async function startControl(worldUrl) {
+async function startControl(worldUrl, dir) {
   const executable = process.platform === 'win32' ? 'threebox-control-server.exe' : 'threebox-control-server';
   const target = process.env.CARGO_TARGET_DIR || path.join(__dirname, '../../packages/control-server/target');
-  const env = {...process.env, WORLD_URL: worldUrl, CONTROL_BIND: '127.0.0.1:0', RUST_LOG: 'threebox_control_server=info'};
+  const env = {...process.env, WORLD_URL: worldUrl, CONTROL_BIND: '127.0.0.1:0', RUST_LOG: 'threebox_control_server=info',
+    BOX_CONTROL_DATA_DIR: dir, BOX_RUNNER_DATA_DIR: dir};
   delete env.CONTROL_AGENT_TOKEN;
-  const child = spawn(path.resolve(target, 'debug', executable), [], {env, stdio: ['ignore', 'pipe', 'inherit']});
-  const lines = createInterface({input: child.stdout});
+  const native = process.env.BOX_BACKEND_BIN;
+  const child = native
+    ? spawn(native, ['control'], {env, stdio: ['ignore', 'inherit', 'pipe']})
+    : spawn(path.resolve(target, 'debug', executable), [], {env, stdio: ['ignore', 'pipe', 'inherit']});
+  const lines = createInterface({input: native ? child.stderr : child.stdout});
   const exited = new Promise(resolve => child.once('close', resolve));
   async function close() {
     child.kill();
@@ -155,12 +159,13 @@ async function checkRoverMcp(base) {
 (async () => {
   const data = mkdtempSync(path.join(tmpdir(), '3dbox-control-'));
   process.env.BOX_WORLD_API_ONLY = '1';
-  const world = createSupervisor({worldOptions: {catalogPath: path.join(data, 'catalog.sqlite3')}});
+  const worldOptions = {catalogPath: path.join(data, 'catalog.sqlite3')};
+  const world = process.env.BOX_BACKEND_BIN ? createServer(worldOptions) : createSupervisor({worldOptions});
   await once(world.listen(0, '127.0.0.1'), 'listening');
   const worldUrl = 'http://127.0.0.1:' + world.address().port;
   let control, consoleHost;
   try {
-    control = await startControl(worldUrl);
+    control = await startControl(worldUrl, data);
     const {base} = control;
     assert.equal((await http(base, '/health')).service, 'control');
     assert.equal((await http(base, '/world/health')).protocol, (await http(worldUrl, '/health')).protocol);
@@ -170,7 +175,13 @@ async function checkRoverMcp(base) {
     assert.equal((await fetch(worldUrl)).status, 404);
     assert.equal(await (await fetch(consoleUrl)).text(), readFileSync(path.join(__dirname, '../../packages/console/dist/index.html'), 'utf8'));
     assert.equal((await http(consoleUrl, '/control/world/health')).protocol, 3);
-    assert.equal((await http(consoleUrl, '/health')).features.worldProcessIsolation, 1);
+    const health = await http(consoleUrl, '/health');
+    if (process.env.BOX_BACKEND_BIN) {
+      assert.equal(health.runtime.backend, 'rust');
+      assert.equal(health.scheduler.model, 'tokio');
+      assert.equal(health.features.primitiveDeviceActions, 1);
+      assert.equal(health.features.worldProcessIsolation, undefined);
+    } else assert.equal(health.features.worldProcessIsolation, 1);
     assert.deepEqual(await http(consoleUrl, '/health', {headers: {origin: 'https://other.invalid'}, status: 403}), {error: 'invalid_origin'});
     const session = await http(consoleUrl, '/control/sessions', {
       method: 'POST', status: 201, body: {sceneId: 'industrial-park-v1', physicsMode: 'kinematic', dispatchMode: 'external'}

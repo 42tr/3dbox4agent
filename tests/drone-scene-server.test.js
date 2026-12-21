@@ -1,9 +1,9 @@
 'use strict';
 const assert=require('node:assert/strict'),http=require('node:http'),crypto=require('node:crypto'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
-const {createTrainingService}=require('../packages/world/server/drone-training-service'),S=require('../packages/world/src/drone-training/scene-course'),R=require('../packages/world/src/drone-training/runtime'),{trainingScene}=require('./fixtures/drone-scene');
+const S=require('../packages/world/src/drone-training/scene-course'),R=require('../packages/world/src/drone-training/runtime'),{trainingScene}=require('./fixtures/drone-scene');
 (async()=>{
  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'drone-scene-')),operator='test-scene-operator',key=()=>crypto.randomUUID();let service,server,base;
- async function start(){service=createTrainingService({courseDataDir:directory,operatorToken:operator});server=http.createServer(async(req,res)=>{if(!await service.handle(req,res,new URL(req.url,'http://localhost')))res.end('{}')});await new Promise(r=>server.listen(0,'127.0.0.1',r));base='http://127.0.0.1:'+server.address().port+'/training/v1/'}
+ async function start(){({service,server}=require('./service-fixtures').training({courseDataDir:directory,operatorToken:operator}));await new Promise(r=>server.listen(0,'127.0.0.1',r));base='http://127.0.0.1:'+server.address().port+'/training/v1/'}
  async function stop(){service.close();server.closeAllConnections();await new Promise(r=>server.close(r))}
  async function call(route,method='GET',value,token=operator){const res=await fetch(base+route,{method,headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:value===undefined?undefined:JSON.stringify(value)}),data=await res.json();assert(res.ok,JSON.stringify({status:res.status,...data}));return data}
  try{

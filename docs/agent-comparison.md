@@ -9,7 +9,7 @@
 | 现象 | 处理 |
 | --- | --- |
 | 无法启动 | 检查 Console 是否已配置登录，确认 `/control/world/health` 返回 `ok: true`，检查服务端管理凭据是否一致 |
-| 没有空闲 World | 等待现有运行释放名额，或检查部署的 worker 上限 |
+| 没有空闲 World | 等待现有运行释放名额，或检查部署的会话上限 |
 | 归档未就绪 | 在「任务运行」查看进度，归档完成前不提供事件回放。失败的归档不能补造快照 |
 | 事件快照已截断 | 仍可查看保留的回放区间，报告跳过缺少快照的差值。检查持久化日志和归档容量 |
 | 版本不可用 | 使用生成试题的同一构建，或在新构建中重新发布并创建新批次 |
@@ -29,7 +29,7 @@ npm run eval:compare -- --demo --out .3dbox/demo
 
 ```sh
 npm ci
-cargo build --locked --manifest-path packages/control-server/Cargo.toml
+npm run build:backend
 npm run eval:compare -- --local --candidate examples/evaluation/nearest.js --repetitions 2 --gate --out .3dbox/check
 ```
 

@@ -1,7 +1,7 @@
 //! Owned local sensor observations and bounded, last-seen memory.
 use crate::{token, world_environment::WorldEnvironment, world_motion::WorldMotion};
 use crate::{ordered_map::OrderedMap, PhysicsWorld};
-use napi::bindgen_prelude::*;
+use crate::error::{Error, Result};
 use napi_derive::napi;
 use serde::{Deserialize, Serialize};
 use std::{cmp::Ordering, collections::HashSet};
@@ -68,7 +68,7 @@ struct Initial {
 }
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct AgentState { #[serde(default,rename="faultGeneration")] fault_generation:Option<u32>,id: String, x: f64, y: f64, status: Status, disabled: bool }
+struct AgentState { #[serde(skip)] sensor_z:Option<f64>, #[serde(default,rename="faultGeneration")] fault_generation:Option<u32>,id: String, x: f64, y: f64, status: Status, disabled: bool }
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Frame { tick: u32, agents: Vec<AgentState>, roadblocks: Vec<Block> }
@@ -137,7 +137,7 @@ impl WorldPerceptions {
     fn owned_frame(&self,now:u32,motion:&WorldMotion,environment:&WorldEnvironment,ray:bool)->Result<Frame>{
         self.check()?;let actors=motion.lifecycle_agents()?;let(range,obstacles,roadblocks)=environment.perception_map(now as u64,&actors)?;
         if self.world_size!=environment.world_size()||self.heightfield.as_ref()!=environment.heightfield()?||self.ray!=ray||self.obstacles!=obstacles||actors.len()!=self.agents.len(){return Err(invalid())}let mut agents=Vec::new();
-        for((_,a,e),spec)in actors.into_iter().zip(&self.agents){let air=e.mobility.as_deref().map_or(e.role=="drone",|m|m=="air");if spec.id!=a.id||spec.role!=e.role||spec.height!=(if air{16.0}else{1.5})||spec.range!=e.sensor_range.unwrap_or(range){return Err(invalid())}use crate::world_execution::Status as S;let status=match e.status{S::Idle=>Status::Idle,S::Assigned=>Status::Assigned,S::Working=>Status::Working,S::Manual=>Status::Manual,S::Fault=>Status::Fault,S::Deployed=>Status::Deployed};agents.push(AgentState{id:a.id,x:a.x,y:a.y,status,disabled:e.disabled,fault_generation:e.fault_generation})}
+        for((_,a,e),spec)in actors.into_iter().zip(&self.agents){let air=e.mobility.as_deref().map_or(e.role=="drone",|m|m=="air");if spec.id!=a.id||spec.role!=e.role||spec.height!=(if air{16.0}else{1.5})||spec.range!=e.sensor_range.unwrap_or(range){return Err(invalid())}use crate::world_execution::Status as S;let status=match e.status{S::Idle=>Status::Idle,S::Assigned=>Status::Assigned,S::Working=>Status::Working,S::Manual=>Status::Manual,S::Fault=>Status::Fault,S::Deployed=>Status::Deployed};agents.push(AgentState{sensor_z:Some(e.sensor_z(environment.elevation(a.x,a.y))),id:a.id,x:a.x,y:a.y,status,disabled:e.disabled,fault_generation:e.fault_generation})}
         Ok(Frame{tick:now,agents,roadblocks})
     }
     pub(crate) fn validate_owned(&self,now:u32,motion:&WorldMotion,environment:&WorldEnvironment,ray:bool)->Result<()>{self.owned_frame(now,motion,environment,ray)?;Ok(())}
@@ -153,7 +153,8 @@ impl WorldPerceptions {
             let mut current=Vec::new();
             if !who.disabled {
                 let point=|x:f64,y:f64,z:f64|[x,y,z+if z==16.0{0.0}else{self.heightfield.as_ref().map_or(0.0,|h|h.height(x,y))}];
-                let from=point(who.x,who.y,self_spec.height);
+                let position=|a:&AgentState,height:f64|a.sensor_z.map_or_else(||point(a.x,a.y,height),|z|[a.x,a.y,z]);
+                let from=position(who,self_spec.height);
                 let can_see=|to: [f64;3]| -> Result<bool> {
                     if sensor_distance(to[0]-from[0],to[1]-from[1])>self_spec.range {return Ok(false);}
                     match physics {
@@ -162,7 +163,7 @@ impl WorldPerceptions {
                     }
                 };
                 for (spec,a) in self.agents.iter().zip(&frame.agents) {
-                    if a.id!=who.id && can_see(point(a.x,a.y,spec.height))? {
+                    if a.id!=who.id && can_see(position(a,spec.height))? {
                         current.push(Item{fault_generation:if a.status==Status::Fault{a.fault_generation.filter(|n|*n>0)}else{None},kind:Kind::Agent,id:a.id.clone(),x:a.x,y:a.y,role:Some(spec.role.clone()),status:Some(a.status),observed_tick:frame.tick,source:Source::Sensor});
                     }
                 }
@@ -184,6 +185,7 @@ impl WorldPerceptions {
         encode(&next)?;self.state=next;self.tick=frame.tick;Ok(())
     }
 }
+#[cfg_attr(not(feature = "node"), allow(dead_code))]
 #[napi]
 impl WorldPerceptions {
     #[napi(constructor)]
@@ -239,3 +241,33 @@ impl WorldPerceptions {
 }
 
 crate::world_checkpoint::world_checkpoint!(WorldPerceptions);
+
+#[cfg(feature = "native")]
+impl WorldPerceptions {
+    pub(crate) fn project(&self) -> Result<serde_json::Value> {
+        serde_json::to_value(&self.state).map_err(|_| invalid())
+    }
+}
+
+impl WorldPerceptions {
+    // Only serialize the requested device's visible objects and local memory.
+    pub(crate) fn observation(&self, agent: &str, now: u64) -> Result<serde_json::Value> {
+        self.check()?;
+        let Some((_, data)) = (&self.state).into_iter().find(|(id, _)| id == agent) else {
+            return Ok(serde_json::json!({"nearby": [], "visibleTargets": [], "memory": []}));
+        };
+        let mut memory = Vec::with_capacity(data.memory.len());
+        for item in &data.memory {
+            let mut row = serde_json::to_value(item).map_err(|_| invalid())?;
+            row["current"] = data.current.iter().any(|c| c.kind == item.kind && c.id == item.id).into();
+            row["age"] = now.checked_sub(u64::from(item.observed_tick)).ok_or_else(invalid)?.into();
+            memory.push(row);
+        }
+        let mut view = serde_json::json!({
+            "nearby": data.current.iter().filter(|r| r.kind == Kind::Agent).collect::<Vec<_>>(),
+            "visibleTargets": data.current.iter().filter(|r| r.kind == Kind::Target).collect::<Vec<_>>(),
+        });
+        view["memory"] = serde_json::Value::Array(memory);
+        Ok(view)
+    }
+}

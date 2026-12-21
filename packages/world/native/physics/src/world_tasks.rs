@@ -10,10 +10,14 @@ use crate::{
     world_motion::WorldMotion,
     world_resources::WorldResources,
 };
-use napi::bindgen_prelude::*;
+use crate::error::{Error, Result};
 use napi_derive::napi;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+
+#[cfg(feature="native")]
+#[path="primitive_work.rs"]
+pub(crate) mod operation;
 
 fn invalid() -> Error { Error::from_reason("invalid world tasks input") }
 
@@ -30,9 +34,11 @@ pub(crate) enum Phase { ToPickup, Loading, ToSite, Unloading, Repairing }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Task {
+    #[cfg(feature="native")]
+    #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")] pub(crate) operation_state:Option<operation::OperationState>,
     #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")] pub(crate) build_site:Option<String>,
     #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")] pub(crate) material_cost:Option<Vec<crate::materials::Item>>,
-    pub(crate) id: String, pub(crate) behavior: Behavior, name: String, pub(crate) role: String, pub(crate) capability: String,
+    pub(crate) id: String, pub(crate) behavior: Behavior, pub(crate) name: String, pub(crate) role: String, pub(crate) capability: String,
     pub(crate) target: [f64; 2], duration: u32, depends_on: Vec<String>, pub(crate) status: Status, pub(crate) assignee: Option<String>,
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     priority: Option<u32>,
@@ -47,6 +53,18 @@ pub(crate) struct Task {
     pub(crate) phase: Option<Option<Phase>>,
 }
 impl Task {
+    pub(crate) fn installed(&self)->bool{
+        #[cfg(feature="native")]
+        {self.behavior==Behavior::Repair&&self.operation_state.as_ref().is_some_and(|s|s.last==operation::Operation::Install)}
+        #[cfg(not(feature="native"))]
+        {false}
+    }
+    pub(crate) fn unloaded(&self)->bool{
+        #[cfg(feature="native")]
+        {self.behavior==Behavior::Deliver&&self.operation_state.as_ref().is_some_and(|s|s.last==operation::Operation::Unload)}
+        #[cfg(not(feature="native"))]
+        {false}
+    }
     pub(crate) fn dispatch_order(&self)->(u32,u32){(self.priority.unwrap_or(0),self.deadline.unwrap_or(u32::MAX))}
 }
 #[derive(Clone, Deserialize)]
@@ -73,6 +91,7 @@ struct AssignmentState {
 #[napi]
 #[derive(Clone)]
 pub struct WorldAssignmentTicket {owner:u64,identity:u64,request:String,tick:u32,binding:[u64;5],fingerprint:String,plan:String,used:bool}
+#[cfg_attr(not(feature = "node"), allow(dead_code))]
 #[napi]
 impl WorldAssignmentTicket {
     #[napi]
@@ -89,6 +108,27 @@ enum Command {
     Start { #[serde(rename="taskId")] task_id: String, #[serde(rename="assignmentId")] assignment_id: u32 },
     Complete { #[serde(rename="taskId")] task_id: String, #[serde(rename="assignmentId")] assignment_id: u32 },
     Phase { #[serde(rename="taskId")] task_id: String, #[serde(rename="assignmentId")] assignment_id: u32, phase: Option<Phase> },
+}
+
+// Shared by scene diagnostics and live session initialization. A missing
+// dependency, duplicate id or cycle prevents the graph from completing.
+pub(crate) fn valid_dependencies<'a>(
+    tasks: impl Iterator<Item = (&'a str, &'a [String])> + Clone,
+) -> bool {
+    let total = tasks.clone().count();
+    let mut visited = HashSet::with_capacity(total);
+    while visited.len() < total {
+        let before = visited.len();
+        for (id, dependencies) in tasks.clone() {
+            if dependencies.iter().all(|dep| visited.contains(dep.as_str())) {
+                visited.insert(id);
+            }
+        }
+        if visited.len() == before {
+            return false;
+        }
+    }
+    true
 }
 
 fn valid_task(t: &Task,size:f64) -> bool {
@@ -137,6 +177,10 @@ impl WorldTasks {
         let actors=motion.lifecycle_agents()?;let ids:Vec<_>=actors.iter().map(|(_,a,_)|a.id.clone()).collect();let catalog:Vec<_>=self.tasks.iter().map(|t|t.id.clone()).collect();self.revocation_context("",&actors,&catalog)?;let(c,l,recovery)=control.task_events_context(now,&ids,&catalog,ledger)?;let(_,_,_,m)=motion.activation_components(ids.first().ok_or_else(invalid)?)?;let(e,_)=environment.time_context(now as u64,&ids)?;let roster:Vec<_>=actors.iter().map(|(_,a,e)|(a.id.clone(),e.role.clone(),e.capabilities.iter().any(|c|c=="inspect"))).collect();let(r,_)=resources.proposal_catalog(now as u64,&self.tasks,&roster)?;let(a,_)=actions.ending_context(now,&ids)?;let binding=[m,e,r,a,c,l];if self.event_binding.is_some_and(|b|b!=binding)||self.interruption_binding.is_some_and(|b|b!=binding)||self.work_binding.is_some_and(|b|b!=binding[..4])||self.assignment_binding.is_some_and(|b|b[..3]!=binding[..3]||b[3..]!=binding[4..]){return Err(invalid())}Ok((binding,recovery))
     }
     pub(crate) fn action_event(actions:&WorldActions,index:usize,name:&str,status:&str,reason:Option<&str>)->Result<serde_json::Value>{let rows:Vec<serde_json::Value>=serde_json::from_str(&actions.snapshot()?).map_err(|_|invalid())?;let a=rows.get(index).ok_or_else(invalid)?;let label=match a["type"].as_str(){Some("execute_task")=>"执行任务",Some("work_task")=>"执行作业",_=>return Err(invalid())};let mut event=serde_json::json!({"message":format!("{} 的{}动作{}",name,label,if status=="completed"{"已完成"}else{"已失败"}),"type":if status=="completed"{"success"}else{"warning"},"kind":format!("action_{}",status),"agentId":a["agentId"],"requestId":a["requestId"],"actionType":a["type"]});if let Some(reason)=reason{event["reason"]=reason.into()}Ok(event)}
+    pub(crate) fn observation_tasks(&self) -> Result<&[Task]> {
+        self.active()?;
+        Ok(&self.tasks)
+    }
     pub(crate) fn ending_tasks(&self)->Result<(Vec<Task>,Vec<Task>)>{self.active()?;Ok((self.tasks.clone(),self.tasks.iter().filter(|t|t.status==Status::Pending&&self.ready(t)).cloned().collect()))}
     pub(crate) fn time_identity(&self)->Result<u64>{self.active()?;Ok(self.checkpoint_id)}
     pub(crate) fn time_deadlines(&self,tick:u32)->Result<serde_json::Value>{
@@ -168,6 +212,12 @@ impl WorldTasks {
         let mut data=serde_json::json!({"done":done,"tasks":self.tasks,"agents":agents.iter().map(|(_,a,e)|serde_json::json!({"id":a.id,"status":e.status,"disabled":e.disabled,"battery":a.battery,"capabilities":e.capabilities,"deployableRelay":e.deployable_relay})).collect::<Vec<_>>(),"part":resource["state"]["part"],"asset":resource["state"]["asset"],"taskId":task.as_ref().map(|(_,t)|t.id.as_str()),"agentId":actor.as_ref().map(|(_,a,_)|a.id.as_str())});
         if let Some(materials)=resource["state"].get("materials"){data["materials"]=materials.clone()}
         let reason=crate::assignment_precondition(data.to_string())?;let reason=if reason.is_empty(){None}else{Some(reason)};
+        #[cfg(feature="native")]
+        let reason=if let (Some((_,t)),Some((_,_,e)))=(&task,&actor){
+            if reason.is_none()&&mode=="primitive"&&t.sample_full(e,ledger.entries()?){Some("sample_slots_full".into())}
+            else if reason.is_none()&&t.behavior==Behavior::Deliver&&self.tasks.iter().any(|other|other.id!=t.id&&other.status!=Status::Done&&other.unloaded()){Some("part_unavailable".into())}
+            else{reason}
+        }else{reason};
         let binding=[motion_id,environment_id.ok_or_else(invalid)?,resource_id,control_id,ledger_id];
         if self.assignment_binding.is_some_and(|before|before!=binding)||self.work_binding.is_some_and(|before|before[..3]!=binding[..3]){return Err(invalid())}
         let fingerprint=serde_json::json!({"admission":data,"actors":agents.iter().map(|(_,a,e)|serde_json::json!([a,e])).collect::<Vec<_>>(),"resources":resource,"environment":environment.snapshot()?,"control":control.snapshot()?,"prefix":prefix,"tick":now,"lastAssignment":self.last_assignment}).to_string();
@@ -198,6 +248,7 @@ impl WorldTasks {
     }
 }
 
+#[cfg_attr(not(feature = "node"), allow(dead_code))]
 #[napi]
 impl WorldTasks {
     #[napi(constructor)]
@@ -218,16 +269,8 @@ impl WorldTasks {
         for (i, t) in tasks.iter().enumerate() {
             if !valid_task(t,world_size) || indices.insert(t.id.clone(), i).is_some() { return Err(invalid()); }
         }
-        // A topological pass validates both dependency references and cycles.
-        let mut visited = HashSet::new();
-        loop {
-            let before = visited.len();
-            for t in &tasks {
-                if t.depends_on.iter().any(|d| !indices.contains_key(d)) { return Err(invalid()); }
-                if t.depends_on.iter().all(|d| visited.contains(d)) { visited.insert(t.id.clone()); }
-            }
-            if visited.len() == tasks.len() { break; }
-            if visited.len() == before { return Err(invalid()); }
+        if !valid_dependencies(tasks.iter().map(|t| (t.id.as_str(), t.depends_on.as_slice()))) {
+            return Err(invalid());
         }
         let mut active_agents = HashSet::new();
         let mut assignments = HashSet::new();
@@ -262,7 +305,7 @@ impl WorldTasks {
         let mut route=None;
         if state.reason.is_none(){
             let(_,task)=state.task.as_ref().ok_or_else(invalid)?;let(_,agent,_)=state.agent.as_ref().ok_or_else(invalid)?;
-            if task.behavior==Behavior::Deliver{
+            if task.behavior==Behavior::Deliver&&!task.unloaded(){
                 // A delivery is admissible only when both pickup and delivery
                 // legs exist. Its initial execution route stops at the part.
                 if let Some(from)=resources.activation_part(&agent.id)?.1{
@@ -441,7 +484,7 @@ impl WorldTasks {
                 t.assignee = Some(agent_id);
                 t.assignment_id = Some(assignment_id);
                 match t.behavior {
-                    Behavior::Deliver => t.phase = Some(Some(Phase::ToPickup)),
+                    Behavior::Deliver => t.phase = Some(Some(if t.unloaded(){Phase::ToSite}else{Phase::ToPickup})),
                     Behavior::Repair => t.phase = Some(Some(Phase::Repairing)),
                     _ => (),
                 }
@@ -450,6 +493,8 @@ impl WorldTasks {
             Command::Requeue { task_id, assignment_id, clear_phase } => {
                 let i = self.checked_active(&task_id, assignment_id)?;
                 let t = &mut self.tasks[i];
+                #[cfg(feature="native")]
+                t.reset_dock();
                 t.status = Status::Pending;
                 t.assignee = None;
                 if clear_phase { t.phase = Some(None); }
@@ -557,4 +602,11 @@ impl WorldTasks{
         motion.commit_stationary(index,agent,execution)?;*resources=next_resources;*actions=next_actions;next.interruption_binding=Some(binding);next.assignment_ticket=None;*self=next;Ok(encoded)
     }
     pub(crate) fn operating_depleted(&mut self,agent_id:&str,now:u32,motion:&mut WorldMotion,environment:&WorldEnvironment,resources:&mut WorldResources,actions:&mut WorldActions,control:&WorldControl,ledger:&WorldLedger)->Result<String>{self.interrupt_owned(InterruptionRequest::PowerDepleted{agent_id:agent_id.into()},now,motion,environment,resources,actions,control,ledger)}
+}
+
+#[cfg(feature = "native")]
+impl WorldTasks {
+    pub(crate) fn project(&self) -> Result<serde_json::Value> {
+        serde_json::to_value(&self.tasks).map_err(|_| invalid())
+    }
 }

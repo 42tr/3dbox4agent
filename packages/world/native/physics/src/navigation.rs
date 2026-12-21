@@ -1,5 +1,5 @@
 //! Bounded two-dimensional grid routing. Rapier owns collision response separately.
-use napi::bindgen_prelude::*;
+use crate::error::{Error, Result};
 use napi_derive::napi;
 use serde::Deserialize;
 use std::cmp::Ordering;
@@ -10,7 +10,7 @@ const RADIUS: f64 = 2.0;
 type Point = [f64; 2];
 
 #[derive(Clone, Deserialize)]
-struct Obstacle { x: f64, y: f64, w: f64, h: f64, padding: Option<f64> }
+pub(crate) struct Obstacle { pub x: f64, pub y: f64, pub w: f64, pub h: f64, pub padding: Option<f64> }
 #[derive(Deserialize)]
 #[serde(rename_all="camelCase")]
 struct Zone { x: f64, y: f64, w: f64, h: f64, speed_factor: f64, energy_factor: f64 }
@@ -26,15 +26,25 @@ fn finite(v: f64) -> bool { v.is_finite() && v.abs() < 1.0e6 }
 fn distance(a: Point, b: Point) -> f64 { (b[0]-a[0]).hypot(b[1]-a[1]) }
 fn position(id: usize, side:usize) -> Point { [(id%side) as f64*GRID, (id/side) as f64*GRID] }
 fn free(p: Point, obstacles: &[Obstacle], size:f64) -> bool {
-    p.iter().all(|v| *v>=RADIUS && *v<=size-RADIUS) && !obstacles.iter().any(|o| {
-        let pad=o.padding.unwrap_or(RADIUS);
+    free_radius(p,obstacles,size,RADIUS)
+}
+fn clear(a: Point, b: Point, obstacles: &[Obstacle],size:f64) -> bool {
+    clear_radius(a,b,obstacles,size,RADIUS)
+}
+#[cfg(feature="native")]
+pub(crate) fn horizontal_route(start:Point,target:Point,world_size:f64,obstacles:Vec<Obstacle>)->Option<Vec<Point>>{
+    plan(&Input{start,target,world_size,obstacles,zones:Vec::new(),metric:Metric::Distance,heightfield:None})
+}
+fn free_radius(p: Point, obstacles: &[Obstacle], size:f64,radius:f64) -> bool {
+    p.iter().all(|v| *v>=radius && *v<=size-radius) && !obstacles.iter().any(|o| {
+        let pad=o.padding.unwrap_or(radius);
         p[0]>=o.x-pad && p[0]<=o.x+o.w+pad && p[1]>=o.y-pad && p[1]<=o.y+o.h+pad
     })
 }
-fn clear(a: Point, b: Point, obstacles: &[Obstacle],size:f64) -> bool {
-    if !free(a,obstacles,size) || !free(b,obstacles,size) { return false }
+pub(crate) fn clear_radius(a: Point, b: Point, obstacles: &[Obstacle],size:f64,radius:f64) -> bool {
+    if !free_radius(a,obstacles,size,radius) || !free_radius(b,obstacles,size,radius) { return false }
     for o in obstacles {
-        let pad=o.padding.unwrap_or(RADIUS);
+        let pad=o.padding.unwrap_or(radius);
         let (mut lo,mut hi)=(0.0_f64,1.0_f64);
         for (start,delta,min,max) in [(a[0],b[0]-a[0],o.x-pad,o.x+o.w+pad),
                                     (a[1],b[1]-a[1],o.y-pad,o.y+o.h+pad)] {

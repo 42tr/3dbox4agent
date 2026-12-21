@@ -1,6 +1,6 @@
 # 单镜像部署
 
-根目录的 Dockerfile 将 Console、World、Rust Control、Scene 和 Python Runner 打进一个镜像，用一个容器启动完整项目。默认使用 JavaScript 规则和 WASM 物理，与默认 Compose 部署一致。
+根目录的 Dockerfile 构建一个 Rust 可执行文件和 Console 静态资源。World、Control、Scene、Console 和内置 Runner 在一个进程中运行。Node 和 Python 只参与前端构建，运行镜像无需这两个环境。
 
 Console 仅连接 World 执行仿真，不再包含浏览器本地仿真回退。部署时必须保证 Console 的同源 `/control` 代理及 World 健康检查、会话 API 可用；断流可轮询恢复，服务不可用时页面提供错误和重试，并保留静态编辑与已有记录回放。
 
@@ -26,7 +26,7 @@ docker logs --tail 100 3dbox4agent
 curl -fsS http://127.0.0.1:8787/control/world/health
 ```
 
-健康检查要求五个服务全部就绪，包括内置 Runner 完成注册。任一服务进程退出会停止其余服务并使容器以失败状态退出，由 Docker 的重启策略重新启动。`docker stop 3dbox4agent` 会向所有服务及其子进程传递终止信号。
+健康检查要求五个服务全部就绪，包括内置 Runner 完成注册。某个服务意外结束时，进程会关闭其余服务并返回失败，由 Docker 的重启策略重新启动。`docker stop 3dbox4agent` 会通知 Rust 进程停止接单并关闭各服务。
 
 ## 使用宿主机目录与单容器 Compose（推荐）
 
@@ -56,11 +56,12 @@ docker compose --env-file .env.standalone -f deploy/compose.standalone.yaml up -
 
 ## 配置登录
 
-普通世界预览可直接使用；Runner 实验、Agent 任务和场景管理需要配置 Console 登录。先用新构建的镜像生成密码哈希，密码至少 12 位：
+普通世界预览可直接使用；Runner 实验、Agent 任务和场景管理需要配置 Console 登录。先用新构建的镜像生成密码哈希，密码至少 12 位。在 Bash 或 Zsh 的 `read` 处输入密码，按回车确认。
 
 ```sh
-python3 -c 'import getpass,sys; sys.stdout.write(getpass.getpass("Console password: "))' \
-  | docker run --rm -i 3dbox4agent:latest node packages/console/server/hash-password.js
+read -rs password
+printf '%s' "$password" | docker run --rm -i 3dbox4agent:latest threebox-backend hash-password
+unset password
 ```
 
 将输出写入本机 `.env`，并设置账号；文件权限设为 `0600`：
@@ -70,7 +71,10 @@ BOX_CONSOLE_USERNAME=admin
 BOX_CONSOLE_PASSWORD_HASH=scrypt:替换为完整的哈希输出
 # 可选：设置固定的管理令牌；留空时使用数据卷中的自动生成值。
 # BOX_RUNNER_OPERATOR_TOKEN=替换为随机管理令牌
-# BOX_WORLD_WORKERS=2
+# BOX_WORLD_WORKERS=16
+# BOX_WORLD_PARALLELISM=4
+# BOX_HISTORY_BYTES=16777216
+# BOX_RUNNER_CONCURRENCY=4
 ```
 
 启动时在 `docker run` 中加入 `--env-file .env`。已有容器需先执行 `docker stop 3dbox4agent` 和 `docker rm 3dbox4agent`，再用相同数据卷重新运行。环境变量只在创建容器时读取。
@@ -81,11 +85,7 @@ BOX_CONSOLE_PASSWORD_HASH=scrypt:替换为完整的哈希输出
 
 ## 原生 Rust 后端与构建参数
 
-需要原生 Rust 物理、任务、通信和导航后端时构建另一个目标，运行参数相同：
-
-```sh
-docker build --target standalone-rust -t 3dbox4agent:rust .
-```
+默认 `standalone` 已包含原生 Rust 物理、任务、通信和导航。原来的 `standalone-rust` 目标仍可用于已有构建脚本。执行 `threebox-backend healthcheck` 可检查容器内服务。并发和内存预算见 [Rust 后端](rust-backend.md)。
 
 构建默认使用当前机器的 Linux CPU 架构。可用 Buildx 为服务器构建指定架构的镜像：
 
@@ -94,7 +94,7 @@ docker buildx build --platform linux/amd64 --load -t 3dbox4agent:latest .
 # ARM64 服务器使用 --platform linux/arm64
 ```
 
-可以通过 `--build-arg NPM_REGISTRY=...`、`--build-arg PIP_INDEX_URL=...` 修改下载源，通过 `NODE_IMAGE` 和 `RUST_IMAGE` 替换相同 Debian bookworm 系列的基础镜像。构建期间的代理可用 `--build-arg HTTP_PROXY --build-arg HTTPS_PROXY` 传入。
+`--build-arg NPM_REGISTRY=...` 可以指定前端依赖下载源。构建机内存较小时，可传入 `--build-arg CARGO_BUILD_JOBS=1`。可用 `NODE_IMAGE`、`RUST_IMAGE` 和 `RUNTIME_IMAGE` 替换相同 Debian bookworm 系列的基础镜像。构建期间的代理可用 `--build-arg HTTP_PROXY --build-arg HTTPS_PROXY` 传入。
 
 ## 导出、更新和数据
 
@@ -115,16 +115,19 @@ GitHub Actions 的镜像构建工作流也会构建、验收并上传 `3dbox4age
 ## 验证
 
 ```sh
+npm ci
 npm run test:standalone
 npm run test:container-standalone
 # 使用已构建的镜像，避免重复构建：
 BOX_STANDALONE_TEST_IMAGE=3dbox4agent:latest npm run test:container-standalone -- --no-build
-# 构建并验证原生 Rust 目标：
+# 验证兼容构建目标
 npm run test:container-standalone -- --native
 ```
 
-容器验收覆盖只读根目录、非 root 用户、登录、场景保存、仿真推进、Runner 实验与回放、服务异常退出和重启后的数据保留。测试使用独立的临时容器和数据卷，结束时清理。
+容器验收覆盖只读根目录、非 root 用户、登录、场景保存、仿真推进、Runner 实验与回放、运行时依赖检查及重启后的数据保留。测试使用独立的临时容器和数据卷，结束时清理。
 
 ## 完整备份与恢复
+
+升级前先备份整个数据目录。新版 Control 会在首次启动时将已完成的 Runner 实验从旧状态记录迁入同一 SQLite 数据库的历史表。旧版 Control 只识别原格式，回退镜像时应同时恢复升级前的备份。详见[数据和升级](rust-backend.md#数据和升级)。
 
 仓库提供 `python3 scripts/data-backup.py backup|verify|restore`。默认会停止并重新启动 `3dbox4agent` 容器，备份整个 `docker-data/` 和 `.env.standalone`，核对数据库与模型文件；恢复时先验证归档并保留原目录。命令、迁移配置和离线模式见 [数据维护](data-maintenance.md)。

@@ -8,6 +8,9 @@
 !src/**
 !packages/
 packages/*
+!packages/backend/
+!packages/backend/**
+packages/backend/target/
 !packages/agent/
 !packages/agent/**
 packages/agent/python/box_agent
@@ -17,7 +20,6 @@ packages/agent/python/box_agent
 !packages/control/**
 !packages/control-server/
 packages/control-server/*
-!packages/control-server/Dockerfile
 !packages/control-server/Cargo.toml
 !packages/control-server/Cargo.lock
 !packages/control-server/src/
@@ -63,3 +65,14 @@ packages/console/dist/
 !assets/
 !assets/mission-control/
 !assets/mission-control/**
+
+# Only the optional benchmark target copies these test fixtures.
+!tests/
+tests/*
+!tests/fixtures/
+tests/fixtures/*
+!tests/fixtures/reference-supervisor.js
+!tests/reference/
+tests/reference/*
+!tests/reference/world/
+!tests/reference/world/**

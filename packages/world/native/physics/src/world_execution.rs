@@ -1,7 +1,7 @@
 //! Typed execution components share the owning WorldMotion object and its
 //! native travel distance; the host cannot overwrite the stored agent record.
 use crate::{present, bounded_token as token, world_point as point, world_actions::WorldActions};
-use napi::{Error, Result};
+use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
 
 fn invalid() -> Error { Error::from_reason("invalid world execution input") }
@@ -34,6 +34,10 @@ struct Wait { goal: [f64; 2], roadblock_id: String, started_tick: u32, owner: Ow
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all="camelCase", deny_unknown_fields)]
 pub(crate) struct Execution {
+    #[cfg(feature="native")]
+    #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")]pub(crate) flight_z:Option<f64>,
+    #[cfg(feature="native")]
+    #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")]pub(crate) landed:Option<bool>,
     #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")]pub(crate) initial_heading:Option<f64>,
     #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")]pub(crate) camera:Option<crate::camera::Camera>,
     #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")]pub(crate) operating_energy_per_tick:Option<f64>,
@@ -116,6 +120,9 @@ impl Execution {
     pub(crate) fn lifecycle_clear_action_wait(&mut self,request:&str)->Result<Option<serde_json::Value>>{
         if self.roadblock_wait.as_ref().is_some_and(|w|matches!(&w.owner,Owner::Action{request_id} if request_id==request)){self.activation_clear_wait()}else{Ok(None)}
     }
+    pub(crate) fn route_blocked_since(&self) -> Option<u32> {
+        self.roadblock_wait.as_ref().map(|wait| wait.started_tick)
+    }
     pub(crate) fn lifecycle_waiting(&self)->bool{self.roadblock_wait.is_some()}
     pub(crate) fn loading_wait(&mut self,goal:[f64;2],roadblock:String,tick:u32,task:String,assignment:u32)->Result<serde_json::Value>{self.activation_wait(goal,roadblock,tick,String::new(),Some((task,assignment)))?;self.roadblock_wait.as_mut().ok_or_else(invalid)?.mode=WaitMode::Loading;serde_json::to_value(&self.roadblock_wait).map_err(|_|invalid())}
     pub(crate) fn activation_clear_wait(&mut self)->Result<Option<serde_json::Value>>{self.roadblock_wait.take().map(serde_json::to_value).transpose().map_err(|_|invalid())}
@@ -126,7 +133,17 @@ impl Execution {
     }
     pub(crate) fn stationary_eligible(&self)->bool{!self.disabled&&self.status==Status::Manual&&self.route.is_empty()&&self.roadblock_wait.is_none()}
     pub(crate) fn work_eligible(&self)->bool{!self.disabled&&self.status==Status::Working&&self.route.is_empty()&&self.roadblock_wait.is_none()}
+    pub(crate) fn sensor_z(&self,ground:f64)->f64{
+        if self.mobility.as_deref().map_or(self.role=="drone",|m|m=="air"){
+            #[cfg(feature="native")]
+            if let Some(z)=self.flight_z{return z}
+            16.0
+        }else{1.5+ground}
+    }
     pub fn valid(&self, distance: f64) -> bool {
+        #[cfg(feature="native")]
+        if self.flight_z.is_some_and(|z|self.mobility_kind()!="air"||!(-10.0..=45.00000001).contains(&z))||
+            self.landed.is_some_and(|v|!v||self.flight_z.is_none()){return false}
         let limit = distance + 1e-6 * distance.max(1.0);
         self.camera.as_ref().is_none_or(|camera|camera.valid()) && (match(self.recoverable_fault,self.fault_generation){(Some(true),Some(n))=>n<=MAX_TICK,(None,None)=>true,_=>false}) && crate::rescue::valid(self.rescue.as_ref(),self.recoverable_fault,self.mobility.as_deref().map_or(self.role!="drone",|m|m=="ground"),&self.capabilities) && self.valid_relay() && self.valid_thermal() && match(&self.operating_energy_per_tick,&self.operating_state){(None,None)=>true,(Some(rate),Some(state))=>state.valid(*rate),_=>false} && token(&self.id,64) && token(&self.role,48) && !self.name.is_empty() && self.name.encode_utf16().count()<=104
             && !self.capabilities.is_empty() && self.capabilities.len()<=32 && self.capabilities.iter().all(|c|token(c,64))

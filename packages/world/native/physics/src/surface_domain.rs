@@ -1,5 +1,6 @@
 //! Exact flat land/water arrangement. Virtual boundaries must not occlude sensors.
-use napi::bindgen_prelude::*;
+use crate::error::{Error, Result};
+#[cfg(feature = "node")]
 use napi_derive::napi;
 use serde::{Deserialize,Serialize};
 use std::collections::HashSet;
@@ -48,9 +49,11 @@ fn hit(a:[f64;2],b:[f64;2],r:Rect,p:f64)->bool{
   if delta.abs()<1e-12{if start<min||start>max{return false}}else{let(t,u)=((min-start)/delta,(max-start)/delta);lo=lo.max(t.min(u));hi=hi.min(t.max(u));if lo>hi{return false}}
  }lo<=hi&&hi>=0.0&&lo<=1.0
 }
+#[cfg(feature = "node")]
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Input{profile:Profile,mobility:String,start:[f64;2],target:[f64;2],radius:f64}
+#[cfg(feature = "node")]
 #[napi]
 pub fn surface_domain_geometry(input:String)->Result<String>{
  if input.len()>65536{return Err(invalid())}let i:Input=serde_json::from_str(&input).map_err(|_|invalid())?;i.profile.validate()?;serde_json::to_string(&serde_json::json!({"masks":i.profile.masks(&i.mobility)?,"clear":i.profile.clear(&i.mobility,i.start,i.target,i.radius)?})).map_err(|_|invalid())

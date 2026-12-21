@@ -1,9 +1,9 @@
 use std::{
     collections::BTreeMap,
     env,
-    fs::{self, File, OpenOptions},
-    io::{ErrorKind, Write},
-    path::{Path as FilePath, PathBuf},
+    fs,
+    io::ErrorKind,
+    path::PathBuf,
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -22,13 +22,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
-use tokio::sync::Mutex;
+use tokio::sync::{watch, Mutex};
 use uuid::Uuid;
 
-use crate::{bearer_token, http_error};
+use crate::artifact::atomic_write;
+use crate::http::{bearer_token, http_error};
 
+mod archive;
 mod restock_comparison;
 mod scene_release;
+mod storage;
 
 const VERSION: u8 = 1;
 const LEASE_SECONDS: u64 = 15;
@@ -36,7 +39,7 @@ const MAX_ARCHIVE_FAILURES: u8 = 12;
 const RUNNER_ONLINE_SECONDS: u64 = 12;
 const RECENT_RUNS: usize = 128;
 const MAX_RUNNERS: usize = 32;
-const SCENES: [&str; 14] = [
+pub const SCENES: [&str; 14] = [
     "industrial-park-v2",
     "industrial-park-contention-v1",
     "industrial-park-v1",
@@ -93,12 +96,7 @@ fn digest(token: &str) -> String {
 }
 
 fn hex_digest(value: &[u8]) -> String {
-    use std::fmt::Write;
-    let mut encoded = String::with_capacity(64);
-    for byte in Sha256::digest(value) {
-        write!(&mut encoded, "{byte:02x}").unwrap();
-    }
-    encoded
+    crate::hex(&Sha256::digest(value))
 }
 
 fn secret() -> String {
@@ -288,6 +286,10 @@ struct Progress {
 
 #[derive(Clone, Serialize, Deserialize)]
 struct Run {
+    // Live operations share this lock across snapshots. It is released when
+    // the run leaves the queue and its final in-flight request returns.
+    #[serde(skip)]
+    operation: Arc<Mutex<()>>,
     id: Uuid,
     request_id: Uuid,
     runner_id: String,
@@ -310,6 +312,8 @@ struct Run {
     outcome: Option<Status>,
     progress: Option<Progress>,
     report_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    archive_hash: Option<String>,
     archived: bool,
     #[serde(default)]
     archive_failures: u8,
@@ -369,85 +373,14 @@ struct Storage {
     path: PathBuf,
     db: Database,
     last_write: u64,
-    durable: threebox_control_server::run_store::Store,
+    durable: crate::run_store::Store,
+    changed: watch::Sender<()>,
 }
 
 impl Storage {
-    fn open(path: PathBuf) -> anyhow::Result<Self> {
-        fs::create_dir_all(&path)?;
-        let durable = threebox_control_server::run_store::Store::open(&path)?;
-        let db = match durable.get_meta("runner_state")? {
-            Some(raw) => serde_json::from_str(&raw).context("decode runner state")?,
-            None => {
-                let legacy = path.join("runner-state.json");
-                let data = match fs::read(&legacy) {
-                    Ok(bytes) => {
-                        let value: Database =
-                            serde_json::from_slice(&bytes).context("decode legacy runner state")?;
-                        fs::copy(&legacy, path.join("runner-state.json.migrated"))?;
-                        value
-                    }
-                    Err(error) if error.kind() == ErrorKind::NotFound => Database::default(),
-                    Err(error) => return Err(error.into()),
-                };
-                durable.set_meta("runner_state", &serde_json::to_string(&data)?)?;
-                if legacy.exists() {
-                    fs::remove_file(legacy)?;
-                }
-                data
-            }
-        };
-        Ok(Self {
-            path,
-            db,
-            last_write: 0,
-            durable,
-        })
-    }
-
-    fn update_memory<T>(&mut self, edit: impl FnOnce(&mut Database) -> Result<T>) -> Result<T> {
-        edit(&mut self.db)
-    }
-
-    fn update<T>(&mut self, edit: impl FnOnce(&mut Database) -> Result<T>) -> Result<T> {
-        let mut next = self.db.clone();
-        let result = edit(&mut next)?;
-        let body = serde_json::to_string(&next).expect("serializable runner state");
-        self.durable
-            .set_meta("runner_state", &body)
-            .map_err(|error| storage_error(std::io::Error::other(error.to_string())))?;
-        self.db = next;
-        self.last_write = now();
-        Ok(result)
-    }
-
     fn report(&self, id: Uuid) -> PathBuf {
         self.path.join(format!("{id}.json"))
     }
-}
-
-fn atomic_write(path: &FilePath, bytes: &[u8]) -> std::io::Result<()> {
-    let temporary = path.with_extension(format!("{}.tmp", Uuid::new_v4()));
-    let result = (|| {
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut file = options.open(&temporary)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        fs::rename(&temporary, path)?;
-        #[cfg(unix)]
-        File::open(path.parent().expect("runner file parent"))?.sync_all()?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(temporary);
-    }
-    result
 }
 
 #[derive(Clone)]
@@ -458,7 +391,6 @@ struct Broker {
     operator_hash: Option<Arc<str>>,
     scene_source: Option<Arc<scene_release::Source>>,
     create_lock: Arc<Mutex<()>>,
-    operations: Arc<std::sync::Mutex<BTreeMap<Uuid, Arc<Mutex<()>>>>>,
 }
 
 pub(crate) fn router<S: Clone + Send + Sync + 'static>(
@@ -527,7 +459,6 @@ pub(crate) fn router<S: Clone + Send + Sync + 'static>(
         world,
         client,
         operator_hash,
-        operations: Default::default(),
         scene_source: scene_release::Source::configured()?,
         create_lock: Default::default(),
     };
@@ -636,12 +567,6 @@ fn leased<'a>(db: &'a Database, id: Uuid, headers: &HeaderMap) -> Result<&'a Run
         return Err(conflict("runner_lease_inactive"));
     }
     Ok(run)
-}
-
-fn find_run(db: &Database, id: Uuid) -> Result<&Run> {
-    db.runs
-        .get(&id)
-        .ok_or(ApiError(StatusCode::NOT_FOUND, "runner_run_not_found"))
 }
 
 async fn list_runners(State(broker): State<Broker>, headers: HeaderMap) -> Result<Json<Value>> {
@@ -789,22 +714,10 @@ async fn create_run(
     let _creation = broker.create_lock.lock().await;
     {
         let store = broker.store.lock().await;
-        if let Some(run) = store
-            .db
-            .runs
-            .values()
-            .find(|r| r.request_id == input.request_id)
-        {
-            if run.runner_id != input.runner_id
-                || run.config != input.config
-                || run.restock_from.is_some()
-            {
-                return Err(conflict("runner_request_id_conflict"));
-            }
-            return Ok((StatusCode::OK, Json(run.summary())));
+        if let Some(previous) = store.duplicate(&input, None)? {
+            return Ok((StatusCode::OK, previous));
         }
-        let mut trial = store.db.clone();
-        let _ = enqueue_run(&mut trial, input.clone(), None, None, Uuid::new_v4())?;
+        validate_enqueue(&store.db, &input)?;
     }
     let resolved = if let Some(reference) = &input.config.scene_release {
         Some(broker.resolve_release(reference).await?)
@@ -813,10 +726,9 @@ async fn create_run(
     };
     if let Some(metadata) = &resolved {
         let store = broker.store.lock().await;
-        let caps = store.db.runners[&input.runner_id]
-            .capabilities
-            .as_ref()
-            .unwrap();
+        let caps = store.db.runners.get(&input.runner_id)
+            .and_then(|runner| runner.capabilities.as_ref())
+            .ok_or_else(|| conflict("runner_offline"))?;
         if metadata
             .required_features
             .iter()
@@ -855,42 +767,26 @@ async fn restock(
     Json(input): Json<RestockRun>,
 ) -> Result<(StatusCode, Json<Value>)> {
     broker.operator(&headers)?;
-    broker.store.lock().await.update(|db| {
-        let source = find_run(db, id)?;
-        let mut config = source.config.clone();
-        config.fault = "none".into();
-        let draft = CreateRun {
-            request_id: input.request_id,
-            runner_id: source.runner_id.clone(),
-            config,
-        };
-        enqueue_run(db, draft, Some(id), None, Uuid::new_v4())
-    })
-}
-
-fn enqueue_run(
-    db: &mut Database,
-    input: CreateRun,
-    restock_from: Option<Uuid>,
-    scene_release: Option<scene_release::Metadata>,
-    id: Uuid,
-) -> Result<(StatusCode, Json<Value>)> {
-    if let Some(run) = db
-        .runs
-        .values()
-        .find(|run| run.request_id == input.request_id)
-    {
-        if run.runner_id != input.runner_id
-            || run.config != input.config
-            || run.restock_from != restock_from
-        {
-            return Err(conflict("runner_request_id_conflict"));
-        }
-        return Ok((StatusCode::OK, Json(run.summary())));
+    let _creation = broker.create_lock.lock().await;
+    let mut store = broker.store.lock().await;
+    let source = store.run(id)?;
+    let mut config = source.config.clone();
+    config.fault = "none".into();
+    let draft = CreateRun {
+        request_id: input.request_id,
+        runner_id: source.runner_id.clone(),
+        config,
+    };
+    if let Some(previous) = store.duplicate(&draft, Some(id))? {
+        return Ok((StatusCode::OK, previous));
     }
-    if restock_from.is_some_and(|id| !db.runs.get(&id).is_some_and(Run::can_restock)) {
+    if !source.can_restock() {
         return Err(conflict("runner_restock_unavailable"));
     }
+    store.update(|db| enqueue_run(db, draft, Some(id), None, Uuid::new_v4()))
+}
+
+fn validate_enqueue(db: &Database, input: &CreateRun) -> Result<()> {
     let runner = db
         .runners
         .get(&input.runner_id)
@@ -911,7 +807,21 @@ fn enqueue_run(
     {
         return Err(conflict("runner_queue_full"));
     }
+    Ok(())
+}
+
+// Creation and restock share create_lock, so a checked request id cannot
+// race a second enqueue while resolving or pinning a Scene release.
+fn enqueue_run(
+    db: &mut Database,
+    input: CreateRun,
+    restock_from: Option<Uuid>,
+    scene_release: Option<scene_release::Metadata>,
+    id: Uuid,
+) -> Result<(StatusCode, Json<Value>)> {
+    validate_enqueue(db, &input)?;
     let run = Run {
+        operation: Arc::default(),
         id,
         request_id: input.request_id,
         runner_id: input.runner_id,
@@ -930,6 +840,7 @@ fn enqueue_run(
         outcome: None,
         progress: None,
         report_id: None,
+        archive_hash: None,
         archived: false,
         archive_failures: 0,
         archive_retry_after: 0,
@@ -941,19 +852,13 @@ fn enqueue_run(
     Ok((StatusCode::ACCEPTED, Json(result)))
 }
 
-async fn claim(
-    State(broker): State<Broker>,
-    Path(id): Path<String>,
-    headers: HeaderMap,
-) -> Result<Json<Value>> {
-    let mut store = broker.store.lock().await;
-    runner_auth(&store.db, &id, &headers)?;
-    let runner = store.db.runners.get(&id).unwrap();
+fn available_job(store: &Storage, id: &str, headers: &HeaderMap) -> Result<Option<Uuid>> {
+    runner_auth(&store.db, id, headers)?;
+    let runner = store.db.runners.get(id).unwrap();
     let caps = runner
         .capabilities
         .as_ref()
         .ok_or_else(|| conflict("runner_register_first"))?;
-    let current = now();
     let busy = store
         .db
         .runs
@@ -971,14 +876,46 @@ async fn claim(
                 .map(|run| run.id)
         })
         .flatten();
-    if next.is_none() {
+    Ok(next)
+}
+
+async fn claim(
+    State(broker): State<Broker>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<Value>> {
+    // Existing clients receive the immediate v1 reply. A waiting runner
+    // releases the database lock and sleeps until a commit or the deadline.
+    let wait = headers
+        .get("prefer")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.strip_prefix("wait="))
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or_default()
+        .min(5);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(wait);
+    let (mut store, next, current) = loop {
+        let mut store = broker.store.lock().await;
+        let current = now();
+        if let Some(next) = available_job(&store, &id, &headers)? {
+            break (store, next, current);
+        }
         store.db.runners.get_mut(&id).unwrap().last_seen = current;
-        return Ok(Json(json!({"job": null})));
-    }
+        if tokio::time::Instant::now() >= deadline
+            || store.changed.receiver_count() >= MAX_RUNNERS * 2
+        {
+            return Ok(Json(json!({"job": null})));
+        }
+        // Subscribe under the same lock used to inspect the queue. No
+        // enqueue can occur between that inspection and the subscription.
+        let mut changes = store.changed.subscribe();
+        drop(store);
+        let _ = tokio::time::timeout_at(deadline, changes.changed()).await;
+    };
     store.update(|db| {
         let runner = db.runners.get_mut(&id).unwrap();
         runner.last_seen = current;
-        let run = db.runs.get_mut(&next.unwrap()).unwrap();
+        let run = db.runs.get_mut(&next).unwrap();
         if run.config.validate(runner.capabilities.as_ref().unwrap()).is_err() || run.scene_release.as_ref().is_some_and(|r|r.required_features.iter().any(|f|!runner.capabilities.as_ref().unwrap().world_features.contains(f))) {
             run.status = Status::Failed;
             run.reason = Some("runner_unsupported_config".into());
@@ -998,11 +935,7 @@ async fn claim(
 async fn list_runs(State(broker): State<Broker>, headers: HeaderMap) -> Result<Json<Value>> {
     broker.operator(&headers)?;
     let store = broker.store.lock().await;
-    let mut runs: Vec<_> = store.db.runs.values().collect();
-    runs.sort_unstable_by_key(|run| std::cmp::Reverse((run.created_at, run.id)));
-    Ok(Json(
-        json!({"runs": runs.into_iter().take(RECENT_RUNS).map(Run::summary).collect::<Vec<_>>() }),
-    ))
+    Ok(Json(json!({"runs": store.recent()?})))
 }
 
 async fn get_run(
@@ -1011,7 +944,7 @@ async fn get_run(
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
     broker.operator(&headers)?;
-    Ok(Json(find_run(&broker.store.lock().await.db, id)?.summary()))
+    Ok(Json(broker.store.lock().await.run(id)?.summary()))
 }
 
 async fn cancel(
@@ -1021,7 +954,7 @@ async fn cancel(
 ) -> Result<Json<Value>> {
     broker.operator(&headers)?;
     let mut store = broker.store.lock().await;
-    let run = find_run(&store.db, id)?;
+    let run = store.run(id)?;
     if run.status == Status::Stopping || run.status.terminal() {
         return Ok(Json(run.summary()));
     }
@@ -1043,7 +976,7 @@ async fn observer(
 ) -> Result<Json<Value>> {
     broker.operator(&headers)?;
     let store = broker.store.lock().await;
-    let run = find_run(&store.db, id)?;
+    let run = store.run(id)?;
     if run.status != Status::Running {
         return Err(conflict("runner_observer_unavailable"));
     }
@@ -1066,22 +999,20 @@ async fn report(
     headers: HeaderMap,
 ) -> Result<Response> {
     broker.operator(&headers)?;
-    let path = {
+    let (path, checksum) = {
         let store = broker.store.lock().await;
-        if !find_run(&store.db, id)?.archived {
+        let run = store.run(id)?;
+        if !run.archived {
             return Err(conflict("runner_replay_unavailable"));
         }
-        store.report(id)
+        // Scene releases wrap the World report with its runtime packet.
+        // The inner report ID only hashes the unwrapped catalog bytes.
+        let checksum = run.archive_hash.clone().or_else(|| {
+            if run.scene_release.is_some() { None } else { run.report_id.clone() }
+        });
+        (store.report(id), checksum)
     };
-    let bytes = tokio::task::spawn_blocking(move || fs::read(path))
-        .await
-        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "runner_storage_failed"))?
-        .map_err(storage_error)?;
-    Ok(Response::builder()
-        .header(header::CONTENT_TYPE, "application/json")
-        .header(header::CACHE_CONTROL, "no-store")
-        .body(Body::from(bytes))
-        .unwrap())
+    crate::artifact::download(path, checksum).await.map_err(storage_error)
 }
 
 async fn heartbeat(
@@ -1090,6 +1021,7 @@ async fn heartbeat(
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
     let mut store = broker.store.lock().await;
+    store.require_live(id)?;
     leased(&store.db, id, &headers)?;
     let current = now();
     let edit = |db: &mut Database| {
@@ -1101,7 +1033,7 @@ async fn heartbeat(
     if current.saturating_sub(store.last_write) >= 15 {
         store.update(edit)
     } else {
-        store.update_memory(edit)
+        edit(&mut store.db)
     }
 }
 
@@ -1129,6 +1061,7 @@ async fn finish(
         return Err(invalid("runner_invalid_outcome"));
     }
     let mut store = broker.store.lock().await;
+    store.require_live(id)?;
     let run = leased(&store.db, id, &headers)?;
     let outcome = if input.status == Status::Completed && run.session.is_none() {
         return Err(conflict("runner_session_unavailable"));
@@ -1157,14 +1090,12 @@ async fn create_session(broker: Broker, id: Uuid, headers: HeaderMap) -> Result<
     let _operation = broker.operation(id).await?;
     let existing = {
         let store = broker.store.lock().await;
+        store.require_live(id)?;
         let run = leased(&store.db, id, &headers)?;
         let checkpoint = if let (None, Some(parent)) = (&run.session, run.restock_from) {
             Some(
-                store
-                    .db
-                    .runs
-                    .get(&parent)
-                    .and_then(|r| r.restock_checkpoint.clone())
+                store.run(parent)?
+                    .restock_checkpoint.clone()
                     .ok_or_else(|| conflict("runner_restock_unavailable"))?,
             )
         } else {
@@ -1206,12 +1137,10 @@ async fn create_session(broker: Broker, id: Uuid, headers: HeaderMap) -> Result<
                 if fork.status() == StatusCode::NOT_FOUND {
                     let error: Value = fork.json().await.map_err(world_response_error)?;
                     if error["error"] == "journal_not_found" {
-                        broker.store.lock().await.update(|db| {
-                            if let Some(parent) = db.runs[&id].restock_from {
-                                db.runs.get_mut(&parent).unwrap().restock_checkpoint = None;
-                            }
-                            Ok(())
-                        })?;
+                        let store = broker.store.lock().await;
+                        if let Some(parent) = store.db.runs.get(&id).and_then(|run| run.restock_from) {
+                            store.forget_checkpoint(parent)?;
+                        }
                     }
                     return Err(conflict("runner_restock_unavailable"));
                 }
@@ -1457,6 +1386,7 @@ async fn forward_world(
     let _operation = broker.operation(id).await?;
     let (token, max_ticks, current_tick) = {
         let store = broker.store.lock().await;
+        store.require_live(id)?;
         let run = store.db.runs.get(&id).ok_or_else(unauthorized)?;
         if run.status != Status::Running {
             return Err(conflict("runner_lease_inactive"));
@@ -1544,26 +1474,19 @@ async fn forward_world(
 
 impl Broker {
     async fn operation(&self, id: Uuid) -> Result<tokio::sync::OwnedMutexGuard<()>> {
-        if !self.store.lock().await.db.runs.contains_key(&id) {
-            return Err(unauthorized());
-        }
-        Ok(self.operation_lock(id).lock_owned().await)
-    }
-
-    fn operation_lock(&self, id: Uuid) -> Arc<Mutex<()>> {
-        self.operations
-            .lock()
-            .unwrap()
-            .entry(id)
-            .or_default()
-            .clone()
+        let lock = {
+            let store = self.store.lock().await;
+            store.require_live(id)?;
+            store.db.runs[&id].operation.clone()
+        };
+        Ok(lock.lock_owned().await)
     }
 
     async fn sweep(&self) {
         let mut ticker = tokio::time::interval(Duration::from_secs(1));
         loop {
             ticker.tick().await;
-            let ids = {
+            let operations = {
                 let mut store = self.store.lock().await;
                 let current = now();
                 if store
@@ -1591,11 +1514,11 @@ impl Broker {
                     .filter(|run| {
                         run.status == Status::Stopping && current >= run.archive_retry_after
                     })
-                    .map(|run| run.id)
+                    .map(|run| (run.id, run.operation.clone()))
                     .collect::<Vec<_>>()
             };
-            for id in ids {
-                let Ok(guard) = self.operation_lock(id).try_lock_owned() else {
+            for (id, lock) in operations {
+                let Ok(guard) = lock.try_lock_owned() else {
                     continue;
                 };
                 let broker = self.clone();
@@ -1633,7 +1556,9 @@ impl Broker {
     async fn archive_and_close(&self, id: Uuid) -> Result<()> {
         let (run, path) = {
             let store = self.store.lock().await;
-            (store.db.runs[&id].clone(), store.report(id))
+            // A prior sweep may have completed this run since the scan.
+            let Some(run) = store.db.runs.get(&id) else { return Ok(()) };
+            (run.clone(), store.report(id))
         };
         let mut outcome = run.outcome.unwrap_or(Status::Failed);
         let mut reason = run.reason;
@@ -1699,7 +1624,7 @@ impl Broker {
                             report_id
                         }
                     };
-                    let mut response = self
+                    let response = self
                         .world(
                             Method::GET,
                             &format!("{root}/catalog/{report_id}"),
@@ -1710,33 +1635,21 @@ impl Broker {
                     if !response.status().is_success() {
                         return Err(invalid_world_response());
                     }
-                    let mut bytes = Vec::new();
-                    while let Some(chunk) = response.chunk().await.map_err(world_response_error)? {
-                        if bytes.len() + chunk.len() > 50 * 1024 * 1024 {
-                            return Err(invalid_world_response());
-                        }
-                        bytes.extend_from_slice(&chunk);
-                    }
-                    if hex_digest(&bytes) != report_id {
-                        return Err(invalid_world_response());
-                    }
-                    if let Some(metadata) = &run.scene_release {
+                    let envelope = if let Some(metadata) = &run.scene_release {
                         let packet = self.cached_release(metadata).await?;
-                        let original: Value =
-                            serde_json::from_slice(&bytes).map_err(|_| invalid_world_response())?;
-                        bytes=serde_json::to_vec(&json!({"format":"3dbox-scene-run-report-v1","sceneRelease":metadata,"sceneRuntime":packet,"report":original})).map_err(|_|invalid_world_response())?;
-                        if bytes.len() > 50 * 1024 * 1024 {
-                            return Err(invalid_world_response());
-                        }
-                    }
-                    tokio::task::spawn_blocking(move || atomic_write(&path, &bytes))
-                        .await
-                        .map_err(|_| {
-                            ApiError(StatusCode::INTERNAL_SERVER_ERROR, "runner_storage_failed")
-                        })?
-                        .map_err(storage_error)?;
+                        Some(json!({
+                            "format": "3dbox-scene-run-report-v1",
+                            "sceneRelease": metadata,
+                            "sceneRuntime": packet,
+                        }))
+                    } else {
+                        None
+                    };
+                    let checksum = archive::save(response, path, report_id, envelope).await?;
                     self.store.lock().await.update(|db| {
-                        db.runs.get_mut(&id).unwrap().archived = true;
+                        let run = db.runs.get_mut(&id).unwrap();
+                        run.archived = true;
+                        run.archive_hash = Some(checksum);
                         Ok(())
                     })?;
                 } else if !matches!(

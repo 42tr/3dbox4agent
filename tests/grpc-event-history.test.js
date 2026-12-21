@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto'),{spawn}=require('node:child_process');
-const {createServer}=require('../server/world-server'),Journal=require('../server/event-journal');
+const {createServer}=require('./service-fixtures'),Journal=require('../server/event-journal');
 (async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-grpc-history-')),id=crypto.randomUUID(),token=crypto.randomBytes(32).toString('base64url'),wrong=crypto.randomBytes(32).toString('base64url');
  const hash=crypto.createHash('sha256').update(token).digest('hex');

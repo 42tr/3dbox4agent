@@ -59,6 +59,7 @@ impl WorldControl{
  }
 }
 
+#[cfg_attr(not(feature = "node"), allow(dead_code))]
 #[napi]
 impl WorldControl{
  #[napi]

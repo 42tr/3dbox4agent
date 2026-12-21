@@ -1,4 +1,14 @@
-use napi::bindgen_prelude::*;
+//! The Rust server calls the typed simulation directly. The optional Node
+//! add-on also exposes fine-grained methods for the compatibility tests.
+//! Those #[napi] impls include JS-only methods that the server never calls.
+mod error;
+#[cfg(feature = "native")]
+mod simulation;
+#[cfg(feature = "native")]
+pub use simulation::Simulation;
+#[cfg(feature = "native")]
+pub use error::Error as SimulationError;
+use crate::error::{Error, Result};
 use napi_derive::napi;
 use rapier3d::{control::{CharacterLength,KinematicCharacterController}, prelude::*};
 use serde::Deserialize;
@@ -130,6 +140,7 @@ impl PhysicsWorld {
         }Ok(best)
     }
 }
+#[cfg_attr(not(feature = "node"), allow(dead_code))]
 #[napi]
 impl PhysicsWorld {
     #[napi(constructor)]
@@ -307,7 +318,10 @@ impl PhysicsWorld {
 // not retain a second mutable copy of the world.
 #[derive(Clone, Deserialize)]
 #[serde(rename_all="camelCase")]
-struct RuleTask { id: String, status: String, depends_on: Vec<String>, capability: String, behavior: String, #[serde(default)] material_cost:Option<Vec<materials::Item>> }
+struct RuleTask {
+    #[cfg(feature="native")]
+    #[serde(default)] operation_state:Option<world_tasks::operation::OperationState>,
+    id: String, status: String, depends_on: Vec<String>, capability: String, behavior: String, #[serde(default)] material_cost:Option<Vec<materials::Item>> }
 #[derive(Clone, Deserialize)]
 #[serde(rename_all="camelCase")]
 struct RuleAgent { #[serde(default)] deployable_relay:Option<bool>, id: String, disabled: bool, status: String, battery: f64, capabilities: Vec<String> }
@@ -338,7 +352,11 @@ pub fn assignment_precondition(input: String) -> Result<String> {
         if task.behavior == "deliver" && (!matches!(world.part.location.as_str(), "warehouse" | "ground") || world.part.reserved_by.is_some()) { return Some("part_unavailable"); }
         if task.behavior == "repair" {
             if world.asset.diagnosis != "confirmed" { return Some("anomaly_unconfirmed"); }
-            if world.part.location != "site" || world.part.reserved_by.is_some() { return Some("part_unavailable"); }
+            #[cfg(feature="native")]
+            let required=if task.operation_state.as_ref().is_some_and(|s|s.last==world_tasks::operation::Operation::Install){"consumed"}else{"site"};
+            #[cfg(not(feature="native"))]
+            let required="site";
+            if world.part.location != required || world.part.reserved_by.is_some() { return Some("part_unavailable"); }
         }
         if task.behavior == "verify" && world.asset.condition != "repaired" { return Some("repair_required"); }
         if task.material_cost.as_ref().is_some_and(|cost|world.materials.as_ref().is_none_or(|m|!m.available(cost))){return Some("materials_unavailable")}
@@ -768,3 +786,47 @@ pub fn guard_movement(input:String)->Result<String> {
 }
 
 crate::world_checkpoint::world_checkpoint!(PhysicsWorld);
+
+#[cfg(feature = "native")]
+pub use navigation::plan_ground_route;
+#[cfg(feature = "native")]
+pub fn ground_sample(field: &serde_json::Value, x: f64, y: f64) -> [f64; 2] {
+    let Ok(map) = serde_json::from_value::<heightfield::Heightfield>(field.clone()) else {
+        return [0., 0.];
+    };
+    if map.validate().is_err() {return [0.,0.]}
+    let sample=map.surface(x,y);
+    [sample[0],sample[3]]
+}
+
+#[cfg(feature = "native")]
+pub use world_initialization::validate_scene;
+
+#[cfg(feature = "native")]
+pub fn approaches(point: [f64; 2], radius: f64) -> Vec<[f64; 2]> {
+    surface_domain::approaches(point, radius)
+}
+
+#[cfg(feature = "native")]
+pub fn navigation_masks(scene: &serde_json::Value, mobility: &str) -> Result<Vec<[f64; 4]>> {
+    let mut masks = Vec::new();
+    if let Some(field) = scene.get("heightfield") {
+        let field: heightfield::Heightfield = serde_json::from_value(field.clone())
+            .map_err(|_| Error::from_reason("invalid heightfield"))?;
+        field.validate()?;
+        masks.extend(field.blocked_cells().into_iter().map(|r| [r.x, r.y, r.w, r.h]));
+    }
+    if let Some(profile) = scene.get("surfaceDomain").filter(|_| !mobility.is_empty()) {
+        let profile: surface_domain::Profile = serde_json::from_value(profile.clone())
+            .map_err(|_| Error::from_reason("invalid surface domain"))?;
+        profile.validate()?;
+        masks.extend(profile.masks(mobility)?.into_iter().map(|r| [r.x, r.y, r.w, r.h]));
+    }
+    Ok(masks)
+}
+
+#[cfg(feature="native")]
+pub use world_actions::primitive::direction_range;
+
+#[cfg(feature="native")]
+pub use world_tasks::operation::SAMPLE_CAPACITY;

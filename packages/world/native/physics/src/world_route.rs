@@ -1,5 +1,5 @@
 //! The complete per-device route phase. Typed native state is committed once.
-use napi::{Error,Result};
+use crate::error::{Error, Result};
 use serde::Deserialize;
 use serde_json::{Value,json};
 use crate::{world_motion::Motion,world_execution::Execution,PhysicsWorld};
@@ -41,8 +41,8 @@ fn kinematic_move(id:&str,x:f64,y:f64,air:bool,dx:f64,dy:f64,others:&[(String,f6
  }
  [dx*fraction,dy*fraction,if fraction<1.0{1.0}else{0.0}]
 }
-fn contains(p:[f64;2],r:[f64;4])->bool{p[0]>=r[0]&&p[0]<=r[0]+r[2]&&p[1]>=r[1]&&p[1]<=r[1]+r[3]}
-fn intersects(p:[f64;2],d:[f64;2],r:[f64;4])->bool{
+pub(crate) fn contains(p:[f64;2],r:[f64;4])->bool{p[0]>=r[0]&&p[0]<=r[0]+r[2]&&p[1]>=r[1]&&p[1]<=r[1]+r[3]}
+pub(crate) fn intersects(p:[f64;2],d:[f64;2],r:[f64;4])->bool{
  let(mut lo,mut hi)=(0.0_f64,1.0_f64);
  for (p,d,min,max) in [(p[0],d[0],r[0],r[0]+r[2]),(p[1],d[1],r[1],r[1]+r[3])]{
   if d==0.0{if p<min||p>max{return false}}

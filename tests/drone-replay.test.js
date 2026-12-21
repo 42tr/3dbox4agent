@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),crypto=require('node:crypto'),http=require('node:http');
 const C=require('../packages/world/src/drone-training/course'),R=require('../packages/world/src/drone-training/runtime'),{verifyBaseline}=require('../packages/world/src/drone-training/baseline'),{buildBaselineTrajectory}=require('../packages/world/src/drone-training/baseline-trajectory');
-const S=require('../packages/world/src/drone-training/scene-course'),{trainingScene}=require('./fixtures/drone-scene'),{createTrainingService}=require('../packages/world/server/drone-training-service');
+const S=require('../packages/world/src/drone-training/scene-course'),{trainingScene}=require('./fixtures/drone-scene');
 test('reference trajectories exactly reproduce preset and scene baselines without changing engine or course state',()=>{
  for(const course of [...C.presets().map(p=>C.preset(p.id)),C.compileDraft(S.draftFromScene(trainingScene()))]){
   const before=JSON.stringify(course),result=buildBaselineTrajectory(course);assert.equal(result.available,true);assert.equal(result.elapsed,verifyBaseline(course).elapsed);assert.equal(result.frames[0].elapsed,0);assert.equal(result.frames.at(-1).elapsed,result.elapsed);assert.equal(JSON.stringify(course),before);
@@ -25,7 +25,7 @@ test('ghost alignment interpolates active flight time and clamps completed refer
  for(const value of [{...valid,courseHash:'wrong'},{...valid,engineHash:'wrong'},{...valid,elapsed:3},{...valid,frames:[{elapsed:0,position:[NaN,0,0]}]},{...valid,frames:[frames[1],frames[0]]}])assert.throws(()=>validateReference(value,archive));
 });
 test('public read-only reference API pins both fingerprints and does not allocate a training session',async()=>{
- const service=createTrainingService({maxSessions:1}),server=http.createServer(async(req,res)=>{if(!await service.handle(req,res,new URL(req.url,'http://localhost')))res.end('{}')});await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port+'/training/v1/';
+ const {service,server}=require('./service-fixtures').training({maxSessions:1});await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port+'/training/v1/';
  async function call(route,method='GET',body,token){const res=await fetch(base+route,{method,headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},body:body===undefined?undefined:JSON.stringify(body)});return {status:res.status,...await res.json()}}
  try{
   const session=await call('sessions','POST',{presetId:'hall-basic-v1',clock:'manual',creationKey:crypto.randomUUID().replace(/-/g,'')});assert.equal(session.status,201);

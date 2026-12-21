@@ -2,7 +2,14 @@
   "name": "@42tr/3dbox4agent-scene-service",
   "version": "0.1.0",
   "private": true,
-  "scripts": {"start": "node src/server.js"},
-  "engines": {"node": ">=22.13.0"},
-  "dependencies": {"@42tr/3dbox4agent-scene-core": "0.1.0", "@42tr/3dbox4agent-world": "0.1.0"}
+  "scripts": {
+    "start": "cd ../.. && cargo run --locked --release --manifest-path packages/backend/Cargo.toml -- scene"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "dependencies": {
+    "@42tr/3dbox4agent-scene-core": "0.1.0",
+    "@42tr/3dbox4agent-world": "0.1.0"
+  }
 }

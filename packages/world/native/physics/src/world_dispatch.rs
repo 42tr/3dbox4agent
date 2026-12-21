@@ -16,7 +16,7 @@ use crate::{
     world_tasks::WorldTasks,
 };
 use crate::ordered_map::OrderedMap;
-use napi::bindgen_prelude::*;
+use crate::error::{Error, Result};
 use napi_derive::napi;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -454,6 +454,7 @@ impl WorldDispatch {
         })
     }
 }
+#[cfg_attr(not(feature = "node"), allow(dead_code))]
 #[napi]
 impl WorldDispatch {
     #[napi(constructor)]
@@ -958,3 +959,20 @@ impl WorldDispatch {
 }
 
 crate::world_checkpoint::world_checkpoint!(WorldDispatch);
+
+#[cfg(feature = "native")]
+impl WorldDispatch {
+    pub(crate) fn project(&self) -> Result<serde_json::Value> {
+        serde_json::to_value(&self.state).map_err(|_| invalid())
+    }
+}
+
+impl WorldDispatch {
+    pub(crate) fn external_decisions(&self) -> Result<serde_json::Value> {
+        self.active()?;
+        let rows: Vec<_> = self.state.decisions.iter()
+            .filter(|row| row.actor == Actor::External)
+            .collect();
+        serde_json::to_value(rows).map_err(|_| invalid())
+    }
+}

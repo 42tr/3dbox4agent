@@ -1,0 +1,290 @@
+{
+  "sessions": 8,
+  "ticks": 80,
+  "rounds": 5,
+  "node": "v24.24.0",
+  "platform": "darwin",
+  "arch": "arm64",
+  "median": {
+    "legacy": {
+      "readyMs": 680.81,
+      "idleProcesses": 6,
+      "idleRssMiB": 389.33,
+      "proxyPeakRssMiB": 1400.77,
+      "proxyProcesses": 14,
+      "proxyRequestsPerSecond": 449.43,
+      "proxyP95Ms": 23.49,
+      "proxyCpuMsPerRequest": 4.016,
+      "runningJobs": 1,
+      "batchPeakRssMiB": 1220.36,
+      "batchProcesses": 25,
+      "fourJobsMs": 12407.74
+    },
+    "rust": {
+      "readyMs": 329.81,
+      "idleProcesses": 1,
+      "idleRssMiB": 42.5,
+      "proxyPeakRssMiB": 93.84,
+      "proxyProcesses": 1,
+      "proxyRequestsPerSecond": 546.28,
+      "proxyP95Ms": 21.7,
+      "proxyCpuMsPerRequest": 1.938,
+      "runningJobs": 4,
+      "batchPeakRssMiB": 128.52,
+      "batchProcesses": 1,
+      "fourJobsMs": 3867.58
+    }
+  },
+  "results": [
+    {
+      "legacy": {
+        "metrics": {
+          "readyMs": 680.97,
+          "idleProcesses": 6,
+          "idleRssMiB": 389.48,
+          "proxyPeakRssMiB": 1400.77,
+          "proxyProcesses": 14,
+          "proxyRequestsPerSecond": 459.61,
+          "proxyP95Ms": 23.76,
+          "proxyCpuMsPerRequest": 4.031,
+          "runningJobs": 1,
+          "batchPeakRssMiB": 1220.36,
+          "batchProcesses": 25,
+          "fourJobsMs": 12381.65
+        },
+        "worldHash": "70aa50f46fa82f700456636572023707c48a215870454ef497325888625e7457",
+        "outcomeHash": "afec7312782d19739a8b40b3f7da7d15324879bcb50b816284a8a5a56b23ad17",
+        "completedTicks": [
+          129,
+          134,
+          136,
+          131
+        ]
+      },
+      "rust": {
+        "metrics": {
+          "readyMs": 350.69,
+          "idleProcesses": 1,
+          "idleRssMiB": 42.5,
+          "proxyPeakRssMiB": 94.67,
+          "proxyProcesses": 1,
+          "proxyRequestsPerSecond": 552.53,
+          "proxyP95Ms": 21.6,
+          "proxyCpuMsPerRequest": 1.875,
+          "runningJobs": 4,
+          "batchPeakRssMiB": 127.22,
+          "batchProcesses": 1,
+          "fourJobsMs": 3867.58
+        },
+        "worldHash": "70aa50f46fa82f700456636572023707c48a215870454ef497325888625e7457",
+        "outcomeHash": "afec7312782d19739a8b40b3f7da7d15324879bcb50b816284a8a5a56b23ad17",
+        "completedTicks": [
+          129,
+          134,
+          136,
+          131
+        ]
+      }
+    },
+    {
+      "rust": {
+        "metrics": {
+          "readyMs": 329.74,
+          "idleProcesses": 1,
+          "idleRssMiB": 42.55,
+          "proxyPeakRssMiB": 93.84,
+          "proxyProcesses": 1,
+          "proxyRequestsPerSecond": 545.14,
+          "proxyP95Ms": 21.7,
+          "proxyCpuMsPerRequest": 2,
+          "runningJobs": 4,
+          "batchPeakRssMiB": 137.48,
+          "batchProcesses": 1,
+          "fourJobsMs": 3659.89
+        },
+        "worldHash": "70aa50f46fa82f700456636572023707c48a215870454ef497325888625e7457",
+        "outcomeHash": "afec7312782d19739a8b40b3f7da7d15324879bcb50b816284a8a5a56b23ad17",
+        "completedTicks": [
+          129,
+          134,
+          136,
+          131
+        ]
+      },
+      "legacy": {
+        "metrics": {
+          "readyMs": 679.88,
+          "idleProcesses": 6,
+          "idleRssMiB": 389.31,
+          "proxyPeakRssMiB": 1412.34,
+          "proxyProcesses": 14,
+          "proxyRequestsPerSecond": 452.64,
+          "proxyP95Ms": 23.24,
+          "proxyCpuMsPerRequest": 4,
+          "runningJobs": 1,
+          "batchPeakRssMiB": 1220.92,
+          "batchProcesses": 25,
+          "fourJobsMs": 12407.74
+        },
+        "worldHash": "70aa50f46fa82f700456636572023707c48a215870454ef497325888625e7457",
+        "outcomeHash": "afec7312782d19739a8b40b3f7da7d15324879bcb50b816284a8a5a56b23ad17",
+        "completedTicks": [
+          129,
+          134,
+          136,
+          131
+        ]
+      }
+    },
+    {
+      "legacy": {
+        "metrics": {
+          "readyMs": 680.81,
+          "idleProcesses": 6,
+          "idleRssMiB": 389.33,
+          "proxyPeakRssMiB": 1397.78,
+          "proxyProcesses": 14,
+          "proxyRequestsPerSecond": 449.43,
+          "proxyP95Ms": 23.49,
+          "proxyCpuMsPerRequest": 3.969,
+          "runningJobs": 1,
+          "batchPeakRssMiB": 1220.78,
+          "batchProcesses": 25,
+          "fourJobsMs": 13450
+        },
+        "worldHash": "70aa50f46fa82f700456636572023707c48a215870454ef497325888625e7457",
+        "outcomeHash": "afec7312782d19739a8b40b3f7da7d15324879bcb50b816284a8a5a56b23ad17",
+        "completedTicks": [
+          129,
+          134,
+          136,
+          131
+        ]
+      },
+      "rust": {
+        "metrics": {
+          "readyMs": 329.85,
+          "idleProcesses": 1,
+          "idleRssMiB": 42.58,
+          "proxyPeakRssMiB": 93.8,
+          "proxyProcesses": 1,
+          "proxyRequestsPerSecond": 538.91,
+          "proxyP95Ms": 22.79,
+          "proxyCpuMsPerRequest": 1.938,
+          "runningJobs": 4,
+          "batchPeakRssMiB": 142.08,
+          "batchProcesses": 1,
+          "fourJobsMs": 3655.4
+        },
+        "worldHash": "70aa50f46fa82f700456636572023707c48a215870454ef497325888625e7457",
+        "outcomeHash": "afec7312782d19739a8b40b3f7da7d15324879bcb50b816284a8a5a56b23ad17",
+        "completedTicks": [
+          129,
+          134,
+          136,
+          131
+        ]
+      }
+    },
+    {
+      "rust": {
+        "metrics": {
+          "readyMs": 327.03,
+          "idleProcesses": 1,
+          "idleRssMiB": 42.23,
+          "proxyPeakRssMiB": 94.09,
+          "proxyProcesses": 1,
+          "proxyRequestsPerSecond": 546.28,
+          "proxyP95Ms": 21.63,
+          "proxyCpuMsPerRequest": 1.922,
+          "runningJobs": 4,
+          "batchPeakRssMiB": 126.86,
+          "batchProcesses": 1,
+          "fourJobsMs": 3869.41
+        },
+        "worldHash": "70aa50f46fa82f700456636572023707c48a215870454ef497325888625e7457",
+        "outcomeHash": "afec7312782d19739a8b40b3f7da7d15324879bcb50b816284a8a5a56b23ad17",
+        "completedTicks": [
+          129,
+          134,
+          136,
+          131
+        ]
+      },
+      "legacy": {
+        "metrics": {
+          "readyMs": 681.65,
+          "idleProcesses": 6,
+          "idleRssMiB": 389.75,
+          "proxyPeakRssMiB": 1409.97,
+          "proxyProcesses": 14,
+          "proxyRequestsPerSecond": 449.02,
+          "proxyP95Ms": 23.57,
+          "proxyCpuMsPerRequest": 4.016,
+          "runningJobs": 1,
+          "batchPeakRssMiB": 1215.42,
+          "batchProcesses": 25,
+          "fourJobsMs": 13407.3
+        },
+        "worldHash": "70aa50f46fa82f700456636572023707c48a215870454ef497325888625e7457",
+        "outcomeHash": "afec7312782d19739a8b40b3f7da7d15324879bcb50b816284a8a5a56b23ad17",
+        "completedTicks": [
+          129,
+          134,
+          136,
+          131
+        ]
+      }
+    },
+    {
+      "legacy": {
+        "metrics": {
+          "readyMs": 679.67,
+          "idleProcesses": 6,
+          "idleRssMiB": 389.08,
+          "proxyPeakRssMiB": 1399.89,
+          "proxyProcesses": 14,
+          "proxyRequestsPerSecond": 446.28,
+          "proxyP95Ms": 23.07,
+          "proxyCpuMsPerRequest": 4.047,
+          "runningJobs": 1,
+          "batchPeakRssMiB": 1216.61,
+          "batchProcesses": 25,
+          "fourJobsMs": 12401.2
+        },
+        "worldHash": "70aa50f46fa82f700456636572023707c48a215870454ef497325888625e7457",
+        "outcomeHash": "afec7312782d19739a8b40b3f7da7d15324879bcb50b816284a8a5a56b23ad17",
+        "completedTicks": [
+          129,
+          134,
+          136,
+          131
+        ]
+      },
+      "rust": {
+        "metrics": {
+          "readyMs": 329.81,
+          "idleProcesses": 1,
+          "idleRssMiB": 42.34,
+          "proxyPeakRssMiB": 93.08,
+          "proxyProcesses": 1,
+          "proxyRequestsPerSecond": 548.71,
+          "proxyP95Ms": 21.7,
+          "proxyCpuMsPerRequest": 1.938,
+          "runningJobs": 4,
+          "batchPeakRssMiB": 128.52,
+          "batchProcesses": 1,
+          "fourJobsMs": 3874.02
+        },
+        "worldHash": "70aa50f46fa82f700456636572023707c48a215870454ef497325888625e7457",
+        "outcomeHash": "afec7312782d19739a8b40b3f7da7d15324879bcb50b816284a8a5a56b23ad17",
+        "completedTicks": [
+          129,
+          134,
+          136,
+          131
+        ]
+      }
+    }
+  ]
+}

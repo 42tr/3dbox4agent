@@ -1,13 +1,13 @@
 ARG NODE_IMAGE=node:22-bookworm-slim
 ARG RUST_IMAGE=rust:1.90-slim-bookworm
+ARG RUNTIME_IMAGE=debian:bookworm-slim
 
-FROM ${NODE_IMAGE} AS base
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends python3 python3-venv ca-certificates tini \
-    && rm -rf /var/lib/apt/lists/*
+# JavaScript and the UI packer run at build time only.
+FROM ${NODE_IMAGE} AS web-build
 WORKDIR /app
-
-FROM base AS dependencies
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 ARG NPM_REGISTRY=https://registry.npmjs.org
 ENV NPM_CONFIG_REGISTRY=${NPM_REGISTRY} NPM_CONFIG_REPLACE_REGISTRY_HOST=always \
     NPM_CONFIG_AUDIT=false NPM_CONFIG_FUND=false
@@ -19,91 +19,107 @@ COPY packages/world/package.json ./packages/world/package.json
 COPY packages/scene-core/package.json ./packages/scene-core/package.json
 COPY packages/scene-service/package.json ./packages/scene-service/package.json
 RUN --mount=type=cache,id=3dbox-npm-downloads,target=/root/.npm,sharing=locked npm ci
-
-FROM dependencies AS web-build
 COPY packages/console ./packages/console
 COPY packages/control ./packages/control
-COPY packages/world ./packages/world
+COPY packages/world/src ./packages/world/src
+COPY packages/world/server/camera-renderer.js ./packages/world/server/camera-renderer.js
+COPY packages/world/scenes ./packages/world/scenes
+COPY packages/world/experiments ./packages/world/experiments
 COPY packages/scene-core ./packages/scene-core
 COPY examples ./examples
 RUN npm run build
 
-FROM dependencies AS production-dependencies
-RUN --mount=type=cache,id=3dbox-npm-downloads,target=/root/.npm,sharing=locked npm prune --omit=dev
-
-FROM base AS python-build
-ARG TARGETARCH
-ARG PIP_INDEX_URL=https://pypi.org/simple
-ENV PIP_INDEX_URL=${PIP_INDEX_URL} PIP_DISABLE_PIP_VERSION_CHECK=1
-COPY sdk/python ./sdk/python
-RUN --mount=type=cache,id=3dbox-python-downloads-${TARGETARCH},target=/root/.cache/pip,sharing=locked \
-    python3 -m venv /opt/box-agent \
-    && /opt/box-agent/bin/pip install --retries 5 --timeout 180 './sdk/python[grpc-stream]'
-
-FROM ${RUST_IMAGE} AS control-build
+# All production services link the same Rust implementation of World and Control.
+FROM ${RUST_IMAGE} AS backend-build
 WORKDIR /build
 ARG TARGETARCH
-COPY packages/control-server/Cargo.toml packages/control-server/Cargo.lock ./control-server/
-COPY packages/control-server/src ./control-server/src
-COPY packages/control/schemas ./control/schemas
-COPY packages/world/scenes/industrial-park-v2.json packages/world/scenes/industrial-park-contention-v1.json ./world/scenes/
-COPY packages/world/experiments ./world/experiments
+ARG CARGO_BUILD_JOBS=2
+ENV CARGO_HOME=/var/cache/box-cargo
+COPY packages/backend/Cargo.toml packages/backend/Cargo.lock packages/backend/build.rs ./packages/backend/
+COPY packages/backend/src ./packages/backend/src
+COPY packages/control-server/Cargo.toml ./packages/control-server/
+COPY packages/control-server/src ./packages/control-server/src
+COPY packages/control/schemas ./packages/control/schemas
+COPY packages/control/proto ./packages/control/proto
+COPY packages/console/static ./packages/console/static
+COPY packages/world/native/physics ./packages/world/native/physics
+# Include the corresponding client digests in legacy SDK report metadata.
+COPY package-lock.json ./
+COPY packages/world/src/world-core.js packages/world/src/recording-context.js packages/world/src/navigation.js packages/world/src/sensors.js packages/world/src/elevation.js packages/world/src/thermal.js packages/world/src/materials.js packages/world/src/relay.js ./packages/world/src/
+COPY packages/world/server/physics.js packages/world/server/rust-navigation.js packages/world/server/world-server.js ./packages/world/server/
+COPY packages/world/scenes ./packages/world/scenes
+COPY packages/world/experiments ./packages/world/experiments
+COPY packages/world/src/drone-training/hall.json ./packages/world/src/drone-training/hall.json
 COPY scripts/collect-native-licenses.sh ./collect-native-licenses.sh
-RUN --mount=type=cache,id=3dbox-control-cargo-registry,target=/var/cache/box-cargo,sharing=locked \
-    --mount=type=cache,id=3dbox-control-cargo-target-${TARGETARCH},target=/build/control-server/target,sharing=locked \
-    CARGO_HOME=/var/cache/box-cargo cargo build --release --locked --jobs 1 --manifest-path control-server/Cargo.toml \
-    && cp control-server/target/release/threebox-control-server control-server/target/release/threebox-mcp-stdio /build/ \
-    && CARGO_HOME=/var/cache/box-cargo sh ./collect-native-licenses.sh /build/control-licenses /build/control-server/Cargo.lock
+# A checkout can be older than objects in this shared target cache. Rebuild
+# the local crates whenever their COPY layers change, keeping dependencies.
+RUN --mount=type=cache,id=3dbox-backend-registry,target=/var/cache/box-cargo,sharing=locked \
+    --mount=type=cache,id=3dbox-backend-target-${TARGETARCH},target=/build/packages/backend/target,sharing=locked \
+    set -eu; \
+    find package-lock.json packages -name target -prune -o -type f -print0 | sort -z | xargs -0 sha256sum > /tmp/inputs; \
+    if ! cmp -s /tmp/inputs packages/backend/target/.inputs; then \
+        cargo clean --release --manifest-path packages/backend/Cargo.toml -p box-physics -p threebox-control-server -p threebox-backend; \
+    fi; \
+    cargo build --release --locked --jobs "${CARGO_BUILD_JOBS}" --manifest-path packages/backend/Cargo.toml \
+    && cp /tmp/inputs packages/backend/target/.inputs \
+    && cp packages/backend/target/release/threebox-backend /build/ \
+    && sh ./collect-native-licenses.sh /build/native-licenses /build/packages/backend/Cargo.lock
 
-FROM ${RUST_IMAGE} AS native-build
-WORKDIR /build
-ARG TARGETARCH
-COPY packages/world/native/physics ./physics
-COPY scripts/collect-native-licenses.sh ./collect-native-licenses.sh
-RUN --mount=type=cache,id=3dbox-cargo-registry,target=/var/cache/box-cargo,sharing=locked \
-    --mount=type=cache,id=3dbox-cargo-target-${TARGETARCH},target=/build/physics/target,sharing=locked \
-    CARGO_HOME=/var/cache/box-cargo cargo build --release --locked --jobs 1 --manifest-path physics/Cargo.toml \
-    && cp physics/target/release/libbox_physics.so /build/box_physics.node \
-    && CARGO_HOME=/var/cache/box-cargo sh ./collect-native-licenses.sh /build/native-licenses /build/physics/Cargo.lock
+FROM ${RUNTIME_IMAGE} AS runtime
+WORKDIR /app
+COPY --from=backend-build /build/threebox-backend /usr/local/bin/threebox-backend
+COPY --from=backend-build /build/native-licenses /usr/share/doc/threebox-backend/crates
+RUN ln -s threebox-backend /usr/local/bin/threebox-control-server \
+    && ln -s threebox-backend /usr/local/bin/threebox-mcp-stdio \
+    && install -d -o 1000 -g 1000 -m 0700 /app/.3dbox /var/lib/3dbox \
+      /var/lib/3dbox-control /var/lib/3dbox-runner-auth /var/lib/3dbox-console /var/lib/3dbox-scene
+USER 1000:1000
 
-FROM base AS runtime
-COPY --from=production-dependencies /app/node_modules ./node_modules
-COPY --from=python-build /opt/box-agent /opt/box-agent
-COPY --from=control-build /build/threebox-control-server /build/threebox-mcp-stdio /usr/local/bin/
-COPY --from=control-build /build/control-licenses /usr/share/doc/threebox-control-server/crates
-COPY package.json package-lock.json deployment-info.json ./
-COPY packages/agent ./packages/agent
-COPY packages/control ./packages/control
-COPY packages/world ./packages/world
-COPY packages/scene-core ./packages/scene-core
-COPY packages/scene-service ./packages/scene-service
-COPY packages/console/server ./packages/console/server
-COPY --from=web-build /app/packages/console/dist ./packages/console/dist
-COPY packages/control-server/gateways ./packages/control-server/gateways
-COPY src ./src
-COPY server ./server
-COPY scripts ./scripts
-COPY examples ./examples
-COPY third_party ./third_party
-RUN ln -s packages/control/proto proto \
-    && mkdir -p /var/lib/3dbox/world \
-    && chown -R node:node /var/lib/3dbox \
-    && chmod 700 /var/lib/3dbox /var/lib/3dbox/world \
-    && ln -s /var/lib/3dbox/world /app/.3dbox
-ENV PATH="/opt/box-agent/bin:${PATH}" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
-    CONSOLE_BIND=0.0.0.0 CONSOLE_PORT=8787 BOX_WORLD_WORKERS=2
-USER node
+FROM runtime AS world
+COPY examples/experiments/policy-acceptance-*.json ./examples/experiments/
+ENV WORLD_BIND=0.0.0.0 WORLD_PORT=8787 BOX_WORLD_API_ONLY=1 BOX_EVENT_JOURNAL_DIR=/app/.3dbox/event-journals BOX_REPLAY_JOURNAL=1
 EXPOSE 8787
+HEALTHCHECK --interval=10s --timeout=5s --start-period=15s --retries=3 CMD ["threebox-backend", "healthcheck", "world"]
+CMD ["threebox-backend", "world"]
+
+# Retain the old target names for existing build and release scripts.
+FROM world AS world-rust
+
+FROM runtime AS control
+ENV CONTROL_BIND=0.0.0.0:8789 BOX_RUNNER_DATA_DIR=/var/lib/3dbox-control
+EXPOSE 8789
+HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 CMD ["threebox-backend", "healthcheck", "control"]
+CMD ["threebox-backend", "control"]
+
+FROM runtime AS scene
+ENV SCENE_BIND=0.0.0.0 SCENE_PORT=8791 BOX_SCENE_DATA_DIR=/var/lib/3dbox-scene
+EXPOSE 8791
+HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 CMD ["threebox-backend", "healthcheck", "scene"]
+CMD ["threebox-backend", "scene"]
+
+FROM runtime AS runner
+ENV BOX_RUNNER_BIND=0.0.0.0 BOX_RUNNER_PORT=8790
+EXPOSE 8790
+HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=3 CMD ["threebox-backend", "healthcheck", "runner"]
+CMD ["threebox-backend", "runner"]
+
+FROM runtime AS console-files
+COPY deployment-info.json ./
+COPY --from=web-build /app/packages/console/dist ./packages/console/dist
+COPY third_party ./third_party
+ENV CONSOLE_BIND=0.0.0.0 CONSOLE_PORT=8787
+EXPOSE 8787
+
+FROM console-files AS console
+ENV BOX_CONSOLE_DATA_DIR=/var/lib/3dbox-console
+HEALTHCHECK --interval=10s --timeout=5s --start-period=15s --retries=3 CMD ["threebox-backend", "healthcheck", "console"]
+CMD ["threebox-backend", "console"]
+
+FROM console-files AS standalone-rust
+COPY examples/experiments/policy-acceptance-*.json ./examples/experiments/
+ENV BOX_DATA_DIR=/var/lib/3dbox
 VOLUME ["/var/lib/3dbox"]
-HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --retries=3 \
-    CMD ["node", "scripts/standalone.js", "--healthcheck"]
-ENTRYPOINT ["/usr/bin/tini", "--"]
-CMD ["node", "scripts/standalone.js"]
+HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --retries=3 CMD ["threebox-backend", "healthcheck"]
+CMD ["threebox-backend", "standalone"]
 
-FROM runtime AS standalone-rust
-COPY --from=native-build /build/box_physics.node ./packages/world/native/physics/target/release/box_physics.node
-COPY --from=native-build /build/native-licenses ./third_party/native
-ENV BOX_PHYSICS_BACKEND=rust BOX_TASK_BACKEND=rust BOX_COMM_BACKEND=rust BOX_NAV_BACKEND=rust
-
-# The default build matches Compose's JavaScript rules and WASM physics.
-FROM runtime AS standalone
+FROM standalone-rust AS standalone

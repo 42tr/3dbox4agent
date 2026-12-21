@@ -1,6 +1,6 @@
 //! Owned abstract asset and single-part lifecycle, fenced by task assignment.
 use crate::{present, token, world_point as point};
-use napi::bindgen_prelude::*;
+use crate::error::{Error, Result};
 use napi_derive::napi;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -204,6 +204,10 @@ impl WorldResources {
         if !same_kind||definition.role!=t.role||definition.capability!=t.capability||definition.target!=t.target||definition.material_cost!=t.material_cost||definition.build_site!=t.build_site||run.agent!=a.id||Some(run.version)!=t.assignment_id.map(u64::from)||!self.eligible(definition,&a.id)||self.agents.get(&a.id).is_none_or(|known|known.role!=e.role||known.capabilities!=e.capabilities)||!e.capabilities.contains(&t.capability){return Err(invalid())}
         let goal=if t.behavior==B::Deliver{match t.phase.flatten(){
             Some(P::ToPickup|P::Loading)=>{if run.stage!=Stage::Assigned||self.state.part.reserved_by.as_deref()!=Some(&t.id){return Err(invalid())}self.state.part.position.ok_or_else(invalid)?},
+            Some(P::ToSite|P::Unloading) if t.unloaded()=>{
+                if run.stage!=Stage::Assigned||self.state.part.location!=Location::Ground||self.state.part.position!=Some(t.target)||self.state.part.reserved_by.as_deref()!=Some(&t.id){return Err(invalid())}
+                t.target
+            },
             Some(P::ToSite|P::Unloading)=>{if run.stage!=Stage::Loaded||self.state.part.carrier_id.as_deref()!=Some(&a.id){return Err(invalid())}t.target},
             _=>return Err(invalid()),
         }}else{if run.stage!=Stage::Assigned{return Err(invalid())}t.target};
@@ -279,6 +283,7 @@ impl WorldResources {
         (p[0] - goal[0]).hypot(p[1] - goal[1]) <= 4.0 + 1e-9
     }
 }
+#[cfg_attr(not(feature = "node"), allow(dead_code))]
 #[napi]
 impl WorldResources {
     #[napi(constructor)]
@@ -367,7 +372,7 @@ impl WorldResources {
                     p.position.is_some() || p.carrier_id.is_none() || p.reserved_by.is_none()
                 }
                 Location::Consumed => {
-                    p.position.is_some() || p.carrier_id.is_some() || p.reserved_by.is_some()
+                    p.position.is_some() || p.carrier_id.is_some() || !cfg!(feature="native")&&p.reserved_by.is_some()
                 }
             }
             || w.state.asset.condition != Condition::Fault && p.location != Location::Consumed
@@ -387,7 +392,7 @@ impl WorldResources {
                         ) || p.location == Location::Carried
                             && p.carrier_id.as_deref() != Some(&r.agent)
                     }
-                    Kind::Repair => p.location != Location::Site,
+                    Kind::Repair => p.location != Location::Site && !(cfg!(feature="native")&&p.location==Location::Consumed&&w.state.asset.condition==Condition::Fault),
                     _ => true,
                 }
             {
@@ -451,7 +456,7 @@ impl WorldResources {
                 }
                 Kind::Repair => {
                     if p.reserved_by.is_some()
-                        || p.location != Location::Site
+                        || p.location != Location::Site && !(cfg!(feature="native")&&p.location==Location::Consumed&&self.state.asset.condition==Condition::Fault)
                         || self.state.asset.diagnosis != Diagnosis::Confirmed
                     {
                         return Err(invalid());
@@ -619,3 +624,40 @@ impl WorldResources {
 }
 
 crate::world_checkpoint::world_checkpoint!(WorldResources);
+
+impl WorldResources {
+    pub(crate) fn project(&self) -> Result<serde_json::Value> {
+        self.active()?;
+        serde_json::to_value(&self.state).map_err(|_| invalid())
+    }
+}
+
+#[cfg(feature="native")]
+impl WorldResources {
+    pub(crate) fn apply_operation(&mut self,op:crate::world_tasks::operation::Operation,t:&crate::world_tasks::Task,a:&crate::world_motion::Motion,e:&crate::world_execution::Execution,now:u32)->Result<()> {
+        use crate::world_tasks::operation::Operation::*;
+        self.work_check(t,a,e,now)?;
+        let p=&mut self.state.part;
+        if p.reserved_by.as_deref()!=Some(t.id.as_str()){return Err(invalid())}
+        let run=self.tasks.get_mut(&t.id).and_then(|r|r.run.as_mut()).ok_or_else(invalid)?;
+        match op{
+            Unload if p.location==Location::Carried&&p.carrier_id.as_deref()==Some(&a.id)=>{
+                p.location=Location::Ground;p.position=Some(t.target);p.carrier_id=None;
+                run.stage=Stage::Assigned;
+            }
+            Handoff if p.location==Location::Ground&&p.position==Some(t.target)&&t.unloaded()=>{
+                p.location=Location::Site;p.reserved_by=None;
+                run.stage=Stage::Applied;
+            }
+            Install if p.location==Location::Site&&self.state.asset.diagnosis==Diagnosis::Confirmed=>{
+                p.location=Location::Consumed;p.position=None;
+            }
+            SelfTest if p.location==Location::Consumed&&t.installed()=>{
+                p.reserved_by=None;self.state.asset.condition=Condition::Repaired;
+                run.stage=Stage::Applied;
+            }
+            _=>return Err(invalid())
+        }
+        self.last_tick=now as u64;Ok(())
+    }
+}

@@ -1,6 +1,6 @@
 //! Owned coordinator proposal/revocation identities, admission and terminal histories.
 use crate::{bounded_token as token, world_point as point};
-use napi::bindgen_prelude::*;
+use crate::error::{Error, Result};
 use napi_derive::napi;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -171,6 +171,7 @@ impl WorldRequests{
   if p.require_blocked_since.is_some_and(|t|c.agent.as_ref().and_then(|a|a.blocked_since)!=Some(t)){return Some(RevocationReason::RouteConditionChanged)}None
  }
 }
+#[cfg_attr(not(feature = "node"), allow(dead_code))]
 #[napi]
 impl WorldRequests{
  #[napi(constructor)]
@@ -291,3 +292,10 @@ impl WorldRequests{
 }
 
 crate::world_checkpoint::world_checkpoint!(WorldRequests);
+
+impl WorldRequests {
+    pub(crate) fn project(&self) -> Result<serde_json::Value> {
+        self.check()?;
+        serde_json::to_value(&self.state).map_err(|_| invalid())
+    }
+}

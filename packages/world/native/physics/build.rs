@@ -1,1 +1,4 @@
-fn main() { napi_build::setup(); }
+fn main() {
+    #[cfg(feature = "node")]
+    napi_build::setup();
+}

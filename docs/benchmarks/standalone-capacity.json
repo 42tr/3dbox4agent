@@ -1,0 +1,185 @@
+{
+  "roundsPerLimit": 3,
+  "results": [
+    {
+      "cpus": 1.5,
+      "memoryMiB": 384,
+      "swapMiB": 0,
+      "historyBytes": 16777216,
+      "parallelism": 1,
+      "sessions": 8,
+      "steps": 648,
+      "concurrentJobs": 4,
+      "overlap": 12,
+      "afterClose": 0,
+      "peakRssMiB": 160.99,
+      "cgroupPeakMiB": 234.1,
+      "events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "completedTicks": [
+        129,
+        134,
+        136,
+        131
+      ],
+      "outcomeHash": "afec7312782d19739a8b40b3f7da7d15324879bcb50b816284a8a5a56b23ad17",
+      "worldHash": "70aa50f46fa82f700456636572023707c48a215870454ef497325888625e7457"
+    },
+    {
+      "cpus": 1.5,
+      "memoryMiB": 384,
+      "swapMiB": 0,
+      "historyBytes": 16777216,
+      "parallelism": 1,
+      "sessions": 8,
+      "steps": 648,
+      "concurrentJobs": 4,
+      "overlap": 12,
+      "afterClose": 0,
+      "peakRssMiB": 165.23,
+      "cgroupPeakMiB": 239.17,
+      "events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "completedTicks": [
+        129,
+        134,
+        136,
+        131
+      ],
+      "outcomeHash": "afec7312782d19739a8b40b3f7da7d15324879bcb50b816284a8a5a56b23ad17",
+      "worldHash": "70aa50f46fa82f700456636572023707c48a215870454ef497325888625e7457"
+    },
+    {
+      "cpus": 1.5,
+      "memoryMiB": 384,
+      "swapMiB": 0,
+      "historyBytes": 16777216,
+      "parallelism": 1,
+      "sessions": 8,
+      "steps": 648,
+      "concurrentJobs": 4,
+      "overlap": 12,
+      "afterClose": 0,
+      "peakRssMiB": 164.23,
+      "cgroupPeakMiB": 236.24,
+      "events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "completedTicks": [
+        129,
+        134,
+        136,
+        131
+      ],
+      "outcomeHash": "afec7312782d19739a8b40b3f7da7d15324879bcb50b816284a8a5a56b23ad17",
+      "worldHash": "70aa50f46fa82f700456636572023707c48a215870454ef497325888625e7457"
+    },
+    {
+      "cpus": 1.5,
+      "memoryMiB": 256,
+      "swapMiB": 0,
+      "historyBytes": 16777216,
+      "parallelism": 1,
+      "sessions": 8,
+      "steps": 648,
+      "concurrentJobs": 4,
+      "overlap": 12,
+      "afterClose": 0,
+      "peakRssMiB": 164.73,
+      "cgroupPeakMiB": 239.39,
+      "events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "completedTicks": [
+        129,
+        134,
+        136,
+        131
+      ],
+      "outcomeHash": "afec7312782d19739a8b40b3f7da7d15324879bcb50b816284a8a5a56b23ad17",
+      "worldHash": "70aa50f46fa82f700456636572023707c48a215870454ef497325888625e7457"
+    },
+    {
+      "cpus": 1.5,
+      "memoryMiB": 256,
+      "swapMiB": 0,
+      "historyBytes": 16777216,
+      "parallelism": 1,
+      "sessions": 8,
+      "steps": 648,
+      "concurrentJobs": 4,
+      "overlap": 12,
+      "afterClose": 0,
+      "peakRssMiB": 164.66,
+      "cgroupPeakMiB": 237.22,
+      "events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "completedTicks": [
+        129,
+        134,
+        136,
+        131
+      ],
+      "outcomeHash": "afec7312782d19739a8b40b3f7da7d15324879bcb50b816284a8a5a56b23ad17",
+      "worldHash": "70aa50f46fa82f700456636572023707c48a215870454ef497325888625e7457"
+    },
+    {
+      "cpus": 1.5,
+      "memoryMiB": 256,
+      "swapMiB": 0,
+      "historyBytes": 16777216,
+      "parallelism": 1,
+      "sessions": 8,
+      "steps": 648,
+      "concurrentJobs": 4,
+      "overlap": 12,
+      "afterClose": 0,
+      "peakRssMiB": 164.61,
+      "cgroupPeakMiB": 236.18,
+      "events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "completedTicks": [
+        129,
+        134,
+        136,
+        131
+      ],
+      "outcomeHash": "afec7312782d19739a8b40b3f7da7d15324879bcb50b816284a8a5a56b23ad17",
+      "worldHash": "70aa50f46fa82f700456636572023707c48a215870454ef497325888625e7457"
+    }
+  ]
+}

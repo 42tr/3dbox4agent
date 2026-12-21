@@ -1,5 +1,5 @@
 use super::{
-    conflict, find_run, hex_digest, storage_error, ApiError, Broker, Result, Run, Storage,
+    conflict, hex_digest, storage_error, ApiError, Broker, Result, Run, Storage,
 };
 use axum::{
     extract::{Path, State},
@@ -174,15 +174,15 @@ pub(super) async fn get(
     broker.operator(&headers)?;
     let (source_id, source, branch) = {
         let store = broker.store.lock().await;
-        let branch = find_run(&store.db, id)?;
+        let branch = store.run(id)?;
         let source_id = branch
             .restock_from
             .ok_or_else(|| conflict("runner_not_restock_branch"))?;
-        let source = find_run(&store.db, source_id)?;
+        let source = store.run(source_id)?;
         (
             source_id,
-            ReportFile::for_run(&store, source)?,
-            ReportFile::for_run(&store, branch)?,
+            ReportFile::for_run(&store, &source)?,
+            ReportFile::for_run(&store, &branch)?,
         )
     };
     let summary =

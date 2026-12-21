@@ -4,6 +4,22 @@ const initial={tick:0,done:false,failed:false,events:[]};
 function native(value=initial){return new WorldLedger(JSON.stringify(value))}
 for(const change of [x=>x.tick=-1,x=>x.tick=.5,x=>x.tick=10000001,x=>x.failed=true,x=>x.other=1,x=>x.events=[{seq:2,tick:0,message:'gap',type:'info'}],x=>x.events=[{seq:1,tick:1,message:'future',type:'info'}],x=>x.events=[{seq:1,tick:0,message:'bad',type:'other'}]]){const value=structuredClone(initial);change(value);assert.throws(()=>native(value),/invalid world ledger/)}
 {
+ const ledger=native();
+ ledger.append(JSON.stringify({message:'first',type:'info'}));
+ const first=ledger.snapshot(),checkpoint=ledger.checkpoint();
+ ledger.advance(0);
+ ledger.append(JSON.stringify({message:'second',type:'info'}));
+ const second=ledger.snapshot(),later=ledger.checkpoint();
+ ledger.rollback(checkpoint);
+ assert.equal(ledger.snapshot(),first);
+ ledger.append(JSON.stringify({message:'alternative',type:'warning'}));
+ ledger.rollback(later);
+ assert.equal(ledger.snapshot(),second);
+ ledger.rollback(checkpoint);
+ assert.equal(ledger.snapshot(),first);
+ checkpoint.free();later.free();ledger.free();
+}
+{
  const a=native(),b=native();assert.equal(a.advance(0),1);assert.equal(b.tick,0);
  const before=a.snapshot();for(const value of [0,1.5,-1,NaN,Infinity])assert.throws(()=>a.advance(value),/invalid world ledger/);assert.equal(a.snapshot(),before);
  for(const payload of [{message:'bad',type:'info',seq:1},{message:'bad',type:'info',tick:1},{message:'x'.repeat(501),type:'info'},{message:'bad',type:'danger'}])assert.throws(()=>a.append(JSON.stringify(payload)),/invalid world ledger/);

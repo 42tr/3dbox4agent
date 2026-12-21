@@ -1,5 +1,5 @@
 'use strict';
-const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto'),http=require('node:http'),R=require('../src/replay'),{createServer}=require('../server/world-server');
+const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto'),http=require('node:http'),R=require('../src/replay'),{createServer}=require('./service-fixtures');
 (async()=>{const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-catalog-test-')),db=path.join(dir,'catalog.sqlite3');let server;
  async function start(limit){server=createServer({catalogPath:db,...(limit?{maxHistoryBytes:limit}:{})});await new Promise(r=>server.listen(0,'127.0.0.1',r));return `http://127.0.0.1:${server.address().port}`}
  function stop(){return new Promise(r=>server.close(r))}

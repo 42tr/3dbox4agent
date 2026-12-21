@@ -255,7 +255,7 @@ pub(super) async fn get(
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
     broker.operator(&headers)?;
-    let metadata = find_run(&broker.store.lock().await.db, id)?
+    let metadata = broker.store.lock().await.run(id)?
         .scene_release
         .clone()
         .ok_or_else(|| invalid("runner_scene_release_not_found"))?;

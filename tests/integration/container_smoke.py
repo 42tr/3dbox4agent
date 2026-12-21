@@ -21,14 +21,14 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--native', action='store_true', help='build and test the Rust image')
+    parser.add_argument('--native', action='store_true', help='also exercise the legacy world-rust build target')
     args = parser.parse_args()
     if shutil.which('docker') is None:
         parser.error('Docker Engine and Docker Compose are required')
     target = 'world-rust' if args.native else 'world'
     name = '3dbox-smoke-' + uuid.uuid4().hex[:12]
     env = {**os.environ, 'BOX_HTTP_PORT': '0', 'BOX_CONTROL_PORT': '0', 'BOX_IMAGE_TARGET': target,
-           'BOX_IMAGE_NAME': name, 'BOX_REPLAY_JOURNAL': '1', 'BOX_RUNNER_OPERATOR_TOKEN': uuid.uuid4().hex}
+           'BOX_IMAGE_NAME': name, 'BOX_ALLOWED_HOSTS':'control,console,3dbox.42tr.cn', 'BOX_REPLAY_JOURNAL': '1', 'BOX_RUNNER_OPERATOR_TOKEN': uuid.uuid4().hex}
     compose = ['docker', 'compose', '-p', name, '-f', str(ROOT / 'compose.yaml')]
 
     def command(arguments, *, capture=False, data=None, timeout=120):
@@ -40,16 +40,19 @@ def main():
                                + (result.stderr[-4000:] if capture else ''))
         return result.stdout if capture else None
 
+    client = ['docker', 'run', '--rm', '-i', '--network', name + '_default',
+              '-e', 'BOX_CONTROL_URL=http://control:8789', '-e', 'BOX_WORLD_URL=http://world:8787',
+              f'{name}:sdk-test']
+
     def exec_python(code, payload=None, timeout=120):
-        operation = ['run', '--rm', '-T', '--no-deps', '--entrypoint', 'python3', 'runner']
-        raw = command(compose + operation + ['-c', code],
+        raw = command(client + ['python3', '-c', code],
                       capture=True, data=json.dumps(payload), timeout=timeout)
         return json.loads(raw)
 
     def check_recording_context(session, runtime):
         context = session['recordingContext']
         assert context['sessionId'] == session['sessionId']
-        assert context['runtime']['instanceId'] != runtime['instanceId']
+        assert context['runtime']['instanceId'] == runtime['instanceId']
         assert context == exec_python('''
 import json, sys
 from box_agent.recording import capture_recording_context
@@ -57,15 +60,18 @@ payload = json.load(sys.stdin)
 print(json.dumps(capture_recording_context(payload['session'], payload['runtime'])))
 ''', {'session': {'sessionId': session['sessionId'], 'recordingContext': context}, 'runtime': runtime})
 
-    images = [f'{name}:{tag}' for tag in (target, 'control', 'console', 'agent')]
+    images = [f'{name}:{tag}' for tag in (target, 'control', 'console', 'agent', 'scene', 'sdk-test')]
     print(f'Building independent images for the isolated {target} stack', flush=True)
     try:
-        command(compose + ['build', 'world', 'control', 'console', 'runner'], timeout=1200)
+        command(compose + ['build', '--build-arg', 'CARGO_BUILD_JOBS=' + env.get('CARGO_BUILD_JOBS','2'),
+                           'world', 'control', 'console', 'runner', 'scene'], timeout=2400)
+        command(['docker', 'build', '--build-arg', 'TEST_WORLD_IMAGE=' + images[0], '-f',
+                 'tests/integration/sdk-client.Dockerfile', '-t', images[-1], '.'], timeout=600)
         image_ids = command(['docker', 'image', 'inspect', '--format', '{{.Id}}', *images], capture=True)
-        assert len(set(image_ids.splitlines())) == 4
+        assert len(set(image_ids.splitlines())) == len(images)
         command(compose + ['up', '-d', '--wait', '--wait-timeout', '90'], timeout=120)
         services = command(compose + ['ps', '--services', '--status', 'running'], capture=True)
-        assert set(services.splitlines()) == {'world', 'control', 'console', 'runner'}
+        assert set(services.splitlines()) == {'world', 'control', 'console', 'runner', 'scene'}
         address = command(compose + ['port', 'console', '8787'], capture=True).strip()
         assert address.startswith('127.0.0.1:'), address
         base = 'http://' + address
@@ -91,41 +97,31 @@ print(json.dumps(capture_recording_context(payload['session'], payload['runtime'
         health = required('/health')
         assert required('/control/health')['service'] == 'control'
         assert required('/control/world/health')['runtime'] == health['runtime']
-        assert health['features']['worldProcessIsolation'] == 1
+        assert health['scheduler']['model'] == 'tokio'
         runtime = health['runtime']
-        assert runtime['physicsBackend'] == ('rust' if args.native else 'wasm')
-        assert runtime['taskBackend'] == ('rust' if args.native else 'js')
-        assert runtime['communicationBackend'] == ('rust' if args.native else 'js')
-        assert runtime['navigationBackend'] == ('rust' if args.native else 'js')
-        assert runtime['worldLedgerBackend'] == ('rust' if args.native else 'js')
-        assert runtime['worldMotionBackend'] == ('rust' if args.native else 'js')
-        assert runtime['worldTasksBackend'] == ('rust' if args.native else 'js')
-        assert runtime['worldExecutionBackend'] == ('rust' if args.native else 'js')
-        assert runtime['worldActionsBackend'] == ('rust' if args.native else 'js')
-        assert health['features']['worldLedger'] == (1 if args.native else 0)
+        assert runtime['backend'] == 'rust'
+        assert all(v == 'rust' for k,v in runtime.items() if k.endswith('Backend'))
+        assert health['features']['worldLedger'] == 1
         assert runtime['eventJournalEnabled'] and runtime['replayJournalEnabled']
         status, html = request('/')
         assert status == 200 and '园区态势'.encode() in html
         public_assets = json.loads((ROOT/'examples/experiments/policy-acceptance-public-codex.json').read_text())['files']
         for filename, ref in public_assets.items():
             status, asset = request('/'+filename)
-            assert status == 200 and len(asset) == ref['bytes']
+            assert status == 200 and len(asset) == ref['bytes'], (filename,status,len(asset),asset[:100])
             assert hashlib.sha256(asset).hexdigest() == ref['sha256']
         assert request('/policy-acceptance-codex-not-allowed.json')[0] == 404
         assert request('/health', headers={'Host': '3dbox.42tr.cn'})[0] == 200
         assert request('/health', headers={'Host': '3dbox.42tr.cn', 'Origin': 'https://3dbox.42tr.cn'})[0] == 200
         assert request('/health', headers={'Host': 'bad@host'})[0] == 403
         assert request('/health', headers={'Origin': 'https://invalid.invalid'})[0] == 403
-        license_files = ['third_party/rapier-js-0.19.3-LICENSE']
-        if args.native:
-            license_files.extend(['third_party/native/rapier3d-0.22.0/LICENSE',
-                                  'third_party/native/Cargo.lock', 'third_party/napi-rs-2.16.17-LICENSE'])
-        command(compose + ['exec', '-T', 'world', 'python3', '-c',
-                           'import os, pathlib, sys; assert os.getuid() != 0; '
-                           'assert all(pathlib.Path(name).is_file() for name in sys.argv[1:])', *license_files])
-
+        for service in ('world','control','runner','scene','console'):
+            command(compose + ['exec', '-T', service, 'sh', '-ec',
+                'test "$(id -u)" != 0 && ! command -v node && ! command -v python3 && '
+                'test -s /usr/share/doc/threebox-backend/crates/rapier3d-0.22.0/LICENSE && '
+                'test -s /usr/share/doc/threebox-backend/crates/Cargo.lock'])
         session = required('/control/sessions', 'POST', {'seed': 42, 'physicsMode': 'rapier',
-                           **({'sensorMode': 'rapier'} if args.native else {})})
+                           'sensorMode': 'rapier'})
         sid, token = session['sessionId'], session['adminToken']
         root = '/sessions/' + sid
         context = session['recordingContext']
@@ -163,7 +159,7 @@ try:
 finally:
     client.close(); gateway.stop(0).wait()
 print(json.dumps({'http':True,'protobufStream':True,'grpc':True,'nonRoot':True}))
-''', {'sid': sid, 'token': agent['agentToken'], 'native': args.native})
+''', {'sid': sid, 'token': agent['agentToken'], 'native': True})
         required(root + '/step', 'POST', {'count': 5}, token)
         saved = required(root + '/catalog', 'POST', {'label': 'isolated container smoke'}, token)
         assert saved['revision'] == 5
@@ -197,7 +193,7 @@ try:
                       'coordinatorProcesses':report['coordinatorProcesses'],
                       'archiveFrames':len(report['archive']['frames'])}))
 finally: gateway.stop(0).wait()
-''', {'native': args.native}, timeout=115)
+''', {'native': True}, timeout=115)
 
         print('Checking the default Runner Web service through Console', flush=True)
         prefix = '/control/runners/v1'
@@ -219,14 +215,14 @@ finally: gateway.stop(0).wait()
         assert required(run_url + '/report', token=operator)['frames'][-1]['done']
 
         print('Checking the single-run CLI', flush=True)
-        raw = command(compose + ['run', '--rm', '-T', 'runner', 'python3',
+        raw = command(client + ['python3',
                                   'packages/agent/python/multi_agent_demo.py',
                                   '--fault', 'none', '--physics', 'rapier', '--archive'],
                       capture=True, timeout=115)
         default_report = json.loads(raw)
         assert default_report['status'] == 'completed' and default_report['agentProcesses'] == 15
         assert default_report['coordinatorProcesses'] == 1
-        command(compose + ['exec', '-T', 'world', 'node', '-e',
+        command(client + ['node', '-e',
                           "require('./src/replay').unwrapArchive(JSON.parse(require('node:fs').readFileSync(0,'utf8')))"],
                 capture=True, data=raw, timeout=20)
 

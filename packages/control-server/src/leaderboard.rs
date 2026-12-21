@@ -2,7 +2,6 @@
 use super::*;
 use rusqlite::{params, OptionalExtension, Transaction};
 use serde::Serialize;
-use std::collections::BTreeSet;
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -51,12 +50,16 @@ fn read(tx: &Transaction<'_>, table: &str, id: &str) -> Result<Value> {
     )?)
 }
 fn all(tx: &Transaction<'_>, table: &str) -> Result<Vec<Value>> {
-    let mut q = tx.prepare(&format!("SELECT body FROM {table} ORDER BY rowid DESC"))?;
-    let rows = q.query_map([], |r| r.get::<_, String>(0))?;
+    select(tx, &format!("SELECT body FROM {table} ORDER BY rowid DESC"), [])
+}
+
+fn select(tx: &Transaction<'_>, sql: &str, params: impl rusqlite::Params) -> Result<Vec<Value>> {
+    let mut q = tx.prepare_cached(sql)?;
+    let rows = q.query_map(params, |r| r.get::<_, String>(0))?;
     rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect()
 }
 
-fn suites() -> Vec<Value> {
+static SUITES: LazyLock<Vec<Value>> = LazyLock::new(|| {
     let common = json!({"physics_mode":"kinematic","execution_mode":"agent","dispatch_mode":"external","max_ticks":3000,"max_wall_seconds":1800,"idle_timeout_seconds":300,"speed":5});
     let definitions = [
         (
@@ -102,21 +105,23 @@ fn suites() -> Vec<Value> {
             },
         ),
     ];
+    let evaluator = hash(concat!(include_str!("task_runs.rs"), include_str!("leaderboard.rs")));
     definitions.into_iter().map(|(id, name, scene_id, objective, seeds, config)| {
         let mut suite = json!({"id":id,"name":name,"scene_id":scene_id,"objective":objective,"seeds":seeds,"config":config,
             "scene_sha256":hash(&scene(scene_id).expect("embedded scene").to_string()),
-            "scoring_version":"acceptance-v1","evaluator_sha256":hash(&format!("{}{}",include_str!("task_runs.rs"),include_str!("leaderboard.rs")))});
+            "scoring_version":"acceptance-v1","evaluator_sha256":evaluator});
         if suite["id"] == TRANSPORT_MULTI["id"] {
             suite["intervention"] = TRANSPORT_MULTI.clone();
         }
         suite["digest"] = json!(hash(&suite.to_string())); suite
     }).collect()
-}
+});
 
 fn route_suite(name: &str, route: &Value) -> Result<Value> {
-    let mut suite = suites()
-        .into_iter()
+    let mut suite = SUITES
+        .iter()
         .find(|v| v["id"] == TRANSPORT_MULTI["id"])
+        .cloned()
         .context("suite_not_found")?;
     suite["name"] = json!(name);
     suite["config"]["transport_route"] = route.clone();
@@ -133,11 +138,11 @@ fn available(suite: &Value) -> bool {
         return route_suite(suite["name"].as_str().unwrap_or_default(), route)
             .is_ok_and(|current| current == *suite);
     }
-    suites().iter().any(|v| v["digest"] == suite["digest"])
+    SUITES.iter().any(|v| v["digest"] == suite["digest"])
 }
 
 fn catalog(s: &RunService) -> Result<Vec<Value>> {
-    let mut list = suites();
+    let mut list = SUITES.clone();
     let versions = s.store.transaction(|tx| all(tx, "evaluation_suites"))?;
     list.extend(versions);
     Ok(list)
@@ -208,10 +213,17 @@ pub(super) fn runtime_digest(run: &Value) -> Option<String> {
     fields.remove("instanceId");
     Some(hash(&runtime.to_string()))
 }
-fn current_run<'a>(t: &Value, runs: &'a [Value]) -> Option<&'a Value> {
-    runs.iter().find(|r| {
-        r["evaluation"]["trial_id"] == t["id"] && r["evaluation"]["attempt"] == t["attempt"]
-    })
+fn current_run(tx: &Transaction<'_>, t: &Value) -> Result<Option<Value>> {
+    // The evaluation mark, unlike the caller's request ID, also identifies older imports.
+    let mut query = tx.prepare_cached(
+        "SELECT body FROM task_runs WHERE json_extract(body,'$.evaluation.trial_id')=?
+         AND json_extract(body,'$.evaluation.attempt')=? ORDER BY rowid DESC LIMIT 1",
+    )?;
+    let attempt = t["attempt"].as_u64().context("invalid_evaluation_attempt")?;
+    let raw: Option<String> = query
+        .query_row(params![field(t, "id")?, attempt], |row| row.get(0))
+        .optional()?;
+    raw.map(|v| Ok(serde_json::from_str(&v)?)).transpose()
 }
 fn infrastructure_reason(r: &Value) -> bool {
     matches!(
@@ -224,8 +236,8 @@ fn infrastructure_reason(r: &Value) -> bool {
         )
     )
 }
-fn measured_trial(s: &RunService, t: &Value, runs: &[Value]) -> Result<Value> {
-    let Some(r) = current_run(t, runs) else {
+fn measured_trial(s: &RunService, t: &Value) -> Result<Value> {
+    let Some(ref r) = s.store.transaction(|tx| current_run(tx, t))? else {
         let mut pending = t.clone();
         pending["status"] = json!("pending");
         return Ok(pending);
@@ -308,27 +320,28 @@ pub(super) fn work(s: &RunService, p: &Principal, filter: Option<&str>) -> Resul
     ensure!(!p.operator, "integration_token_required");
     let (candidates, trials) = s.store.transaction(|tx| {
         Ok((
-            all(tx, "evaluation_candidates")?,
-            all(tx, "evaluation_trials")?,
+            select(
+                tx,
+                "SELECT body FROM evaluation_candidates WHERE json_extract(body,'$.integration_id')=?
+                 ORDER BY rowid DESC",
+                [&p.id],
+            )?,
+            select(
+                tx,
+                "SELECT body FROM evaluation_trials WHERE candidate IN
+                    (SELECT id FROM evaluation_candidates WHERE json_extract(body,'$.integration_id')=?1
+                     AND (?2 IS NULL OR id=?2))
+                 ORDER BY rowid DESC",
+                params![p.id, filter],
+            )?,
         ))
     })?;
-    let ids: BTreeSet<&str> = candidates
-        .iter()
-        .filter(|c| c["integration_id"] == p.id && filter.is_none_or(|f| c["id"] == f))
-        .filter_map(|c| c["id"].as_str())
-        .collect();
-    let runs = s.store.runs()?;
     let rows = trials
         .iter()
-        .filter(|t| {
-            t["candidate_id"]
-                .as_str()
-                .is_some_and(|id| ids.contains(id))
-        })
-        .map(|t| measured_trial(s, t, &runs))
+        .map(|t| measured_trial(s, t))
         .collect::<Result<Vec<_>>>()?;
     Ok(
-        json!({"trials":rows,"candidates":candidates.into_iter().filter(|c| c["integration_id"] == p.id).collect::<Vec<_>>(),"workflow":"Start a pending trial with box_start_evaluation_trial; execute the returned run with the existing box tools. Resume running trials instead of starting another attempt. Platform failures require an administrator retry."}),
+        json!({"trials":rows,"candidates":candidates,"workflow":"Start a pending trial with box_start_evaluation_trial; execute the returned run with the existing box tools. Resume running trials instead of starting another attempt. Platform failures require an administrator retry."}),
     )
 }
 
@@ -380,13 +393,13 @@ pub(super) async fn start(s: &RunService, p: &Principal, id: &str) -> Result<Val
 pub(super) fn usage(s: &RunService, p: &Principal, input: Value) -> Result<Value> {
     ensure!(!p.operator, "integration_token_required");
     let (t, _) = trial(s, p, field(&input, "trial_id")?)?;
-    let runs = s.store.runs()?;
-    ensure!(
-        current_run(&t, &runs).is_some_and(terminal),
-        "evaluation_not_finished"
-    );
     let body = json!({"attempt":t["attempt"],"input_tokens":input["input_tokens"],"output_tokens":input["output_tokens"],"cost_usd":input.get("cost_usd"),"source":"client_reported"});
     s.store.transaction(|tx| {
+        let latest = read(tx, "evaluation_trials", field(&t, "id")?)?;
+        ensure!(
+            latest["attempt"] == t["attempt"] && current_run(tx, &t)?.as_ref().is_some_and(terminal),
+            "evaluation_not_finished"
+        );
         let old: Option<String> = tx
             .query_row(
                 "SELECT body FROM evaluation_usage WHERE trial=?",
@@ -530,17 +543,17 @@ fn board(s: &RunService, id: &str) -> Result<Value> {
                 )
             })
             .collect::<Result<Vec<_>>>()?;
-        let t = all(tx, "evaluation_trials")?
-            .into_iter()
-            .filter(|v| v["batch_id"] == id)
-            .collect::<Vec<_>>();
+        let t = select(
+            tx,
+            "SELECT body FROM evaluation_trials WHERE batch=? ORDER BY rowid DESC",
+            [id],
+        )?;
         Ok((b, c, t))
     })?;
-    let runs = s.store.runs()?;
     let rows = trials
         .iter()
         .map(|t| {
-            let mut row = measured_trial(s, t, &runs)?;
+            let mut row = measured_trial(s, t)?;
             row["score"] = trial_score(&row, &batch["suite"]);
             Ok(row)
         })
@@ -887,17 +900,14 @@ fn register_execution_report(
             && input.evidence_sha256.bytes().all(|c| c.is_ascii_hexdigit()),
         "invalid_execution_report"
     );
-    let trial = s
-        .store
-        .transaction(|tx| read(tx, "evaluation_trials", &id))?;
-    let runs = s.store.runs()?;
-    let run = current_run(&trial, &runs).context("evaluation_not_finished")?;
-    ensure!(
-        terminal(run) && run["run_id"] == input.run_id && run["result"]["success"] != true,
-        "evaluation_report_not_allowed"
-    );
     let body = json!({"run_id":input.run_id,"outcome":input.outcome,"evidence_sha256":input.evidence_sha256,"source":"operator_reported"});
     s.store.transaction(|tx| {
+        let trial = read(tx, "evaluation_trials", id)?;
+        let run = current_run(tx, &trial)?.context("evaluation_not_finished")?;
+        ensure!(
+            terminal(&run) && run["run_id"] == input.run_id && run["result"]["success"] != true,
+            "evaluation_report_not_allowed"
+        );
         tx.execute(
             "INSERT OR IGNORE INTO evaluation_execution_reports VALUES(?,?,?)",
             params![id, trial["attempt"].as_u64().unwrap_or(0), body.to_string()],
@@ -1056,17 +1066,16 @@ async fn retry(
     if expected >= 5 {
         return Err(anyhow!("evaluation_retry_limit").into());
     }
-    let (t, _) = trial(&s, &p, &id)?;
-    let runs = s.store.runs()?;
+    trial(&s, &p, &id)?;
     s.store.transaction(|tx| {
         let mut latest = read(tx, "evaluation_trials", &id)?;
         if latest["attempt"].as_u64() == Some(expected + 1) {
             return Ok(());
         }
         ensure!(latest["attempt"] == expected, "evaluation_attempt_conflict");
-        let run = current_run(&t, &runs).context("evaluation_not_finished")?;
+        let run = current_run(tx, &latest)?.context("evaluation_not_finished")?;
         ensure!(
-            terminal(run) && infrastructure_reason(run),
+            terminal(&run) && infrastructure_reason(&run),
             "evaluation_retry_not_allowed"
         );
         ensure!(expected < 5, "evaluation_retry_limit");
@@ -1149,6 +1158,102 @@ mod tests {
             })
             .unwrap();
         r
+    }
+    #[test]
+    fn indexed_trial_and_run_queries_preserve_scope_attempt_and_order() {
+        let f = fixture();
+        let s = &f.s;
+        let me = Principal {
+            id: "integration".into(),
+            operator: false,
+            scopes: json!({}),
+        };
+        let other = Principal {
+            id: "other".into(),
+            ..me.clone()
+        };
+        s.store
+            .put_integration(
+                "other",
+                "other-hash",
+                &json!({
+                    "id":"other", "expires_at":now()+3600, "scenes":[PARK_SCENE],
+                    "max_wall_seconds":1800
+                }),
+            )
+            .unwrap();
+        let a = registered(s, "a");
+        let b = registered(s, "b");
+        let c = register_candidate(
+            s,
+            json!({
+                "integration_id":"other", "agent_name":"c", "agent_version":"v1",
+                "provider":"test", "model":"m", "model_version":"v1"
+            }),
+        )
+        .unwrap();
+        let first = batch(s, &[a.clone(), b, c.clone()], 1);
+        let second = register_batch(
+            s,
+            json!({
+                "request_id":"batch-two", "name":"next", "suite_id":"transport-interruption-v1",
+                "candidate_ids":[a["id"]]
+            }),
+        )
+        .unwrap();
+        let own = work(s, &me, Some(field(&a, "id").unwrap())).unwrap();
+        assert_eq!(own["candidates"].as_array().unwrap().len(), 2);
+        let trials = own["trials"].as_array().unwrap();
+        assert_eq!(trials.len(), 2);
+        assert_eq!(trials[0]["batch_id"], second["id"]);
+        assert_eq!(trials[1]["batch_id"], first["id"]);
+        assert_eq!(
+            work(s, &other, None).unwrap()["trials"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            work(s, &me, Some(field(&c, "id").unwrap())).unwrap()["trials"],
+            json!([])
+        );
+
+        let current = finish(s, &trials[0], "completed", "done");
+        let mut different_attempt = trials[0].clone();
+        different_attempt["attempt"] = json!(1);
+        let later = finish(s, &different_attempt, "failed", "timeout");
+        s.store
+            .create(
+                json!({
+                    "run_id":"different-user","owner_id":"other","status":"running",
+                    "session":{"observer_token":"private"},"credentials":{"token":"private"}
+                }),
+                "other",
+                "request",
+                "other",
+                1,
+            )
+            .unwrap();
+        let board = board(s, field(&second, "id").unwrap()).unwrap();
+        assert_eq!(board["trials"].as_array().unwrap().len(), 1);
+        assert_eq!(board["trials"][0]["run_id"], current["run_id"]);
+        let own = s.list(&me).unwrap();
+        assert_eq!(own["runs"].as_array().unwrap().len(), 2);
+        assert_eq!(own["runs"][0]["run_id"], later["run_id"]);
+        assert_eq!(own["runs"][1]["run_id"], current["run_id"]);
+        let theirs = s.list(&other).unwrap();
+        assert_eq!(theirs["runs"].as_array().unwrap().len(), 1);
+        assert_eq!(theirs["runs"][0]["can_observe"], true);
+        assert!(!theirs.to_string().contains("private"));
+        let active = s.store.active_runs().unwrap();
+        assert_eq!(active.len(), 1);
+        assert_eq!(active[0]["run_id"], "different-user");
+        let operator = s.authenticate("test-operator").unwrap();
+        assert_eq!(
+            s.list(&operator).unwrap()["runs"].as_array().unwrap().len(),
+            3
+        );
     }
     #[test]
     fn anonymous_access_is_limited_to_public_get_routes() {

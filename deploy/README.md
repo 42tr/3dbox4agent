@@ -8,9 +8,9 @@
 bash scripts/build-image.sh --arch amd64
 ```
 
-ARM64 服务器使用 `--arch arm64`。脚本在 `.3dbox/releases/` 生成部署压缩包和同名 `.sha256`，内含 World（Rust 后端）、Control、Console、Scene 和 Agent 五个镜像。用 `--help` 查看自定义 World 镜像名和构建网络选项。
+ARM64 服务器使用 `--arch arm64`。脚本在 `.3dbox/releases/` 生成部署压缩包和同名 `.sha256`，内含 World、Control、Console、Scene 和 Runner 五个 Rust 镜像。用 `--help` 查看自定义 World 镜像名和构建网络选项。
 
-脚本会传递终端已导出的 HTTP(S) 代理变量。Linux 默认使用 `host` 构建网络，以便访问宿主机的回环代理。构建器使用自己的网络或拒绝 `network.host` 时，可指定 `--network default` 并使用构建环境可达的代理。可用 `NPM_REGISTRY` 和 `PIP_INDEX_URL` 覆盖下载源。
+脚本会传递终端已导出的 HTTP(S) 代理变量。Linux 默认使用 `host` 构建网络，以便访问宿主机的回环代理。构建器使用自己的网络或拒绝 `network.host` 时，可指定 `--network default` 并使用构建环境可达的代理。可用 `NPM_REGISTRY` 覆盖前端依赖下载源。
 
 ## 校验、导入和启动
 
@@ -28,10 +28,12 @@ sha256sum -c SHA256SUMS
 docker image load -i image.tar.gz
 ```
 
-首次部署先创建 Console 登录账号。用下面命令输入至少 12 位密码，复制输出的哈希到 `.env` 的 `BOX_CONSOLE_PASSWORD_HASH`，同时设置 `BOX_CONSOLE_USERNAME=admin`。升级时沿用之前的账号、密码哈希和管理令牌：
+首次部署先创建 Console 登录账号。在 Bash 或 Zsh 的 `read` 处输入至少 12 位密码并按回车，复制输出的哈希到 `.env` 的 `BOX_CONSOLE_PASSWORD_HASH`，同时设置 `BOX_CONSOLE_USERNAME=admin`。升级时沿用之前的账号、密码哈希和管理令牌：
 
 ```sh
-python3 -c 'import getpass,sys; sys.stdout.write(getpass.getpass("Console password: "))' | docker compose -p 3dbox4agent run --rm --no-deps -T console node server/hash-password.js
+read -rs password
+printf '%s' "$password" | docker compose -p 3dbox4agent run --rm --no-deps -T console threebox-backend hash-password
+unset password
 ```
 
 配置后启动服务：
@@ -46,11 +48,10 @@ curl -fsS http://127.0.0.1:8787/control/world/health
 
 部署默认启动 World、Control、Console、Scene 和 Runner。进入 Console 的 **Runner 实验** 或 **Agent 任务**，未登录时会跳转登录页，登录后自动返回。浏览器登录保持 7 天，刷新与新标签页可直接读取记录和回放；右上角可退出。管理令牌只保存在服务端，不再输入到浏览器。
 
-原有的单次命令行实验也可以运行：
+Runner 镜像只运行内置 Rust 策略。外部 Python 实验在安装了 SDK 的客户端主机运行。以下示例在部署主机的源码仓库根目录执行，通过已映射的 Control 端口访问。
 
 ```sh
-docker compose -p 3dbox4agent run --rm -T runner \
-  python3 packages/agent/python/multi_agent_demo.py --fault none --physics rapier --archive > agent-run.json
+python3 sdk/python/multi_agent_demo.py --control-url http://127.0.0.1:8789 --fault none --physics rapier --archive > agent-run.json
 ```
 
 ## 端口与 HTTPS
@@ -61,7 +62,10 @@ docker compose -p 3dbox4agent run --rm -T runner \
 BOX_HTTP_BIND=127.0.0.1
 BOX_HTTP_PORT=8787
 BOX_CONTROL_PORT=8789
-BOX_WORLD_WORKERS=2
+BOX_WORLD_WORKERS=16
+# BOX_WORLD_PARALLELISM=4
+# BOX_HISTORY_BYTES=16777216
+BOX_RUNNER_CONCURRENCY=4
 # 通过域名访问时必须显式声明，多个域名用逗号分隔：
 # BOX_ALLOWED_HOSTS=simulation.example.com
 # BOX_CONSOLE_URL=https://simulation.example.com
@@ -78,6 +82,8 @@ Console 使用 `BOX_HTTP_BIND` 和 `BOX_HTTP_PORT`，默认仅监听回环地址
 远程 Runner 需要能通过 HTTPS 访问 Control 的 `/runners/v1/*`。可在 HTTPS 反向代理上将 Runner 协议路径转发到服务器回环地址上的 Control 端口。协议及示例见源码仓库的 `docs/runner-protocol.md`。
 
 ## 更新与数据
+
+升级前先停止写入，备份环境文件和全部数据卷。新版 Control 首次启动时把已结束的实验记录转入同一 SQLite 数据库的 `runner_history` 表。旧版无法读取该表，回退镜像时须同时恢复升级前的完整备份。
 
 用同一 Compose 项目名导入并启动新部署包，继续使用原来的 `world-data` 卷。`world-data` 保存事件日志和实验目录，`control-data` 保存 Runner 注册、运行记录和回放，`runner-auth` 保存内置 Runner 凭据，`console-data` 保存浏览器会话摘要与到期时间，`scene-data` 保存用户场景、固定版本与 GLB 资产。World 容器重建会结束内存会话。迁移到另一台主机时，另行迁移这些数据卷。
 

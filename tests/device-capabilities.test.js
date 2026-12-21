@@ -1,12 +1,11 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const {once} = require('node:events');
 const E = require('../packages/world/src/world-core');
 const Sensors = require('../packages/world/src/sensors');
 const Flight = require('../packages/world/src/flight');
 const {unwrapArchive} = require('../packages/world/src/replay');
-const {createServer} = require('../packages/world/server/world-server');
+const {createServer} = require('./service-fixtures');
 const {createHttpAgentClient} = require('../packages/control/src/agent-control-client');
 
 const move = (requestId, bearingDeg, distanceM, targetTick = 1) => ({
@@ -244,7 +243,7 @@ function verifyFlightControl() {
 
 async function verifyScopedApi() {
   const server = createServer({physicsBackend: 'wasm', taskBackend: 'js'});
-  await once(server.listen(0, '127.0.0.1'), 'listening');
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const baseUrl = 'http://127.0.0.1:' + server.address().port;
   async function request(path, token, body, status = 200) {
     const response = await fetch(baseUrl + path, {

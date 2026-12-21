@@ -28,6 +28,7 @@ impl WorldControl{
   next.validate_commit(&l)?;*self=next;*motion=m;*tasks=t;*actions=a;*resources=r;*ledger=l;Ok(())
  }
 }
+#[cfg_attr(not(feature = "node"), allow(dead_code))]
 #[napi]
 impl WorldControl{
  #[napi]

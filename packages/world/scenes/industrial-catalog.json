@@ -1,0 +1,5134 @@
+{
+  "industrial-park-v2": {
+    "catalog": {
+      "version": 1,
+      "sceneId": "industrial-park-v2",
+      "sceneName": "现代工业园区",
+      "objectTypes": {
+        "SCENE": "scene",
+        "ZONE": "zone",
+        "BUILDING": "building",
+        "WAREHOUSE": "warehouse",
+        "PRODUCTION_LINE": "production_line",
+        "WORKSTATION": "workstation",
+        "EQUIPMENT": "equipment",
+        "DEVICE": "device",
+        "VEHICLE": "vehicle",
+        "AGV": "agv",
+        "MATERIAL": "material",
+        "RESOURCE": "resource",
+        "UTILITY": "utility",
+        "SENSOR": "sensor",
+        "CAMERA": "camera",
+        "ALARM": "alarm",
+        "PERSON": "person",
+        "ORGANIZATION": "organization",
+        "RULE": "rule",
+        "BARRIER": "barrier",
+        "DOCK": "dock",
+        "TASK": "task",
+        "ORDER": "order",
+        "BATCH": "batch",
+        "EVENT": "event"
+      },
+      "taskTypes": {
+        "SCENE_SETUP": "scene_setup",
+        "INSPECTION": "inspection",
+        "CONFIRMATION": "confirmation",
+        "MATERIAL_RECEIVING": "material_receiving",
+        "PRODUCTION": "production",
+        "LOGISTICS": "logistics",
+        "MAINTENANCE": "maintenance",
+        "QUALITY": "quality",
+        "PERSONNEL_ACCESS": "personnel_access",
+        "ENERGY_OPTIMIZATION": "energy_optimization",
+        "EMERGENCY_RESPONSE": "emergency_response"
+      },
+      "operationCatalog": {
+        "scene": [
+          "getState",
+          "getCapabilities",
+          "queryObjects",
+          "startSimulation",
+          "pauseSimulation",
+          "advanceTime",
+          "snapshot",
+          "restoreSnapshot"
+        ],
+        "zone": [
+          "getState",
+          "getOccupancy",
+          "setAccessPolicy",
+          "reserve",
+          "release",
+          "lockdown",
+          "unlockdown"
+        ],
+        "building": [
+          "getState",
+          "open",
+          "close",
+          "setHVAC",
+          "getOccupancy",
+          "runInspection"
+        ],
+        "warehouse": [
+          "getState",
+          "getInventory",
+          "reserve",
+          "release",
+          "putAway",
+          "pick",
+          "move",
+          "cycleCount"
+        ],
+        "production_line": [
+          "getState",
+          "start",
+          "pause",
+          "resume",
+          "stop",
+          "setRecipe",
+          "schedule",
+          "getProgress",
+          "getOEE"
+        ],
+        "workstation": [
+          "getState",
+          "start",
+          "pause",
+          "stop",
+          "setMode",
+          "inspect"
+        ],
+        "equipment": [
+          "getState",
+          "powerOn",
+          "powerOff",
+          "start",
+          "pause",
+          "resume",
+          "stop",
+          "setMode",
+          "execute",
+          "diagnose",
+          "reportFault",
+          "resetAlarm",
+          "createMaintenanceOrder"
+        ],
+        "device": [
+          "getState",
+          "getTelemetry",
+          "getPosition",
+          "move",
+          "inspect",
+          "confirm",
+          "dispatch",
+          "start",
+          "pause",
+          "resume",
+          "stop",
+          "charge",
+          "emergencyStop",
+          "diagnose",
+          "repair",
+          "test"
+        ],
+        "vehicle": [
+          "getState",
+          "getPosition",
+          "checkIn",
+          "checkOut",
+          "weigh",
+          "load",
+          "unload",
+          "dispatch",
+          "stop",
+          "emergencyStop"
+        ],
+        "agv": [
+          "getState",
+          "getPosition",
+          "dispatch",
+          "pause",
+          "resume",
+          "cancel",
+          "charge",
+          "dock",
+          "emergencyStop"
+        ],
+        "material": [
+          "getState",
+          "reserve",
+          "release",
+          "move",
+          "consume",
+          "split",
+          "merge",
+          "trace",
+          "quarantine"
+        ],
+        "resource": [
+          "getState",
+          "reserve",
+          "release",
+          "getAvailability"
+        ],
+        "utility": [
+          "getState",
+          "read",
+          "switchSupply",
+          "setLoad",
+          "isolate",
+          "getConsumption"
+        ],
+        "sensor": [
+          "getState",
+          "read",
+          "calibrate",
+          "setSampling",
+          "subscribeThreshold"
+        ],
+        "camera": [
+          "getState",
+          "read",
+          "setView",
+          "capture"
+        ],
+        "alarm": [
+          "getState",
+          "raise",
+          "acknowledge",
+          "escalate",
+          "suppress",
+          "close"
+        ],
+        "person": [
+          "getState",
+          "authenticate",
+          "enter",
+          "exit",
+          "acceptTask",
+          "startWork",
+          "finishWork",
+          "reportIncident",
+          "getLocation"
+        ],
+        "organization": [
+          "getState",
+          "listMembers",
+          "assignTask"
+        ],
+        "rule": [
+          "getState",
+          "activate",
+          "deactivate",
+          "evaluate"
+        ],
+        "barrier": [
+          "getState",
+          "open",
+          "close",
+          "lockdown",
+          "unlockdown"
+        ],
+        "dock": [
+          "getState",
+          "reserve",
+          "release",
+          "open",
+          "close",
+          "assignVehicle"
+        ],
+        "task": [
+          "getState",
+          "assign",
+          "reserveResources",
+          "start",
+          "pause",
+          "resume",
+          "cancel",
+          "retry",
+          "complete",
+          "fail"
+        ],
+        "order": [
+          "getState",
+          "release",
+          "hold",
+          "cancel",
+          "complete"
+        ],
+        "batch": [
+          "getState",
+          "split",
+          "merge",
+          "quarantine",
+          "release"
+        ]
+      },
+      "sessionCommands": [
+        {
+          "objectId": "equipment-main",
+          "orderId": "order-maintenance-001",
+          "operation": "execute",
+          "executionMode": "agent",
+          "executionModes": [
+            "agent",
+            "primitive"
+          ],
+          "stages": {
+            "deliver": "deliver",
+            "repair": "repair",
+            "verify": "verify"
+          }
+        }
+      ],
+      "objects": [
+        {
+          "id": "park-1",
+          "type": "scene",
+          "name": "现代工业园区",
+          "parentId": "park-1",
+          "state": "ready",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "getCapabilities",
+            "queryObjects",
+            "startSimulation",
+            "pauseSimulation",
+            "advanceTime",
+            "snapshot",
+            "restoreSnapshot"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "worldSize": 224,
+            "sensorRange": 28
+          }
+        },
+        {
+          "id": "zone-logistics",
+          "type": "zone",
+          "subtype": "logistics",
+          "name": "物流仓储区",
+          "parentId": "park-1",
+          "location": {
+            "x": 20,
+            "y": 45,
+            "w": 75,
+            "h": 105
+          },
+          "state": "open",
+          "capabilities": [
+            "access_control"
+          ],
+          "operations": [
+            "getState",
+            "getOccupancy",
+            "setAccessPolicy",
+            "reserve",
+            "release",
+            "lockdown",
+            "unlockdown"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {}
+        },
+        {
+          "id": "zone-production",
+          "type": "zone",
+          "subtype": "production",
+          "name": "生产制造区",
+          "parentId": "park-1",
+          "location": {
+            "x": 120,
+            "y": 45,
+            "w": 90,
+            "h": 110
+          },
+          "state": "open",
+          "capabilities": [
+            "access_control"
+          ],
+          "operations": [
+            "getState",
+            "getOccupancy",
+            "setAccessPolicy",
+            "reserve",
+            "release",
+            "lockdown",
+            "unlockdown"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {}
+        },
+        {
+          "id": "zone-utilities",
+          "type": "zone",
+          "subtype": "utilities",
+          "name": "动力能源区",
+          "parentId": "park-1",
+          "location": {
+            "x": 85,
+            "y": 155,
+            "w": 65,
+            "h": 55
+          },
+          "state": "open",
+          "capabilities": [
+            "access_control"
+          ],
+          "operations": [
+            "getState",
+            "getOccupancy",
+            "setAccessPolicy",
+            "reserve",
+            "release",
+            "lockdown",
+            "unlockdown"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {}
+        },
+        {
+          "id": "zone-admin",
+          "type": "zone",
+          "subtype": "administration",
+          "name": "办公管理区",
+          "parentId": "park-1",
+          "location": {
+            "x": 20,
+            "y": 155,
+            "w": 65,
+            "h": 55
+          },
+          "state": "open",
+          "capabilities": [
+            "access_control"
+          ],
+          "operations": [
+            "getState",
+            "getOccupancy",
+            "setAccessPolicy",
+            "reserve",
+            "release",
+            "lockdown",
+            "unlockdown"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {}
+        },
+        {
+          "id": "warehouse",
+          "type": "warehouse",
+          "subtype": "warehouse",
+          "name": "warehouse",
+          "parentId": "park-1",
+          "zoneId": "zone-logistics",
+          "location": {
+            "x": 25,
+            "y": 53,
+            "w": 58,
+            "h": 34,
+            "height": 12
+          },
+          "state": "open",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "getInventory",
+            "reserve",
+            "release",
+            "putAway",
+            "pick",
+            "move",
+            "cycleCount"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "warehouse",
+            "height": 12
+          }
+        },
+        {
+          "id": "warehouse-annex",
+          "type": "warehouse",
+          "subtype": "warehouse",
+          "name": "warehouse-annex",
+          "parentId": "park-1",
+          "zoneId": "zone-logistics",
+          "location": {
+            "x": 25,
+            "y": 116,
+            "w": 42,
+            "h": 28,
+            "height": 9
+          },
+          "state": "open",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "getInventory",
+            "reserve",
+            "release",
+            "putAway",
+            "pick",
+            "move",
+            "cycleCount"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "warehouse-annex",
+            "height": 9
+          }
+        },
+        {
+          "id": "workshop",
+          "type": "building",
+          "subtype": "production",
+          "name": "workshop",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 143,
+            "y": 56,
+            "w": 54,
+            "h": 42,
+            "height": 16
+          },
+          "state": "open",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "setHVAC",
+            "getOccupancy",
+            "runInspection"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "workshop",
+            "height": 16
+          }
+        },
+        {
+          "id": "assembly",
+          "type": "building",
+          "subtype": "production",
+          "name": "assembly",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 150,
+            "y": 147,
+            "w": 47,
+            "h": 29,
+            "height": 13
+          },
+          "state": "open",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "setHVAC",
+            "getOccupancy",
+            "runInspection"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "assembly",
+            "height": 13
+          }
+        },
+        {
+          "id": "equipment",
+          "type": "building",
+          "subtype": "production",
+          "name": "equipment",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 95,
+            "y": 29,
+            "w": 33,
+            "h": 33,
+            "height": 8
+          },
+          "state": "open",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "setHVAC",
+            "getOccupancy",
+            "runInspection"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "equipment",
+            "height": 8
+          }
+        },
+        {
+          "id": "power",
+          "type": "building",
+          "subtype": "utility",
+          "name": "power",
+          "parentId": "park-1",
+          "zoneId": "zone-utilities",
+          "location": {
+            "x": 145,
+            "y": 24,
+            "w": 35,
+            "h": 19,
+            "height": 9
+          },
+          "state": "open",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "setHVAC",
+            "getOccupancy",
+            "runInspection"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "power",
+            "height": 9
+          }
+        },
+        {
+          "id": "control",
+          "type": "building",
+          "subtype": "control",
+          "name": "control",
+          "parentId": "park-1",
+          "zoneId": "zone-admin",
+          "location": {
+            "x": 62,
+            "y": 163,
+            "w": 32,
+            "h": 24,
+            "height": 15
+          },
+          "state": "open",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "setHVAC",
+            "getOccupancy",
+            "runInspection"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "control",
+            "height": 15
+          }
+        },
+        {
+          "id": "office",
+          "type": "building",
+          "subtype": "office",
+          "name": "office",
+          "parentId": "park-1",
+          "zoneId": "zone-admin",
+          "location": {
+            "x": 133,
+            "y": 181,
+            "w": 31,
+            "h": 18,
+            "height": 9
+          },
+          "state": "open",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "setHVAC",
+            "getOccupancy",
+            "runInspection"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "office",
+            "height": 9
+          }
+        },
+        {
+          "id": "south-booth",
+          "type": "building",
+          "subtype": "gatehouse",
+          "name": "south-booth",
+          "parentId": "park-1",
+          "zoneId": "zone-logistics",
+          "location": {
+            "x": 128,
+            "y": 204,
+            "w": 6,
+            "h": 7,
+            "height": 4
+          },
+          "state": "open",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "setHVAC",
+            "getOccupancy",
+            "runInspection"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "south-booth",
+            "height": 4
+          }
+        },
+        {
+          "id": "east-booth",
+          "type": "building",
+          "subtype": "gatehouse",
+          "name": "east-booth",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 214,
+            "y": 132,
+            "w": 7,
+            "h": 6,
+            "height": 4
+          },
+          "state": "open",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "setHVAC",
+            "getOccupancy",
+            "runInspection"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "east-booth",
+            "height": 4
+          }
+        },
+        {
+          "id": "median-north",
+          "type": "barrier",
+          "subtype": "median",
+          "name": "median-north",
+          "parentId": "park-1",
+          "location": {
+            "x": 110.75,
+            "y": 177,
+            "w": 2.5,
+            "h": 8,
+            "height": 0.6
+          },
+          "state": "closed",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "lockdown",
+            "unlockdown"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "median-north",
+            "height": 0.6
+          }
+        },
+        {
+          "id": "median-center",
+          "type": "barrier",
+          "subtype": "median",
+          "name": "median-center",
+          "parentId": "park-1",
+          "location": {
+            "x": 110.75,
+            "y": 188,
+            "w": 2.5,
+            "h": 8,
+            "height": 0.6
+          },
+          "state": "closed",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "lockdown",
+            "unlockdown"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "median-center",
+            "height": 0.6
+          }
+        },
+        {
+          "id": "median-south",
+          "type": "barrier",
+          "subtype": "median",
+          "name": "median-south",
+          "parentId": "park-1",
+          "location": {
+            "x": 110.75,
+            "y": 199,
+            "w": 2.5,
+            "h": 7,
+            "height": 0.6
+          },
+          "state": "closed",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "lockdown",
+            "unlockdown"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "median-south",
+            "height": 0.6
+          }
+        },
+        {
+          "id": "wall-north",
+          "type": "barrier",
+          "subtype": "fence",
+          "name": "wall-north",
+          "parentId": "park-1",
+          "location": {
+            "x": 10,
+            "y": 10,
+            "w": 204,
+            "h": 1,
+            "height": 3
+          },
+          "state": "closed",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "lockdown",
+            "unlockdown"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "wall-north",
+            "height": 3
+          }
+        },
+        {
+          "id": "wall-west",
+          "type": "barrier",
+          "subtype": "fence",
+          "name": "wall-west",
+          "parentId": "park-1",
+          "location": {
+            "x": 10,
+            "y": 11,
+            "w": 1,
+            "h": 202,
+            "height": 3
+          },
+          "state": "closed",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "lockdown",
+            "unlockdown"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "wall-west",
+            "height": 3
+          }
+        },
+        {
+          "id": "wall-east-north",
+          "type": "barrier",
+          "subtype": "fence",
+          "name": "wall-east-north",
+          "parentId": "park-1",
+          "location": {
+            "x": 213,
+            "y": 11,
+            "w": 1,
+            "h": 100,
+            "height": 3
+          },
+          "state": "closed",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "lockdown",
+            "unlockdown"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "wall-east-north",
+            "height": 3
+          }
+        },
+        {
+          "id": "wall-east-south",
+          "type": "barrier",
+          "subtype": "fence",
+          "name": "wall-east-south",
+          "parentId": "park-1",
+          "location": {
+            "x": 213,
+            "y": 129,
+            "w": 1,
+            "h": 84,
+            "height": 3
+          },
+          "state": "closed",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "lockdown",
+            "unlockdown"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "wall-east-south",
+            "height": 3
+          }
+        },
+        {
+          "id": "wall-south-west",
+          "type": "barrier",
+          "subtype": "fence",
+          "name": "wall-south-west",
+          "parentId": "park-1",
+          "location": {
+            "x": 10,
+            "y": 213,
+            "w": 92,
+            "h": 1,
+            "height": 3
+          },
+          "state": "closed",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "lockdown",
+            "unlockdown"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "wall-south-west",
+            "height": 3
+          }
+        },
+        {
+          "id": "wall-south-east",
+          "type": "barrier",
+          "subtype": "fence",
+          "name": "wall-south-east",
+          "parentId": "park-1",
+          "location": {
+            "x": 122,
+            "y": 213,
+            "w": 92,
+            "h": 1,
+            "height": 3
+          },
+          "state": "closed",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "lockdown",
+            "unlockdown"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "wall-south-east",
+            "height": 3
+          }
+        },
+        {
+          "id": "dock-west",
+          "type": "dock",
+          "subtype": "receiving",
+          "name": "西侧收货月台",
+          "parentId": "park-1",
+          "zoneId": "zone-logistics",
+          "location": {
+            "x": 62,
+            "y": 101
+          },
+          "state": "open",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "reserve",
+            "release",
+            "open",
+            "close",
+            "assignVehicle"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {}
+        },
+        {
+          "id": "dock-east",
+          "type": "dock",
+          "subtype": "maintenance",
+          "name": "东侧维修月台",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 164,
+            "y": 120
+          },
+          "state": "open",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "reserve",
+            "release",
+            "open",
+            "close",
+            "assignVehicle"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {}
+        },
+        {
+          "id": "line-assembly-1",
+          "type": "production_line",
+          "subtype": "assembly",
+          "name": "总装生产线 1",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 164,
+            "y": 77
+          },
+          "state": "idle",
+          "capabilities": [
+            "produce"
+          ],
+          "operations": [
+            "getState",
+            "start",
+            "pause",
+            "resume",
+            "stop",
+            "setRecipe",
+            "schedule",
+            "getProgress",
+            "getOEE"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {}
+        },
+        {
+          "id": "equipment-main",
+          "type": "equipment",
+          "subtype": "repair_target",
+          "name": "维修场主设备",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 164,
+            "y": 120
+          },
+          "state": "fault",
+          "capabilities": [
+            "diagnose",
+            "repair"
+          ],
+          "operations": [
+            "getState",
+            "powerOn",
+            "powerOff",
+            "start",
+            "pause",
+            "resume",
+            "stop",
+            "setMode",
+            "execute",
+            "diagnose",
+            "reportFault",
+            "resetAlarm",
+            "createMaintenanceOrder"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "diagnosis": "unknown"
+          }
+        },
+        {
+          "id": "stock-maintenance-parts",
+          "type": "material",
+          "subtype": "spare_parts",
+          "name": "维修备件库存",
+          "parentId": "park-1",
+          "zoneId": "zone-logistics",
+          "location": {
+            "x": 62,
+            "y": 101
+          },
+          "state": "idle",
+          "capabilities": [
+            "reserve",
+            "move",
+            "consume"
+          ],
+          "operations": [
+            "getState",
+            "reserve",
+            "release",
+            "move",
+            "consume",
+            "split",
+            "merge",
+            "trace",
+            "quarantine"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "quantity": 100,
+            "unit": "kit"
+          }
+        },
+        {
+          "id": "power-grid-main",
+          "type": "utility",
+          "subtype": "power_grid",
+          "name": "园区主电网",
+          "parentId": "park-1",
+          "zoneId": "zone-utilities",
+          "state": "online",
+          "capabilities": [
+            "optimize_energy"
+          ],
+          "operations": [
+            "getState",
+            "read",
+            "switchSupply",
+            "setLoad",
+            "isolate",
+            "getConsumption"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {}
+        },
+        {
+          "id": "resource-warehouse-capacity",
+          "type": "resource",
+          "subtype": "warehouse_capacity",
+          "name": "仓储容量资源",
+          "parentId": "park-1",
+          "zoneId": "zone-logistics",
+          "state": "available",
+          "capabilities": [
+            "reserve"
+          ],
+          "operations": [
+            "getState",
+            "reserve",
+            "release",
+            "getAvailability"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "capacity": 1000,
+            "used": 0,
+            "unit": "pallet"
+          }
+        },
+        {
+          "id": "workstation-maintenance-01",
+          "type": "workstation",
+          "subtype": "maintenance",
+          "name": "维修工位 01",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 164,
+            "y": 120
+          },
+          "state": "idle",
+          "capabilities": [
+            "repair"
+          ],
+          "operations": [
+            "getState",
+            "start",
+            "pause",
+            "stop",
+            "setMode",
+            "inspect"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {}
+        },
+        {
+          "id": "agv-1",
+          "type": "agv",
+          "subtype": "warehouse_transport",
+          "name": "仓储 AMR 1",
+          "parentId": "park-1",
+          "zoneId": "zone-logistics",
+          "location": {
+            "x": 62,
+            "y": 101
+          },
+          "state": "idle",
+          "capabilities": [
+            "deliver"
+          ],
+          "operations": [
+            "getState",
+            "getPosition",
+            "dispatch",
+            "pause",
+            "resume",
+            "cancel",
+            "charge",
+            "dock",
+            "emergencyStop"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "battery": 92
+          }
+        },
+        {
+          "id": "camera-gate-east",
+          "type": "camera",
+          "subtype": "access_control",
+          "name": "东侧货运门摄像机",
+          "parentId": "park-1",
+          "zoneId": "zone-logistics",
+          "location": {
+            "x": 215,
+            "y": 120
+          },
+          "state": "online",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "read",
+            "setView",
+            "capture"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {}
+        },
+        {
+          "id": "sensor-equipment-health",
+          "type": "sensor",
+          "subtype": "equipment_health",
+          "name": "设备健康传感器",
+          "parentId": "equipment-main",
+          "zoneId": "zone-production",
+          "state": "online",
+          "capabilities": [
+            "read"
+          ],
+          "operations": [
+            "getState",
+            "read",
+            "calibrate",
+            "setSampling",
+            "subscribeThreshold"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "metrics": [
+              "temperature",
+              "vibration",
+              "load"
+            ]
+          }
+        },
+        {
+          "id": "alarm-safety-main",
+          "type": "alarm",
+          "subtype": "safety",
+          "name": "园区安全告警",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "state": "clear",
+          "capabilities": [
+            "emergency"
+          ],
+          "operations": [
+            "getState",
+            "raise",
+            "acknowledge",
+            "escalate",
+            "suppress",
+            "close"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {}
+        },
+        {
+          "id": "person-supervisor-1",
+          "type": "person",
+          "subtype": "supervisor",
+          "name": "生产主管 1",
+          "parentId": "park-1",
+          "zoneId": "zone-admin",
+          "state": "onsite",
+          "capabilities": [
+            "authorize",
+            "configure"
+          ],
+          "operations": [
+            "getState",
+            "authenticate",
+            "enter",
+            "exit",
+            "acceptTask",
+            "startWork",
+            "finishWork",
+            "reportIncident",
+            "getLocation"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {}
+        },
+        {
+          "id": "team-maintenance",
+          "type": "organization",
+          "subtype": "maintenance_team",
+          "name": "设备维修班组",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "state": "available",
+          "capabilities": [
+            "repair"
+          ],
+          "operations": [
+            "getState",
+            "listMembers",
+            "assignTask"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {}
+        },
+        {
+          "id": "order-production-001",
+          "type": "order",
+          "subtype": "production",
+          "name": "生产订单 001",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "state": "released",
+          "capabilities": [
+            "produce"
+          ],
+          "operations": [
+            "getState",
+            "release",
+            "hold",
+            "cancel",
+            "complete"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "quantity": 100,
+            "product": "industrial-module"
+          }
+        },
+        {
+          "id": "batch-maintenance-parts-001",
+          "type": "batch",
+          "subtype": "spare_parts",
+          "name": "维修备件批次 001",
+          "parentId": "stock-maintenance-parts",
+          "zoneId": "zone-logistics",
+          "state": "available",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "split",
+            "merge",
+            "quarantine",
+            "release"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "quantity": 100,
+            "unit": "kit"
+          }
+        },
+        {
+          "id": "spare_part",
+          "type": "material",
+          "subtype": "issued_kit",
+          "name": "工单维修备件",
+          "parentId": "batch-maintenance-parts-001",
+          "zoneId": "zone-logistics",
+          "state": "idle",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "reserve",
+            "release",
+            "move",
+            "consume",
+            "split",
+            "merge",
+            "trace",
+            "quarantine"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "quantity": 1,
+            "unit": "kit",
+            "orderId": "order-maintenance-001"
+          }
+        },
+        {
+          "id": "order-maintenance-001",
+          "type": "order",
+          "subtype": "maintenance",
+          "name": "主设备维修工单",
+          "parentId": "equipment-main",
+          "zoneId": "zone-production",
+          "state": "idle",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "release",
+            "hold",
+            "cancel",
+            "complete"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "partId": "spare_part",
+            "taskIds": [
+              "deliver",
+              "repair",
+              "verify"
+            ]
+          }
+        },
+        {
+          "id": "rule-access-default",
+          "type": "rule",
+          "subtype": "access_control",
+          "name": "默认区域门禁规则",
+          "parentId": "park-1",
+          "zoneId": "zone-admin",
+          "state": "active",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "activate",
+            "deactivate",
+            "evaluate"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "allowedRoles": [
+              "operator",
+              "maintainer",
+              "admin"
+            ]
+          }
+        },
+        {
+          "id": "drone-1",
+          "type": "device",
+          "subtype": "drone",
+          "name": "无人机 1",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 99,
+            "y": 74,
+            "w": 26,
+            "h": 16
+          },
+          "state": "idle",
+          "capabilities": [
+            "inspect",
+            "confirm",
+            "verify"
+          ],
+          "operations": [
+            "getState",
+            "getTelemetry",
+            "getPosition",
+            "move",
+            "inspect",
+            "confirm",
+            "dispatch",
+            "start",
+            "pause",
+            "resume",
+            "stop",
+            "charge",
+            "emergencyStop",
+            "diagnose",
+            "repair",
+            "test"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "speed": 3.8,
+            "mobility": "air"
+          }
+        },
+        {
+          "id": "drone-2",
+          "type": "device",
+          "subtype": "drone",
+          "name": "无人机 2",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 99,
+            "y": 74,
+            "w": 26,
+            "h": 16
+          },
+          "state": "idle",
+          "capabilities": [
+            "inspect",
+            "confirm",
+            "verify"
+          ],
+          "operations": [
+            "getState",
+            "getTelemetry",
+            "getPosition",
+            "move",
+            "inspect",
+            "confirm",
+            "dispatch",
+            "start",
+            "pause",
+            "resume",
+            "stop",
+            "charge",
+            "emergencyStop",
+            "diagnose",
+            "repair",
+            "test"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "speed": 3.8,
+            "mobility": "air"
+          }
+        },
+        {
+          "id": "drone-3",
+          "type": "device",
+          "subtype": "drone",
+          "name": "无人机 3",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 99,
+            "y": 74,
+            "w": 26,
+            "h": 16
+          },
+          "state": "idle",
+          "capabilities": [
+            "inspect",
+            "confirm",
+            "verify"
+          ],
+          "operations": [
+            "getState",
+            "getTelemetry",
+            "getPosition",
+            "move",
+            "inspect",
+            "confirm",
+            "dispatch",
+            "start",
+            "pause",
+            "resume",
+            "stop",
+            "charge",
+            "emergencyStop",
+            "diagnose",
+            "repair",
+            "test"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "speed": 3.8,
+            "mobility": "air"
+          }
+        },
+        {
+          "id": "drone-4",
+          "type": "device",
+          "subtype": "drone",
+          "name": "无人机 4",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 99,
+            "y": 74,
+            "w": 26,
+            "h": 16
+          },
+          "state": "idle",
+          "capabilities": [
+            "inspect",
+            "confirm",
+            "verify"
+          ],
+          "operations": [
+            "getState",
+            "getTelemetry",
+            "getPosition",
+            "move",
+            "inspect",
+            "confirm",
+            "dispatch",
+            "start",
+            "pause",
+            "resume",
+            "stop",
+            "charge",
+            "emergencyStop",
+            "diagnose",
+            "repair",
+            "test"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "speed": 3.8,
+            "mobility": "air"
+          }
+        },
+        {
+          "id": "drone-5",
+          "type": "device",
+          "subtype": "drone",
+          "name": "无人机 5",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 99,
+            "y": 74,
+            "w": 26,
+            "h": 16
+          },
+          "state": "idle",
+          "capabilities": [
+            "inspect",
+            "confirm",
+            "verify"
+          ],
+          "operations": [
+            "getState",
+            "getTelemetry",
+            "getPosition",
+            "move",
+            "inspect",
+            "confirm",
+            "dispatch",
+            "start",
+            "pause",
+            "resume",
+            "stop",
+            "charge",
+            "emergencyStop",
+            "diagnose",
+            "repair",
+            "test"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "speed": 3.8,
+            "mobility": "air"
+          }
+        },
+        {
+          "id": "vehicle-1",
+          "type": "vehicle",
+          "subtype": "vehicle",
+          "name": "运输车 1",
+          "parentId": "park-1",
+          "zoneId": "zone-logistics",
+          "location": {
+            "x": 34,
+            "y": 97,
+            "w": 24,
+            "h": 12
+          },
+          "state": "idle",
+          "capabilities": [
+            "deliver"
+          ],
+          "operations": [
+            "getState",
+            "getPosition",
+            "checkIn",
+            "checkOut",
+            "weigh",
+            "load",
+            "unload",
+            "dispatch",
+            "stop",
+            "emergencyStop"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "speed": 2.8,
+            "mobility": "ground"
+          }
+        },
+        {
+          "id": "vehicle-2",
+          "type": "vehicle",
+          "subtype": "vehicle",
+          "name": "运输车 2",
+          "parentId": "park-1",
+          "zoneId": "zone-logistics",
+          "location": {
+            "x": 34,
+            "y": 97,
+            "w": 24,
+            "h": 12
+          },
+          "state": "idle",
+          "capabilities": [
+            "deliver"
+          ],
+          "operations": [
+            "getState",
+            "getPosition",
+            "checkIn",
+            "checkOut",
+            "weigh",
+            "load",
+            "unload",
+            "dispatch",
+            "stop",
+            "emergencyStop"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "speed": 2.8,
+            "mobility": "ground"
+          }
+        },
+        {
+          "id": "vehicle-3",
+          "type": "vehicle",
+          "subtype": "vehicle",
+          "name": "运输车 3",
+          "parentId": "park-1",
+          "zoneId": "zone-logistics",
+          "location": {
+            "x": 34,
+            "y": 97,
+            "w": 24,
+            "h": 12
+          },
+          "state": "idle",
+          "capabilities": [
+            "deliver"
+          ],
+          "operations": [
+            "getState",
+            "getPosition",
+            "checkIn",
+            "checkOut",
+            "weigh",
+            "load",
+            "unload",
+            "dispatch",
+            "stop",
+            "emergencyStop"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "speed": 2.8,
+            "mobility": "ground"
+          }
+        },
+        {
+          "id": "vehicle-4",
+          "type": "vehicle",
+          "subtype": "vehicle",
+          "name": "运输车 4",
+          "parentId": "park-1",
+          "zoneId": "zone-logistics",
+          "location": {
+            "x": 34,
+            "y": 97,
+            "w": 24,
+            "h": 12
+          },
+          "state": "idle",
+          "capabilities": [
+            "deliver"
+          ],
+          "operations": [
+            "getState",
+            "getPosition",
+            "checkIn",
+            "checkOut",
+            "weigh",
+            "load",
+            "unload",
+            "dispatch",
+            "stop",
+            "emergencyStop"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "speed": 2.8,
+            "mobility": "ground"
+          }
+        },
+        {
+          "id": "vehicle-5",
+          "type": "vehicle",
+          "subtype": "vehicle",
+          "name": "运输车 5",
+          "parentId": "park-1",
+          "zoneId": "zone-logistics",
+          "location": {
+            "x": 34,
+            "y": 97,
+            "w": 24,
+            "h": 12
+          },
+          "state": "idle",
+          "capabilities": [
+            "deliver"
+          ],
+          "operations": [
+            "getState",
+            "getPosition",
+            "checkIn",
+            "checkOut",
+            "weigh",
+            "load",
+            "unload",
+            "dispatch",
+            "stop",
+            "emergencyStop"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "speed": 2.8,
+            "mobility": "ground"
+          }
+        },
+        {
+          "id": "robot-1",
+          "type": "device",
+          "subtype": "robot",
+          "name": "维修机器人 1",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 128,
+            "y": 128,
+            "w": 18,
+            "h": 10
+          },
+          "state": "idle",
+          "capabilities": [
+            "repair"
+          ],
+          "operations": [
+            "getState",
+            "getTelemetry",
+            "getPosition",
+            "move",
+            "inspect",
+            "confirm",
+            "dispatch",
+            "start",
+            "pause",
+            "resume",
+            "stop",
+            "charge",
+            "emergencyStop",
+            "diagnose",
+            "repair",
+            "test"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "speed": 2.4,
+            "mobility": "ground"
+          }
+        },
+        {
+          "id": "robot-2",
+          "type": "device",
+          "subtype": "robot",
+          "name": "维修机器人 2",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 128,
+            "y": 128,
+            "w": 18,
+            "h": 10
+          },
+          "state": "idle",
+          "capabilities": [
+            "repair"
+          ],
+          "operations": [
+            "getState",
+            "getTelemetry",
+            "getPosition",
+            "move",
+            "inspect",
+            "confirm",
+            "dispatch",
+            "start",
+            "pause",
+            "resume",
+            "stop",
+            "charge",
+            "emergencyStop",
+            "diagnose",
+            "repair",
+            "test"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "speed": 2.4,
+            "mobility": "ground"
+          }
+        },
+        {
+          "id": "robot-3",
+          "type": "device",
+          "subtype": "robot",
+          "name": "维修机器人 3",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 128,
+            "y": 128,
+            "w": 18,
+            "h": 10
+          },
+          "state": "idle",
+          "capabilities": [
+            "repair"
+          ],
+          "operations": [
+            "getState",
+            "getTelemetry",
+            "getPosition",
+            "move",
+            "inspect",
+            "confirm",
+            "dispatch",
+            "start",
+            "pause",
+            "resume",
+            "stop",
+            "charge",
+            "emergencyStop",
+            "diagnose",
+            "repair",
+            "test"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "speed": 2.4,
+            "mobility": "ground"
+          }
+        },
+        {
+          "id": "robot-4",
+          "type": "device",
+          "subtype": "robot",
+          "name": "维修机器人 4",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 128,
+            "y": 128,
+            "w": 18,
+            "h": 10
+          },
+          "state": "idle",
+          "capabilities": [
+            "repair"
+          ],
+          "operations": [
+            "getState",
+            "getTelemetry",
+            "getPosition",
+            "move",
+            "inspect",
+            "confirm",
+            "dispatch",
+            "start",
+            "pause",
+            "resume",
+            "stop",
+            "charge",
+            "emergencyStop",
+            "diagnose",
+            "repair",
+            "test"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "speed": 2.4,
+            "mobility": "ground"
+          }
+        },
+        {
+          "id": "robot-5",
+          "type": "device",
+          "subtype": "robot",
+          "name": "维修机器人 5",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 128,
+            "y": 128,
+            "w": 18,
+            "h": 10
+          },
+          "state": "idle",
+          "capabilities": [
+            "repair"
+          ],
+          "operations": [
+            "getState",
+            "getTelemetry",
+            "getPosition",
+            "move",
+            "inspect",
+            "confirm",
+            "dispatch",
+            "start",
+            "pause",
+            "resume",
+            "stop",
+            "charge",
+            "emergencyStop",
+            "diagnose",
+            "repair",
+            "test"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "speed": 2.4,
+            "mobility": "ground"
+          }
+        }
+      ],
+      "taskTemplates": {
+        "generic": [
+          {
+            "type": "scene_setup",
+            "name": "场景初始化",
+            "requiredCapability": "configure",
+            "steps": [
+              "load",
+              "validate",
+              "activate"
+            ]
+          },
+          {
+            "type": "inspection",
+            "name": "设备巡检",
+            "requiredCapability": "inspect",
+            "steps": [
+              "inspect",
+              "record"
+            ]
+          },
+          {
+            "type": "confirmation",
+            "name": "异常确认",
+            "requiredCapability": "confirm",
+            "steps": [
+              "observe",
+              "confirm",
+              "record"
+            ]
+          },
+          {
+            "type": "material_receiving",
+            "name": "物料接收入库",
+            "requiredCapability": "receive",
+            "steps": [
+              "checkIn",
+              "unload",
+              "inspect",
+              "putAway"
+            ]
+          },
+          {
+            "type": "production",
+            "name": "生产执行",
+            "requiredCapability": "produce",
+            "steps": [
+              "reserveMaterial",
+              "start",
+              "monitor",
+              "complete"
+            ]
+          },
+          {
+            "type": "logistics",
+            "name": "园区物流配送",
+            "requiredCapability": "deliver",
+            "steps": [
+              "reserve",
+              "dispatch",
+              "load",
+              "unload",
+              "confirm"
+            ]
+          },
+          {
+            "type": "maintenance",
+            "name": "设备维修",
+            "requiredCapability": "repair",
+            "steps": [
+              "diagnose",
+              "repair",
+              "test",
+              "release"
+            ]
+          },
+          {
+            "type": "quality",
+            "name": "质量检验",
+            "requiredCapability": "inspect",
+            "steps": [
+              "sample",
+              "inspect",
+              "approve"
+            ]
+          },
+          {
+            "type": "personnel_access",
+            "name": "人员入场",
+            "requiredCapability": "authorize",
+            "steps": [
+              "authenticate",
+              "authorize",
+              "enter"
+            ]
+          },
+          {
+            "type": "energy_optimization",
+            "name": "能源优化",
+            "requiredCapability": "optimize_energy",
+            "steps": [
+              "read",
+              "plan",
+              "apply",
+              "verify"
+            ]
+          },
+          {
+            "type": "emergency_response",
+            "name": "应急处置",
+            "requiredCapability": "emergency",
+            "steps": [
+              "raiseAlarm",
+              "isolate",
+              "dispatch",
+              "evacuate",
+              "close"
+            ]
+          }
+        ],
+        "scene": [
+          {
+            "id": "inspect",
+            "type": "inspection",
+            "name": "巡检北侧设备区",
+            "requiredCapability": "inspect",
+            "role": "drone",
+            "target": [
+              112,
+              70
+            ],
+            "duration": 8,
+            "dependsOn": []
+          },
+          {
+            "id": "confirm",
+            "type": "confirmation",
+            "name": "确认维修场设备异常",
+            "requiredCapability": "confirm",
+            "role": "drone",
+            "target": [
+              164,
+              120
+            ],
+            "duration": 7,
+            "dependsOn": [
+              "inspect"
+            ]
+          },
+          {
+            "id": "deliver",
+            "type": "logistics",
+            "name": "从西侧仓库运输备件",
+            "requiredCapability": "deliver",
+            "role": "vehicle",
+            "target": [
+              164,
+              120
+            ],
+            "duration": 9,
+            "dependsOn": [
+              "confirm"
+            ]
+          },
+          {
+            "id": "repair",
+            "type": "maintenance",
+            "name": "维修设备",
+            "requiredCapability": "repair",
+            "role": "robot",
+            "target": [
+              164,
+              120
+            ],
+            "duration": 12,
+            "dependsOn": [
+              "deliver"
+            ]
+          },
+          {
+            "id": "verify",
+            "type": "quality",
+            "name": "复核设备状态",
+            "requiredCapability": "verify",
+            "role": "drone",
+            "target": [
+              164,
+              120
+            ],
+            "duration": 5,
+            "dependsOn": [
+              "repair"
+            ]
+          }
+        ]
+      }
+    },
+    "tasks": {
+      "version": 1,
+      "sceneId": "industrial-park-v2",
+      "templates": {
+        "generic": [
+          {
+            "type": "scene_setup",
+            "name": "场景初始化",
+            "requiredCapability": "configure",
+            "steps": [
+              "load",
+              "validate",
+              "activate"
+            ]
+          },
+          {
+            "type": "inspection",
+            "name": "设备巡检",
+            "requiredCapability": "inspect",
+            "steps": [
+              "inspect",
+              "record"
+            ]
+          },
+          {
+            "type": "confirmation",
+            "name": "异常确认",
+            "requiredCapability": "confirm",
+            "steps": [
+              "observe",
+              "confirm",
+              "record"
+            ]
+          },
+          {
+            "type": "material_receiving",
+            "name": "物料接收入库",
+            "requiredCapability": "receive",
+            "steps": [
+              "checkIn",
+              "unload",
+              "inspect",
+              "putAway"
+            ]
+          },
+          {
+            "type": "production",
+            "name": "生产执行",
+            "requiredCapability": "produce",
+            "steps": [
+              "reserveMaterial",
+              "start",
+              "monitor",
+              "complete"
+            ]
+          },
+          {
+            "type": "logistics",
+            "name": "园区物流配送",
+            "requiredCapability": "deliver",
+            "steps": [
+              "reserve",
+              "dispatch",
+              "load",
+              "unload",
+              "confirm"
+            ]
+          },
+          {
+            "type": "maintenance",
+            "name": "设备维修",
+            "requiredCapability": "repair",
+            "steps": [
+              "diagnose",
+              "repair",
+              "test",
+              "release"
+            ]
+          },
+          {
+            "type": "quality",
+            "name": "质量检验",
+            "requiredCapability": "inspect",
+            "steps": [
+              "sample",
+              "inspect",
+              "approve"
+            ]
+          },
+          {
+            "type": "personnel_access",
+            "name": "人员入场",
+            "requiredCapability": "authorize",
+            "steps": [
+              "authenticate",
+              "authorize",
+              "enter"
+            ]
+          },
+          {
+            "type": "energy_optimization",
+            "name": "能源优化",
+            "requiredCapability": "optimize_energy",
+            "steps": [
+              "read",
+              "plan",
+              "apply",
+              "verify"
+            ]
+          },
+          {
+            "type": "emergency_response",
+            "name": "应急处置",
+            "requiredCapability": "emergency",
+            "steps": [
+              "raiseAlarm",
+              "isolate",
+              "dispatch",
+              "evacuate",
+              "close"
+            ]
+          }
+        ],
+        "scene": [
+          {
+            "id": "inspect",
+            "type": "inspection",
+            "name": "巡检北侧设备区",
+            "requiredCapability": "inspect",
+            "role": "drone",
+            "target": [
+              112,
+              70
+            ],
+            "duration": 8,
+            "dependsOn": []
+          },
+          {
+            "id": "confirm",
+            "type": "confirmation",
+            "name": "确认维修场设备异常",
+            "requiredCapability": "confirm",
+            "role": "drone",
+            "target": [
+              164,
+              120
+            ],
+            "duration": 7,
+            "dependsOn": [
+              "inspect"
+            ]
+          },
+          {
+            "id": "deliver",
+            "type": "logistics",
+            "name": "从西侧仓库运输备件",
+            "requiredCapability": "deliver",
+            "role": "vehicle",
+            "target": [
+              164,
+              120
+            ],
+            "duration": 9,
+            "dependsOn": [
+              "confirm"
+            ]
+          },
+          {
+            "id": "repair",
+            "type": "maintenance",
+            "name": "维修设备",
+            "requiredCapability": "repair",
+            "role": "robot",
+            "target": [
+              164,
+              120
+            ],
+            "duration": 12,
+            "dependsOn": [
+              "deliver"
+            ]
+          },
+          {
+            "id": "verify",
+            "type": "quality",
+            "name": "复核设备状态",
+            "requiredCapability": "verify",
+            "role": "drone",
+            "target": [
+              164,
+              120
+            ],
+            "duration": 5,
+            "dependsOn": [
+              "repair"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "industrial-park-contention-v1": {
+    "catalog": {
+      "version": 1,
+      "sceneId": "industrial-park-contention-v1",
+      "sceneName": "园区双工单争用",
+      "objectTypes": {
+        "SCENE": "scene",
+        "ZONE": "zone",
+        "BUILDING": "building",
+        "WAREHOUSE": "warehouse",
+        "PRODUCTION_LINE": "production_line",
+        "WORKSTATION": "workstation",
+        "EQUIPMENT": "equipment",
+        "DEVICE": "device",
+        "VEHICLE": "vehicle",
+        "AGV": "agv",
+        "MATERIAL": "material",
+        "RESOURCE": "resource",
+        "UTILITY": "utility",
+        "SENSOR": "sensor",
+        "CAMERA": "camera",
+        "ALARM": "alarm",
+        "PERSON": "person",
+        "ORGANIZATION": "organization",
+        "RULE": "rule",
+        "BARRIER": "barrier",
+        "DOCK": "dock",
+        "TASK": "task",
+        "ORDER": "order",
+        "BATCH": "batch",
+        "EVENT": "event"
+      },
+      "taskTypes": {
+        "SCENE_SETUP": "scene_setup",
+        "INSPECTION": "inspection",
+        "CONFIRMATION": "confirmation",
+        "MATERIAL_RECEIVING": "material_receiving",
+        "PRODUCTION": "production",
+        "LOGISTICS": "logistics",
+        "MAINTENANCE": "maintenance",
+        "QUALITY": "quality",
+        "PERSONNEL_ACCESS": "personnel_access",
+        "ENERGY_OPTIMIZATION": "energy_optimization",
+        "EMERGENCY_RESPONSE": "emergency_response"
+      },
+      "operationCatalog": {
+        "scene": [
+          "getState",
+          "getCapabilities",
+          "queryObjects",
+          "startSimulation",
+          "pauseSimulation",
+          "advanceTime",
+          "snapshot",
+          "restoreSnapshot"
+        ],
+        "zone": [
+          "getState",
+          "getOccupancy",
+          "setAccessPolicy",
+          "reserve",
+          "release",
+          "lockdown",
+          "unlockdown"
+        ],
+        "building": [
+          "getState",
+          "open",
+          "close",
+          "setHVAC",
+          "getOccupancy",
+          "runInspection"
+        ],
+        "warehouse": [
+          "getState",
+          "getInventory",
+          "reserve",
+          "release",
+          "putAway",
+          "pick",
+          "move",
+          "cycleCount"
+        ],
+        "production_line": [
+          "getState",
+          "start",
+          "pause",
+          "resume",
+          "stop",
+          "setRecipe",
+          "schedule",
+          "getProgress",
+          "getOEE"
+        ],
+        "workstation": [
+          "getState",
+          "start",
+          "pause",
+          "stop",
+          "setMode",
+          "inspect"
+        ],
+        "equipment": [
+          "getState",
+          "powerOn",
+          "powerOff",
+          "start",
+          "pause",
+          "resume",
+          "stop",
+          "setMode",
+          "execute",
+          "diagnose",
+          "reportFault",
+          "resetAlarm",
+          "createMaintenanceOrder"
+        ],
+        "device": [
+          "getState",
+          "getTelemetry",
+          "getPosition",
+          "move",
+          "inspect",
+          "confirm",
+          "dispatch",
+          "start",
+          "pause",
+          "resume",
+          "stop",
+          "charge",
+          "emergencyStop",
+          "diagnose",
+          "repair",
+          "test"
+        ],
+        "vehicle": [
+          "getState",
+          "getPosition",
+          "checkIn",
+          "checkOut",
+          "weigh",
+          "load",
+          "unload",
+          "dispatch",
+          "stop",
+          "emergencyStop"
+        ],
+        "agv": [
+          "getState",
+          "getPosition",
+          "dispatch",
+          "pause",
+          "resume",
+          "cancel",
+          "charge",
+          "dock",
+          "emergencyStop"
+        ],
+        "material": [
+          "getState",
+          "reserve",
+          "release",
+          "move",
+          "consume",
+          "split",
+          "merge",
+          "trace",
+          "quarantine"
+        ],
+        "resource": [
+          "getState",
+          "reserve",
+          "release",
+          "getAvailability"
+        ],
+        "utility": [
+          "getState",
+          "read",
+          "switchSupply",
+          "setLoad",
+          "isolate",
+          "getConsumption"
+        ],
+        "sensor": [
+          "getState",
+          "read",
+          "calibrate",
+          "setSampling",
+          "subscribeThreshold"
+        ],
+        "camera": [
+          "getState",
+          "read",
+          "setView",
+          "capture"
+        ],
+        "alarm": [
+          "getState",
+          "raise",
+          "acknowledge",
+          "escalate",
+          "suppress",
+          "close"
+        ],
+        "person": [
+          "getState",
+          "authenticate",
+          "enter",
+          "exit",
+          "acceptTask",
+          "startWork",
+          "finishWork",
+          "reportIncident",
+          "getLocation"
+        ],
+        "organization": [
+          "getState",
+          "listMembers",
+          "assignTask"
+        ],
+        "rule": [
+          "getState",
+          "activate",
+          "deactivate",
+          "evaluate"
+        ],
+        "barrier": [
+          "getState",
+          "open",
+          "close",
+          "lockdown",
+          "unlockdown"
+        ],
+        "dock": [
+          "getState",
+          "reserve",
+          "release",
+          "open",
+          "close",
+          "assignVehicle"
+        ],
+        "task": [
+          "getState",
+          "assign",
+          "reserveResources",
+          "start",
+          "pause",
+          "resume",
+          "cancel",
+          "retry",
+          "complete",
+          "fail"
+        ],
+        "order": [
+          "getState",
+          "release",
+          "hold",
+          "cancel",
+          "complete"
+        ],
+        "batch": [
+          "getState",
+          "split",
+          "merge",
+          "quarantine",
+          "release"
+        ]
+      },
+      "sessionCommands": [
+        {
+          "objectId": "equipment-main",
+          "orderId": "order-maintenance-001",
+          "operation": "execute",
+          "executionMode": "agent",
+          "executionModes": [
+            "agent",
+            "primitive"
+          ],
+          "stages": {
+            "deliver": "deliver",
+            "repair": "repair",
+            "verify": "verify"
+          }
+        },
+        {
+          "objectId": "equipment-aux",
+          "orderId": "order-maintenance-002",
+          "operation": "execute",
+          "executionMode": "agent",
+          "executionModes": [
+            "agent",
+            "primitive"
+          ],
+          "stages": {
+            "deliver": "deliver-aux",
+            "repair": "repair-aux",
+            "verify": "verify-aux"
+          }
+        }
+      ],
+      "objects": [
+        {
+          "id": "park-1",
+          "type": "scene",
+          "name": "园区双工单争用",
+          "parentId": "park-1",
+          "state": "ready",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "getCapabilities",
+            "queryObjects",
+            "startSimulation",
+            "pauseSimulation",
+            "advanceTime",
+            "snapshot",
+            "restoreSnapshot"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "worldSize": 224,
+            "sensorRange": 28
+          }
+        },
+        {
+          "id": "zone-logistics",
+          "type": "zone",
+          "subtype": "logistics",
+          "name": "物流仓储区",
+          "parentId": "park-1",
+          "location": {
+            "x": 20,
+            "y": 45,
+            "w": 75,
+            "h": 105
+          },
+          "state": "open",
+          "capabilities": [
+            "access_control"
+          ],
+          "operations": [
+            "getState",
+            "getOccupancy",
+            "setAccessPolicy",
+            "reserve",
+            "release",
+            "lockdown",
+            "unlockdown"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {}
+        },
+        {
+          "id": "zone-production",
+          "type": "zone",
+          "subtype": "production",
+          "name": "生产制造区",
+          "parentId": "park-1",
+          "location": {
+            "x": 120,
+            "y": 45,
+            "w": 90,
+            "h": 110
+          },
+          "state": "open",
+          "capabilities": [
+            "access_control"
+          ],
+          "operations": [
+            "getState",
+            "getOccupancy",
+            "setAccessPolicy",
+            "reserve",
+            "release",
+            "lockdown",
+            "unlockdown"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {}
+        },
+        {
+          "id": "zone-utilities",
+          "type": "zone",
+          "subtype": "utilities",
+          "name": "动力能源区",
+          "parentId": "park-1",
+          "location": {
+            "x": 85,
+            "y": 155,
+            "w": 65,
+            "h": 55
+          },
+          "state": "open",
+          "capabilities": [
+            "access_control"
+          ],
+          "operations": [
+            "getState",
+            "getOccupancy",
+            "setAccessPolicy",
+            "reserve",
+            "release",
+            "lockdown",
+            "unlockdown"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {}
+        },
+        {
+          "id": "zone-admin",
+          "type": "zone",
+          "subtype": "administration",
+          "name": "办公管理区",
+          "parentId": "park-1",
+          "location": {
+            "x": 20,
+            "y": 155,
+            "w": 65,
+            "h": 55
+          },
+          "state": "open",
+          "capabilities": [
+            "access_control"
+          ],
+          "operations": [
+            "getState",
+            "getOccupancy",
+            "setAccessPolicy",
+            "reserve",
+            "release",
+            "lockdown",
+            "unlockdown"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {}
+        },
+        {
+          "id": "warehouse",
+          "type": "warehouse",
+          "subtype": "warehouse",
+          "name": "warehouse",
+          "parentId": "park-1",
+          "zoneId": "zone-logistics",
+          "location": {
+            "x": 25,
+            "y": 53,
+            "w": 58,
+            "h": 34,
+            "height": 12
+          },
+          "state": "open",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "getInventory",
+            "reserve",
+            "release",
+            "putAway",
+            "pick",
+            "move",
+            "cycleCount"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "warehouse",
+            "height": 12
+          }
+        },
+        {
+          "id": "warehouse-annex",
+          "type": "warehouse",
+          "subtype": "warehouse",
+          "name": "warehouse-annex",
+          "parentId": "park-1",
+          "zoneId": "zone-logistics",
+          "location": {
+            "x": 25,
+            "y": 116,
+            "w": 42,
+            "h": 28,
+            "height": 9
+          },
+          "state": "open",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "getInventory",
+            "reserve",
+            "release",
+            "putAway",
+            "pick",
+            "move",
+            "cycleCount"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "warehouse-annex",
+            "height": 9
+          }
+        },
+        {
+          "id": "workshop",
+          "type": "building",
+          "subtype": "production",
+          "name": "workshop",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 143,
+            "y": 56,
+            "w": 54,
+            "h": 42,
+            "height": 16
+          },
+          "state": "open",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "setHVAC",
+            "getOccupancy",
+            "runInspection"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "workshop",
+            "height": 16
+          }
+        },
+        {
+          "id": "assembly",
+          "type": "building",
+          "subtype": "production",
+          "name": "assembly",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 150,
+            "y": 147,
+            "w": 47,
+            "h": 29,
+            "height": 13
+          },
+          "state": "open",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "setHVAC",
+            "getOccupancy",
+            "runInspection"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "assembly",
+            "height": 13
+          }
+        },
+        {
+          "id": "equipment",
+          "type": "building",
+          "subtype": "production",
+          "name": "equipment",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 95,
+            "y": 29,
+            "w": 33,
+            "h": 33,
+            "height": 8
+          },
+          "state": "open",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "setHVAC",
+            "getOccupancy",
+            "runInspection"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "equipment",
+            "height": 8
+          }
+        },
+        {
+          "id": "power",
+          "type": "building",
+          "subtype": "utility",
+          "name": "power",
+          "parentId": "park-1",
+          "zoneId": "zone-utilities",
+          "location": {
+            "x": 145,
+            "y": 24,
+            "w": 35,
+            "h": 19,
+            "height": 9
+          },
+          "state": "open",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "setHVAC",
+            "getOccupancy",
+            "runInspection"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "power",
+            "height": 9
+          }
+        },
+        {
+          "id": "control",
+          "type": "building",
+          "subtype": "control",
+          "name": "control",
+          "parentId": "park-1",
+          "zoneId": "zone-admin",
+          "location": {
+            "x": 62,
+            "y": 163,
+            "w": 32,
+            "h": 24,
+            "height": 15
+          },
+          "state": "open",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "setHVAC",
+            "getOccupancy",
+            "runInspection"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "control",
+            "height": 15
+          }
+        },
+        {
+          "id": "office",
+          "type": "building",
+          "subtype": "office",
+          "name": "office",
+          "parentId": "park-1",
+          "zoneId": "zone-admin",
+          "location": {
+            "x": 133,
+            "y": 181,
+            "w": 31,
+            "h": 18,
+            "height": 9
+          },
+          "state": "open",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "setHVAC",
+            "getOccupancy",
+            "runInspection"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "office",
+            "height": 9
+          }
+        },
+        {
+          "id": "south-booth",
+          "type": "building",
+          "subtype": "gatehouse",
+          "name": "south-booth",
+          "parentId": "park-1",
+          "zoneId": "zone-logistics",
+          "location": {
+            "x": 128,
+            "y": 204,
+            "w": 6,
+            "h": 7,
+            "height": 4
+          },
+          "state": "open",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "setHVAC",
+            "getOccupancy",
+            "runInspection"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "south-booth",
+            "height": 4
+          }
+        },
+        {
+          "id": "east-booth",
+          "type": "building",
+          "subtype": "gatehouse",
+          "name": "east-booth",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 214,
+            "y": 132,
+            "w": 7,
+            "h": 6,
+            "height": 4
+          },
+          "state": "open",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "setHVAC",
+            "getOccupancy",
+            "runInspection"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "east-booth",
+            "height": 4
+          }
+        },
+        {
+          "id": "median-north",
+          "type": "barrier",
+          "subtype": "median",
+          "name": "median-north",
+          "parentId": "park-1",
+          "location": {
+            "x": 110.75,
+            "y": 177,
+            "w": 2.5,
+            "h": 8,
+            "height": 0.6
+          },
+          "state": "closed",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "lockdown",
+            "unlockdown"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "median-north",
+            "height": 0.6
+          }
+        },
+        {
+          "id": "median-center",
+          "type": "barrier",
+          "subtype": "median",
+          "name": "median-center",
+          "parentId": "park-1",
+          "location": {
+            "x": 110.75,
+            "y": 188,
+            "w": 2.5,
+            "h": 8,
+            "height": 0.6
+          },
+          "state": "closed",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "lockdown",
+            "unlockdown"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "median-center",
+            "height": 0.6
+          }
+        },
+        {
+          "id": "median-south",
+          "type": "barrier",
+          "subtype": "median",
+          "name": "median-south",
+          "parentId": "park-1",
+          "location": {
+            "x": 110.75,
+            "y": 199,
+            "w": 2.5,
+            "h": 7,
+            "height": 0.6
+          },
+          "state": "closed",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "lockdown",
+            "unlockdown"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "median-south",
+            "height": 0.6
+          }
+        },
+        {
+          "id": "wall-north",
+          "type": "barrier",
+          "subtype": "fence",
+          "name": "wall-north",
+          "parentId": "park-1",
+          "location": {
+            "x": 10,
+            "y": 10,
+            "w": 204,
+            "h": 1,
+            "height": 3
+          },
+          "state": "closed",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "lockdown",
+            "unlockdown"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "wall-north",
+            "height": 3
+          }
+        },
+        {
+          "id": "wall-west",
+          "type": "barrier",
+          "subtype": "fence",
+          "name": "wall-west",
+          "parentId": "park-1",
+          "location": {
+            "x": 10,
+            "y": 11,
+            "w": 1,
+            "h": 202,
+            "height": 3
+          },
+          "state": "closed",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "lockdown",
+            "unlockdown"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "wall-west",
+            "height": 3
+          }
+        },
+        {
+          "id": "wall-east-north",
+          "type": "barrier",
+          "subtype": "fence",
+          "name": "wall-east-north",
+          "parentId": "park-1",
+          "location": {
+            "x": 213,
+            "y": 11,
+            "w": 1,
+            "h": 100,
+            "height": 3
+          },
+          "state": "closed",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "lockdown",
+            "unlockdown"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "wall-east-north",
+            "height": 3
+          }
+        },
+        {
+          "id": "wall-east-south",
+          "type": "barrier",
+          "subtype": "fence",
+          "name": "wall-east-south",
+          "parentId": "park-1",
+          "location": {
+            "x": 213,
+            "y": 129,
+            "w": 1,
+            "h": 84,
+            "height": 3
+          },
+          "state": "closed",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "lockdown",
+            "unlockdown"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "wall-east-south",
+            "height": 3
+          }
+        },
+        {
+          "id": "wall-south-west",
+          "type": "barrier",
+          "subtype": "fence",
+          "name": "wall-south-west",
+          "parentId": "park-1",
+          "location": {
+            "x": 10,
+            "y": 213,
+            "w": 92,
+            "h": 1,
+            "height": 3
+          },
+          "state": "closed",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "lockdown",
+            "unlockdown"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "wall-south-west",
+            "height": 3
+          }
+        },
+        {
+          "id": "wall-south-east",
+          "type": "barrier",
+          "subtype": "fence",
+          "name": "wall-south-east",
+          "parentId": "park-1",
+          "location": {
+            "x": 122,
+            "y": 213,
+            "w": 92,
+            "h": 1,
+            "height": 3
+          },
+          "state": "closed",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "open",
+            "close",
+            "lockdown",
+            "unlockdown"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "obstacleId": "wall-south-east",
+            "height": 3
+          }
+        },
+        {
+          "id": "dock-west",
+          "type": "dock",
+          "subtype": "receiving",
+          "name": "西侧收货月台",
+          "parentId": "park-1",
+          "zoneId": "zone-logistics",
+          "location": {
+            "x": 62,
+            "y": 101
+          },
+          "state": "open",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "reserve",
+            "release",
+            "open",
+            "close",
+            "assignVehicle"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {}
+        },
+        {
+          "id": "dock-east",
+          "type": "dock",
+          "subtype": "maintenance",
+          "name": "东侧维修月台",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 164,
+            "y": 120
+          },
+          "state": "open",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "reserve",
+            "release",
+            "open",
+            "close",
+            "assignVehicle"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {}
+        },
+        {
+          "id": "line-assembly-1",
+          "type": "production_line",
+          "subtype": "assembly",
+          "name": "总装生产线 1",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 164,
+            "y": 77
+          },
+          "state": "idle",
+          "capabilities": [
+            "produce"
+          ],
+          "operations": [
+            "getState",
+            "start",
+            "pause",
+            "resume",
+            "stop",
+            "setRecipe",
+            "schedule",
+            "getProgress",
+            "getOEE"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {}
+        },
+        {
+          "id": "equipment-main",
+          "type": "equipment",
+          "subtype": "repair_target",
+          "name": "维修场主设备",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 164,
+            "y": 120
+          },
+          "state": "fault",
+          "capabilities": [
+            "diagnose",
+            "repair"
+          ],
+          "operations": [
+            "getState",
+            "powerOn",
+            "powerOff",
+            "start",
+            "pause",
+            "resume",
+            "stop",
+            "setMode",
+            "execute",
+            "diagnose",
+            "reportFault",
+            "resetAlarm",
+            "createMaintenanceOrder"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "diagnosis": "unknown"
+          }
+        },
+        {
+          "id": "stock-maintenance-parts",
+          "type": "material",
+          "subtype": "spare_parts",
+          "name": "维修备件库存",
+          "parentId": "park-1",
+          "zoneId": "zone-logistics",
+          "location": {
+            "x": 62,
+            "y": 101
+          },
+          "state": "idle",
+          "capabilities": [
+            "reserve",
+            "move",
+            "consume"
+          ],
+          "operations": [
+            "getState",
+            "reserve",
+            "release",
+            "move",
+            "consume",
+            "split",
+            "merge",
+            "trace",
+            "quarantine"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "quantity": 1,
+            "unit": "kit"
+          }
+        },
+        {
+          "id": "power-grid-main",
+          "type": "utility",
+          "subtype": "power_grid",
+          "name": "园区主电网",
+          "parentId": "park-1",
+          "zoneId": "zone-utilities",
+          "state": "online",
+          "capabilities": [
+            "optimize_energy"
+          ],
+          "operations": [
+            "getState",
+            "read",
+            "switchSupply",
+            "setLoad",
+            "isolate",
+            "getConsumption"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {}
+        },
+        {
+          "id": "resource-warehouse-capacity",
+          "type": "resource",
+          "subtype": "warehouse_capacity",
+          "name": "仓储容量资源",
+          "parentId": "park-1",
+          "zoneId": "zone-logistics",
+          "state": "available",
+          "capabilities": [
+            "reserve"
+          ],
+          "operations": [
+            "getState",
+            "reserve",
+            "release",
+            "getAvailability"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "capacity": 1000,
+            "used": 0,
+            "unit": "pallet"
+          }
+        },
+        {
+          "id": "workstation-maintenance-01",
+          "type": "workstation",
+          "subtype": "maintenance",
+          "name": "维修工位 01",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 164,
+            "y": 120
+          },
+          "state": "idle",
+          "capabilities": [
+            "repair"
+          ],
+          "operations": [
+            "getState",
+            "start",
+            "pause",
+            "stop",
+            "setMode",
+            "inspect"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {}
+        },
+        {
+          "id": "agv-1",
+          "type": "agv",
+          "subtype": "warehouse_transport",
+          "name": "仓储 AMR 1",
+          "parentId": "park-1",
+          "zoneId": "zone-logistics",
+          "location": {
+            "x": 62,
+            "y": 101
+          },
+          "state": "idle",
+          "capabilities": [
+            "deliver"
+          ],
+          "operations": [
+            "getState",
+            "getPosition",
+            "dispatch",
+            "pause",
+            "resume",
+            "cancel",
+            "charge",
+            "dock",
+            "emergencyStop"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "battery": 92
+          }
+        },
+        {
+          "id": "camera-gate-east",
+          "type": "camera",
+          "subtype": "access_control",
+          "name": "东侧货运门摄像机",
+          "parentId": "park-1",
+          "zoneId": "zone-logistics",
+          "location": {
+            "x": 215,
+            "y": 120
+          },
+          "state": "online",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "read",
+            "setView",
+            "capture"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {}
+        },
+        {
+          "id": "sensor-equipment-health",
+          "type": "sensor",
+          "subtype": "equipment_health",
+          "name": "设备健康传感器",
+          "parentId": "equipment-main",
+          "zoneId": "zone-production",
+          "state": "online",
+          "capabilities": [
+            "read"
+          ],
+          "operations": [
+            "getState",
+            "read",
+            "calibrate",
+            "setSampling",
+            "subscribeThreshold"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "metrics": [
+              "temperature",
+              "vibration",
+              "load"
+            ]
+          }
+        },
+        {
+          "id": "alarm-safety-main",
+          "type": "alarm",
+          "subtype": "safety",
+          "name": "园区安全告警",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "state": "clear",
+          "capabilities": [
+            "emergency"
+          ],
+          "operations": [
+            "getState",
+            "raise",
+            "acknowledge",
+            "escalate",
+            "suppress",
+            "close"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {}
+        },
+        {
+          "id": "person-supervisor-1",
+          "type": "person",
+          "subtype": "supervisor",
+          "name": "生产主管 1",
+          "parentId": "park-1",
+          "zoneId": "zone-admin",
+          "state": "onsite",
+          "capabilities": [
+            "authorize",
+            "configure"
+          ],
+          "operations": [
+            "getState",
+            "authenticate",
+            "enter",
+            "exit",
+            "acceptTask",
+            "startWork",
+            "finishWork",
+            "reportIncident",
+            "getLocation"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {}
+        },
+        {
+          "id": "team-maintenance",
+          "type": "organization",
+          "subtype": "maintenance_team",
+          "name": "设备维修班组",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "state": "available",
+          "capabilities": [
+            "repair"
+          ],
+          "operations": [
+            "getState",
+            "listMembers",
+            "assignTask"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {}
+        },
+        {
+          "id": "order-production-001",
+          "type": "order",
+          "subtype": "production",
+          "name": "生产订单 001",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "state": "released",
+          "capabilities": [
+            "produce"
+          ],
+          "operations": [
+            "getState",
+            "release",
+            "hold",
+            "cancel",
+            "complete"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "quantity": 100,
+            "product": "industrial-module"
+          }
+        },
+        {
+          "id": "batch-maintenance-parts-001",
+          "type": "batch",
+          "subtype": "spare_parts",
+          "name": "维修备件批次 001",
+          "parentId": "stock-maintenance-parts",
+          "zoneId": "zone-logistics",
+          "state": "available",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "split",
+            "merge",
+            "quarantine",
+            "release"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "quantity": 1,
+            "unit": "kit"
+          }
+        },
+        {
+          "id": "spare_part",
+          "type": "material",
+          "subtype": "issued_kit",
+          "name": "工单维修备件",
+          "parentId": "batch-maintenance-parts-001",
+          "zoneId": "zone-logistics",
+          "state": "idle",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "reserve",
+            "release",
+            "move",
+            "consume",
+            "split",
+            "merge",
+            "trace",
+            "quarantine"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "quantity": 1,
+            "unit": "kit"
+          }
+        },
+        {
+          "id": "order-maintenance-001",
+          "type": "order",
+          "subtype": "maintenance",
+          "name": "主设备维修工单",
+          "parentId": "equipment-main",
+          "zoneId": "zone-production",
+          "state": "idle",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "release",
+            "hold",
+            "cancel",
+            "complete"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "partId": "spare_part",
+            "taskIds": [
+              "deliver",
+              "repair",
+              "verify"
+            ],
+            "priority": 10
+          }
+        },
+        {
+          "id": "equipment-aux",
+          "type": "equipment",
+          "subtype": "repair_target",
+          "name": "维修场辅助设备",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 141,
+            "y": 108
+          },
+          "state": "fault",
+          "capabilities": [
+            "diagnose",
+            "repair"
+          ],
+          "operations": [
+            "getState",
+            "powerOn",
+            "powerOff",
+            "start",
+            "pause",
+            "resume",
+            "stop",
+            "setMode",
+            "execute",
+            "diagnose",
+            "reportFault",
+            "resetAlarm",
+            "createMaintenanceOrder"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "diagnosis": "unknown"
+          }
+        },
+        {
+          "id": "order-maintenance-002",
+          "type": "order",
+          "subtype": "maintenance",
+          "name": "辅助设备维修工单",
+          "parentId": "equipment-aux",
+          "zoneId": "zone-production",
+          "state": "idle",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "release",
+            "hold",
+            "cancel",
+            "complete"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "partId": "spare_part",
+            "taskIds": [
+              "deliver-aux",
+              "repair-aux",
+              "verify-aux"
+            ],
+            "priority": 2
+          }
+        },
+        {
+          "id": "rule-access-default",
+          "type": "rule",
+          "subtype": "access_control",
+          "name": "默认区域门禁规则",
+          "parentId": "park-1",
+          "zoneId": "zone-admin",
+          "state": "active",
+          "capabilities": [],
+          "operations": [
+            "getState",
+            "activate",
+            "deactivate",
+            "evaluate"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "allowedRoles": [
+              "operator",
+              "maintainer",
+              "admin"
+            ]
+          }
+        },
+        {
+          "id": "drone-1",
+          "type": "device",
+          "subtype": "drone",
+          "name": "无人机 1",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 99,
+            "y": 74,
+            "w": 26,
+            "h": 16
+          },
+          "state": "idle",
+          "capabilities": [
+            "inspect",
+            "confirm",
+            "verify"
+          ],
+          "operations": [
+            "getState",
+            "getTelemetry",
+            "getPosition",
+            "move",
+            "inspect",
+            "confirm",
+            "dispatch",
+            "start",
+            "pause",
+            "resume",
+            "stop",
+            "charge",
+            "emergencyStop",
+            "diagnose",
+            "repair",
+            "test"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "speed": 3.8,
+            "mobility": "air"
+          }
+        },
+        {
+          "id": "drone-2",
+          "type": "device",
+          "subtype": "drone",
+          "name": "无人机 2",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 99,
+            "y": 74,
+            "w": 26,
+            "h": 16
+          },
+          "state": "idle",
+          "capabilities": [
+            "inspect",
+            "confirm",
+            "verify"
+          ],
+          "operations": [
+            "getState",
+            "getTelemetry",
+            "getPosition",
+            "move",
+            "inspect",
+            "confirm",
+            "dispatch",
+            "start",
+            "pause",
+            "resume",
+            "stop",
+            "charge",
+            "emergencyStop",
+            "diagnose",
+            "repair",
+            "test"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "speed": 3.8,
+            "mobility": "air"
+          }
+        },
+        {
+          "id": "vehicle-1",
+          "type": "vehicle",
+          "subtype": "vehicle",
+          "name": "运输车 1",
+          "parentId": "park-1",
+          "zoneId": "zone-logistics",
+          "location": {
+            "x": 34,
+            "y": 97,
+            "w": 24,
+            "h": 12
+          },
+          "state": "idle",
+          "capabilities": [
+            "deliver"
+          ],
+          "operations": [
+            "getState",
+            "getPosition",
+            "checkIn",
+            "checkOut",
+            "weigh",
+            "load",
+            "unload",
+            "dispatch",
+            "stop",
+            "emergencyStop"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "speed": 2.8,
+            "mobility": "ground"
+          }
+        },
+        {
+          "id": "robot-1",
+          "type": "device",
+          "subtype": "robot",
+          "name": "维修机器人 1",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 128,
+            "y": 128,
+            "w": 18,
+            "h": 10
+          },
+          "state": "idle",
+          "capabilities": [
+            "repair"
+          ],
+          "operations": [
+            "getState",
+            "getTelemetry",
+            "getPosition",
+            "move",
+            "inspect",
+            "confirm",
+            "dispatch",
+            "start",
+            "pause",
+            "resume",
+            "stop",
+            "charge",
+            "emergencyStop",
+            "diagnose",
+            "repair",
+            "test"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "speed": 2.4,
+            "mobility": "ground"
+          }
+        },
+        {
+          "id": "robot-2",
+          "type": "device",
+          "subtype": "robot",
+          "name": "维修机器人 2",
+          "parentId": "park-1",
+          "zoneId": "zone-production",
+          "location": {
+            "x": 128,
+            "y": 128,
+            "w": 18,
+            "h": 10
+          },
+          "state": "idle",
+          "capabilities": [
+            "repair"
+          ],
+          "operations": [
+            "getState",
+            "getTelemetry",
+            "getPosition",
+            "move",
+            "inspect",
+            "confirm",
+            "dispatch",
+            "start",
+            "pause",
+            "resume",
+            "stop",
+            "charge",
+            "emergencyStop",
+            "diagnose",
+            "repair",
+            "test"
+          ],
+          "permissions": [
+            "operator",
+            "maintainer",
+            "admin"
+          ],
+          "properties": {
+            "speed": 2.4,
+            "mobility": "ground"
+          }
+        }
+      ],
+      "taskTemplates": {
+        "generic": [
+          {
+            "type": "scene_setup",
+            "name": "场景初始化",
+            "requiredCapability": "configure",
+            "steps": [
+              "load",
+              "validate",
+              "activate"
+            ]
+          },
+          {
+            "type": "inspection",
+            "name": "设备巡检",
+            "requiredCapability": "inspect",
+            "steps": [
+              "inspect",
+              "record"
+            ]
+          },
+          {
+            "type": "confirmation",
+            "name": "异常确认",
+            "requiredCapability": "confirm",
+            "steps": [
+              "observe",
+              "confirm",
+              "record"
+            ]
+          },
+          {
+            "type": "material_receiving",
+            "name": "物料接收入库",
+            "requiredCapability": "receive",
+            "steps": [
+              "checkIn",
+              "unload",
+              "inspect",
+              "putAway"
+            ]
+          },
+          {
+            "type": "production",
+            "name": "生产执行",
+            "requiredCapability": "produce",
+            "steps": [
+              "reserveMaterial",
+              "start",
+              "monitor",
+              "complete"
+            ]
+          },
+          {
+            "type": "logistics",
+            "name": "园区物流配送",
+            "requiredCapability": "deliver",
+            "steps": [
+              "reserve",
+              "dispatch",
+              "load",
+              "unload",
+              "confirm"
+            ]
+          },
+          {
+            "type": "maintenance",
+            "name": "设备维修",
+            "requiredCapability": "repair",
+            "steps": [
+              "diagnose",
+              "repair",
+              "test",
+              "release"
+            ]
+          },
+          {
+            "type": "quality",
+            "name": "质量检验",
+            "requiredCapability": "inspect",
+            "steps": [
+              "sample",
+              "inspect",
+              "approve"
+            ]
+          },
+          {
+            "type": "personnel_access",
+            "name": "人员入场",
+            "requiredCapability": "authorize",
+            "steps": [
+              "authenticate",
+              "authorize",
+              "enter"
+            ]
+          },
+          {
+            "type": "energy_optimization",
+            "name": "能源优化",
+            "requiredCapability": "optimize_energy",
+            "steps": [
+              "read",
+              "plan",
+              "apply",
+              "verify"
+            ]
+          },
+          {
+            "type": "emergency_response",
+            "name": "应急处置",
+            "requiredCapability": "emergency",
+            "steps": [
+              "raiseAlarm",
+              "isolate",
+              "dispatch",
+              "evacuate",
+              "close"
+            ]
+          }
+        ],
+        "scene": [
+          {
+            "id": "inspect",
+            "type": "inspection",
+            "name": "巡检维修区",
+            "requiredCapability": "inspect",
+            "role": "drone",
+            "target": [
+              112,
+              70
+            ],
+            "duration": 8,
+            "dependsOn": []
+          },
+          {
+            "id": "confirm",
+            "type": "confirmation",
+            "name": "确认两台设备的维修需求",
+            "requiredCapability": "confirm",
+            "role": "drone",
+            "target": [
+              164,
+              120
+            ],
+            "duration": 7,
+            "dependsOn": [
+              "inspect"
+            ]
+          },
+          {
+            "id": "deliver-aux",
+            "type": "logistics",
+            "name": "辅助设备备件配送",
+            "requiredCapability": "deliver",
+            "role": "vehicle",
+            "priority": 2,
+            "target": [
+              141,
+              108
+            ],
+            "duration": 9,
+            "dependsOn": [
+              "confirm"
+            ]
+          },
+          {
+            "id": "deliver",
+            "type": "logistics",
+            "name": "主设备备件配送",
+            "requiredCapability": "deliver",
+            "role": "vehicle",
+            "priority": 10,
+            "target": [
+              164,
+              120
+            ],
+            "duration": 9,
+            "dependsOn": [
+              "confirm"
+            ]
+          },
+          {
+            "id": "repair-aux",
+            "type": "maintenance",
+            "name": "安装并自检辅助设备",
+            "requiredCapability": "repair",
+            "role": "robot",
+            "target": [
+              141,
+              108
+            ],
+            "duration": 12,
+            "dependsOn": [
+              "deliver-aux"
+            ]
+          },
+          {
+            "id": "repair",
+            "type": "maintenance",
+            "name": "安装并自检主设备",
+            "requiredCapability": "repair",
+            "role": "robot",
+            "target": [
+              164,
+              120
+            ],
+            "duration": 12,
+            "dependsOn": [
+              "deliver"
+            ]
+          },
+          {
+            "id": "verify-aux",
+            "type": "quality",
+            "name": "独立复核辅助设备",
+            "requiredCapability": "verify",
+            "role": "drone",
+            "target": [
+              141,
+              108
+            ],
+            "duration": 5,
+            "dependsOn": [
+              "repair-aux"
+            ]
+          },
+          {
+            "id": "verify",
+            "type": "quality",
+            "name": "独立复核主设备",
+            "requiredCapability": "verify",
+            "role": "drone",
+            "target": [
+              164,
+              120
+            ],
+            "duration": 5,
+            "dependsOn": [
+              "repair"
+            ]
+          }
+        ]
+      }
+    },
+    "tasks": {
+      "version": 1,
+      "sceneId": "industrial-park-contention-v1",
+      "templates": {
+        "generic": [
+          {
+            "type": "scene_setup",
+            "name": "场景初始化",
+            "requiredCapability": "configure",
+            "steps": [
+              "load",
+              "validate",
+              "activate"
+            ]
+          },
+          {
+            "type": "inspection",
+            "name": "设备巡检",
+            "requiredCapability": "inspect",
+            "steps": [
+              "inspect",
+              "record"
+            ]
+          },
+          {
+            "type": "confirmation",
+            "name": "异常确认",
+            "requiredCapability": "confirm",
+            "steps": [
+              "observe",
+              "confirm",
+              "record"
+            ]
+          },
+          {
+            "type": "material_receiving",
+            "name": "物料接收入库",
+            "requiredCapability": "receive",
+            "steps": [
+              "checkIn",
+              "unload",
+              "inspect",
+              "putAway"
+            ]
+          },
+          {
+            "type": "production",
+            "name": "生产执行",
+            "requiredCapability": "produce",
+            "steps": [
+              "reserveMaterial",
+              "start",
+              "monitor",
+              "complete"
+            ]
+          },
+          {
+            "type": "logistics",
+            "name": "园区物流配送",
+            "requiredCapability": "deliver",
+            "steps": [
+              "reserve",
+              "dispatch",
+              "load",
+              "unload",
+              "confirm"
+            ]
+          },
+          {
+            "type": "maintenance",
+            "name": "设备维修",
+            "requiredCapability": "repair",
+            "steps": [
+              "diagnose",
+              "repair",
+              "test",
+              "release"
+            ]
+          },
+          {
+            "type": "quality",
+            "name": "质量检验",
+            "requiredCapability": "inspect",
+            "steps": [
+              "sample",
+              "inspect",
+              "approve"
+            ]
+          },
+          {
+            "type": "personnel_access",
+            "name": "人员入场",
+            "requiredCapability": "authorize",
+            "steps": [
+              "authenticate",
+              "authorize",
+              "enter"
+            ]
+          },
+          {
+            "type": "energy_optimization",
+            "name": "能源优化",
+            "requiredCapability": "optimize_energy",
+            "steps": [
+              "read",
+              "plan",
+              "apply",
+              "verify"
+            ]
+          },
+          {
+            "type": "emergency_response",
+            "name": "应急处置",
+            "requiredCapability": "emergency",
+            "steps": [
+              "raiseAlarm",
+              "isolate",
+              "dispatch",
+              "evacuate",
+              "close"
+            ]
+          }
+        ],
+        "scene": [
+          {
+            "id": "inspect",
+            "type": "inspection",
+            "name": "巡检维修区",
+            "requiredCapability": "inspect",
+            "role": "drone",
+            "target": [
+              112,
+              70
+            ],
+            "duration": 8,
+            "dependsOn": []
+          },
+          {
+            "id": "confirm",
+            "type": "confirmation",
+            "name": "确认两台设备的维修需求",
+            "requiredCapability": "confirm",
+            "role": "drone",
+            "target": [
+              164,
+              120
+            ],
+            "duration": 7,
+            "dependsOn": [
+              "inspect"
+            ]
+          },
+          {
+            "id": "deliver-aux",
+            "type": "logistics",
+            "name": "辅助设备备件配送",
+            "requiredCapability": "deliver",
+            "role": "vehicle",
+            "priority": 2,
+            "target": [
+              141,
+              108
+            ],
+            "duration": 9,
+            "dependsOn": [
+              "confirm"
+            ]
+          },
+          {
+            "id": "deliver",
+            "type": "logistics",
+            "name": "主设备备件配送",
+            "requiredCapability": "deliver",
+            "role": "vehicle",
+            "priority": 10,
+            "target": [
+              164,
+              120
+            ],
+            "duration": 9,
+            "dependsOn": [
+              "confirm"
+            ]
+          },
+          {
+            "id": "repair-aux",
+            "type": "maintenance",
+            "name": "安装并自检辅助设备",
+            "requiredCapability": "repair",
+            "role": "robot",
+            "target": [
+              141,
+              108
+            ],
+            "duration": 12,
+            "dependsOn": [
+              "deliver-aux"
+            ]
+          },
+          {
+            "id": "repair",
+            "type": "maintenance",
+            "name": "安装并自检主设备",
+            "requiredCapability": "repair",
+            "role": "robot",
+            "target": [
+              164,
+              120
+            ],
+            "duration": 12,
+            "dependsOn": [
+              "deliver"
+            ]
+          },
+          {
+            "id": "verify-aux",
+            "type": "quality",
+            "name": "独立复核辅助设备",
+            "requiredCapability": "verify",
+            "role": "drone",
+            "target": [
+              141,
+              108
+            ],
+            "duration": 5,
+            "dependsOn": [
+              "repair-aux"
+            ]
+          },
+          {
+            "id": "verify",
+            "type": "quality",
+            "name": "独立复核主设备",
+            "requiredCapability": "verify",
+            "role": "drone",
+            "target": [
+              164,
+              120
+            ],
+            "duration": 5,
+            "dependsOn": [
+              "repair"
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

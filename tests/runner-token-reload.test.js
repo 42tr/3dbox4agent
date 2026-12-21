@@ -34,7 +34,8 @@ const {setTimeout: sleep} = require('node:timers/promises');
   });
   await once(control.listen(0, '127.0.0.1'), 'listening');
   const base = `http://127.0.0.1:${control.address().port}`;
-  const child = spawn('python3', ['packages/agent/python/runner_web.py'], {
+  const binary = process.env.BOX_BACKEND_BIN || path.resolve('packages/backend/target/debug/threebox-backend');
+  const child = spawn(binary, ['runner'], {
     env: {...process.env, BOX_CONTROL_URL: base, BOX_RUNNER_TOKEN_FILE: tokenFile,
       BOX_RUNNER_TOKEN: '', BOX_RUNNER_ID: 'builtin', BOX_RUNNER_PORT: '0'},
     stdio: ['ignore', 'pipe', 'inherit'],
@@ -66,8 +67,7 @@ const {setTimeout: sleep} = require('node:timers/promises');
     assert.equal(readFileSync(tokenFile, 'utf8'), newToken);
     console.log('Runner token file reload after credential rotation passed');
   } finally {
-    child.kill();
-    await once(child, 'exit').catch(() => {});
+    if (child.exitCode === null && child.kill()) await once(child, 'exit').catch(() => {});
     await new Promise(resolve => control.close(resolve));
     rmSync(directory, {recursive: true, force: true});
   }

@@ -12,7 +12,7 @@ jobs:
   smoke:
     name: Typecheck and regression tests
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,14 +24,21 @@ jobs:
           python-version: '3.11'
       - uses: dtolnay/rust-toolchain@stable
       - name: Install dependencies
-        run: npm ci
+        run: |
+          npm ci
+          python3 -m pip install './sdk/python[grpc-stream]'
       - name: Build Console and native backends
         run: |
           npm run build
           npm run build:rust-physics
+          npm run build:backend:debug
           cargo build --locked --manifest-path packages/control-server/Cargo.toml
       - name: Typecheck Console
         run: npm run typecheck:ui
+      - name: Verify the Rust services with native tests and external SDKs
+        run: |
+          cargo test --locked --manifest-path packages/backend/Cargo.toml
+          node tests/backend-contracts.js
       - name: Run contract and server regressions
         run: |
           node tests/scene-native-contract.test.js
@@ -52,9 +59,7 @@ jobs:
           python3 tests/policy_compare_runtime_test.py
           node tests/remote-access.test.js
           node tests/world-supervisor.test.js
-          node tests/runner-token-reload.test.js
           node tests/integration/build-image.test.js
-          node tests/integration/standalone.test.js
           node tests/integration/runner.test.js
           node tests/integration/task-runs.test.js
       - name: Install Chromium

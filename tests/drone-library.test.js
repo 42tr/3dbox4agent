@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto'),http=require('node:http');
-const {createCourseStore}=require('../packages/world/server/drone-course-store'),{createHistoryStore}=require('../packages/world/server/drone-history-store'),{createTrainingService}=require('../packages/world/server/drone-training-service'),C=require('../packages/world/src/drone-training/course'),R=require('../packages/world/src/drone-training/runtime');
+const {createCourseStore}=require('../packages/world/server/drone-course-store'),{createHistoryStore}=require('../packages/world/server/drone-history-store'),C=require('../packages/world/src/drone-training/course'),R=require('../packages/world/src/drone-training/runtime');
 const key=()=>crypto.randomUUID(),draft=name=>({...C.draftFromCourse(C.preset('hall-basic-v1'),'custom-'+key()),name,countdownSeconds:0}),status=code=>e=>e.status===code;
 test('course deletion frees both quotas, guards stale revisions, removes receipts and survives restart without resurrection',()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'drone-library-'));let store=createCourseStore(dir,{maxCourses:1,maxVersions:2});
@@ -31,7 +31,7 @@ test('history filters are literal, combined before pagination, and read only bou
 });
 test('private course management preserves live sessions and restart recovery after deleting all source versions',async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'drone-library-http-'));let server,service,base;
- async function start(){service=createTrainingService({operatorToken:'test-private',courseDataDir:dir});server=http.createServer(async(req,res)=>{if(!await service.handle(req,res,new URL(req.url,'http://localhost')))res.end('{}')});await new Promise(r=>server.listen(0,'127.0.0.1',r));base='http://127.0.0.1:'+server.address().port+'/training/v1/'}
+ async function start(){({service,server}=require('./service-fixtures').training({operatorToken:'test-private',courseDataDir:dir}));await new Promise(r=>server.listen(0,'127.0.0.1',r));base='http://127.0.0.1:'+server.address().port+'/training/v1/'}
  async function stop(){service.close();server.closeAllConnections();await new Promise(r=>server.close(r))}
  async function call(route,method='GET',value,token='test-private'){const res=await fetch(base+route,{method,headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:value===undefined?undefined:JSON.stringify(value)});return {status:res.status,...await res.json()}}
  async function ok(...args){const result=await call(...args);assert(result.status<300,JSON.stringify(result));return result}

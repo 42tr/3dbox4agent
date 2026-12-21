@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto'),http=require('node:http');
-const O=require('../packages/scene-core/src/training-options'),C=require('../packages/world/src/drone-training/course'),S=require('../packages/world/src/drone-training/scene-course'),R=require('../packages/world/src/drone-training/runtime'),{trainingScene}=require('./fixtures/drone-scene'),{createTrainingService}=require('../packages/world/server/drone-training-service'),{compatibleEngine}=require('../packages/world/server/drone-engine-version');
+const O=require('../packages/scene-core/src/training-options'),C=require('../packages/world/src/drone-training/course'),S=require('../packages/world/src/drone-training/scene-course'),R=require('../packages/world/src/drone-training/runtime'),{trainingScene}=require('./fixtures/drone-scene'),{compatibleEngine}=require('../packages/world/server/drone-engine-version');
 const key=()=>crypto.randomUUID(),legacy='a1b838c24fd48b57e66ea56452eed8d6f92accb4179229b6e61b669705978b3a';
 test('named difficulty versions change flight limits and time, preserving all scene, body, route and score settings',()=>{
  const original=C.draftFromCourse(C.preset('hall-basic-v1'),'custom-'+key());original.drone.radius=.3;original.scoring=O.defaultScoring();const scene=trainingScene();
@@ -23,7 +23,7 @@ test('predecessor engine identity is accepted only for legacy settings under unc
 });
 test('real collision scoring survives restart, immutable version edits and history/export; legacy references still work',async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'drone-score-'));let service,server,base;
- async function start(){service=createTrainingService({courseDataDir:dir,operatorToken:'test-private'});server=http.createServer(async(req,res)=>{if(!await service.handle(req,res,new URL(req.url,'http://localhost')))res.end('{}')});await new Promise(r=>server.listen(0,'127.0.0.1',r));base='http://127.0.0.1:'+server.address().port+'/training/v1/'}
+ async function start(){({service,server}=require('./service-fixtures').training({courseDataDir:dir,operatorToken:'test-private'}));await new Promise(r=>server.listen(0,'127.0.0.1',r));base='http://127.0.0.1:'+server.address().port+'/training/v1/'}
  async function stop(){service.close();server.closeAllConnections();await new Promise(r=>server.close(r))}
  async function call(route,method='GET',body,token='test-private'){const res=await fetch(base+route,{method,headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});return {status:res.status,...await res.json()}}
  async function ok(...args){const result=await call(...args);assert(result.status<300,JSON.stringify(result));return result}

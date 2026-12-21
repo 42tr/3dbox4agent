@@ -9,8 +9,7 @@ const {mkdtempSync, rmSync} = require('node:fs');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
 const {createInterface} = require('node:readline');
-const {createServer} = require('../../packages/world/server/world-server');
-const {createConsoleServer} = require('../../packages/console/server/console-server');
+const {createServer, createConsoleServer} = require('../service-fixtures');
 const {runMaintenanceContention} = require('../../scripts/compare-maintenance-orders');
 const {runTransportExperiment,mcpClient} = require('../../scripts/run-transport-experiment');
 const {locateEvent} = require('../../packages/world/src/replay');
@@ -151,7 +150,7 @@ async function verifyRunnerEquipmentForm(context, url, base) {
     assert.equal((await response.json()).config.equipmentCommands,true);
     await panel.getByRole('button',{name:'停止',exact:true}).click();
     await panel.getByText('已停止',{exact:true}).waitFor();
-    worker = spawn('python3',['packages/agent/python/runner_web.py'],{cwd:root,stdio:'ignore',
+    worker = spawn(process.env.BOX_BACKEND_BIN || path.join(root,'packages/backend/target/debug/threebox-backend'),['runner'],{cwd:root,stdio:'ignore',
       env:{...process.env,BOX_CONTROL_URL:base,BOX_RUNNER_ID:runnerId,BOX_RUNNER_TOKEN:runnerToken,
         BOX_RUNNER_TOKEN_FILE:'',BOX_RUNNER_PORT:'0'}});
     await scene.selectOption('industrial-park-contention-v1');
@@ -372,15 +371,16 @@ async function verifyContentionResults(page,url,base,token) {
   const worldUrl = 'http://127.0.0.1:' + world.address().port;
   let control, controlExit, browser, consoleServer;
   try {
-    control = spawn(path.join(target, 'debug/threebox-control-server'), [], {
+    const native = process.env.BOX_BACKEND_BIN;
+    control = spawn(native || path.join(target, 'debug/threebox-control-server'), native ? ['control'] : [], {
       cwd: root,
       env: {...process.env, WORLD_URL: worldUrl, CONTROL_BIND: '127.0.0.1:0',
         BOX_CONTROL_DATA_DIR: dir, BOX_RUNNER_DATA_DIR: dir,
         BOX_RUNNER_OPERATOR_TOKEN: operator, RUST_LOG: 'info'},
-      stdio: ['ignore', 'pipe', 'inherit'],
+      stdio: native ? ['ignore', 'inherit', 'pipe'] : ['ignore', 'pipe', 'inherit'],
     });
     controlExit = once(control, 'close');
-    const lines = createInterface({input: control.stdout});
+    const lines = createInterface({input: native ? control.stderr : control.stdout});
     const base = await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(Error('Control startup timed out')), 15000);
       control.once('close', () => {clearTimeout(timer); reject(Error('Control exited'));});

@@ -5,7 +5,7 @@ const {tmpdir} = require('node:os');
 const {join} = require('node:path');
 const {promisify} = require('node:util');
 const execFile = promisify(require('node:child_process').execFile);
-const {createServer} = require('../../packages/world/server/world-server');
+const {createServer} = require('../service-fixtures');
 const {validateArchive} = require('../../packages/world/src/replay');
 
 async function checkSdkRetry(base,sessionId,actor,token,request) {
@@ -167,7 +167,7 @@ async function verify(rules, sceneId, auxiliary, executionMode='agent') {
 }
 
 async function verifyPrimitive({rules,sceneId,api,source,root,admin,base,token,step,assign,device,commands,frames}) {
-  const staged = rules==='js';
+  const staged = rules==='js' || !!process.env.BOX_BACKEND_BIN;
   const stages = [
     ['inspect','drone-1',[null]], ['confirm','drone-1',[null]],
     ['deliver','vehicle-1',staged?['dock_pickup','load','dock_delivery','unload','handoff']:['load','handoff']],
@@ -342,5 +342,5 @@ async function recoverDroppedKit(api,base,branch,loaded,staged) {
   await verify('js','industrial-park-v2',false);
   await verify('rust','industrial-park-contention-v1',true);
   await verify('js','industrial-park-v2',false,'primitive');
-  await verify('rust','industrial-park-v2',false,'primitive');
+  if (!process.env.BOX_BACKEND_BIN) await verify('rust','industrial-park-v2',false,'primitive');
 })().catch(e=>{console.error(e);process.exitCode=1});

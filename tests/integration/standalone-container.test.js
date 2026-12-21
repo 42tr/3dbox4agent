@@ -25,7 +25,7 @@ async function until(probe, timeout = 90000) {
 async function build() {
   const args = ['build', '--progress=plain', '-t', image];
   if (process.argv.includes('--native')) args.push('--target', 'standalone-rust');
-  for (const key of ['NODE_IMAGE', 'RUST_IMAGE', 'NPM_REGISTRY', 'PIP_INDEX_URL', 'HTTP_PROXY', 'HTTPS_PROXY']) {
+  for (const key of ['NODE_IMAGE', 'RUST_IMAGE', 'RUNTIME_IMAGE', 'NPM_REGISTRY', 'HTTP_PROXY', 'HTTPS_PROXY']) {
     if (process.env[key]) args.push('--build-arg', key);
   }
   args.push('.');
@@ -52,7 +52,9 @@ async function build() {
     const bootStart=Date.now();
     await ready();
     console.log('Standalone readiness (ms):',Date.now()-bootStart);
-    assert.equal(docker('inspect', '--format', '{{.Config.User}}', name), 'node');
+    assert.equal(docker('inspect', '--format', '{{.Config.User}}', name), '1000:1000');
+    docker('exec', name, 'sh', '-ec', '! command -v node && ! command -v python3 && test -x /usr/local/bin/threebox-backend');
+    assert.equal(docker('exec', name, 'readlink', '/proc/1/exe'), '/usr/local/bin/threebox-backend');
     let base = 'http://' + docker('port', name, '8787/tcp');
     let cookie;
     async function api(route, {body, status = 200, token} = {}) {
@@ -68,18 +70,18 @@ async function build() {
     assert((await fetch(base)).ok);
     const health = await api('/health');
     assert.equal(health.ok, true);
-    const native = process.argv.includes('--native');
-    assert.equal(health.runtime.physicsBackend, native ? 'rust' : 'wasm');
+    assert.equal(health.runtime.backend,'rust');
+    assert.equal(health.scheduler.model,'tokio');
+    assert.equal(health.runtime.physicsBackend, 'rust');
     for (const key of ['taskBackend', 'communicationBackend', 'navigationBackend']) {
-      assert.equal(health.runtime[key], native ? 'rust' : 'js');
+      assert.equal(health.runtime[key], 'rust');
     }
     assert.equal(health.runtime.eventJournalEnabled, true);
     await api('/auth/login', {body: {username: 'admin', password: 'container-password'}});
     const registry = await api('/console-api/runners/v1/runners');
     assert(registry.runners.some(runner => runner.runnerId === 'builtin' && runner.online));
 
-    const scene = JSON.parse(docker('exec', name, 'node', '-e',
-      "console.log(JSON.stringify(require('./packages/scene-core').createDocument('container-scene','容器场景')))") );
+    const scene = require('../../packages/scene-core').createDocument('container-scene','容器场景');
     await api('/scene-api/v1/scenes', {body: scene, status: 201});
     const operator = docker('exec', name, 'cat', '/var/lib/3dbox/operator.token');
     assert.match(operator, /^[a-f0-9]{64}$/);
@@ -116,18 +118,10 @@ async function build() {
     assert.equal(completed.hasReplay, true);
     await api(route + '/report');
 
-    // A failed service must terminate the whole container, even with healthy peers.
-    docker('exec', name, 'node', '-e', `
-      const fs = require('node:fs');
-      for (const pid of fs.readdirSync('/proc').filter(value => /^\\d+$/.test(value))) {
-        let args;
-        try { args = fs.readFileSync('/proc/' + pid + '/cmdline', 'utf8').split('\\0'); } catch { continue; }
-        if (args.includes('packages/scene-service/src/server.js')) { process.kill(Number(pid), 'SIGKILL'); process.exit(0); }
-      }
-      process.exit(1);
-    `);
+    // Abrupt termination of the single Rust process exercises crash recovery.
+    docker('kill', '--signal', 'KILL', name);
     await until(() => !state().Running, 15000);
-    assert.equal(state().ExitCode, 1);
+    assert.equal(state().ExitCode, 137);
     docker('start', name);
     await ready();
     base = 'http://' + docker('port', name, '8787/tcp');
