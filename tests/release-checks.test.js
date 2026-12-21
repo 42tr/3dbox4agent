@@ -53,6 +53,19 @@ test('default tests that start the Python SDK gateway have a Rust executable in 
   }
 });
 
+test('GitHub checks identify the failed command without changing the result',()=>{
+  const check = 'node -e "process.exit(9)"';
+  const program = `require('./scripts/run-tests').runTests(['node -v',${JSON.stringify(check)}])
+    .then(passed=>process.exitCode=passed?0:1)`;
+  for (const ci of ['true','false']) {
+    const child=spawnSync(process.execPath,['-e',program],{encoding:'utf8',env:{...process.env,GITHUB_ACTIONS:ci}});
+    assert.equal(child.status,1);
+    assert.match(child.stderr,/1 of 2 test commands failed/);
+    const annotations=child.stderr.split('\n').filter(line=>line.startsWith('::error'));
+    assert.deepEqual(annotations,ci==='true'?['::error title=Failed check::'+check]:[]);
+  }
+});
+
 test('stable tags require all CI shards and the tested container digest',()=>{
   const build=workflow('build-image'), tests=workflow('test');
   const {promote,arm64,standalone}=build.jobs;

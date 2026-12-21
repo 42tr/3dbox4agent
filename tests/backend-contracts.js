@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const {spawnSync} = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const {annotateFailure} = require('../scripts/run-tests');
 const root = path.resolve(__dirname, '..');
 const target = path.resolve(process.env.CARGO_TARGET_DIR || path.join(root, 'packages/backend/target'));
 const file = process.platform === 'win32' ? 'threebox-backend.exe' : 'threebox-backend';
@@ -31,8 +32,11 @@ const scripts = browser ? [
 for (const script of scripts) {
   console.log('Running ' + script);
   const child = spawnSync(process.execPath,[script],{cwd:root,env,stdio:'inherit'});
-  if (child.error) throw child.error;
-  if (child.status !== 0) errors.push(script);
+  if (child.status !== 0) {
+    annotateFailure(script);
+    if (child.error) throw child.error;
+    errors.push(script);
+  }
 }
 assert.deepEqual(errors,[], 'Failing Rust contracts ' + errors.join(', '));
 console.log('All ' + scripts.length + ' Rust service contract checks passed.');

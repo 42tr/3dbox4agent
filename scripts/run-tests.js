@@ -10,6 +10,14 @@ function readSuite(file) {
   return commands;
 }
 
+// The public check result otherwise only names the matrix job and its exit
+// code. Report the test command, without publishing any captured output.
+function annotateFailure(command, env=process.env) {
+  if (env.GITHUB_ACTIONS !== 'true') return;
+  const message = command.replaceAll('%','%25').replaceAll('\r','%0D').replaceAll('\n','%0A');
+  console.error('::error title=Failed check::'+message);
+}
+
 async function runTests(commands,{jobs=1,env=process.env,failFast=false,verbose=false}={}) {
   if (!Number.isInteger(jobs) || jobs<1 || jobs>16) throw Error('--jobs must be an integer from 1 to 16');
   if (!commands.length) throw Error('empty test suite');
@@ -25,7 +33,10 @@ async function runTests(commands,{jobs=1,env=process.env,failFast=false,verbose=
         child.once('error',err=>resolve(err.message));
         child.once('close',(code,signal)=>resolve(code===0?null:signal || 'exit '+code));
       });
-      if (error) failures.push({index,command,error});
+      if (error) {
+        failures.push({index,command,error});
+        annotateFailure(command,env);
+      }
       if (verbose) console.log('  '+(error || 'passed')+' ('+((Date.now()-start)/1000).toFixed(1)+'s)');
     }
   }
@@ -51,4 +62,4 @@ if (require.main===module) {
   })().catch(error=>{console.error(error.message);process.exitCode=2;});
 }
 
-module.exports={readSuite,runTests};
+module.exports={readSuite,runTests,annotateFailure};
