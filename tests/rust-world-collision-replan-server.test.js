@@ -17,8 +17,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
 
 
  const beforeActionProbe=Control.create;Control.create=(w,...args)=>acceptedFrameProbe(beforeActionProbe(w,...args),w,()=>!!failCase,(before,after)=>{if(after.events.slice(before.events.length).some(e=>e.kind==='collision_replan'&&e.agentId==='worker-1'))throwAfter(w)});
- const server=createServer({physicsBackend:'rust',taskBackend:'rust',communicationBackend:'rust',navigationBackend:'rust',journalDir:dir,replayJournal:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));const base=`http://127.0.0.1:${server.address().port}`;
- async function req(route,method='GET',data,token){const r=await fetch(base+route,{method,headers:{...(token?{authorization:'Bearer '+token}:{}),...(data===undefined?{}:{'content-type':'application/json'})},...(data===undefined?{}:{body:JSON.stringify(data)})});return [r.status,await r.json()]}
+ const {server,base}=await require('./world-http').startNativeServer(createServer,dir);
+ const req=require('./world-http').request(base);
  async function ok(...args){const [code,value]=await req(...args);assert(code>=200&&code<300,JSON.stringify({code,value}));return value}
  const root=s=>'/sessions/'+s.sessionId;
  try{

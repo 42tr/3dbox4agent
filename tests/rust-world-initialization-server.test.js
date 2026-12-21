@@ -6,7 +6,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  function guard(fn,name){return(...args)=>{if(deny){hostCalls++;throw Error('Host initialization forbidden: '+name)}return fn(...args)}}
  E.create=guard(originals.create,'world');E.refreshPerceptions=guard(originals.refresh,'perceptions');Nav.free=guard(originals.free,'spawn clearance');Nav.plan=guard(originals.plan,'navigation');Sensors.visible=guard(originals.visible,'geometry sensors');
  Physics.createPhysics=w=>{const p=originals.physics(w);if(badPhysical){p.correctPosition(w.agents[0],w.agents[0].x+1,w.agents[0].y);return {...p,free(){closedPhysical++;p.free()}}}return {...p,visible:guard(p.visible,'physical sight'),refreshPerceptions:guard(p.refreshPerceptions,'host ray frame'),syncRoadblocks:guard(p.syncRoadblocks,'host road frame')}};
- const server=createServer({physicsBackend:'rust',taskBackend:'rust',communicationBackend:'rust',navigationBackend:'rust',journalDir:dir,replayJournal:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
+ const {server,base}=await require('./world-http').startNativeServer(createServer,dir);
  async function request(route,method='GET',data,token,origin=base){const r=await fetch(origin+route,{method,headers:{...(token?{authorization:'Bearer '+token}:{}),...(data===undefined?{}:{'content-type':'application/json'})},...(data===undefined?{}:{body:JSON.stringify(data)})});return [r.status,await r.json()]}
  async function ok(...args){const[code,v]=await request(...args);assert(code>=200&&code<300,JSON.stringify({code,v}));return v}const root=s=>'/sessions/'+s.sessionId;
  async function remove(s){await ok(root(s),'DELETE',undefined,s.adminToken);created.delete(s)}

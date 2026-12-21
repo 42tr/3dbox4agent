@@ -4,8 +4,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
 (async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-perceptions-')),original=N.create;let inject=false,injectSync=false,rejected=0;
  N.create=(world,physics)=>{const linked=physics?{...physics,syncRoadblocks(blocks){if(injectSync){rejected++;return physics.syncRoadblocks([{id:'invalid',x:0,y:0,w:0,h:1,height:1}])}return physics.syncRoadblocks(blocks)}}:null;const store=original(world,linked);return {...store,refresh(s){if(inject){rejected++;return store.refresh({...s,agents:s.agents.map((a,i)=>i===1?s.agents[0]:a)})}return store.refresh(s)}}};
- const server=createServer({physicsBackend:'rust',taskBackend:'rust',communicationBackend:'rust',navigationBackend:'rust',journalDir:dir,replayJournal:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));const base=`http://127.0.0.1:${server.address().port}`;
- async function req(p,method='GET',data,token){const r=await fetch(base+p,{method,headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},...(data===undefined?{}:{body:JSON.stringify(data)})});return [r.status,await r.json()]}
+ const {server,base}=await require('./world-http').startNativeServer(createServer,dir);
+ const req=require('./world-http').request(base,{alwaysJson:true});
  const created=[];
  try{
   const [,health]=await req('/health');assert.equal(health.runtime.worldPerceptionsBackend,'rust');assert.equal(health.features.worldPerceptions,1);

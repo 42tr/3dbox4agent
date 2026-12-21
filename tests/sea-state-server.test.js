@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
 (async()=>{
  for(const physicsBackend of ['rust','wasm']){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-sea-')),server=createServer({physicsBackend,taskBackend:'rust',communicationBackend:'rust',navigationBackend:'rust',journalDir:dir,replayJournal:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port,owned=[];
-  async function req(route,method='GET',body,token){const r=await fetch(base+route,{method,headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})}),v=await r.json();if(!r.ok)throw Object.assign(Error(v.error),{status:r.status});return v}
+  const req=require('./world-http').request(base,{checkStatus:true,alwaysJson:true});
   try{
    const s=await req('/sessions','POST',{sceneId:'shore-sea-state-v1',seed:42,physicsMode:'rapier',sensorMode:physicsBackend==='rust'?'rapier':'geometry'});owned.push(s);const root='/sessions/'+s.sessionId,post=(route,body)=>req(root+route,'POST',body,s.adminToken),get=()=>req(root,'GET',undefined,s.adminToken);
    await post('/step',{count:10});const credentials=await post('/agents/boat-1/credentials',{}),observer=await post('/observer/credentials',{}),ownBefore=await req(root+'/observations/boat-1','GET',undefined,credentials.agentToken),saved=await get();

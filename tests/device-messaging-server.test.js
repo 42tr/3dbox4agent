@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
 const scope={module:{exports:{}},exports:{},TextEncoder};vm.runInNewContext(buildSync({entryPoints:['src/device-messaging.ts'],bundle:true,write:false,platform:'node',format:'cjs'}).outputFiles[0].text,scope);const D=scope.module.exports;
 (async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-message-ui-')),server=createServer({physicsBackend:'rust',taskBackend:'rust',communicationBackend:'rust',navigationBackend:'rust',journalDir:dir,replayJournal:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port,created=[];
- async function req(route,method='GET',data,token){const r=await fetch(base+route,{method,headers:{...(token?{authorization:'Bearer '+token}:{}),...(data===undefined?{}:{'content-type':'application/json'})},...(data===undefined?{}:{body:JSON.stringify(data)})});const v=await r.json();if(!r.ok)throw Object.assign(Error(v.error),{status:r.status});return v}
+ const req=require('./world-http').request(base,{checkStatus:true});
  const scene=E.getScene('lunar-outpost-v1');scene.obstacles=[];scene.terrain=[];scene.sensorRange=100;scene.agents=[{role:'worker',label:'Worker',count:3,capabilities:['inspect'],speed:3,mobility:'ground'}];scene.tasks=[{id:'later',name:'Later work',behavior:'survey',role:'worker',capability:'inspect',target:[90,80],duration:30,dependsOn:[]}];Object.assign(scene.communication,{delay:2,ttl:40,lossRate:0,range:100,maxBytes:64,bytesPerTick:4});
  try{
   for(const physicsMode of ['kinematic','rapier']){

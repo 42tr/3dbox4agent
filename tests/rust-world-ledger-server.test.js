@@ -4,7 +4,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-ledger-failure-')),original=Ledger.create;let inject=false,rejected=false;
  Ledger.create=world=>{const ledger=original(world);return {checkpoint:ledger.checkpoint,rollback:p=>ledger.rollback(p),get tick(){return ledger.tick},get done(){return ledger.done},get failed(){return ledger.failed},get events(){return ledger.events},advance:()=>ledger.advance(),finish:value=>ledger.finish(value),free:()=>ledger.free(),control(world){return ledger.control.call(this,world)},append:payload=>{if(inject){rejected=true;return ledger.append({...payload,seq:999})}return ledger.append(payload)}}};
  const server=createServer({taskBackend:'rust',physicsBackend:'rust',journalDir:dir,replayJournal:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));const base=`http://127.0.0.1:${server.address().port}`;
- async function req(p,method='GET',data,token){const r=await fetch(base+p,{method,headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},...(data===undefined?{}:{body:JSON.stringify(data)})});return [r.status,await r.json()]}
+ const req=require('./world-http').request(base,{alwaysJson:true});
  try{
   const [,health]=await req('/health');assert.equal(health.runtime.worldLedgerBackend,'rust');assert.equal(health.features.worldLedger,1);
   const [,a]=await req('/sessions','POST',{physicsMode:'rapier',seed:42}),[,b]=await req('/sessions','POST',{physicsMode:'rapier',seed:43}),root='/sessions/'+a.sessionId;assert.equal(a.recordingContext.runtime.worldLedgerBackend,'rust');

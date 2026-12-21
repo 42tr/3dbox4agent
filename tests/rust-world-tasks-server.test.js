@@ -4,7 +4,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-tasks-failure-')),original=Tasks.create;let inject=false,rejected=false;
  Tasks.create=world=>{const store=original(world);return {checkpoint:store.checkpoint,rollback:p=>store.rollback(p),get views(){return store.views},snapshot:()=>store.snapshot(),free:()=>store.free(),append:task=>store.append(task),command:(id,kind,detail)=>{if(inject){rejected=true;return store.command(id,kind,{...detail,assignmentId:0})}return store.command(id,kind,detail)}}};
  const server=createServer({physicsBackend:'rust',taskBackend:'rust',journalDir:dir,replayJournal:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));const base=`http://127.0.0.1:${server.address().port}`;
- async function req(p,method='GET',data,token){const r=await fetch(base+p,{method,headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},...(data===undefined?{}:{body:JSON.stringify(data)})});return [r.status,await r.json()]}
+ const req=require('./world-http').request(base,{alwaysJson:true});
  try{
   const [,health]=await req('/health');assert.equal(health.runtime.worldTasksBackend,'rust');assert.equal(health.features.worldTasks,1);
   const [,a]=await req('/sessions','POST',{sceneId:'lunar-outpost-v1',physicsMode:'rapier'}),[,b]=await req('/sessions','POST',{dispatchMode:'external'}),root='/sessions/'+a.sessionId;assert.equal(a.recordingContext.runtime.worldTasksBackend,'rust');

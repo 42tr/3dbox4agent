@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
 (async()=>{
  for(const physicsBackend of ['rust','wasm']){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-echelons-')),server=createServer({physicsBackend,taskBackend:'rust',communicationBackend:'rust',navigationBackend:'rust',journalDir:dir,replayJournal:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port,owned=[];
-  async function req(route,method='GET',body,token){const r=await fetch(base+route,{method,headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})}),v=await r.json();if(!r.ok)throw Object.assign(Error(v.error),{status:r.status});return v}
+  const req=require('./world-http').request(base,{checkStatus:true,alwaysJson:true});
   try{
    const s=await req('/sessions','POST',{sceneId:'shore-echelons-v1',seed:42,physicsMode:'rapier',sensorMode:physicsBackend==='rust'?'rapier':'geometry'});owned.push(s);assert.equal(s.scene.echelons.length,3);assert.equal(s.world.agents.length,18);const root='/sessions/'+s.sessionId,post=(route,body)=>req(root+route,'POST',body,s.adminToken),get=()=>req(root,'GET',undefined,s.adminToken);
    const before=await get();await assert.rejects(post('/assign',{taskId:'confirm',agentId:'rover-1'}),e=>e.status===409);assert.deepEqual((await get()).world,before.world,'echelon labels cannot bypass the real task DAG');
