@@ -15,8 +15,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
   return result;
  }}};
  Ledger.create=w=>{const l=oldLedger(w);register(w,'ledger',C.reference(l,'ledger').native);return {...l,get tick(){return l.tick},get done(){return l.done},get failed(){return l.failed},get events(){return l.events},control(world){return l.control.call(this,world)},free(){if(capture.has(w)){restored.push(E.snapshot(w));restoredNative.push(hashes(w));}l.free()}}};
- const server=createServer({physicsBackend:'rust',taskBackend:'rust',communicationBackend:'rust',navigationBackend:'rust',journalDir:dir,replayJournal:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));const base=`http://127.0.0.1:${server.address().port}`;
- async function req(route,method='GET',data,token){const r=await fetch(base+route,{method,headers:{...(token?{authorization:'Bearer '+token}:{}),...(data===undefined?{}:{'content-type':'application/json'})},...(data===undefined?{}:{body:JSON.stringify(data)})});return [r.status,await r.json()]}
+ const {server,base}=await require('./world-http').startNativeServer(createServer,dir);
+ const req=require('./world-http').request(base);
  const root=s=>'/sessions/'+s.sessionId;
  try{
   for(const kind of ['move','scan','charge','execute_task','work_task','rejected','wait','cleared','replaced_wait','prepared']){

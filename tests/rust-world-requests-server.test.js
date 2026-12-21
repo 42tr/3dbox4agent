@@ -6,7 +6,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  T.create=w=>{const s=originalTasks(w);return {...s,get views(){return s.views},append(task){const r=s.append(task);if(failGraph){failures++;throw Error('ordinary host failure after native graph append')}return r}}};
  const server=createServer({physicsBackend:'rust',taskBackend:'rust',communicationBackend:'rust',navigationBackend:'rust',journalDir:dir,replayJournal:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));const base=`http://127.0.0.1:${server.address().port}`,created=[];
  const root=s=>'/sessions/'+s.sessionId;
- async function req(p,method='GET',data,token){const r=await fetch(base+p,{method,headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},...(data===undefined?{}:{body:JSON.stringify(data)})});return [r.status,await r.json()]}
+ const req=require('./world-http').request(base,{alwaysJson:true});
  async function create(input={}){const [code,s]=await req('/sessions','POST',{physicsMode:'rapier',sensorMode:'rapier',...input});assert.equal(code,201,JSON.stringify(s));created.push(s);return s}
  async function issue(s,id){const [code,r]=await req(root(s)+'/coordinators/'+id+'/credentials','POST',{},s.adminToken);assert.equal(code,201);return r.coordinatorToken}
  async function fork(s,revision){const [code,r]=await req('/event-journals/'+s.sessionId+'/fork','POST',{revision},s.adminToken);assert.equal(code,201,JSON.stringify(r));created.push(r);assert.equal(r.recordingContext.runtime.worldRequestsBackend,'rust');return r}

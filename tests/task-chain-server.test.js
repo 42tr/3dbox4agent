@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
 const scope={module:{exports:{}},exports:{}};vm.runInNewContext(buildSync({stdin:{contents:"export * from './src/task-chain';export * from './src/manual-assignment';",resolveDir:process.cwd()},bundle:true,write:false,platform:'node',format:'cjs'}).outputFiles[0].text,scope);const D=scope.module.exports;
 (async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-task-chain-')),server=createServer({physicsBackend:'rust',taskBackend:'rust',communicationBackend:'rust',navigationBackend:'rust',journalDir:dir,replayJournal:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port,created=[];
- async function req(route,method='GET',data,token){const r=await fetch(base+route,{method,headers:{...(token?{authorization:'Bearer '+token}:{}),...(data===undefined?{}:{'content-type':'application/json'})},...(data===undefined?{}:{body:JSON.stringify(data)})});const v=await r.json();if(!r.ok)throw Object.assign(Error(v.error),{status:r.status});return v}
+ const req=require('./world-http').request(base,{checkStatus:true});
  const completed=[];
  try{
   for(const physicsMode of ['kinematic','rapier']){

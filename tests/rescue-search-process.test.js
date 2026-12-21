@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
 const scope={module:{exports:{}},exports:{},URL};vm.runInNewContext(buildSync({entryPoints:['src/device-credentials.ts'],bundle:true,write:false,platform:'node',format:'cjs'}).outputFiles[0].text,scope);const D=scope.module.exports;
 (async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-rescue-search-')),server=createServer({physicsBackend:'rust',taskBackend:'rust',communicationBackend:'rust',navigationBackend:'rust',journalDir:dir,replayJournal:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port,owned=[],children=[];
- async function req(route,method='GET',data,token){const r=await fetch(base+route,{method,headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},...(data===undefined?{}:{body:JSON.stringify(data)})});const v=await r.json();if(!r.ok)throw Object.assign(Error(v.error),{status:r.status});return v}
+ const req=require('./world-http').request(base,{checkStatus:true,alwaysJson:true});
  try{for(const sensorMode of ['geometry','rapier']){
   const scene=fixture();scene.sensorRange=12;scene.tasks[1].duration=200;const s=await req('/sessions','POST',{scene,seed:42,physicsMode:'rapier',sensorMode});owned.push(s);const root='/sessions/'+s.sessionId,post=(route,data)=>req(root+route,'POST',data,s.adminToken);let state=s;
   for(let i=0;i<100&&state.world.tasks[0].status!=='done';i++)state=await post('/step',{count:1});assert.equal(state.world.tasks[0].status,'done');const target=state.world.agents.find(a=>a.id==='relay-1'),before=structuredClone(target);state=await post('/fault',{agentId:target.id,expectedFaultGeneration:0});

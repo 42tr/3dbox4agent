@@ -4,8 +4,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-interruption-')),oldTasks=Tasks.create,oldLedger=Ledger.create,capture=new WeakSet(),staged=[],restored=[];let inject=false;
  Tasks.create=w=>{const t=oldTasks(w);return {...t,get views(){return t.views},interrupt(...args){const result=t.interrupt(...args);if(inject&&result.ok){capture.add(w);staged.push(E.snapshot(w));throw Error('host exception after native interruption commit')}return result}}};
  Ledger.create=w=>{const l=oldLedger(w);return {...l,get tick(){return l.tick},get done(){return l.done},get failed(){return l.failed},get events(){return l.events},control(world){return l.control.call(this,world)},free(){if(capture.has(w))restored.push(E.snapshot(w));l.free()}}};
- const server=createServer({physicsBackend:'rust',taskBackend:'rust',communicationBackend:'rust',navigationBackend:'rust',journalDir:dir,replayJournal:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));const base=`http://127.0.0.1:${server.address().port}`;
- async function req(route,method='GET',data,token){const r=await fetch(base+route,{method,headers:{...(token?{authorization:'Bearer '+token}:{}),...(data===undefined?{}:{'content-type':'application/json'})},...(data===undefined?{}:{body:JSON.stringify(data)})});return [r.status,await r.json()]}
+ const {server,base}=await require('./world-http').startNativeServer(createServer,dir);
+ const req=require('./world-http').request(base);
  const root=s=>'/sessions/'+s.sessionId;
  async function state(s){const [code,r]=await req(root(s),'GET',undefined,s.adminToken);assert.equal(code,200);return r}
  async function mutation(s,route,input={}){const [code,r]=await req(root(s)+route,'POST',input,s.adminToken);assert.equal(code,200,JSON.stringify(r));return r}
