@@ -9,6 +9,14 @@ const native = ['npm run build','npm run build:rust-physics'];
 const backend = [...native,'npm run build:backend:debug'];
 const control = [...backend,'cargo build --locked --manifest-path packages/control-server/Cargo.toml'];
 
+// Build the executable once for these regressions. The SDK fixtures also
+// launch its gRPC gateway when the World under test is the JS reference.
+const backendTests = new Set([
+  'integration/standalone','runner-token-reload','server-bind','event-journal',
+  'scene-geometry-sdk','surface-server','operating-power-server',
+  'rescue-search-process','fleet-fault-server','rescue-server',
+].map(name=>'node tests/'+name+'.test.js'));
+
 function releaseGroups({reuseImage=false}={}) {
   const groups = new Map();
   function add(name,setup,chromium=false) {
@@ -29,8 +37,7 @@ function releaseGroups({reuseImage=false}={}) {
   for (const command of readSuite('tests/default.suite')) {
     if (/tests\/(rust-world-advance|surface-world)\.test\.js$/.test(command)) world.push(command);
     else if (/tests\/(rust-action-advance|echelon-world)\.test\.js$/.test(command)) action.push(command);
-    // These commands launch the Rust executable, including via the legacy CLI.
-    else if (/tests\/(integration\/standalone|runner-token-reload|server-bind|event-journal)\.test\.js$/.test(command)) rust.push(command);
+    else if (backendTests.has(command)) rust.push(command);
     else if (command.includes('tests/world-service-only-ui.test.js')) browser.push(command);
     else if (command.includes('tests/evaluation-report.test.js')) agent.push(command);
     else if (command.includes('tests/release-checks.test.js')) server.push(command);

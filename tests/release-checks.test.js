@@ -35,6 +35,24 @@ test('every default command has a single release group, including construction a
   assert.deepEqual(plan.include.filter(row=>row.chromium).map(r=>r.name),['task-browser','agent-evaluation']);
 });
 
+test('default tests that start the Python SDK gateway have a Rust executable in their CI job',()=>{
+  const groups=releaseGroups();
+  const gatewayTests=fs.readdirSync('tests').filter(file=>file.endsWith('.py') &&
+    /^from grpc_gateway import /m.test(fs.readFileSync(path.join('tests',file),'utf8')));
+  const launchers=readSuite('tests/default.suite').filter(command=>{
+    const file=command.match(/^node (tests\/\S+\.test\.js)$/)?.[1];
+    if (!file) return false;
+    const source=fs.readFileSync(file,'utf8');
+    return gatewayTests.some(test=>source.includes(test));
+  });
+  assert(launchers.includes('node tests/surface-server.test.js'));
+  for (const command of launchers) {
+    const job=groups.find(g=>g.commands.includes(command));
+    assert.equal(job.name,'rust-backend',command);
+    assert(job.setup.includes('npm run build:backend:debug'),command);
+  }
+});
+
 test('stable tags require all CI shards and the tested container digest',()=>{
   const build=workflow('build-image'), tests=workflow('test');
   const {promote,arm64,standalone}=build.jobs;
