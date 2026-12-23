@@ -138,3 +138,7 @@
 .scene-editor .se-transport a{color:#c5d2ff;display:inline-block;margin-top:8px;text-underline-offset:3px}
 .scene-editor .se-transport fieldset{min-width:0}
 .scene-editor .se-transport .se-launch-limits{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+
+.scene-editor .se-photo{background:#393953;border-color:#988be4;color:#e2dbff;font-weight:600;min-height:38px}
+.scene-editor .se-photo:hover:not(:disabled){background:#4a466b}
+.scene-editor .se-photo-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:14px;color:#cfc7ff;gap:8px;font-size:12px}

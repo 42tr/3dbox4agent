@@ -1,0 +1,251 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900" font-family="PingFang SC,Microsoft YaHei,sans-serif"><defs><linearGradient id="paint" x2=".9" y2=".65"><stop stop-color="#ffb953"/><stop offset="1" stop-color="#ec7725"/></linearGradient><filter id="blur"><feGaussianBlur stdDeviation="9"/></filter><linearGradient id="bg" x2="0" y2="1"><stop stop-color="#172434"/><stop offset="1" stop-color="#384b63"/></linearGradient><clipPath id="art"><rect x="48" y="166" width="908" height="562" rx="8"/></clipPath></defs>
+<rect x="0" y="0" width="1440" height="900" rx="0" fill="#172333" stroke="none"/>
+<rect x="0" y="0" width="1440" height="76" rx="0" fill="#202b3a" stroke="#42536a"/>
+<text x="36" y="46" fill="#b5a9f4" font-size="23" font-weight="700" text-anchor="start">3DBox</text>
+<text x="142" y="46" fill="#aec0d3" font-size="16" font-weight="400" text-anchor="start">场景编辑器    /    园区巡检    /</text>
+<text x="370" y="46" fill="#eef3fb" font-size="17" font-weight="600" text-anchor="start">照片建模</text>
+<text x="1396" y="46" fill="#aec0d3" font-size="16" font-weight="400" text-anchor="end">返回编辑器   ×</text>
+<rect x="396" y="98" width="30" height="30" rx="15" fill="#83dfc2" stroke="none"/>
+<text x="411" y="119" fill="#172333" font-size="15" font-weight="600" text-anchor="middle">✓</text>
+<text x="439" y="119" fill="#eef3fb" font-size="16" font-weight="600" text-anchor="start">识别部件</text>
+<path d="M530 113L635 113" stroke="#83dfc2"/>
+<rect x="659" y="98" width="30" height="30" rx="15" fill="#83dfc2" stroke="none"/>
+<text x="674" y="119" fill="#172333" font-size="15" font-weight="600" text-anchor="middle">✓</text>
+<text x="702" y="119" fill="#eef3fb" font-size="16" font-weight="600" text-anchor="start">编辑模型</text>
+<path d="M793 113L898 113" stroke="#83dfc2"/>
+<rect x="922" y="98" width="30" height="30" rx="15" fill="#b5a9f4" stroke="none"/>
+<text x="937" y="119" fill="#172333" font-size="15" font-weight="600" text-anchor="middle">3</text>
+<text x="965" y="119" fill="#eef3fb" font-size="16" font-weight="600" text-anchor="start">放入场景</text>
+<rect x="24" y="151" width="257" height="650" rx="6" fill="#202b3a" stroke="#42536a"/>
+<text x="44" y="193" fill="#eef3fb" font-size="18" font-weight="600" text-anchor="start">园区配电柜</text>
+<text x="44" y="227" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">6 组部件   ·   已接受 1 次修改</text>
+<rect x="44" y="251" width="216" height="250" rx="6" fill="url(#bg)" stroke="none"/>
+<g transform="translate(70 296) scale(0.49)"><ellipse cx="165" cy="384" rx="205" ry="33" fill="#090d17" opacity=".32" filter="url(#blur)"/><path fill="#ffcf82" d="M0 0L95 -42 335 -16 240 30Z"/><path fill="#aa501e" d="M240 30L335 -16V338L240 396Z"/><g transform="translate(240 30) skewY(-28)">
+<rect x="7" y="4" width="81" height="348" rx="2" fill="#b45b22" stroke="#74391d"/>
+<rect x="18" y="237" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="245" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="253" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="261" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="269" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="277" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="285" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="293" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="301" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="309" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="317" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+</g><g transform="skewY(7.125)">
+<rect x="0" y="0" width="240" height="365" rx="2" fill="url(#paint)" stroke="#7a401e"/>
+<rect x="0" y="336" width="240" height="30" rx="1" fill="#29313c" stroke="none"/>
+<rect x="10" y="10" width="220" height="316" rx="3" fill="url(#paint)" stroke="#7c431e"/>
+<rect x="40" y="210" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="218" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="226" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="234" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="242" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="250" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="258" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="266" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="274" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="282" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="290" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="298" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="42" y="48" width="142" height="66" rx="6" fill="#3b4249" stroke="#ffcf87"/>
+<rect x="52" y="59" width="75" height="26" rx="6" fill="#17232c" stroke="none"/>
+<rect x="58" y="65" width="62" height="14" rx="6" fill="#85c8bf" stroke="none"/>
+<rect x="54" y="94" width="10" height="10" rx="5" fill="#83dfc2" stroke="none"/>
+<rect x="78" y="94" width="10" height="10" rx="5" fill="#f75846" stroke="none"/>
+<rect x="102" y="94" width="10" height="10" rx="5" fill="#ffce88" stroke="none"/>
+<rect x="144" y="62" width="26" height="26" rx="14" fill="#161f27" stroke="none"/>
+<rect x="149" y="67" width="16" height="16" rx="9" fill="#fc6750" stroke="none"/>
+<rect x="198" y="140" width="13" height="66" rx="6" fill="#272834" stroke="none"/>
+<rect x="201" y="146" width="5" height="41" rx="6" fill="#9099a0" stroke="none"/>
+<path transform="translate(0 -14)" d="M112 150l-27 48h54Z" fill="#ffde4a" stroke="#332c20" stroke-width="3"/><path transform="translate(0 -14)" d="M114 160l-11 19h9l-4 14 14-20h-10Z" fill="#272222"/>
+<rect x="5" y="38" width="8" height="23" rx="6" fill="#4c4d53" stroke="none"/>
+<rect x="5" y="158" width="8" height="23" rx="6" fill="#4c4d53" stroke="none"/>
+<rect x="5" y="280" width="8" height="23" rx="6" fill="#4c4d53" stroke="none"/>
+</g></g>
+<text x="44" y="540" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">前散热栅    × 12</text>
+<path d="M44 565L260 565" stroke="#42536a"/>
+<text x="44" y="605" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="start">宽度     1.20 m</text>
+<text x="214" y="605" fill="#83dfc2" font-size="14" font-weight="400" text-anchor="start">实测</text>
+<text x="44" y="644" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="start">深度     0.60 m</text>
+<text x="214" y="644" fill="#83dfc2" font-size="14" font-weight="400" text-anchor="start">实测</text>
+<text x="44" y="683" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="start">高度     1.80 m</text>
+<text x="214" y="683" fill="#83dfc2" font-size="14" font-weight="400" text-anchor="start">实测</text>
+<rect x="44" y="731" width="216" height="40" rx="6" fill="#28364a" stroke="#42536a"/>
+<text x="152.0" y="757" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="middle">返回编辑部件</text>
+<clipPath id="mid"><rect x="297" y="151" width="732" height="650" rx="9"/></clipPath><g clip-path="url(#mid)">
+<rect x="297" y="151" width="732" height="650" rx="6" fill="url(#bg)" stroke="none"/>
+<path d="M2 456L-1516 810" stroke="#41536b"/>
+<path d="M32 456L-1417 810" stroke="#41536b"/>
+<path d="M62 456L-1318 810" stroke="#41536b"/>
+<path d="M92 456L-1219 810" stroke="#41536b"/>
+<path d="M122 456L-1120 810" stroke="#41536b"/>
+<path d="M152 456L-1021 810" stroke="#41536b"/>
+<path d="M182 456L-922 810" stroke="#41536b"/>
+<path d="M212 456L-823 810" stroke="#41536b"/>
+<path d="M242 456L-724 810" stroke="#41536b"/>
+<path d="M272 456L-625 810" stroke="#41536b"/>
+<path d="M302 456L-526 810" stroke="#41536b"/>
+<path d="M332 456L-427 810" stroke="#41536b"/>
+<path d="M362 456L-328 810" stroke="#41536b"/>
+<path d="M392 456L-229 810" stroke="#41536b"/>
+<path d="M422 456L-130 810" stroke="#41536b"/>
+<path d="M452 456L-31 810" stroke="#41536b"/>
+<path d="M482 456L68 810" stroke="#41536b"/>
+<path d="M512 456L167 810" stroke="#41536b"/>
+<path d="M542 456L266 810" stroke="#41536b"/>
+<path d="M572 456L365 810" stroke="#41536b"/>
+<path d="M602 456L464 810" stroke="#41536b"/>
+<path d="M632 456L563 810" stroke="#41536b"/>
+<path d="M662 456L662 810" stroke="#41536b"/>
+<path d="M692 456L761 810" stroke="#41536b"/>
+<path d="M722 456L860 810" stroke="#41536b"/>
+<path d="M752 456L959 810" stroke="#41536b"/>
+<path d="M782 456L1058 810" stroke="#41536b"/>
+<path d="M812 456L1157 810" stroke="#41536b"/>
+<path d="M842 456L1256 810" stroke="#41536b"/>
+<path d="M872 456L1355 810" stroke="#41536b"/>
+<path d="M902 456L1454 810" stroke="#41536b"/>
+<path d="M932 456L1553 810" stroke="#41536b"/>
+<path d="M962 456L1652 810" stroke="#41536b"/>
+<path d="M992 456L1751 810" stroke="#41536b"/>
+<path d="M1022 456L1850 810" stroke="#41536b"/>
+<path d="M1052 456L1949 810" stroke="#41536b"/>
+<path d="M1082 456L2048 810" stroke="#41536b"/>
+<path d="M1112 456L2147 810" stroke="#41536b"/>
+<path d="M1142 456L2246 810" stroke="#41536b"/>
+<path d="M1172 456L2345 810" stroke="#41536b"/>
+<path d="M1202 456L2444 810" stroke="#41536b"/>
+<path d="M1232 456L2543 810" stroke="#41536b"/>
+<path d="M1262 456L2642 810" stroke="#41536b"/>
+<path d="M1292 456L2741 810" stroke="#41536b"/>
+<path d="M1322 456L2840 810" stroke="#41536b"/>
+<path d="M297 456L1029 456" stroke="#41536b"/>
+<path d="M297 469L1029 469" stroke="#41536b"/>
+<path d="M297 485L1029 485" stroke="#41536b"/>
+<path d="M297 505L1029 505" stroke="#41536b"/>
+<path d="M297 530L1029 530" stroke="#41536b"/>
+<path d="M297 562L1029 562" stroke="#41536b"/>
+<path d="M297 603L1029 603" stroke="#41536b"/>
+<path d="M297 656L1029 656" stroke="#41536b"/>
+<path d="M297 725L1029 725" stroke="#41536b"/>
+</g>
+<rect x="297" y="151" width="732" height="650" rx="6" fill="#26364b" stroke="none"/>
+<path d="M297 151L297 801" stroke="#394b60"/>
+<path d="M349 151L349 801" stroke="#394b60"/>
+<path d="M401 151L401 801" stroke="#394b60"/>
+<path d="M453 151L453 801" stroke="#394b60"/>
+<path d="M505 151L505 801" stroke="#394b60"/>
+<path d="M557 151L557 801" stroke="#394b60"/>
+<path d="M609 151L609 801" stroke="#394b60"/>
+<path d="M661 151L661 801" stroke="#394b60"/>
+<path d="M713 151L713 801" stroke="#394b60"/>
+<path d="M765 151L765 801" stroke="#394b60"/>
+<path d="M817 151L817 801" stroke="#394b60"/>
+<path d="M869 151L869 801" stroke="#394b60"/>
+<path d="M921 151L921 801" stroke="#394b60"/>
+<path d="M973 151L973 801" stroke="#394b60"/>
+<path d="M1025 151L1025 801" stroke="#394b60"/>
+<path d="M297 151L1029 151" stroke="#394b60"/>
+<path d="M297 203L1029 203" stroke="#394b60"/>
+<path d="M297 255L1029 255" stroke="#394b60"/>
+<path d="M297 307L1029 307" stroke="#394b60"/>
+<path d="M297 359L1029 359" stroke="#394b60"/>
+<path d="M297 411L1029 411" stroke="#394b60"/>
+<path d="M297 463L1029 463" stroke="#394b60"/>
+<path d="M297 515L1029 515" stroke="#394b60"/>
+<path d="M297 567L1029 567" stroke="#394b60"/>
+<path d="M297 619L1029 619" stroke="#394b60"/>
+<path d="M297 671L1029 671" stroke="#394b60"/>
+<path d="M297 723L1029 723" stroke="#394b60"/>
+<path d="M297 775L1029 775" stroke="#394b60"/>
+<rect x="297" y="505" width="732" height="196" rx="0" fill="#48566a" stroke="none"/>
+<path d="M297 518L1029 518" stroke="#ffce88"/>
+<path d="M297 687L1029 687" stroke="#ffce88"/>
+<rect x="309" y="600" width="53" height="4" rx="0" fill="#a4b2c3" stroke="none"/>
+<rect x="392" y="600" width="53" height="4" rx="0" fill="#a4b2c3" stroke="none"/>
+<rect x="475" y="600" width="53" height="4" rx="0" fill="#a4b2c3" stroke="none"/>
+<rect x="558" y="600" width="53" height="4" rx="0" fill="#a4b2c3" stroke="none"/>
+<rect x="641" y="600" width="53" height="4" rx="0" fill="#a4b2c3" stroke="none"/>
+<rect x="724" y="600" width="53" height="4" rx="0" fill="#a4b2c3" stroke="none"/>
+<rect x="807" y="600" width="53" height="4" rx="0" fill="#a4b2c3" stroke="none"/>
+<rect x="890" y="600" width="53" height="4" rx="0" fill="#a4b2c3" stroke="none"/>
+<rect x="973" y="600" width="53" height="4" rx="0" fill="#a4b2c3" stroke="none"/>
+<rect x="354" y="245" width="145" height="210" rx="6" fill="#586980" stroke="#8398b2"/>
+<text x="389" y="356" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="start">仓库外墙</text>
+<rect x="580" y="310" width="240" height="120" rx="1" fill="#ffb55c55" stroke="#ffce88"/>
+<rect x="590" y="320" width="220" height="100" rx="2" fill="#c77229" stroke="#ffb95b"/>
+<path d="M603 331L603 408" stroke="#a35a22"/>
+<path d="M624 331L624 408" stroke="#a35a22"/>
+<path d="M645 331L645 408" stroke="#a35a22"/>
+<path d="M666 331L666 408" stroke="#a35a22"/>
+<path d="M687 331L687 408" stroke="#a35a22"/>
+<path d="M708 331L708 408" stroke="#a35a22"/>
+<path d="M729 331L729 408" stroke="#a35a22"/>
+<path d="M750 331L750 408" stroke="#a35a22"/>
+<path d="M771 331L771 408" stroke="#a35a22"/>
+<path d="M792 331L792 408" stroke="#a35a22"/>
+<rect x="646" y="356" width="108" height="30" rx="5" fill="#192938" stroke="#eef3fb"/>
+<text x="700.0" y="376" fill="#eef3fb" font-size="13" font-weight="500" text-anchor="middle">园区配电柜</text>
+<path d="M580 278L820 278" stroke="#ffce88"/>
+<path d="M580 269L580 298" stroke="#ffce88"/>
+<path d="M820 269L820 298" stroke="#ffce88"/>
+<rect x="656" y="261" width="88" height="30" rx="5" fill="#192938" stroke="#ffce88"/>
+<text x="700.0" y="281" fill="#ffce88" font-size="13" font-weight="500" text-anchor="middle">1.20 m</text>
+<path d="M854 310L854 430" stroke="#ffce88"/>
+<path d="M837 310L865 310" stroke="#ffce88"/>
+<path d="M837 430L865 430" stroke="#ffce88"/>
+<rect x="868" y="355" width="84" height="30" rx="5" fill="#192938" stroke="#ffce88"/>
+<text x="910.0" y="375" fill="#ffce88" font-size="13" font-weight="500" text-anchor="middle">0.60 m</text>
+<text x="647" y="460" fill="#eef3fb" font-size="14" font-weight="400" text-anchor="start">↓   柜门朝向道路</text>
+<rect x="316" y="169" width="111" height="30" rx="5" fill="#192938" stroke="#eef3fb"/>
+<text x="371.5" y="189" fill="#eef3fb" font-size="13" font-weight="500" text-anchor="middle">俯视  /  3D</text>
+<rect x="848" y="169" width="157" height="30" rx="5" fill="#192938" stroke="#ffce88"/>
+<text x="926.5" y="189" fill="#ffce88" font-size="13" font-weight="500" text-anchor="middle">▣   障碍占地范围</text>
+<path d="M330 750L530 750" stroke="#eef3fb"/>
+<path d="M330 743L330 757" stroke="#eef3fb"/>
+<path d="M530 743L530 757" stroke="#eef3fb"/>
+<text x="415" y="740" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="start">1 m</text>
+<text x="649" y="573" fill="#eef3fb" font-size="16" font-weight="400" text-anchor="start">园区道路</text>
+<rect x="1045" y="151" width="371" height="650" rx="6" fill="#202b3a" stroke="#42536a"/>
+<text x="1067" y="193" fill="#eef3fb" font-size="18" font-weight="600" text-anchor="start">放置与仿真</text>
+<text x="1067" y="236" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">仿真类型</text>
+<rect x="1067" y="252" width="327" height="40" rx="6" fill="#172333" stroke="#42536a"/>
+<text x="1080" y="278" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="start">障碍设施</text>
+<text x="1382" y="278" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="end">⌄</text>
+<text x="1067" y="323" fill="#ffce88" font-size="14" font-weight="400" text-anchor="start">将影响车辆通行，请核对橙色占地。</text>
+<path d="M1067 348L1394 348" stroke="#42536a"/>
+<text x="1067" y="387" fill="#eef3fb" font-size="18" font-weight="600" text-anchor="start">复核实测尺寸</text>
+<text x="1067" y="426" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">宽度</text>
+<rect x="1067" y="440" width="100" height="40" rx="6" fill="#172333" stroke="#42536a"/>
+<text x="1080" y="466" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="start">1.20</text>
+<text x="1155" y="466" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="end">m</text>
+<text x="1180" y="426" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">深度</text>
+<rect x="1180" y="440" width="100" height="40" rx="6" fill="#172333" stroke="#42536a"/>
+<text x="1193" y="466" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="start">0.60</text>
+<text x="1268" y="466" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="end">m</text>
+<text x="1293" y="426" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">高度</text>
+<rect x="1293" y="440" width="100" height="40" rx="6" fill="#172333" stroke="#42536a"/>
+<text x="1306" y="466" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="start">1.80</text>
+<text x="1381" y="466" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="end">m</text>
+<text x="1067" y="518" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">位置   X / Z（米）</text>
+<rect x="1067" y="531" width="155" height="40" rx="6" fill="#172333" stroke="#42536a"/>
+<text x="1080" y="557" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="start">24.00</text>
+<text x="1210" y="557" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="end">X</text>
+<rect x="1236" y="531" width="158" height="40" rx="6" fill="#172333" stroke="#42536a"/>
+<text x="1249" y="557" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="start">16.00</text>
+<text x="1382" y="557" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="end">Z</text>
+<text x="1067" y="608" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">朝向</text>
+<rect x="1067" y="621" width="327" height="40" rx="6" fill="#172333" stroke="#42536a"/>
+<text x="1080" y="647" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="start">0°   ·   自动贴地</text>
+<text x="1382" y="647" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="end">⌄</text>
+<text x="1067" y="705" fill="#83dfc2" font-size="15" font-weight="500" text-anchor="start">☑   已核对实际尺寸与障碍占地</text>
+<text x="1067" y="747" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">加入后可在场景中重新编辑部件。</text>
+<path d="M0 821L1440 821" stroke="#42536a"/>
+<text x="32" y="866" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">将新增 1 个障碍设施   ·   可整体撤销</text>
+<rect x="1062" y="840" width="137" height="40" rx="6" fill="#28364a" stroke="#42536a"/>
+<text x="1130.5" y="866" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="middle">上一步</text>
+<rect x="1212" y="840" width="196" height="40" rx="6" fill="#b5a9f4" stroke="none"/>
+<text x="1310.0" y="866" fill="#211d39" font-size="15" font-weight="600" text-anchor="middle">应用到草稿</text>
+</svg>

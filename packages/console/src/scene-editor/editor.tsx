@@ -1,4 +1,8 @@
 import React,{useState,useRef,useEffect,useMemo} from 'react';
+import {CameraPlus} from '@phosphor-icons/react';
+import {PhotoModeling,type Launch} from './photo-modeling/PhotoModeling';
+import {definition,editDraft} from './photo-modeling/project';
+import type {Recipe} from './photo-modeling/model';
 import {ActionMenu,Palette,ViewActions,usePanels} from './workspace-tools';
 import {randomUUID} from '../../../scene-core/src/browser-crypto.js';
 import {ArrowLeft,ArrowCounterClockwise,ArrowClockwise,UploadSimple,DownloadSimple,FloppyDisk,Play,Pause,Stop,Plus,Trash,Copy,Cube,ArrowsOutCardinal,ArrowClockwise as Rotate,ArrowsOut,Eye,EyeSlash,Lock,LockOpen,Crosshair} from '@phosphor-icons/react';
@@ -361,13 +365,47 @@ export function SceneEditor({initialTraining,onClose,sourceScene,onApply,onShowR
  }):[];
  const parents=new Set(doc.entities.map((e:any)=>e.parentId));
  const initializeRoute=()=>{if(commit(d=>Route.initialize(d))){setPlacing('');select(null)}};
+ const [modeling,setModeling]=useState<Launch|null>(null);
+ const [recipe,setRecipe]=useState<{hash:string;model?:Recipe}>();
+ const modelHash=selected.length===1&&!currentSelected?.visual&&!currentSelected?.importSource?currentSelected?.assetId:undefined;
+ useEffect(()=>{
+   if(!modelHash)return;
+   let active=true;
+   assetBytes(modelHash).then(definition).catch(()=>undefined).then(model=>{
+     if(active)setRecipe({hash:modelHash,model});
+   });
+   return()=>{active=false};
+ },[modelHash]);
+ const currentModel:Recipe|undefined=modelHash&&recipe?.hash===modelHash?recipe?.model:undefined;
+ const photoHint=trial?'请先结束试运行':sceneImport?'请先应用或取消整场景导入':busy?'正在处理其他操作':'从单张照片或参数模板创建模型';
+ function beginPhoto(file?:File,at?:number[]){
+   if(editLocked)return;
+   const rect=canvas.current?.getBoundingClientRect();
+   const point=at??(rect?.width?viewport.current?.groundPoint(rect.left+rect.width/2,rect.top+rect.height/2):undefined);
+   setModeling({file,at:point});
+ }
+ function revisePhoto(){
+   if(editLocked||!currentModel)return;
+   try{setModeling({edit:editDraft(currentSelected,currentModel)})}catch(error){setNotice((error as Error).message)}
+ }
+ function applyPhoto(id:string,next:Document){
+   if(docRef.current!==doc||operation.current||trialRef.current||sceneImportRef.current)throw Error('场景已变化，请重新打开建模。');
+   if(!commit(d=>Object.assign(d,next)))throw Error('没有可应用的修改。');
+   setModeling(null);setPanel('objects');setQuery('');setKindFilter('');setPlacing('');select(id);
+   const entity=next.entities.find((e:any)=>e.id===id);
+   setNotice('已应用「'+entity.name+'」，可在对象属性中编辑部件。');
+   requestAnimationFrame(()=>{viewport.current?.frameAsset(entity);root.current?.focus({preventScroll:true})});
+ }
  const verified=baseline&&baseline.doc===doc&&baseline.passed;
  return <div className="scene-editor" inert={covered} ref={root} tabIndex={-1} role="region" aria-label="场景搭建" onKeyDown={e=>{if(e.key==='Tab'){const fields=Array.from(root.current?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled):not([type=hidden]),select:not(:disabled),textarea:not(:disabled),a[href]')??[]).filter(el=>el.getClientRects().length>0);const first=fields[0],last=fields[fields.length-1];if(first&&last&&(e.shiftKey&&document.activeElement===first||!e.shiftKey&&document.activeElement===last||document.activeElement===root.current)){e.preventDefault();(e.shiftKey?last:first).focus()}return}if(e.key==='Escape'&&placing){setPlacing('');return}if((e.target as HTMLElement).closest('input,textarea,select'))return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo()}else if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();if(!trial)remove()}else if(e.key==='Escape'){setSelected([]);setTaskId(null)}}}>
   <style>{css}</style>
+  {modeling&&<PhotoModeling doc={doc} launch={modeling} close={()=>setModeling(null)} apply={applyPhoto}/>}
   <header className="se-header"><button type="button" disabled={busy||!!sceneImport} title={sceneImport?'请先应用或取消导入预览':undefined} onClick={()=>perform(async()=>{try{await localScenes.save(docRef.current,serverRevision)}catch(e:any){setPersistenceError(true);setSaved('保存失败：'+e.message+'，请导出草稿或工程包');throw Error('草稿未保存，编辑器保持打开。请导出草稿或工程包后再处理存储问题。')}await endTrial();onClose()})}><ArrowLeft size={17}/>工作台</button><input aria-label="场景名称" className="se-title" value={doc.name} maxLength={100} disabled={editLocked} onChange={e=>commit(d=>{d.name=e.target.value})}/><span className="se-save-state" data-error={persistenceError} role="status">{saved}</span><div className="se-header-actions"><button type="button" title="撤销" aria-label="撤销" disabled={!history.current.past.length||editLocked} onClick={undo}><ArrowCounterClockwise size={17}/></button><button type="button" title="重做" aria-label="重做" disabled={!history.current.future.length||editLocked} onClick={redo}><ArrowClockwise size={17}/></button><div className="se-project" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setProjectOpen(false)}} onKeyDown={e=>{if(e.key==='Escape'&&projectOpen){e.stopPropagation();closeProject()}}}>
     <button ref={projectTrigger} type="button" className="se-file-toggle" aria-controls="se-project-actions" aria-expanded={projectOpen} onClick={()=>setProjectOpen(!projectOpen)}><span className="se-mobile-title">工程</span><span className="se-desktop-title">文件 ▾</span></button>
     <div id="se-project-actions" className="se-project-actions" data-open={projectOpen} onClick={()=>{if(projectOpen)closeProject()}}>
-     <button type="button" disabled={busy||locked} onClick={()=>fileInput.current?.click()}><UploadSimple size={16}/>导入文件</button><button type="button" disabled={editLocked} onClick={()=>chooseSceneFile()}><UploadSimple size={16}/>导入整场景</button>
+     <button type="button" disabled={busy||locked} onClick={()=>fileInput.current?.click()}><UploadSimple size={16}/>导入文件</button>
+     <button type="button" title={photoHint} disabled={editLocked} onClick={()=>beginPhoto()}><CameraPlus size={16}/>照片建模</button>
+     <button type="button" disabled={editLocked} onClick={()=>chooseSceneFile()}><UploadSimple size={16}/>导入整场景</button>
      <button className="se-quick-save" disabled={busy||locked} onClick={saveProject}>保存工程到服务器</button>
      <button className="se-quick-export" title={exportHint} disabled={exportDisabled} onClick={training?exportTraining:exportProject}>{exportLabel}</button>
      <button className="se-quick-export" disabled={busy} onClick={exportDraft}>导出草稿配置（不含模型）</button>
@@ -391,7 +429,9 @@ export function SceneEditor({initialTraining,onClose,sourceScene,onApply,onShowR
    <aside id="se-library" className="se-library" data-open={libraryOpen}><div className="se-tabs" role="tablist" aria-label="场景资源">{[['objects','对象'],['local','本地'],['server','服务器'],['templates','模板'],['training','训练']].map(([key,label])=><button type="button" role="tab" aria-selected={panel===key} key={key} onClick={()=>{setPanel(key);if(key==='server')sceneRequest('/scenes').then(v=>{setServerList(v.scenes);setServerAvailable(true)}).catch(e=>setNotice(e.message))}}>{label}</button>)}</div>
     {panel==='training'?<SceneTrainingSettings onRoute={fn=>{if(commit(fn)){setPlacing('');select(null)}}} issues={trainingIssues} placing={placing} onPlace={setPlacing} onNew={()=>newTraining()} onHistory={onTrain?()=>void openFlight():undefined} document={doc} selected={selected[0]} disabled={editLocked} onChange={next=>commit(d=>Object.assign(d,next))} onSelect={id=>{select(id);viewport.current?.focus(id)}} onLaunch={onTrain?launchTraining:undefined} onExport={exportTraining}>
      {onTrain&&<TrainingLibrary key={doc.id} document={doc} onRefresh={setLocalList} disabled={editLocked} open={openTraining} play={openFlight}/>}
-    </SceneTrainingSettings>:panel==='templates'?<TemplatePanel rows={templateRows} scope={templateScope} onScope={setTemplateScope} busy={busy} locked={locked} selectionKey={selected.join(',')} selectionName={selectedEntity?.name??''} selectionCount={selected.filter(id=>hierarchy.byId.has(id)).length} error={templateError} onSave={saveSelectionTemplate} onPlace={placeTemplate} onExport={exportTemplate} onUpload={uploadTemplate} onRemove={removeTemplate} onImport={importTemplate} onRefresh={refreshTemplates}/>:panel==='objects'?<><section><h2>添加对象</h2><Palette labels={labels} disabled={editLocked} add={addEntity}/><button type="button" className="se-import" disabled={busy||locked} onClick={()=>fileInput.current?.click()}><UploadSimple size={17}/>导入 Blender GLB</button><p className="se-hint">模型先作为装饰导入，可在属性中设置为障碍或设备。</p>{Object.entries(doc.assets).map(([hash,asset]:any)=><button type="button" className="se-asset" key={hash} disabled={editLocked} draggable={!editLocked} onDragStart={e=>e.dataTransfer.setData('application/3dbox-object',JSON.stringify({kind:'decoration',assetId:hash}))} onClick={()=>addEntity('decoration',hash)}><Cube size={16}/>{asset.name}</button>)}{Object.keys(doc.importSources??{}).length>0&&<div className="se-import-sources"><h3>Blender 导入来源</h3>{Object.entries(doc.importSources).map(([id,source]:any)=><div key={id}><b>{source.label} · 第 {source.version} 版</b><button type="button" disabled={editLocked} onClick={()=>chooseSceneFile(id)}>更新来源</button><button type="button" disabled={busy||!!sceneImport} onClick={()=>exportSceneMap(id)}>导出映射</button></div>)}</div>}</section>
+    </SceneTrainingSettings>:panel==='templates'?<TemplatePanel rows={templateRows} scope={templateScope} onScope={setTemplateScope} busy={busy} locked={locked} selectionKey={selected.join(',')} selectionName={selectedEntity?.name??''} selectionCount={selected.filter(id=>hierarchy.byId.has(id)).length} error={templateError} onSave={saveSelectionTemplate} onPlace={placeTemplate} onExport={exportTemplate} onUpload={uploadTemplate} onRemove={removeTemplate} onImport={importTemplate} onRefresh={refreshTemplates}/>:panel==='objects'?<><section><h2>添加对象</h2><Palette labels={labels} disabled={editLocked} add={addEntity}/>
+      <button type="button" className="se-import se-photo" disabled={editLocked} title={photoHint} onClick={()=>beginPhoto()}><CameraPlus size={18}/>照片建模</button>
+      <button type="button" className="se-import" disabled={busy||locked} onClick={()=>fileInput.current?.click()}><UploadSimple size={17}/>导入 Blender GLB</button><p className="se-hint">模型先作为装饰导入，可在属性中设置为障碍或设备。</p>{Object.entries(doc.assets).map(([hash,asset]:any)=><button type="button" className="se-asset" key={hash} disabled={editLocked} draggable={!editLocked} onDragStart={e=>e.dataTransfer.setData('application/3dbox-object',JSON.stringify({kind:'decoration',assetId:hash}))} onClick={()=>addEntity('decoration',hash)}><Cube size={16}/>{asset.name}</button>)}{Object.keys(doc.importSources??{}).length>0&&<div className="se-import-sources"><h3>Blender 导入来源</h3>{Object.entries(doc.importSources).map(([id,source]:any)=><div key={id}><b>{source.label} · 第 {source.version} 版</b><button type="button" disabled={editLocked} onClick={()=>chooseSceneFile(id)}>更新来源</button><button type="button" disabled={busy||!!sceneImport} onClick={()=>exportSceneMap(id)}>导出映射</button></div>)}</div>}</section>
     <section className="se-tree"><div className="se-section-head"><h2>场景对象 <span>{doc.entities.length}</span></h2><button type="button" disabled={!selected.length||editLocked} title="复制所选对象" aria-label="复制所选对象" onClick={duplicate}><Copy size={15}/></button><button type="button" disabled={!selected.length||editLocked} title="删除所选对象" aria-label="删除所选对象" onClick={remove}><Trash size={15}/></button></div>{doc.entities.length===0&&<p className="se-hint">从上方添加对象，或把 GLB 文件拖入画布。</p>}<div className="se-search"><input type="search" aria-label="搜索场景对象" placeholder="搜索对象" value={query} onChange={e=>setQuery(e.target.value)}/>
       <select aria-label="筛选对象类型" value={kindFilter} onChange={e=>setKindFilter(e.target.value)}><option value="">全部类型</option>{Object.entries(labels).map(([key,value])=><option key={key} value={key}>{value}</option>)}</select></div>
      {!tree.length&&doc.entities.length>0&&<p role="status">没有匹配的对象</p>}
@@ -424,7 +464,14 @@ export function SceneEditor({initialTraining,onClose,sourceScene,onApply,onShowR
     <div className="se-canvas-wrap" onDragOver={e=>{e.preventDefault();if(training&&placing)viewport.current?.preview(placing,e.clientX,e.clientY)}} onDragLeave={()=>viewport.current?.preview(null)} onDrop={e=>{e.preventDefault();if(busy||locked)return;
      const shape=e.dataTransfer.getData('application/3dbox-training');
      if(training&&shape){placeTraining(shape,viewport.current?.trainingPoint(shape,e.clientX,e.clientY));setPlacing('');return}
-     if(e.dataTransfer.files.length){void importFiles(e.dataTransfer.files);return}try{const value=JSON.parse(e.dataTransfer.getData('application/3dbox-object'));if(value.templateId){void placeTemplate(value.templateId,{position:viewport.current?.groundPoint(e.clientX,e.clientY)??[50,0,50],rotation:value.rotation??0,scale:value.scale??1});return}if(Object.prototype.hasOwnProperty.call(labels,value.kind))addEntity(value.kind,value.assetId,viewport.current?.groundPoint(e.clientX,e.clientY))}catch{}}}><canvas ref={canvas} aria-label="场景三维编辑画布"/>
+     if(e.dataTransfer.files.length){
+       const files=Array.from(e.dataTransfer.files);
+       if(files.some(f=>f.type.startsWith('image/')||/\.(png|jpe?g)$/i.test(f.name))){
+         if(files.length!==1){setNotice('每次请只拖入一张照片。');return}
+         beginPhoto(files[0],viewport.current?.groundPoint(e.clientX,e.clientY));return;
+       }
+       void importFiles(e.dataTransfer.files);return
+     }try{const value=JSON.parse(e.dataTransfer.getData('application/3dbox-object'));if(value.templateId){void placeTemplate(value.templateId,{position:viewport.current?.groundPoint(e.clientX,e.clientY)??[50,0,50],rotation:value.rotation??0,scale:value.scale??1});return}if(Object.prototype.hasOwnProperty.call(labels,value.kind))addEntity(value.kind,value.assetId,viewport.current?.groundPoint(e.clientX,e.clientY))}catch{}}}><canvas ref={canvas} aria-label="场景三维编辑画布"/>
     <ViewActions viewport={viewport} id={selected[0]}/>
     {suggestedPoint&&!editLocked&&<button className="se-suggest" ref={suggestion} aria-label="在此放置圆环" title="在此放置圆环" onClick={()=>placeTraining('circle',suggestedPoint)}><Plus size={20} weight="bold"/></button>}
     {placing&&<div className="se-placement">点击放置{({...shapes,start:'起点',finish:'终点',obstacle:'障碍'} as Record<string,string>)[placing]} <button onClick={()=>setPlacing('')}>退出放置</button></div>}
@@ -454,6 +501,14 @@ export function SceneEditor({initialTraining,onClose,sourceScene,onApply,onShowR
     {!training&&(doc.id.startsWith('transport-')||doc.tasks.some((t:any)=>t.id==='deliver'&&t.targetEntityId==='resource-site'))&&
       <TransportPublication doc={doc} world={compilation.world} disabled={editLocked} blocked={blocking} change={commit} perform={perform}/>}
     <section>{sceneImport&&<p className="se-hint se-import-pending-note">正在预览整场景，请在导入面板中应用或取消。原草稿尚未修改。</p>}<h2>{selected.length>1?'已选 '+selected.length+' 个对象':currentSelected?'对象属性':task?'任务属性':route?'训练场设置':'场景设置'}</h2>{trial&&<p className="se-hint">试运行使用固定版本。返回编辑后修改配置。</p>}
+    {currentModel?<div className="se-photo-actions">
+      <button className="se-primary" disabled={editLocked||hierarchy.isLocked(currentSelected.id)} onClick={revisePhoto}>编辑部件</button>
+      <button type="button" title="导出含建模参数的原始资产" disabled={editLocked} onClick={()=>perform(async()=>{
+        const data=await assetBytes(modelHash);
+        download(currentSelected.name+'.glb',data as BlobPart,'model/gltf-binary');
+      })}><DownloadSimple size={16}/>导出模型 GLB</button>
+      <span>照片建模 · {currentModel.parts.filter(p=>p.visible).length} 组</span>
+    </div>:modelHash&&recipe?.hash===modelHash?<p className="se-hint">没有可编辑的部件参数，仅可整体编辑。</p>:null}
     {training&&currentSelected&&<GateInspector doc={doc} entity={currentSelected} commit={commit} select={select} disabled={editLocked||hierarchy.isLocked(currentSelected.id)||hierarchy.descendants(currentSelected.id).some((id:string)=>hierarchy.isLocked(id))}/>}
     {currentSelected?<fieldset disabled={editLocked||hierarchy.isLocked(currentSelected.id)}><label>名称<input value={currentSelected.name} maxLength={100} onChange={e=>patchEntity(v=>{v.name=e.target.value})}/></label><label>仿真类型<select aria-label="仿真类型" value={currentSelected.kind} onChange={e=>patchEntity(v=>{v.kind=e.target.value;if(v.kind==='agent'&&!v.config.role)v.config={role:'rover',label:'巡检车',capabilities:['survey'],speed:1.2,mobility:'ground'}})}>{Object.entries(labels).map(([kind,label])=><option value={kind} key={kind}>{label}</option>)}</select></label><label className="se-parent-label">父级对象<select aria-label="父级对象" value={currentSelected.parentId??''} onChange={e=>patchEntity(v=>{if(e.target.value)v.parentId=e.target.value;else delete v.parentId})}><option value="">无父级</option>{doc.entities.filter((e:any)=>e.id!==currentSelected.id&&!hierarchy.descendants(currentSelected.id).includes(e.id)).map((e:any)=><option key={e.id} value={e.id}>{e.name}</option>)}</select></label>{hierarchy.descendants(currentSelected.id).length>0&&<p className="se-group-hint">有 {hierarchy.descendants(currentSelected.id).length} 个子对象。移动、旋转与等比缩放会作用于整组。</p>}<button type="button" className="se-template-shortcut" onClick={()=>setPanel('templates')}>保存为对象模板</button><details open><summary>位置（米）</summary><div className="se-fields">{['东向 X','高度','南向 Z'].map((label,i)=><NumberField key={label} label={label} value={currentSelected.position[i]} onChange={n=>patchEntity(v=>{v.position[i]=n;v.randomSpawn=false})}/>)}</div></details><details open><summary>尺寸（米）</summary><div className="se-fields">{['宽','高','深'].map((label,i)=><NumberField key={label} label={label} min={.1} disabled={hierarchy.descendants(currentSelected.id).length>0} value={currentSelected.size[i]} onChange={n=>patchEntity(v=>{v.size[i]=n})}/>)}</div>{hierarchy.descendants(currentSelected.id).length>0&&<NumberField label="整体缩放倍数" value={1} min={.01} step={.1} onChange={n=>{if(n>0)patchEntity(v=>{v.size=v.size.map((size:number)=>size*n)})}}/>}</details><details open><summary>旋转</summary><NumberField label="朝向（度）" value={currentSelected.rotation*180/Math.PI} min={-360} max={360} step={15} onChange={n=>patchEntity(v=>{v.rotation=n*Math.PI/180;v.randomSpawn=false})}/></details><div className="se-inline"><button type="button" onClick={()=>commit(d=>{for(const id of selected)if(!Core.ancestors(d,id).some((e:any)=>selected.includes(e.id))){const entity=d.entities.find((e:any)=>e.id===id);Core.transformEntity(d,id,{position:[entity.position[0],0,entity.position[2]]})}})}>贴地</button><button type="button" onClick={()=>viewport.current?.focus(currentSelected.id)}>定位对象</button></div>
     <details open><summary>业务属性</summary>

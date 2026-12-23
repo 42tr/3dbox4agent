@@ -18,6 +18,12 @@
 
 编辑器面向桌面使用；小屏幕采用纵向布局，支持查看和属性修改。三维不可用时仍可通过属性面板保存、修改和导出配置。
 
+## 照片建模
+
+在左侧 **对象 → 添加对象 → 照片建模** 或顶部文件菜单中进入，也可以把一张 JPG、PNG 拖到画布。选择箱柜、集装箱或圆柱罐体，裁剪并校准外形尺寸，选中部件修改参数。默认在本机处理，登录并配置视觉服务后可主动切换到 AI。没有照片也可以 **从参数模板开始**。
+
+选择 **放入场景**，检查装饰或障碍类型、位置和占地，再点 **应用到草稿**。选中生成的对象后可 **编辑部件** 或 **导出模型 GLB**。保留完整工程、任务与对象关系时请导出工程包。详见[照片建模使用与部署说明](photo-modeling/usage.md)。
+
 ## Blender 整场景与更新
 
 顶部 **导入整场景** 将 GLB 默认场景的节点拆成可独立配置的对象，保留父子层级和嵌套变换；空节点成为对象组，也可在预览中改为作业锚点等仿真类型。单模型导入及拖放仍把整个文件作为一个装饰模型。
@@ -160,6 +166,7 @@ npm run build
 npm run build:rust-physics
 npm run test:scene-builder
 npm run test:scene-builder-ui
+npm run test:photo-modeling
 npm run test:scene-release
 npm run test:scene-geometry
 npm run test:scene-geometry-ui

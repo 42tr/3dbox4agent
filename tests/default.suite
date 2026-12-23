@@ -10,6 +10,7 @@ node tests/world-service-only-ui.test.js
 node tests/scene-trial-service.test.js
 node tests/browser-experiment-boundary.test.js
 node tests/scene-core.test.js
+node tests/photo-modeling.test.js
 node tests/scene-runtime.test.js
 node tests/scene-import.test.js
 node tests/scene-templates.test.js

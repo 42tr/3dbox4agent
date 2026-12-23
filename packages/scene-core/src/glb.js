@@ -33,4 +33,4 @@ function imageSize(data,mime){
  if(mime==='image/png'){if(data.length<24||v.getUint32(0)!==0x89504e47||v.getUint32(4)!==0x0d0a1a0a||v.getUint32(12)!==0x49484452)throw Error('PNG 图片头无效');return [v.getUint32(16),v.getUint32(20)]}
  if(data.length<4||v.getUint16(0)!==0xffd8)throw Error('JPEG 图片头无效');let at=2;while(at+4<=data.length){if(data[at++]!==255)throw Error('JPEG 数据无效');let marker=data[at++];while(marker===255&&at<data.length)marker=data[at++];if(marker===0xd9||marker===0xda)break;if(marker===0x01||marker>=0xd0&&marker<=0xd7)continue;const n=v.getUint16(at);if(n<2||at+n>data.length)throw Error('JPEG 数据截断');if([0xc0,0xc1,0xc2,0xc3,0xc5,0xc6,0xc7,0xc9,0xca,0xcb,0xcd,0xce,0xcf].includes(marker)){if(n<7)break;return [v.getUint16(at+5),v.getUint16(at+3)]}at+=n}throw Error('无法读取 JPEG 尺寸');
 }
-module.exports={inspectGLB,readGLB,MAX_ASSET_BYTES};
+module.exports={inspectGLB,readGLB,imageSize,MAX_ASSET_BYTES};

@@ -1,6 +1,7 @@
 mod auth;
 mod demo;
 mod pages;
+mod photo_modeling;
 use crate::common::*;
 pub use auth::password;
 use auth::{browser_write, Auth, Login};
@@ -35,6 +36,7 @@ struct Console {
     auth: Auth,
     pages: pages::Pages,
     demo: demo::Demo,
+    photo_modeling: photo_modeling::PhotoModeling,
     streams: Arc<Semaphore>,
 }
 // Only these management routes may borrow the operator credential. Public
@@ -340,6 +342,12 @@ async fn handle(
         let prefix = if scene { "/scene-api" } else { "/console-api" };
         let route = &path[prefix.len()..];
         let target = &resource[prefix.len()..];
+        if !scene && target == "/photo-modeling" {
+            if !read && !browser_write(h, false) {
+                return Err(err(403, "invalid_origin"));
+            }
+            return app.photo_modeling.handle(&app.client, req, login).await;
+        }
         if !scene && target == "/transport-demo" {
             if !read && !browser_write(h, false) {
                 return Err(err(403, "invalid_origin"));
@@ -395,6 +403,7 @@ pub async fn run(
         scene_token,
         pages,
         demo,
+        photo_modeling: photo_modeling::PhotoModeling::new()?,
         streams: Arc::new(Semaphore::new(1024)),
     });
     let router = Router::new()

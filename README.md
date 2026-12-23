@@ -80,7 +80,7 @@ npm ci
 npm start
 ```
 
-浏览器访问 `http://127.0.0.1:8787/`。场景编辑器支持 GLB 导入、对象模板、任务配置和版本发布，详见[场景编辑器](docs/scene-builder.md)。修改页面后重新构建前端。已有前端构建产物时，执行 `npm run build:backend` 后可从仓库根目录直接运行 `./packages/backend/target/release/threebox-backend standalone`。
+浏览器访问 `http://127.0.0.1:8787/`。场景编辑器支持[照片建模](docs/photo-modeling/usage.md)、GLB 导入、对象模板、任务配置和版本发布，详见[场景编辑器](docs/scene-builder.md)。修改页面后重新构建前端。已有前端构建产物时，执行 `npm run build:backend` 后可从仓库根目录直接运行 `./packages/backend/target/release/threebox-backend standalone`。
 
 分开开发时按需使用下列命令。表中地址是各服务单独启动时的默认值。本机单独启动 World 时也可预览已构建的页面，设置 `BOX_WORLD_API_ONLY=1` 可仅开放 API。内置 Runner 通过 Control 注册，需要配置[凭据](docs/runner-protocol.md)。
 

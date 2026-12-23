@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900" font-family="PingFang SC,Microsoft YaHei,sans-serif"><defs><linearGradient id="paint" x2=".9" y2=".65"><stop stop-color="#ffb953"/><stop offset="1" stop-color="#ec7725"/></linearGradient><filter id="blur"><feGaussianBlur stdDeviation="9"/></filter><linearGradient id="bg" x2="0" y2="1"><stop stop-color="#172434"/><stop offset="1" stop-color="#384b63"/></linearGradient><clipPath id="art"><rect x="48" y="166" width="908" height="562" rx="8"/></clipPath></defs>
+<rect x="0" y="0" width="1440" height="900" rx="0" fill="#172333" stroke="none"/>
+<rect x="0" y="0" width="1440" height="76" rx="0" fill="#202b3a" stroke="#42536a"/>
+<text x="40" y="47" fill="#b5a9f4" font-size="22" font-weight="700" text-anchor="start">3DBOX</text>
+<text x="165" y="45" fill="#eef3fb" font-size="16" font-weight="600" text-anchor="start">工作台</text>
+<text x="283" y="45" fill="#eef3fb" font-size="16" font-weight="600" text-anchor="start">运行设置</text>
+<rect x="386" y="16" width="126" height="45" rx="6" fill="#454567" stroke="#b5a9f4"/>
+<text x="401" y="45" fill="#eef3fb" font-size="16" font-weight="600" text-anchor="start">场景编辑器</text>
+<text x="519" y="45" fill="#eef3fb" font-size="16" font-weight="600" text-anchor="start">实验  ▾</text>
+<text x="1199" y="45" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">主导航位置示意   /   入口设计</text>
+<text x="77" y="170" fill="#eef3fb" font-size="36" font-weight="600" text-anchor="start">从场景编辑器创建可编辑模型</text>
+<text x="78" y="217" fill="#aec0d3" font-size="19" font-weight="400" text-anchor="start">在当前工程内建模。只有点击「应用到草稿」后，才会改变场景。</text>
+<rect x="80" y="299" width="722" height="122" rx="10" fill="#202b3a" stroke="#42536a"/>
+<rect x="101" y="322" width="72" height="30" rx="5" fill="#192938" stroke="#b5a9f4"/>
+<text x="137.0" y="342" fill="#b5a9f4" font-size="13" font-weight="500" text-anchor="middle">新建</text>
+<text x="198" y="344" fill="#eef3fb" font-size="18" font-weight="600" text-anchor="start">对象  →  添加对象  →  照片建模</text>
+<text x="198" y="386" fill="#aec0d3" font-size="16" font-weight="400" text-anchor="start">也可从「文件」菜单进入，或将照片拖到画布。</text>
+<rect x="80" y="445" width="722" height="122" rx="10" fill="#202b3a" stroke="#42536a"/>
+<rect x="101" y="468" width="72" height="30" rx="5" fill="#192938" stroke="#b5a9f4"/>
+<text x="137.0" y="488" fill="#b5a9f4" font-size="13" font-weight="500" text-anchor="middle">继续</text>
+<text x="198" y="490" fill="#eef3fb" font-size="18" font-weight="600" text-anchor="start">照片建模  →  继续上次编辑</text>
+<text x="198" y="532" fill="#aec0d3" font-size="16" font-weight="400" text-anchor="start">按工程保留已保存的建模草稿，回到离开时的步骤。</text>
+<rect x="80" y="591" width="722" height="122" rx="10" fill="#202b3a" stroke="#42536a"/>
+<rect x="101" y="614" width="72" height="30" rx="5" fill="#192938" stroke="#b5a9f4"/>
+<text x="137.0" y="634" fill="#b5a9f4" font-size="13" font-weight="500" text-anchor="middle">修改</text>
+<text x="198" y="636" fill="#eef3fb" font-size="18" font-weight="600" text-anchor="start">选中对象  →  属性  →  编辑部件</text>
+<text x="198" y="678" fill="#aec0d3" font-size="16" font-weight="400" text-anchor="start">保留对象位置与任务引用，只更新当前实例。</text>
+<rect x="840" y="299" width="520" height="414" rx="10" fill="url(#bg)" stroke="#42536a"/>
+<g transform="translate(981 366) scale(0.73)"><ellipse cx="165" cy="384" rx="205" ry="33" fill="#090d17" opacity=".32" filter="url(#blur)"/><path fill="#ffcf82" d="M0 0L95 -42 335 -16 240 30Z"/><path fill="#aa501e" d="M240 30L335 -16V338L240 396Z"/><g transform="translate(240 30) skewY(-28)">
+<rect x="7" y="4" width="81" height="348" rx="2" fill="#b45b22" stroke="#74391d"/>
+<rect x="18" y="237" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="245" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="253" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="261" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="269" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="277" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="285" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="293" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="301" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="309" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="317" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+</g><g transform="skewY(7.125)">
+<rect x="0" y="0" width="240" height="365" rx="2" fill="url(#paint)" stroke="#7a401e"/>
+<rect x="0" y="336" width="240" height="30" rx="1" fill="#29313c" stroke="none"/>
+<rect x="10" y="10" width="220" height="316" rx="3" fill="url(#paint)" stroke="#7c431e"/>
+<rect x="40" y="210" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="218" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="226" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="234" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="242" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="250" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="258" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="266" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="274" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="282" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="290" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="298" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="42" y="48" width="142" height="66" rx="6" fill="#3b4249" stroke="#ffcf87"/>
+<rect x="52" y="59" width="75" height="26" rx="6" fill="#17232c" stroke="none"/>
+<rect x="58" y="65" width="62" height="14" rx="6" fill="#85c8bf" stroke="none"/>
+<rect x="54" y="94" width="10" height="10" rx="5" fill="#83dfc2" stroke="none"/>
+<rect x="78" y="94" width="10" height="10" rx="5" fill="#f75846" stroke="none"/>
+<rect x="102" y="94" width="10" height="10" rx="5" fill="#ffce88" stroke="none"/>
+<rect x="144" y="62" width="26" height="26" rx="14" fill="#161f27" stroke="none"/>
+<rect x="149" y="67" width="16" height="16" rx="9" fill="#fc6750" stroke="none"/>
+<rect x="198" y="140" width="13" height="66" rx="6" fill="#272834" stroke="none"/>
+<rect x="201" y="146" width="5" height="41" rx="6" fill="#9099a0" stroke="none"/>
+<path transform="translate(0 -14)" d="M112 150l-27 48h54Z" fill="#ffde4a" stroke="#332c20" stroke-width="3"/><path transform="translate(0 -14)" d="M114 160l-11 19h9l-4 14 14-20h-10Z" fill="#272222"/>
+<rect x="5" y="38" width="8" height="23" rx="6" fill="#4c4d53" stroke="none"/>
+<rect x="5" y="158" width="8" height="23" rx="6" fill="#4c4d53" stroke="none"/>
+<rect x="5" y="280" width="8" height="23" rx="6" fill="#4c4d53" stroke="none"/>
+</g></g>
+<rect x="866" y="327" width="108" height="30" rx="5" fill="#192938" stroke="#83dfc2"/>
+<text x="920.0" y="347" fill="#83dfc2" font-size="13" font-weight="500" text-anchor="middle">6 组部件</text>
+<rect x="1164" y="644" width="162" height="30" rx="5" fill="#192938" stroke="#b5a9f4"/>
+<text x="1245.0" y="664" fill="#b5a9f4" font-size="13" font-weight="500" text-anchor="middle">前散热栅   × 12</text>
+<path d="M80 781L1360 781" stroke="#42536a"/>
+<text x="80" y="833" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">3DBox    /    照片建模     ·     静态交互设计稿</text>
+<text x="1050" y="833" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">示意素材与检查结果均为设计示例</text>
+</svg>

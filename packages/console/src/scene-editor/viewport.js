@@ -156,6 +156,16 @@ export function createEditorViewport(canvas,onSelect,onTransform,onError){
  canvas.addEventListener('webglcontextrestored',invalidate);
  invalidate();
  return {reset(){orbit.target.set(0,0,0);camera.position.set(90,110,95).multiplyScalar(center/50/Math.min(1,camera.aspect));orbit.update()},update,select,trainingPoint,preview,overview(){overlay.overview(orbit)},
+  // Show a just-built asset from its front, including enough of the nearby
+  // scene for placement. The general overview can dwarf a small cabinet.
+  frameAsset(entity){
+   const [x,y,z]=entity.position,[width,height,depth]=entity.size;
+   const distance=Math.max(1,Math.hypot(width,height,depth)*1.72)/Math.min(1,camera.aspect);
+   const offset=new THREE.Vector3(.55,.42,1).normalize().applyAxisAngle(new THREE.Vector3(0,1,0),entity.rotation);
+   orbit.target.set(x-center,y+height*.5,z-center);
+   camera.position.copy(orbit.target).addScaledVector(offset,distance);
+   orbit.update();
+  },
   suggest(button,point){
    suggestion=button&&point?{button,position:new THREE.Vector3(point[0]-center,point[1],point[2]-center)}:null;
    projectSuggestion();

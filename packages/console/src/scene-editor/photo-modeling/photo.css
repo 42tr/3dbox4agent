@@ -1,0 +1,206 @@
+/* The dialog is in the browser top layer. Keep its layout independent of the
+   docked editor, particularly in the mobile/scrolling layout. */
+.scene-editor dialog.pm{
+  --ink:#edf2fa;--muted:#afc1d5;--line:#415268;--panel:#202d3e;--field:#162336;
+  --accent:#b9afff;--gap:clamp(12px,1.6vw,28px);
+  position:fixed;inset:0;padding:0;margin:auto;width:100vw;height:100dvh;
+  max-height:100dvh;max-width:100vw;border:0;background:#162130;color:var(--ink);
+  font:inherit;font-size:14px;line-height:1.55;overflow:hidden;color-scheme:dark;
+}
+.pm::backdrop{background:#070e18bc;backdrop-filter:blur(3px)}
+.scene-editor dialog.pm[data-small=true]{width:min(980px,94vw);height:fit-content;max-height:94dvh;overflow:auto;border:1px solid #536781;border-radius:13px;box-shadow:0 20px 120px #0007;background:var(--panel)}
+.pm .pm-workflow{display:flex;flex-direction:column;height:100%;min-width:0}
+.pm[data-small=true] .pm-workflow{height:auto}
+.pm .pm-workflow>header,.pm footer,.pm .pm-row,.pm .pm-heading,.pm .pm-tools,.pm .pm-view-toggle,.pm .pm-mobile-tabs,.pm .pm-undo,.pm .pm-tip,.pm .pm-good,.pm .pm-prompt>div{display:flex;gap:10px;align-items:center}
+.pm .pm-row{flex-wrap:wrap}
+.pm .pm-workflow>header,.pm footer{flex:none;background:var(--panel);padding:14px var(--gap);border-bottom:1px solid var(--line);outline:none}
+.pm .pm-workflow>header strong,.pm .pm-brand{font-size:18px}
+.pm .pm-brand{font-weight:750;color:var(--accent);margin-right:17px;font-size:21px}
+.pm .pm-workflow>header>button{margin-left:auto;border:0;background:transparent;color:var(--muted)}
+.pm .pm-workflow>header>span,.pm .pm-main .pm-row span,.pm .pm-prompt small,.pm .pm-heading span,.pm footer>span,.pm .pm-more,.pm .pm-modal-body p,.pm .pm-panel p{color:var(--muted)}
+.pm .pm-workflow>header>.pm-brand{color:var(--accent)}
+.pm .pm-breadcrumb,.pm .pm-heading h2,.pm .pm-prompt strong,.pm .pm-list button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.pm .pm-breadcrumb{max-width:50%}
+.pm footer{border-bottom:0;border-top:1px solid var(--line);justify-content:flex-end}
+.pm footer>span{margin-right:auto;font-size:13px;overflow-wrap:anywhere}
+.pm .pm-workflow>header button,.pm footer button{flex:none}
+.pm footer button{min-width:112px}
+.scene-editor .pm button{font-size:14px;min-height:38px;padding:7px 13px;border-radius:6px;line-height:1.4}
+.scene-editor .pm button svg{font-size:18px;flex:none}
+.scene-editor .pm .pm-primary{display:inline-flex;gap:8px;align-items:center;justify-content:center;background:var(--accent);border-color:transparent;color:#201d36;padding:9px 20px;font-weight:600;border-radius:6px}
+.scene-editor .pm .pm-primary:hover:not(:disabled){background:#cec6ff}
+.pm button:disabled{cursor:default}
+.scene-editor .pm h2,.scene-editor .pm h3,.pm p{margin:0}
+.scene-editor .pm h2{font-size:20px;font-weight:600}
+.scene-editor .pm h3{font-size:16px;font-weight:550}
+.scene-editor .pm h2,.scene-editor .pm h3{color:var(--ink)}
+.scene-editor .pm label{font-size:13px;margin:0;color:#cad8e9}
+.scene-editor .pm input,.scene-editor .pm select{min-height:38px;font-size:14px;border-color:#475b74;border-radius:5px;padding:7px 10px;background:var(--field);font-variant-numeric:tabular-nums}
+.scene-editor .pm input[aria-invalid=true]{border-color:#ffb28d}
+.scene-editor .pm input[type=checkbox]{min-height:0;width:16px;height:16px;flex:none;margin:0}
+.scene-editor .pm .pm-check{display:flex;gap:10px;align-items:center;padding:6px 0;cursor:pointer}
+.pm .pm-panel,.pm .pm-modal-body,.pm .pm-overlay>div{display:flex;flex-direction:column;align-items:stretch;gap:16px;padding:clamp(15px,1.6vw,26px);overflow:auto;overflow-wrap:anywhere}
+.pm .pm-panel,.pm .pm-overlay>div{border:1px solid var(--line);border-radius:10px;background:var(--panel);min-height:0;min-width:0;scrollbar-color:#657a94 transparent}
+.pm .pm-panel>*{flex-shrink:0}
+.pm .pm-heading{justify-content:space-between}
+.pm .pm-heading span,.pm .pm-prompt small{font-size:12px;flex:none}
+.pm .pm-panel>h3{margin-top:4px;padding-top:17px;border-top:1px solid var(--line)}
+.pm .pm-panel p,.pm .pm-main .pm-row span{font-size:13px;line-height:1.8}
+.pm .pm-modal-body{padding:30px}
+.pm .pm-options,.pm .pm-dims,.pm .pm-fields{display:grid;gap:10px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.pm .pm-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+.pm .pm-options button{display:flex;flex-direction:column;padding:18px;background:#162334;font-size:16px}
+.pm .pm-illustration{width:100%;height:auto;max-height:194px;display:block}
+.pm .pm-field .pm-number{display:block;position:relative;margin-top:5px}
+.pm .pm-number input{padding-right:32px;appearance:textfield;-moz-appearance:textfield}
+.pm .pm-number input::-webkit-inner-spin-button{appearance:none}
+.pm .pm-number small{position:absolute;right:10px;top:50%;transform:translateY(-50%);color:var(--muted);pointer-events:none}
+.scene-editor .pm .pm-source{background:transparent;color:#f4c184;border:0;padding:3px;min-height:24px;font-size:12px}
+.scene-editor .pm .pm-source[data-locked=true]{color:#8aeaca}
+.pm .pm-warn,.pm .pm-panel .pm-warn{color:#ffcc8a}
+.pm .pm-error,.pm footer>span.pm-error{color:#ffbeab}
+.pm .pm-workflow>p.pm-error{padding:0 30px 16px}
+.pm .pm-good,.pm .pm-panel .pm-good,.pm .pm-tip svg{color:#8aeaca}
+.pm .pm-overlay,.pm .pm-lightbox,.pm .pm-fallback{position:absolute;inset:0;z-index:8;display:flex;align-items:center;justify-content:center;background:#0b1422c9}
+.pm .pm-overlay>div{width:min(90%,510px);padding:30px;gap:24px;max-height:90%;box-shadow:0 14px 90px #0007}
+.pm .pm-overlay .pm-row{justify-content:flex-end}
+.pm .pm-overlay h2{display:flex;align-items:center;gap:12px}
+.pm .pm-spin{animation:pm-spin 1.2s linear infinite}
+@keyframes pm-spin{to{transform:rotate(360deg)}}
+.pm .pm-start{display:grid;grid-template-columns:1.65fr 1fr;gap:30px}
+.pm .pm-start>div{display:flex;flex-direction:column;gap:13px;justify-content:center}
+.pm .pm-start h3{font-size:18px}
+.pm .pm-tip svg{font-size:17px}
+.scene-editor .pm .pm-drop{display:flex;flex-direction:column;gap:16px;min-height:360px;border:1px dashed #afa2f4;border-radius:11px;background:#152133;color:var(--muted)}
+.pm .pm-drop>svg{color:#b6aafa}
+.pm .pm-drop strong{font-size:22px;color:var(--ink)}
+.pm .pm-drop .pm-primary{margin:10px 0;font-size:15px;padding:12px 24px}
+.pm .pm-steps{display:flex;justify-content:center;align-items:center;padding:clamp(12px,2.3vh,24px) 8px}
+.pm .pm-steps span{display:flex;gap:10px;align-items:center;font-weight:550;color:var(--muted)}
+.pm .pm-steps b{display:grid;place-items:center;border-radius:100%;width:28px;height:28px;background:#42546b}
+.pm .pm-steps span:not(:last-child)::after{content:'';display:block;width:clamp(32px,8vw,135px);background:#4a5c74;height:1px;margin:0 22px 0 13px}
+.pm .pm-steps [aria-current=step],.pm .pm-steps [data-done=true]{color:#f1f2ff}
+.pm .pm-steps [aria-current=step] b{background:var(--accent);color:#201d36}
+.pm .pm-steps span[data-done=true] b,.pm .pm-steps span[data-done=true]::after{background:#83dfc2;color:#152737}
+.pm .pm-edit,.pm .pm-identify,.pm .pm-place{flex:1;display:grid;min-height:0;grid-template-columns:minmax(0,1fr) clamp(318px,30%,445px);padding:0 var(--gap) var(--gap);gap:var(--gap)}
+.pm .pm-edit{grid-template-columns:clamp(210px,18%,315px) minmax(0,1fr) clamp(286px,24%,410px);gap:clamp(10px,1.1vw,20px)}
+.pm .pm-main{position:relative;display:flex;flex-direction:column;gap:13px;min-width:0;min-height:0}
+.pm .pm-photo-area,.pm .pm-view,.pm .pm-map{min-height:0;position:relative;overflow:hidden;flex:1;border-radius:10px;background:#0c1624}
+.pm .pm-image{display:grid;place-items:center;width:100%;height:100%;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.pm .pm-image>div{position:relative}
+.pm .pm-image canvas,.pm .pm-region,.pm .pm-map>svg,.pm .pm-view canvas{display:block;width:100%;height:100%;position:absolute;inset:0;touch-action:none}
+.pm .pm-region,.pm .pm-region[data-mask=true] *{cursor:crosshair}
+.pm .pm-crop,.pm .pm-mask{position:absolute}
+.pm .pm-crop{border:2px solid var(--accent);box-shadow:0 0 0 5000px #081322a4;cursor:move}
+.pm .pm-crop i{position:absolute;width:28px;height:28px;display:grid;place-items:center;cursor:nwse-resize}
+.pm .pm-crop i::after{content:'';width:11px;height:11px;background:white;border:2px solid #9384f0;border-radius:3px}
+.pm .pm-crop i[data-handle$=l]{left:-14px}
+.pm .pm-crop i[data-handle$=r]{right:-14px}
+.pm .pm-crop i[data-handle^=t]{top:-14px}
+.pm .pm-crop i[data-handle^=b]{bottom:-14px}
+.pm .pm-crop i[data-handle=tr],.pm .pm-crop i[data-handle=bl]{cursor:nesw-resize}
+.pm .pm-mask{background:#141d29;pointer-events:none}
+.scene-editor .pm .pm-pin{position:absolute;transform:translate(-50%,-50%);background:#192638;border:1px solid white;color:#fff;box-shadow:0 2px 10px #0007;border-radius:50%;padding:0;min-height:29px;width:29px;height:29px;font-size:12px}
+.scene-editor .pm .pm-pin[aria-pressed=true]{background:var(--accent);color:#122036;z-index:2}
+.pm .pm-pin span{position:absolute;background:#132033ec;padding:7px 10px;color:white;border-radius:5px;max-width:130px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.scene-editor .pm .pm-move-pin,.scene-editor .pm .pm-move-pin:hover{position:absolute;inset:0;width:100%;height:100%;background:#18253855;z-index:3;cursor:crosshair}
+.pm .pm-view{background:radial-gradient(ellipse at center,#3b526b,#223247 75%);border:1px solid #3d536e}
+.pm .pm-tools,.pm .pm-undo,.pm .pm-view-toggle,.pm .pm-measure{position:absolute;top:13px;left:13px;gap:5px}
+.pm .pm-undo,.pm .pm-view-toggle{left:auto;right:13px}
+.pm .pm-tools button,.pm .pm-undo button,.pm .pm-view-toggle button,.pm .pm-measure{background:#182639eb;border-radius:6px;padding:5px 9px;font-size:13px;min-height:34px}
+.pm .pm-measure{top:auto;bottom:13px;color:#dfecff;font-variant-numeric:tabular-nums;pointer-events:none}
+.pm .pm-map>svg{cursor:crosshair}
+.pm .pm-prompt{border:1px solid #9187d6;background:#192739;border-radius:10px;padding:10px 14px;display:flex;flex-direction:column;gap:7px}
+.pm .pm-prompt>div{justify-content:space-between}
+.pm .pm-prompt strong{color:#c5bcff;font-size:14px}
+.pm .pm-prompt select{font-size:12px;max-width:50%;min-height:30px;padding:3px 6px}
+.pm .pm-prompt input{padding-left:0;background:transparent;border:0}
+.pm .pm-prompt button{flex:none}
+.pm .pm-prompt strong svg{vertical-align:middle;margin-right:4px}
+.pm .pm-panel.pm-tree{padding:17px 13px}
+.pm .pm-tree .pm-heading,.pm .pm-tree h3{padding-inline:6px}
+.pm .pm-list{display:grid;gap:4px}
+.pm .pm-list>div{display:flex;align-items:center;min-width:0;border:1px solid transparent;border-radius:6px}
+.pm .pm-list>div[data-selected=true]{background:#3f405e;border-color:#a89bed}
+.pm .pm-list>div[data-removed=true] button:first-child{opacity:.52;text-decoration:line-through}
+.scene-editor .pm .pm-list>div>button{min-height:38px;padding:7px;gap:9px;border:none;background:transparent}
+.scene-editor .pm .pm-list>div>button:hover:not(:disabled){background:#abb9ff19}
+.pm .pm-list button:first-child{justify-content:flex-start;min-width:0;flex:1}
+.pm .pm-list b{font-size:12px;color:#c6bbff}
+.pm .pm-list small{margin-left:auto;white-space:nowrap}
+.pm .pm-list svg{color:var(--muted)}
+.scene-editor .pm .pm-add{width:100%;margin-top:9px;border-style:dashed}
+.scene-editor .pm .pm-ref{position:relative;width:100%;height:clamp(128px,17vh,226px);padding:0;overflow:hidden}
+.pm .pm-ref>svg{position:absolute;right:8px;bottom:8px}
+.pm .pm-lightbox{position:fixed;z-index:10;padding:8vh 8vw}
+.pm .pm-lightbox button{position:absolute;right:16px;top:16px}
+.pm .pm-color{display:flex;gap:8px;align-items:end;flex-wrap:wrap}
+.pm .pm-color label input{width:48px;cursor:pointer;display:block;padding:3px}
+.scene-editor .pm .pm-color button{width:26px;min-height:26px;height:26px;padding:0;margin-bottom:6px;border:1px solid #ffffff4d;border-radius:50%}
+.pm .pm-color button[aria-pressed=true]{outline:2px solid var(--accent);outline-offset:2px}
+.pm .pm-more summary{cursor:pointer;color:#c6c0ff}
+.pm .pm-more label{margin-top:12px}
+.pm .pm-diff>div{display:grid;grid-template-columns:1fr auto auto auto;gap:12px;padding:14px 0;border-bottom:1px solid var(--line);color:var(--muted)}
+.pm .pm-diff b{color:#87e0c3}
+.pm .pm-mobile-tabs{display:none}
+@media(max-width:1100px){
+ .pm .pm-edit{grid-template-columns:195px minmax(0,1fr) 272px;padding:0 10px 10px}
+ .pm .pm-panel{padding:13px;gap:12px}
+ .pm .pm-start{gap:18px}
+ .pm .pm-prompt button.pm-primary{padding:8px 12px}
+ .pm .pm-view .pm-tools button,.pm .pm-undo button{padding:5px 7px;font-size:12px}
+ .pm .pm-dims,.pm .pm-fields{gap:6px}
+ .pm .pm-number input{padding-left:5px;padding-right:20px}
+ .pm .pm-number small{right:4px}
+}
+@media(max-width:900px){
+ .scene-editor dialog.pm{--gap:10px}
+ .pm .pm-edit,.pm .pm-place,.pm .pm-identify{display:flex;flex-direction:column;gap:8px;padding:0 10px 10px}
+ .pm .pm-main{order:0;flex:1.5;gap:6px}
+ .pm .pm-mobile-tabs{display:flex;order:1}
+ .pm .pm-mobile-tabs button{flex:1;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+ .pm .pm-panel{flex:1;order:2;gap:12px}
+ .pm .pm-edit[data-mobile=tree] .pm-params,.pm .pm-edit[data-mobile=parameters] .pm-tree{display:none}
+ .pm .pm-workflow>header,.pm footer{padding:9px 12px;gap:8px}
+ .pm .pm-brand,.pm .pm-workflow>header button span,.pm .pm-main .pm-row>span{display:none}
+ .pm .pm-workflow>header strong{flex:none;font-size:16px}
+ .pm .pm-workflow>header>button{padding:5px;min-width:36px}
+ .pm .pm-steps{padding:9px 0}
+ .pm .pm-steps span{gap:5px;font-size:13px}
+ .pm .pm-steps b{width:21px;height:21px}
+ .pm .pm-steps span:not(:last-child)::after{width:16px;margin:0 7px}
+ .pm .pm-heading h2,.pm h2{font-size:17px}
+ .pm .pm-prompt{gap:2px;padding:6px 10px}
+ .pm .pm-prompt>div{gap:4px}
+ .pm .pm-prompt strong{font-size:13px}
+ .scene-editor .pm .pm-prompt button{font-size:13px;padding:6px 10px}
+ .pm .pm-undo,.pm .pm-view-toggle{top:7px;right:7px}
+ .pm .pm-tools{top:7px;left:7px}
+ .pm .pm-measure{bottom:7px;left:7px;font-size:11px;min-height:auto}
+ .pm footer{flex-wrap:wrap;justify-content:space-between}
+ .pm footer>span{display:none}
+ .pm footer>span.pm-error,.pm .pm-edit[data-pending=true]+footer>span{display:block;width:100%}
+ .pm .pm-main .pm-row{gap:6px}
+ .pm .pm-main .pm-row button{padding:6px 9px;font-size:13px}
+ .pm .pm-start{display:flex;flex-direction:column}
+ .pm .pm-start .pm-illustration,.pm .pm-drop>small{display:none}
+ .pm .pm-modal-body{padding:18px}
+ .pm .pm-start>div{gap:6px}
+ .pm .pm-start>div p{font-size:13px}
+ .scene-editor .pm .pm-drop{min-height:235px;gap:10px}
+ .pm .pm-options button{padding:7px}
+ .pm .pm-options,.pm .pm-dims{gap:6px}
+ .pm .pm-overlay>div{padding:16px}
+ .pm .pm-overlay .pm-row{gap:6px}
+ .pm .pm-overlay .pm-row button{padding:7px 9px}
+ .pm .pm-map .pm-tools,.pm .pm-view-toggle{z-index:1}
+}
+@media(max-height:610px) and (max-width:900px){
+ .pm .pm-workflow{overflow:auto}
+ .pm .pm-edit,.pm .pm-identify,.pm .pm-place{min-height:600px}
+ .pm footer{position:sticky;bottom:0;z-index:4}
+}
+@media(prefers-reduced-motion:reduce){.pm .pm-spin{animation:none}}
+
+
+.pm .pm-view canvas{background:transparent;aspect-ratio:auto}

@@ -1,0 +1,149 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900" font-family="PingFang SC,Microsoft YaHei,sans-serif"><defs><linearGradient id="paint" x2=".9" y2=".65"><stop stop-color="#ffb953"/><stop offset="1" stop-color="#ec7725"/></linearGradient><filter id="blur"><feGaussianBlur stdDeviation="9"/></filter><linearGradient id="bg" x2="0" y2="1"><stop stop-color="#172434"/><stop offset="1" stop-color="#384b63"/></linearGradient><clipPath id="art"><rect x="48" y="166" width="908" height="562" rx="8"/></clipPath></defs>
+<rect x="0" y="0" width="1440" height="900" rx="0" fill="#172333" stroke="none"/>
+<rect x="0" y="0" width="1440" height="76" rx="0" fill="#202b3a" stroke="#42536a"/>
+<text x="46" y="46" fill="#eef3fb" font-size="20" font-weight="600" text-anchor="start">小屏布局    /    从工程菜单到编辑部件</text>
+<text x="1188" y="46" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">390 × 740    ·    三个状态</text>
+<g transform="translate(55 118)">
+<rect x="0" y="0" width="390" height="740" rx="18" fill="#202b3a" stroke="#42536a"/>
+<text x="18" y="44" fill="#eef3fb" font-size="17" font-weight="600" text-anchor="start">←   园区巡检</text>
+<rect x="12" y="73" width="366" height="585" rx="6" fill="url(#bg)" stroke="none"/>
+<path d="M12 67L378 67" stroke="#42536a"/>
+<rect x="253" y="17" width="116" height="40" rx="6" fill="#28364a" stroke="#42536a"/>
+<text x="311.0" y="43" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="middle">工程  ▴</text>
+<rect x="24" y="93" width="342" height="40" rx="6" fill="#28364a" stroke="#42536a"/>
+<text x="195.0" y="119" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="middle">展开对象与资源</text>
+<rect x="117" y="68" width="258" height="320" rx="6" fill="#172333" stroke="#42536a"/>
+<text x="145" y="101" fill="#eef3fb" font-size="16" font-weight="400" text-anchor="start">导入文件</text>
+<rect x="126" y="125" width="240" height="46" rx="6" fill="#454567" stroke="#b5a9f4"/>
+<text x="145" y="153" fill="#eef3fb" font-size="16" font-weight="400" text-anchor="start">照片建模</text>
+<text x="145" y="205" fill="#eef3fb" font-size="16" font-weight="400" text-anchor="start">导入整场景</text>
+<text x="145" y="257" fill="#eef3fb" font-size="16" font-weight="400" text-anchor="start">保存工程到服务器</text>
+<text x="145" y="309" fill="#eef3fb" font-size="16" font-weight="400" text-anchor="start">导出完整工程</text>
+<text x="145" y="361" fill="#eef3fb" font-size="16" font-weight="400" text-anchor="start">导出草稿配置</text>
+<text x="25" y="707" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">场景编辑器    /    工程菜单</text>
+</g>
+<g transform="translate(525 118)">
+<rect x="0" y="0" width="390" height="740" rx="18" fill="#202b3a" stroke="#42536a"/>
+<text x="18" y="44" fill="#eef3fb" font-size="17" font-weight="600" text-anchor="start">←   照片建模</text>
+<rect x="12" y="73" width="366" height="585" rx="6" fill="url(#bg)" stroke="none"/>
+<path d="M12 67L378 67" stroke="#42536a"/>
+<text x="292" y="44" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">识别部件</text>
+<g transform="translate(92 127) scale(0.6)"><ellipse cx="165" cy="384" rx="205" ry="33" fill="#090d17" opacity=".32" filter="url(#blur)"/><path fill="#ffcf82" d="M0 0L95 -42 335 -16 240 30Z"/><path fill="#aa501e" d="M240 30L335 -16V338L240 396Z"/><g transform="translate(240 30) skewY(-28)">
+<rect x="7" y="4" width="81" height="348" rx="2" fill="#b45b22" stroke="#74391d"/>
+<rect x="18" y="237" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="245" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="253" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="261" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="269" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="277" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="285" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="293" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="301" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="309" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="317" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+</g><g transform="skewY(7.125)">
+<rect x="0" y="0" width="240" height="365" rx="2" fill="url(#paint)" stroke="#7a401e"/>
+<rect x="0" y="336" width="240" height="30" rx="1" fill="#29313c" stroke="none"/>
+<rect x="10" y="10" width="220" height="316" rx="3" fill="url(#paint)" stroke="#7c431e"/>
+<rect x="40" y="242" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="250" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="258" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="266" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="274" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="282" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="290" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="298" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="42" y="48" width="142" height="66" rx="6" fill="#3b4249" stroke="#ffcf87"/>
+<rect x="52" y="59" width="75" height="26" rx="6" fill="#17232c" stroke="none"/>
+<rect x="58" y="65" width="62" height="14" rx="6" fill="#85c8bf" stroke="none"/>
+<rect x="54" y="94" width="10" height="10" rx="5" fill="#83dfc2" stroke="none"/>
+<rect x="78" y="94" width="10" height="10" rx="5" fill="#f75846" stroke="none"/>
+<rect x="102" y="94" width="10" height="10" rx="5" fill="#ffce88" stroke="none"/>
+<rect x="144" y="62" width="26" height="26" rx="14" fill="#161f27" stroke="none"/>
+<rect x="149" y="67" width="16" height="16" rx="9" fill="#fc6750" stroke="none"/>
+<rect x="198" y="140" width="13" height="66" rx="6" fill="#272834" stroke="none"/>
+<rect x="201" y="146" width="5" height="41" rx="6" fill="#9099a0" stroke="none"/>
+<path transform="translate(0 -14)" d="M112 150l-27 48h54Z" fill="#ffde4a" stroke="#332c20" stroke-width="3"/><path transform="translate(0 -14)" d="M114 160l-11 19h9l-4 14 14-20h-10Z" fill="#272222"/>
+<rect x="5" y="38" width="8" height="23" rx="6" fill="#4c4d53" stroke="none"/>
+<rect x="5" y="158" width="8" height="23" rx="6" fill="#4c4d53" stroke="none"/>
+<rect x="5" y="280" width="8" height="23" rx="6" fill="#4c4d53" stroke="none"/>
+</g></g>
+<text x="28" y="438" fill="#eef3fb" font-size="18" font-weight="600" text-anchor="start">拍摄或选择单个物体</text>
+<text x="28" y="483" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">JPG 或 PNG   ·   最大 15 MiB</text>
+<text x="28" y="520" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">确认分析前，图片只在本机预览。</text>
+<rect x="28" y="578" width="334" height="40" rx="6" fill="#b5a9f4" stroke="none"/>
+<text x="195.0" y="604" fill="#211d39" font-size="15" font-weight="600" text-anchor="middle">选择照片或拍照</text>
+<rect x="28" y="673" width="334" height="40" rx="6" fill="#28364a" stroke="#42536a"/>
+<text x="195.0" y="699" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="middle">从参数模板开始</text>
+</g>
+<g transform="translate(995 118)">
+<rect x="0" y="0" width="390" height="740" rx="18" fill="#202b3a" stroke="#42536a"/>
+<text x="18" y="44" fill="#eef3fb" font-size="17" font-weight="600" text-anchor="start">←   园区配电柜</text>
+<rect x="12" y="73" width="366" height="585" rx="6" fill="url(#bg)" stroke="none"/>
+<path d="M12 67L378 67" stroke="#42536a"/>
+<rect x="283" y="24" width="87" height="30" rx="5" fill="#192938" stroke="#b5a9f4"/>
+<text x="326.5" y="44" fill="#b5a9f4" font-size="13" font-weight="500" text-anchor="middle">放入场景</text>
+<g transform="translate(80 121) scale(0.67)"><ellipse cx="165" cy="384" rx="205" ry="33" fill="#090d17" opacity=".32" filter="url(#blur)"/><path fill="#ffcf82" d="M0 0L95 -42 335 -16 240 30Z"/><path fill="#aa501e" d="M240 30L335 -16V338L240 396Z"/><g transform="translate(240 30) skewY(-28)">
+<rect x="7" y="4" width="81" height="348" rx="2" fill="#b45b22" stroke="#74391d"/>
+<rect x="18" y="237" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="245" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="253" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="261" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="269" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="277" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="285" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="293" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="301" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="309" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="317" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+</g><g transform="skewY(7.125)">
+<rect x="0" y="0" width="240" height="365" rx="2" fill="url(#paint)" stroke="#7a401e"/>
+<rect x="0" y="336" width="240" height="30" rx="1" fill="#29313c" stroke="none"/>
+<rect x="10" y="10" width="220" height="316" rx="3" fill="url(#paint)" stroke="#7c431e"/>
+<rect x="31" y="236" width="174" height="74" rx="2" fill="#b5a9f44d" stroke="#b5a9f4"/>
+<rect x="40" y="242" width="156" height="4" rx="6" fill="#312b30" stroke="none"/>
+<rect x="40" y="250" width="156" height="4" rx="6" fill="#312b30" stroke="none"/>
+<rect x="40" y="258" width="156" height="4" rx="6" fill="#312b30" stroke="none"/>
+<rect x="40" y="266" width="156" height="4" rx="6" fill="#312b30" stroke="none"/>
+<rect x="40" y="274" width="156" height="4" rx="6" fill="#312b30" stroke="none"/>
+<rect x="40" y="282" width="156" height="4" rx="6" fill="#312b30" stroke="none"/>
+<rect x="40" y="290" width="156" height="4" rx="6" fill="#312b30" stroke="none"/>
+<rect x="40" y="298" width="156" height="4" rx="6" fill="#312b30" stroke="none"/>
+<rect x="27" y="232" width="8" height="8" rx="1" fill="#eef3fb" stroke="#b5a9f4"/>
+<rect x="27" y="306" width="8" height="8" rx="1" fill="#eef3fb" stroke="#b5a9f4"/>
+<rect x="201" y="232" width="8" height="8" rx="1" fill="#eef3fb" stroke="#b5a9f4"/>
+<rect x="201" y="306" width="8" height="8" rx="1" fill="#eef3fb" stroke="#b5a9f4"/>
+<rect x="42" y="48" width="142" height="66" rx="6" fill="#3b4249" stroke="#ffcf87"/>
+<rect x="52" y="59" width="75" height="26" rx="6" fill="#17232c" stroke="none"/>
+<rect x="58" y="65" width="62" height="14" rx="6" fill="#85c8bf" stroke="none"/>
+<rect x="54" y="94" width="10" height="10" rx="5" fill="#83dfc2" stroke="none"/>
+<rect x="78" y="94" width="10" height="10" rx="5" fill="#f75846" stroke="none"/>
+<rect x="102" y="94" width="10" height="10" rx="5" fill="#ffce88" stroke="none"/>
+<rect x="144" y="62" width="26" height="26" rx="14" fill="#161f27" stroke="none"/>
+<rect x="149" y="67" width="16" height="16" rx="9" fill="#fc6750" stroke="none"/>
+<rect x="198" y="140" width="13" height="66" rx="6" fill="#272834" stroke="none"/>
+<rect x="201" y="146" width="5" height="41" rx="6" fill="#9099a0" stroke="none"/>
+<path transform="translate(0 -14)" d="M112 150l-27 48h54Z" fill="#ffde4a" stroke="#332c20" stroke-width="3"/><path transform="translate(0 -14)" d="M114 160l-11 19h9l-4 14 14-20h-10Z" fill="#272222"/>
+<rect x="5" y="38" width="8" height="23" rx="6" fill="#4c4d53" stroke="none"/>
+<rect x="5" y="158" width="8" height="23" rx="6" fill="#4c4d53" stroke="none"/>
+<rect x="5" y="280" width="8" height="23" rx="6" fill="#4c4d53" stroke="none"/>
+</g></g>
+<rect x="12" y="419" width="366" height="309" rx="12" fill="#202b3a" stroke="#42536a"/>
+<rect x="169" y="431" width="52" height="4" rx="6" fill="#aec0d3" stroke="none"/>
+<text x="35" y="477" fill="#eef3fb" font-size="17" font-weight="600" text-anchor="start">部件     /     前散热栅  ▾</text>
+<text x="271" y="476" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">参数    AI</text>
+<text x="35" y="521" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">数量</text>
+<rect x="35" y="537" width="143" height="40" rx="6" fill="#172333" stroke="#42536a"/>
+<text x="48" y="563" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="start">8</text>
+<text x="166" y="563" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="end">条</text>
+<text x="205" y="521" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">中心间距</text>
+<rect x="205" y="537" width="149" height="40" rx="6" fill="#172333" stroke="#42536a"/>
+<text x="218" y="563" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="start">40</text>
+<text x="342" y="563" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="end">mm</text>
+<rect x="35" y="600" width="319" height="40" rx="6" fill="#172333" stroke="#42536a"/>
+<text x="48" y="626" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="start">改成 12 条，保持间距</text>
+<text x="342" y="626" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="end"></text>
+<rect x="35" y="666" width="319" height="40" rx="6" fill="#b5a9f4" stroke="none"/>
+<text x="194.5" y="692" fill="#211d39" font-size="15" font-weight="600" text-anchor="middle">预览修改</text>
+</g>
+</svg>

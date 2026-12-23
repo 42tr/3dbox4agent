@@ -1,0 +1,200 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900" font-family="PingFang SC,Microsoft YaHei,sans-serif"><defs><linearGradient id="paint" x2=".9" y2=".65"><stop stop-color="#ffb953"/><stop offset="1" stop-color="#ec7725"/></linearGradient><filter id="blur"><feGaussianBlur stdDeviation="9"/></filter><linearGradient id="bg" x2="0" y2="1"><stop stop-color="#172434"/><stop offset="1" stop-color="#384b63"/></linearGradient><clipPath id="art"><rect x="48" y="166" width="908" height="562" rx="8"/></clipPath></defs>
+<rect x="0" y="0" width="1440" height="900" rx="0" fill="#172333" stroke="none"/>
+<rect x="0" y="0" width="1440" height="76" rx="0" fill="#202b3a" stroke="#42536a"/>
+<rect x="22" y="18" width="110" height="40" rx="6" fill="#28364a" stroke="#42536a"/>
+<text x="77.0" y="44" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="middle">← 工作台</text>
+<text x="159" y="45" fill="#eef3fb" font-size="18" font-weight="600" text-anchor="start">园区巡检</text>
+<text x="276" y="44" fill="#83dfc2" font-size="14" font-weight="400" text-anchor="start">已保存到此浏览器</text>
+<rect x="675" y="18" width="100" height="40" rx="6" fill="#28364a" stroke="#42536a"/>
+<text x="725.0" y="44" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="middle">↶    ↷</text>
+<rect x="785" y="18" width="100" height="40" rx="6" fill="#28364a" stroke="#42536a"/>
+<text x="835.0" y="44" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="middle">文件  ▾</text>
+<rect x="895" y="18" width="100" height="40" rx="6" fill="#28364a" stroke="#42536a"/>
+<text x="945.0" y="44" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="middle">保存  ▾</text>
+<rect x="1005" y="18" width="100" height="40" rx="6" fill="#28364a" stroke="#42536a"/>
+<text x="1055.0" y="44" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="middle">导出  ▾</text>
+<rect x="1115" y="18" width="100" height="40" rx="6" fill="#28364a" stroke="#42536a"/>
+<text x="1165.0" y="44" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="middle">试运行</text>
+<rect x="1225" y="18" width="193" height="40" rx="6" fill="#b5a9f4" stroke="none"/>
+<text x="1321.5" y="44" fill="#211d39" font-size="15" font-weight="600" text-anchor="middle">应用场景到工作台</text>
+<rect x="0" y="76" width="285" height="824" rx="0" fill="#202b3a" stroke="#42536a"/>
+<rect x="1135" y="76" width="305" height="824" rx="0" fill="#202b3a" stroke="#42536a"/>
+<text x="20" y="115" fill="#b5a9f4" font-size="14" font-weight="400" text-anchor="start">对象</text>
+<text x="73" y="115" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">本地</text>
+<text x="126" y="115" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">服务器</text>
+<text x="179" y="115" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">模板</text>
+<text x="232" y="115" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">训练</text>
+<rect x="15" y="130" width="44" height="3" rx="6" fill="#b5a9f4" stroke="none"/>
+<text x="20" y="175" fill="#eef3fb" font-size="18" font-weight="600" text-anchor="start">添加对象</text>
+<rect x="19" y="197" width="120" height="40" rx="6" fill="#28364a" stroke="#42536a"/>
+<text x="79.0" y="223" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="middle">装饰对象</text>
+<rect x="147" y="197" width="120" height="40" rx="6" fill="#28364a" stroke="#42536a"/>
+<text x="207.0" y="223" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="middle">障碍设施</text>
+<rect x="19" y="245" width="120" height="40" rx="6" fill="#28364a" stroke="#42536a"/>
+<text x="79.0" y="271" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="middle">移动设备</text>
+<rect x="147" y="245" width="120" height="40" rx="6" fill="#28364a" stroke="#42536a"/>
+<text x="207.0" y="271" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="middle">仓储点</text>
+<rect x="19" y="293" width="120" height="40" rx="6" fill="#28364a" stroke="#42536a"/>
+<text x="79.0" y="319" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="middle">作业点</text>
+<rect x="147" y="293" width="120" height="40" rx="6" fill="#28364a" stroke="#42536a"/>
+<text x="207.0" y="319" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="middle">作业锚点</text>
+<rect x="19" y="341" width="120" height="40" rx="6" fill="#28364a" stroke="#42536a"/>
+<text x="79.0" y="367" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="middle">固定传感器</text>
+<rect x="147" y="341" width="120" height="40" rx="6" fill="#28364a" stroke="#42536a"/>
+<text x="207.0" y="367" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="middle">地表区域</text>
+<rect x="19" y="398" width="248" height="57" rx="6" fill="#393953" stroke="#b5a9f4"/>
+<text x="39" y="433" fill="#eef3fb" font-size="17" font-weight="600" text-anchor="start">＋  照片建模</text>
+<text x="232" y="433" fill="#b5a9f4" font-size="22" font-weight="400" text-anchor="start">›</text>
+<rect x="19" y="465" width="248" height="40" rx="6" fill="#28364a" stroke="#42536a"/>
+<text x="143.0" y="491" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="middle">导入 Blender GLB</text>
+<text x="21" y="535" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">从照片创建可单独编辑的部件。</text>
+<path d="M19 566L264 566" stroke="#42536a"/>
+<text x="19" y="609" fill="#eef3fb" font-size="18" font-weight="600" text-anchor="start">场景对象</text>
+<rect x="19" y="631" width="246" height="40" rx="6" fill="#172333" stroke="#42536a"/>
+<text x="32" y="657" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="start">搜索对象</text>
+<text x="253" y="657" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="end">⌕</text>
+<text x="32" y="722" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="start">◇    仓库 A</text>
+<text x="32" y="764" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="start">◇    巡检车 01</text>
+<text x="32" y="806" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="start">◇    装卸点</text>
+<rect x="305" y="91" width="85" height="40" rx="6" fill="#b5a9f4" stroke="none"/>
+<text x="347.5" y="117" fill="#211d39" font-size="15" font-weight="600" text-anchor="middle">选择</text>
+<rect x="399" y="91" width="85" height="40" rx="6" fill="#28364a" stroke="#42536a"/>
+<text x="441.5" y="117" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="middle">移动</text>
+<rect x="493" y="91" width="85" height="40" rx="6" fill="#28364a" stroke="#42536a"/>
+<text x="535.5" y="117" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="middle">旋转</text>
+<rect x="587" y="91" width="85" height="40" rx="6" fill="#28364a" stroke="#42536a"/>
+<text x="629.5" y="117" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="middle">缩放</text>
+<rect x="681" y="91" width="85" height="40" rx="6" fill="#28364a" stroke="#42536a"/>
+<text x="723.5" y="117" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="middle">贴地</text>
+<text x="980" y="118" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">透视视图    ⌄</text>
+<rect x="285" y="146" width="850" height="645" rx="0" fill="url(#bg)" stroke="#42536a"/>
+<clipPath id="map"><rect x="286" y="147" width="848" height="643"/></clipPath><g clip-path="url(#map)">
+<path d="M78 146L-870 800" stroke="#40536b"/>
+<path d="M129 146L-740 800" stroke="#40536b"/>
+<path d="M180 146L-610 800" stroke="#40536b"/>
+<path d="M231 146L-480 800" stroke="#40536b"/>
+<path d="M282 146L-350 800" stroke="#40536b"/>
+<path d="M333 146L-220 800" stroke="#40536b"/>
+<path d="M384 146L-90 800" stroke="#40536b"/>
+<path d="M435 146L40 800" stroke="#40536b"/>
+<path d="M486 146L170 800" stroke="#40536b"/>
+<path d="M537 146L300 800" stroke="#40536b"/>
+<path d="M588 146L430 800" stroke="#40536b"/>
+<path d="M639 146L560 800" stroke="#40536b"/>
+<path d="M690 146L690 800" stroke="#40536b"/>
+<path d="M741 146L820 800" stroke="#40536b"/>
+<path d="M792 146L950 800" stroke="#40536b"/>
+<path d="M843 146L1080 800" stroke="#40536b"/>
+<path d="M894 146L1210 800" stroke="#40536b"/>
+<path d="M945 146L1340 800" stroke="#40536b"/>
+<path d="M996 146L1470 800" stroke="#40536b"/>
+<path d="M1047 146L1600 800" stroke="#40536b"/>
+<path d="M1098 146L1730 800" stroke="#40536b"/>
+<path d="M1149 146L1860 800" stroke="#40536b"/>
+<path d="M1200 146L1990 800" stroke="#40536b"/>
+<path d="M1251 146L2120 800" stroke="#40536b"/>
+<path d="M1302 146L2250 800" stroke="#40536b"/>
+<path d="M285 160L1135 160" stroke="#40536b"/>
+<path d="M285 188L1135 188" stroke="#40536b"/>
+<path d="M285 222L1135 222" stroke="#40536b"/>
+<path d="M285 262L1135 262" stroke="#40536b"/>
+<path d="M285 308L1135 308" stroke="#40536b"/>
+<path d="M285 360L1135 360" stroke="#40536b"/>
+<path d="M285 418L1135 418" stroke="#40536b"/>
+<path d="M285 482L1135 482" stroke="#40536b"/>
+<path d="M285 552L1135 552" stroke="#40536b"/>
+<path d="M285 628L1135 628" stroke="#40536b"/>
+<path d="M285 710L1135 710" stroke="#40536b"/>
+<path d="M285 798L1135 798" stroke="#40536b"/>
+<path d="M285 380L1135 610V800H285Z" fill="#455469"/><path d="M285 499L1135 761" stroke="#b5c0cc" stroke-width="5" stroke-dasharray="42 30"/><path d="M285 363L1135 590" stroke="#ebb871" stroke-width="3"/>
+<path d="M300 190L500 220 500 404 300 356Z" fill="#93a9bc"/><path d="M500 220L610 160 610 339 500 404Z" fill="#607994"/><path d="M300 190L430 138 610 160 500 220Z" fill="#bccada"/>
+<path d="M316 210L316 356" stroke="#71889b"/>
+<path d="M342 214L342 362" stroke="#71889b"/>
+<path d="M368 218L368 368" stroke="#71889b"/>
+<path d="M394 222L394 374" stroke="#71889b"/>
+<path d="M420 226L420 380" stroke="#71889b"/>
+<path d="M446 230L446 386" stroke="#71889b"/>
+<path d="M472 234L472 392" stroke="#71889b"/>
+<rect x="347" y="260" width="104" height="30" rx="5" fill="#192938" stroke="#eef3fb"/>
+<text x="399.0" y="280" fill="#eef3fb" font-size="13" font-weight="500" text-anchor="middle">仓库 A</text>
+<g transform="translate(476 544) skewY(16)">
+<rect x="0" y="0" width="157" height="63" rx="9" fill="#244054" stroke="#7fcfd8"/>
+<rect x="14" y="-19" width="132" height="54" rx="9" fill="#5fbdc5" stroke="#eef3fb"/>
+<rect x="52" y="-35" width="51" height="30" rx="6" fill="#172333" stroke="#aec0d3"/>
+<rect x="18" y="42" width="34" height="34" rx="18" fill="#172333" stroke="#42536a"/>
+<rect x="109" y="42" width="34" height="34" rx="18" fill="#172333" stroke="#42536a"/>
+</g>
+</g>
+<text x="310" y="834" fill="#eef3fb" font-size="18" font-weight="600" text-anchor="start">场景检查</text>
+<text x="310" y="870" fill="#83dfc2" font-size="14" font-weight="400" text-anchor="start">✓  未发现阻断项</text>
+<text x="1158" y="126" fill="#eef3fb" font-size="18" font-weight="600" text-anchor="start">对象属性</text>
+<text x="1158" y="168" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">在画布上选择一个对象查看属性。</text>
+<path d="M1158 208L1416 208" stroke="#42536a"/>
+<text x="1158" y="256" fill="#eef3fb" font-size="18" font-weight="600" text-anchor="start">场景任务</text>
+<rect x="1158" y="284" width="257" height="40" rx="6" fill="#172333" stroke="#42536a"/>
+<text x="1171" y="310" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="start">巡检仓库 A</text>
+<text x="1403" y="310" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="end">›</text>
+<rect x="0" y="0" width="1440" height="900" rx="0" fill="#06101fc4" stroke="none"/>
+<rect x="194" y="110" width="1052" height="680" rx="14" fill="#202b3a" stroke="#586a80"/>
+<text x="235" y="169" fill="#eef3fb" font-size="25" font-weight="600" text-anchor="start">照片建模</text>
+<text x="391" y="168" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">园区巡检   /   新增对象</text>
+<text x="1184" y="169" fill="#aec0d3" font-size="25" font-weight="400" text-anchor="start">×</text>
+<rect x="237" y="213" width="592" height="422" rx="12" fill="#172333" stroke="none"/>
+<rect x="237" y="213" width="592" height="422" rx="12" fill="none" stroke="#9288cd" stroke-dasharray="8 6"/>
+<g transform="translate(477 264)"><rect width="108" height="84" rx="10" stroke="#c1b7fa" fill="#38395b" stroke-width="3"/><circle cx="31" cy="25" r="9" fill="#b5a9f4"/><path d="M4 68L34 44 55 61 77 32 105 60" stroke="#b5a9f4" stroke-width="4" fill="none"/></g>
+<text x="533" y="410" fill="#eef3fb" font-size="23" font-weight="600" text-anchor="middle">拖入一张物体照片</text>
+<text x="533" y="450" fill="#aec0d3" font-size="16" font-weight="400" text-anchor="middle">JPG 或 PNG   ·   最大 15 MiB</text>
+<rect x="435" y="493" width="196" height="40" rx="6" fill="#b5a9f4" stroke="none"/>
+<text x="533.0" y="519" fill="#211d39" font-size="15" font-weight="600" text-anchor="middle">选择照片</text>
+<text x="398" y="595" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">选图后可裁剪，确认分析前不会发送。</text>
+<text x="863" y="248" fill="#eef3fb" font-size="18" font-weight="600" text-anchor="start">怎样拍更容易识别？</text>
+<g transform="translate(931 302) scale(0.42)"><ellipse cx="165" cy="384" rx="205" ry="33" fill="#090d17" opacity=".32" filter="url(#blur)"/><path fill="#ffcf82" d="M0 0L95 -42 335 -16 240 30Z"/><path fill="#aa501e" d="M240 30L335 -16V338L240 396Z"/><g transform="translate(240 30) skewY(-28)">
+<rect x="7" y="4" width="81" height="348" rx="2" fill="#b45b22" stroke="#74391d"/>
+<rect x="18" y="237" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="245" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="253" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="261" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="269" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="277" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="285" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="293" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="301" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="309" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+<rect x="18" y="317" width="58" height="4" rx="6" fill="#6c351e" stroke="none"/>
+</g><g transform="skewY(7.125)">
+<rect x="0" y="0" width="240" height="365" rx="2" fill="url(#paint)" stroke="#7a401e"/>
+<rect x="0" y="336" width="240" height="30" rx="1" fill="#29313c" stroke="none"/>
+<rect x="10" y="10" width="220" height="316" rx="3" fill="url(#paint)" stroke="#7c431e"/>
+<rect x="40" y="242" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="250" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="258" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="266" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="274" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="282" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="290" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="40" y="298" width="156" height="4" rx="6" fill="#753d22" stroke="none"/>
+<rect x="42" y="48" width="142" height="66" rx="6" fill="#3b4249" stroke="#ffcf87"/>
+<rect x="52" y="59" width="75" height="26" rx="6" fill="#17232c" stroke="none"/>
+<rect x="58" y="65" width="62" height="14" rx="6" fill="#85c8bf" stroke="none"/>
+<rect x="54" y="94" width="10" height="10" rx="5" fill="#83dfc2" stroke="none"/>
+<rect x="78" y="94" width="10" height="10" rx="5" fill="#f75846" stroke="none"/>
+<rect x="102" y="94" width="10" height="10" rx="5" fill="#ffce88" stroke="none"/>
+<rect x="144" y="62" width="26" height="26" rx="14" fill="#161f27" stroke="none"/>
+<rect x="149" y="67" width="16" height="16" rx="9" fill="#fc6750" stroke="none"/>
+<rect x="198" y="140" width="13" height="66" rx="6" fill="#272834" stroke="none"/>
+<rect x="201" y="146" width="5" height="41" rx="6" fill="#9099a0" stroke="none"/>
+<path transform="translate(0 -14)" d="M112 150l-27 48h54Z" fill="#ffde4a" stroke="#332c20" stroke-width="3"/><path transform="translate(0 -14)" d="M114 160l-11 19h9l-4 14 14-20h-10Z" fill="#272222"/>
+<rect x="5" y="38" width="8" height="23" rx="6" fill="#4c4d53" stroke="none"/>
+<rect x="5" y="158" width="8" height="23" rx="6" fill="#4c4d53" stroke="none"/>
+<rect x="5" y="280" width="8" height="23" rx="6" fill="#4c4d53" stroke="none"/>
+</g></g>
+<text x="860" y="526" fill="#aec0d3" font-size="15" font-weight="400" text-anchor="start">✓   从斜前方拍到正面和侧面</text>
+<text x="860" y="566" fill="#aec0d3" font-size="15" font-weight="400" text-anchor="start">✓   拍全轮廓，避开遮挡和反光</text>
+<text x="860" y="606" fill="#aec0d3" font-size="15" font-weight="400" text-anchor="start">✓   准备一个实测尺寸用于校准</text>
+<path d="M237 669L1203 669" stroke="#42536a"/>
+<text x="237" y="728" fill="#aec0d3" font-size="14" font-weight="400" text-anchor="start">没有合适的照片？</text>
+<rect x="384" y="702" width="174" height="40" rx="6" fill="#28364a" stroke="#42536a"/>
+<text x="471.0" y="728" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="middle">从参数模板开始</text>
+<rect x="1092" y="702" width="110" height="40" rx="6" fill="#28364a" stroke="#42536a"/>
+<text x="1147.0" y="728" fill="#eef3fb" font-size="15" font-weight="400" text-anchor="middle">取消</text>
+</svg>
