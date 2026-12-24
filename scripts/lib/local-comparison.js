@@ -7,9 +7,9 @@ const {startEvaluationServer} = require('./evaluation-server');
 const {Worker} = require('node:worker_threads');
 const {compareBoard} = require('../../packages/control/src/evaluation-report');
 
-async function executeAgent(workerData,signal) {
+async function executeAgent(workerData,signal,env) {
   signal.throwIfAborted();
-  const worker = new Worker(require.resolve('./local-agent'),{workerData});
+  const worker = new Worker(require.resolve('./local-agent'),{workerData,env});
   const aborted = ()=>void worker.terminate();
   signal.addEventListener('abort',aborted,{once:true});
   try {
@@ -88,4 +88,4 @@ async function localComparison({baseline, candidate, suite, repetitions, manifes
     return report;
   } finally { await server.close(); }
 }
-module.exports = {localComparison};
+module.exports = {localComparison,executeAgent};

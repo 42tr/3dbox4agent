@@ -2,11 +2,20 @@
 const {zipSync,unzipSync,strToU8,strFromU8}=require('fflate');
 const {digest,validateDocument}=require('./index');
 const MAX_BUNDLE=100*1024*1024;
-async function exportBundle(release,readAsset){
- const files={'document.json':strToU8(JSON.stringify(release.document)),'compiled/world.json':strToU8(JSON.stringify(release.world)),'compiled/presentation.json':strToU8(JSON.stringify(release.presentation)),'compiled/mapping.json':strToU8(JSON.stringify(release.mapping))};
- let total=0;for(const hash of release.manifest.assetDigests){const data=new Uint8Array(await readAsset(hash));if(await digest(data)!==hash)throw Error('资产内容摘要不匹配');total+=data.length;if(total>MAX_BUNDLE)throw Error('工程资源总量超过 100 MiB');files['assets/'+hash+'.glb']=data}
+// A project needs only the editable document and its models. Compiled files
+// and a release manifest are optional caches for runnable projects.
+async function pack(document,readAsset,release){
+ const files={'document.json':strToU8(JSON.stringify(document))};
+ if(release)for(const key of ['world','presentation','mapping'])files['compiled/'+key+'.json']=strToU8(JSON.stringify(release[key]));
+ let total=0;for(const hash of Object.keys(document.assets).sort()){const data=new Uint8Array(await readAsset(hash));if(await digest(data)!==hash)throw Error('资产内容摘要不匹配');total+=data.length;if(total>MAX_BUNDLE)throw Error('工程资源总量超过 100 MiB');files['assets/'+hash+'.glb']=data}
  const hashes={};for(const [name,data]of Object.entries(files))hashes[name]=await digest(data);
- files['manifest.json']=strToU8(JSON.stringify({format:'3dbox-scene-bundle-v2',release:release.manifest,files:hashes}));return zipSync(files,{level:0});
+ files['manifest.json']=strToU8(JSON.stringify({format:'3dbox-scene-bundle-v2',release:release?.manifest,files:hashes}));return zipSync(files,{level:0});
+}
+function exportBundle(release,readAsset){
+ return pack(release.document,readAsset,release);
+}
+async function exportDraftBundle(document,readAsset){
+ return pack(validateDocument(document),readAsset);
 }
 function checkZip(data,allowed=/^(manifest\.json|document\.json|compiled\/(world|presentation|mapping)\.json|assets\/[a-f0-9]{64}\.glb)$/){
  if(data.length>MAX_BUNDLE+4*1024*1024||data.length<22)throw Error('工程包大小无效');const v=new DataView(data.buffer,data.byteOffset,data.byteLength);let end=-1;for(let p=data.length-22;p>=Math.max(0,data.length-65557);p--)if(v.getUint32(p,true)===0x06054b50){end=p;break}
@@ -29,4 +38,4 @@ async function importBundle(input){
  const document=validateDocument(JSON.parse(strFromU8(files['document.json']))),assets={};for(const hash of Object.keys(document.assets)){const data=files['assets/'+hash+'.glb'];if(!data||await digest(data)!==hash)throw Error('工程包缺少模型或模型摘要无效');assets[hash]=data}
  return {document,assets};
 }
-module.exports={exportBundle,importBundle,checkZip};
+module.exports={exportBundle,exportDraftBundle,importBundle,checkZip};

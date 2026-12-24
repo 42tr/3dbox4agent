@@ -58,6 +58,7 @@ export class WorldTrialClient {
  async start(release:any,seed:number,isActive:()=>boolean):Promise<Trial|null>{
   if(await retryTrialCleanup())throw Error('上次试运行尚待清理，请恢复世界服务后重试');
   const health=await request('/world/health');
+  if(release.manifest.requiredFeatures.includes('task-flow-v1')&&health.features?.taskFlow!==1)throw Error('世界服务尚未支持任务编排，请更新服务后再试运行');
   if(health.ok!==true||health.protocol!==3||health.features?.idempotentCreation!==1||health.features?.idempotentStep!==1||
    (release.manifest.requiredFeatures.includes('explicit-agent-spawns')&&health.features?.explicitAgentSpawns!==1))throw Error('世界服务不支持此场景试运行');
   if(!isActive())return null;

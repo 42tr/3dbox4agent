@@ -96,6 +96,7 @@ const close=server=>new Promise(resolve=>{server.closeAllConnections();server.cl
   await capture('event-final');
   await click('场景编辑器');
   const editor=page.getByRole('region',{name:'场景搭建'});
+  await require('./fixtures/scene-editor').openInspectionScene(editor);
   const search=editor.getByRole('searchbox',{name:'搜索场景对象'});
   await search.fill('仓储');
   assert.equal(await editor.locator('.se-tree-row').count(),1);

@@ -47,6 +47,20 @@ function validateDocument(input){
   if(e.importSource&&d.importSources?.[e.importSource.sourceId]?.nodes?.[e.importSource.key]?.entityId!==e.id)throw Error('对象导入来源未登记');
   if(e.config!==undefined&&(!e.config||Array.isArray(e.config)||typeof e.config!=='object'))throw Error('对象参数无效');
  }
+ // Keep disconnected control nodes in drafts. Runtime validation checks the
+ // wiring only after entity references have been compiled to the world.
+ const flow=d.world.taskFlow;
+ if(flow!==undefined){
+  if(!flow||flow.version!==1||!Array.isArray(flow.nodes)||flow.nodes.length>100||!Array.isArray(flow.links)||flow.links.length>500)throw Error('任务编排格式无效');
+  const used=new Set(d.tasks.map(t=>t.id));
+  for(const n of flow.nodes){
+   if(!n||!token(n.id)||used.has(n.id)||typeof n.name!=='string'||!['delay','wait','branch','join'].includes(n.type))throw Error('任务编排节点无效或 ID 重复');
+   if(['wait','branch'].includes(n.type)&&(!Array.isArray(n.conditions)||!n.conditions.length||n.conditions.length>16||n.conditions.some(c=>!c||typeof c.kind!=='string'||!['tick','completed','available','disabled','device','battery','near'].includes(c.kind))))throw Error('任务编排条件格式无效');
+   used.add(n.id);
+  }
+  if(flow.links.some(l=>!l||!token(l.from)||!token(l.to)||!['yes','no','out'].includes(l.port)))throw Error('任务编排连线格式无效');
+ }
+ if(d.taskLayout!==undefined&&(!d.taskLayout||typeof d.taskLayout!=='object'||Array.isArray(d.taskLayout)||Object.entries(d.taskLayout).some(([id,p])=>!token(id)||!p||![p.x,p.y].every(v=>Number.isFinite(v)&&Math.abs(v)<=100000))))throw Error('任务编排画布坐标无效');
  const training=require('./training-routes');
  if(d.droneTraining!==undefined&&!d.droneTraining)throw Error('场景训练配置格式无效');
  training.validateRoutes(d);
@@ -110,6 +124,20 @@ function compileDocument(input,engine,{staticOnly=false}={}){
   if(!random)spec.spawns=entities.map(e=>({id:e.id,x:e.position[0],y:e.position[2],heading:e.rotation}));
   else entities.forEach((e,i)=>{mapping[e.id].runtimeIds=[config.role+'-'+(i+1)]});world.agents.push(spec);
  }
+ for(const node of world.taskFlow?.nodes||[])if(Array.isArray(node.conditions))for(const c of node.conditions){
+  if(!c||typeof c!=='object')continue;
+  if(c.agentId!==undefined){
+   const agent=byId.get(c.agentId);
+   if(agent?.kind==='agent')c.agentId=mapping[agent.id].runtimeIds[0];
+   else add('error','missing_flow_agent','请为「'+node.name+'」选择场景中的设备');
+  }
+  if(c.kind==='near'&&c.targetEntityId!==undefined){
+   const target=byId.get(c.targetEntityId);
+   if(!target||hierarchy.drivingAgent(target.id))add('error','missing_flow_anchor','请为「'+node.name+'」选择静态区域中心');
+   else{c.x=target.position[0];c.z=target.position[2]}
+   delete c.targetEntityId;
+  }
+ }
  const taskIds=new Set();for(const source of d.tasks){
   if(!token(source.id)||taskIds.has(source.id))add('error','task_identity','任务 ID 无效或重复');taskIds.add(source.id);
   const t=clone(source);delete t.targetEntityId;
@@ -123,6 +151,6 @@ function compileDocument(input,engine,{staticOnly=false}={}){
 async function createRelease(input,engine,options){
  const result=compileDocument(input,engine,options);if(result.issues.some(x=>x.severity==='error'))throw Object.assign(Error(result.issues.filter(x=>x.severity==='error').map(x=>x.message).join('；')),{issues:result.issues});
  const worldDigest=await digest(result.world),releaseDigest=await digest({compiler:COMPILER,document:result.document,world:result.world,presentation:result.presentation,mapping:result.mapping});
- return {...result,id:releaseDigest,manifest:{format:'3dbox-scene-release-v1',compiler:COMPILER,worldDigest,releaseDigest,requiredFeatures:result.world.agents.some(a=>a.spawns)?['explicit-agent-spawns']:[],viewerFeatures:result.document.format===HIERARCHY_FORMAT?['gltf-node-visuals-v1','scene-hierarchy-v1']:[],assetDigests:Object.keys(result.document.assets).sort()}};
+ return {...result,id:releaseDigest,manifest:{format:'3dbox-scene-release-v1',compiler:COMPILER,worldDigest,releaseDigest,requiredFeatures:[...(result.world.agents.some(a=>a.spawns)?['explicit-agent-spawns']:[]),...(result.world.taskFlow?['task-flow-v1']:[])],viewerFeatures:result.document.format===HIERARCHY_FORMAT?['gltf-node-visuals-v1','scene-hierarchy-v1']:[],assetDigests:Object.keys(result.document.assets).sort()}};
 }
 module.exports={...Hierarchy,FORMAT,HIERARCHY_FORMAT,DOCUMENT_FORMATS,COMPILER,validateData:safeData,token,clone,canonical,digest,validateDocument,createDocument,fromScene,entity,bounds,compileDocument,createRelease};

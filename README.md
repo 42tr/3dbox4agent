@@ -24,6 +24,18 @@ npm run eval:compare -- --local --candidate examples/evaluation/nearest.js --gat
 
 默认比较三个种子。查看 `.3dbox/comparison/comparison.md` 和 `comparison.json`。更多用法见[自定义试题、策略对照和回归测试](docs/agent-comparison.md)。开发与试用进度见[半年路线图](docs/roadmap-2027-h1.md)。
 
+## 从自己的场景出题
+
+在 **场景编辑器 → Agent 试题** 选择已有作业、创建题内作业或从自动流程提取。设置开放条件、授权设备、决策或目标约束，校题后向指定接入发布。原场景和自动流程仍可独立使用。见[可视化出题、接入和复盘指南](docs/agent-evaluation/guide.md)。
+
+安装依赖后可直接运行本机练习，不需要账号或模型密钥。庭院比较电量判断，仓库比较两车的实际共同作业，`routes` 比较目标覆盖与禁区违规。
+
+```sh
+npm run eval:survey -- --example courtyard
+npm run eval:survey -- --example warehouse
+npm run eval:survey -- --example routes
+```
+
 ## 启动
 
 支持将完整项目构建为一个 Docker 镜像，直接用单个容器启动：
@@ -80,7 +92,7 @@ npm ci
 npm start
 ```
 
-浏览器访问 `http://127.0.0.1:8787/`。场景编辑器支持[照片建模](docs/photo-modeling/usage.md)、GLB 导入、对象模板、任务配置和版本发布，详见[场景编辑器](docs/scene-builder.md)。修改页面后重新构建前端。已有前端构建产物时，执行 `npm run build:backend` 后可从仓库根目录直接运行 `./packages/backend/target/release/threebox-backend standalone`。
+浏览器访问 `http://127.0.0.1:8787/`。[场景编辑器](docs/scene-builder.md)可从空白场景自由搭建，支持基础形状、[照片建模](docs/photo-modeling/usage.md)、GLB 导入、对象模板、静态预览和工程包导出。打开[任务编排](docs/task-flow.md)可连线设置触发条件、分支、等待和合流，支持单步调试。无人机穿环训练可单独开启。修改页面后重新构建前端。已有前端构建产物时，执行 `npm run build:backend` 后可从仓库根目录直接运行 `./packages/backend/target/release/threebox-backend standalone`。
 
 分开开发时按需使用下列命令。表中地址是各服务单独启动时的默认值。本机单独启动 World 时也可预览已构建的页面，设置 `BOX_WORLD_API_ONLY=1` 可仅开放 API。内置 Runner 通过 Control 注册，需要配置[凭据](docs/runner-protocol.md)。
 
@@ -100,6 +112,8 @@ npm run test:backend          # Rust 单元测试、并发与协议回归
 npm run benchmark:backend -- 8 50 5 durable  # 与旧版相同配置、校验最终快照
 npm run test:ui               # Console 与类型检查
 npm run test:comparison       # 运输中断试题、断线恢复与差异报告
+npm run test:survey           # 私有试题、权限、MCP、证据和对照
+npm run test:survey:browser   # 从场景出题、校题、领题和复盘
 npm run test:control-server   # Console、Rust Control、Runner 和 World 联调
 npm run test:container        # Docker 集成验收
 npm run test:container-standalone  # 单容器部署和持久化

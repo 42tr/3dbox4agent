@@ -1,0 +1,36 @@
+{
+  "format": "survey-evaluation-v1",
+  "name": "电量判断",
+  "context": "外部巡检测试",
+  "release_id": "f2c9044f2ee4352c72b9d139fbee26f7af5beef6cb4452753ac20b6845122807",
+  "plan": {
+    "scene_id": "survey-courtyard",
+    "task_ids": [
+      "task-220bd6b8-a133-4ed2-a1ad-fdb21107e4cc",
+      "task-9c4b1fb6-b5c3-4cc8-9a7d-9d0f18ab842e",
+      "task-b9677fba-4ed7-446d-b4e4-b030c832b9a3"
+    ],
+    "start": {
+      "gate_id": "wait-3ad4e34c-2850-45ff-a1ee-97ce40a9385d"
+    },
+    "after_task": "task-220bd6b8-a133-4ed2-a1ad-fdb21107e4cc"
+  },
+  "device_ids": [
+    "e-9c692f4b-5d67-4c2c-930f-5b1247a0548f"
+  ],
+  "seeds": [
+    42,
+    1000
+  ],
+  "budget": {
+    "wall_seconds": 150,
+    "max_ticks": 100
+  },
+  "decision": {
+    "if_true": "task-9c4b1fb6-b5c3-4cc8-9a7d-9d0f18ab842e",
+    "if_false": "task-b9677fba-4ed7-446d-b4e4-b030c832b9a3",
+    "operator": "gte",
+    "threshold_milli_percent": 90000,
+    "timeout_seconds": 60
+  }
+}

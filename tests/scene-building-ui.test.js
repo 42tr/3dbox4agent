@@ -1,0 +1,250 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const {chromium}=require('playwright');
+const {createServer}=require('../packages/world/server/world-server');
+const {createConsoleServer}=require('../packages/console/server/console-server');
+const {importBundle}=require('../packages/scene-core/src/bundle');
+const {inspectGLB}=require('../packages/scene-core/src/glb');
+const listen=s=>new Promise(r=>s.listen(0,'127.0.0.1',()=>r('http://127.0.0.1:'+s.address().port)));
+const close=s=>new Promise(r=>{s.closeAllConnections();s.close(r)});
+const button=(root,name)=>root.getByRole('button',{name,exact:true});
+const click=(root,name)=>button(root,name).click();
+const field=(root,name)=>root.getByLabel(name,{exact:true});
+
+(async()=>{
+ const world=createServer({catalogPath:':memory:'}),worldUrl=await listen(world);
+ const server=createConsoleServer({worldUrl,controlUrl:worldUrl}),base=await listen(server);
+ let browser;
+ const errors=[],launches=[];
+ async function openEditor(page){
+  page.setDefaultTimeout(12000);
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(base);
+  await click(page,'场景编辑器');
+  const editor=page.getByRole('region',{name:'场景搭建',exact:true});
+  await editor.getByText('已保存到此浏览器',{exact:true}).waitFor();
+  page.on('request',req=>{
+   if(req.method()==='POST'&&/\/(?:training\/v1|control)\/sessions$/.test(new URL(req.url()).pathname))launches.push(req.url());
+  });
+  return editor;
+ }
+ try{
+  browser=await chromium.launch({headless:true,args:['--enable-unsafe-swiftshader']});
+  const page=await browser.newPage({viewport:{width:1440,height:960},acceptDownloads:true});
+  const editor=await openEditor(page);
+  const lesson=editor.getByRole('region',{name:'通用场景搭建教程'});
+  const canvas=editor.locator('canvas[aria-label="场景三维编辑画布"]');
+  const step=async text=>lesson.locator('[aria-current=step]').filter({hasText:text}).waitFor();
+  const count=()=>editor.locator('.se-tree-row').count();
+  const readDraft=async()=>{
+   const download=page.waitForEvent('download');
+   await click(editor,'导出草稿配置');
+   return JSON.parse(fs.readFileSync(await (await download).path(),'utf8'));
+  };
+  const noFlight=async()=>{
+   assert.equal(await canvas.getAttribute('data-scene-training'),'off');
+   assert.equal(await button(editor,'试飞').count(),0);
+   assert.equal(await editor.locator('.se-suggest').count(),0);
+   assert.equal(await page.getByRole('dialog',{name:'场景试飞'}).count(),0);
+   assert.deepEqual(launches,[]);
+  };
+  assert.equal(await count(),0,'first visit starts with a blank scene');
+  const simulation=editor.locator('.se-simulation-tools');
+  assert(!await simulation.evaluate(el=>el.open));
+  await simulation.locator('summary').click();
+  assert(await button(editor,'移动设备').isVisible());
+  await simulation.locator('summary').click();
+  const grid=field(editor,'显示地面网格');
+  assert(await grid.isChecked());
+  await grid.uncheck();
+  await editor.getByRole('combobox',{name:'平移吸附间距',exact:true}).selectOption('0.5');
+  assert.equal(await editor.locator('.se-validation .error').count(),0);
+  assert.ok(await button(editor,'试运行').isDisabled());
+  await field(editor,'场景名称').fill('我的庭院');
+  await click(editor,'搭建教程');
+  await click(lesson,'开始搭建');
+  await step('放置对象');
+  await click(editor,'圆柱体');
+  await step('调整外形');
+  await field(editor,'高').fill('9');
+  await step('复用对象');
+  await click(editor,'撤销');
+  await step('调整外形');
+  await click(editor,'重做');
+  await click(lesson,'复制一份');
+  await step('自由搭建');
+  assert.equal(await count(),2);
+  await click(editor,'撤销');
+  await step('复用对象');
+  await click(editor,'重做');
+  await step('自由搭建');
+  await click(editor,'砖红');
+  await editor.locator('canvas[data-scene-visible-models="2"]').waitFor();
+  await click(editor,'俯视');
+  await click(editor,'连续放置');
+  const bounds=await canvas.boundingBox();
+  for(const x of [.35,.65])await canvas.click({position:{x:bounds.width*x,y:bounds.height*.55}});
+  await page.keyboard.press('Escape');
+  assert.equal(await count(),4);
+  await noFlight();
+  await click(editor,'预览场景');
+  await editor.locator('canvas[data-scene-preview=on]').waitFor();
+  assert(!await editor.locator('.se-properties').isVisible());
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Escape');
+  await step('自由搭建');
+  await click(lesson,'完成教程');
+  await click(editor,'墙体');
+  await editor.locator('canvas[data-scene-visible-models="5"]').waitFor();
+  await noFlight();
+  assert.equal(await field(editor,'场景名称').inputValue(),'我的庭院');
+  assert.equal(await count(),5,'the same project remains editable after finishing');
+  assert(await button(editor,'应用场景到工作台').isDisabled());
+  const event=page.waitForEvent('download');
+  await click(editor,'导出工程包');
+  const download=await event;
+  assert(download.suggestedFilename().endsWith('.3dbox'));
+  const bytes=fs.readFileSync(await download.path());
+  const {document:doc,assets}=await importBundle(bytes);
+  assert.equal(doc.droneTraining,undefined);
+  assert.equal(doc.trainingRoutes,undefined);
+  assert.equal(doc.tasks.length,0);
+  assert(doc.entities.every(e=>e.kind==='decoration'));
+  assert.equal(new Set(doc.entities.map(e=>e.position.join(','))).size,5);
+  assert.equal(Object.keys(assets).length,3,'colored copies share only the intended models');
+  for(const data of Object.values(assets))assert(inspectGLB(data).meshes>0);
+  assert.notEqual(doc.entities[0].assetId,doc.entities[1].assetId);
+  assert.equal(doc.entities[1].assetId,doc.entities[3].assetId);
+
+  // Previously placed models do not silently advance the current lesson.
+  await click(editor,'搭建教程');
+  await click(lesson,'开始搭建');
+  await step('放置对象');
+  assert.equal(await count(),5);
+  await click(lesson,'退出教程');
+  assert.equal((await readDraft()).id,doc.id);
+
+  // Choosing a blank canvas while the autosave debounce is pending must
+  // preserve the source. Cancelling the guide must keep the new scene too.
+  await click(editor,'搭建教程');
+  await page.evaluate(()=>{
+   const put=IDBObjectStore.prototype.put;
+   IDBObjectStore.prototype.put=function(...args){
+    if(this.name!=='documents')return put.apply(this,args);
+    IDBObjectStore.prototype.put=put;
+    throw new DOMException('Injected failure','QuotaExceededError');
+   };
+  });
+  await click(lesson,'从空白开始');
+  await editor.getByText(/已保留原工程/).waitFor();
+  assert.equal(await count(),5);
+  assert.equal(await field(editor,'场景名称').inputValue(),'我的庭院');
+  await field(editor,'场景名称').fill('庭院原稿');
+  await click(lesson,'从空白开始');
+  await step('放置对象');
+  assert.equal(await count(),0);
+  await page.setViewportSize({width:390,height:844});
+  await click(lesson,'添加长方体');
+  await click(lesson,'放大 1.2 倍');
+  await click(lesson,'复制一份');
+  await step('自由搭建');
+  assert(await editor.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await click(editor,'撤销');
+  await click(lesson,'退出教程');
+  await click(editor,'重做');
+  await click(editor,'预览场景');
+  assert((await canvas.boundingBox()).height>800,'preview fills a portrait phone');
+  await click(editor,'退出预览');
+  await click(editor,'展开对象与资源');
+  assert.equal(await count(),2);
+  await page.setViewportSize({width:1280,height:900});
+  await click(editor,'长方体 1');
+  await click(editor,'多选');
+  await click(editor,'长方体 1 副本');
+  const original=(await readDraft()).entities;
+  await click(editor,'组合所选');
+  await button(editor,'解散对象组').waitFor();
+  assert.equal(await count(),3);
+  await click(editor,'折叠全部对象组');
+  assert.equal(await count(),1);
+  await field(editor,'搜索场景对象').fill('长方体');
+  assert.equal(await count(),2);
+  await field(editor,'搜索场景对象').clear();
+  await click(editor,'展开全部对象组');
+  assert.equal(await count(),3);
+  await click(editor,'连续放置');
+  await canvas.click({position:{x:190,y:300}});
+  await click(editor,'退出放置');
+  assert.equal(await count(),6,'stamping an assembly copies its subtree');
+  const grouped=(await readDraft()).entities;
+  for(const group of grouped.filter(e=>e.kind==='group')){
+   const parts=grouped.filter(e=>e.parentId===group.id);
+   assert.equal(parts.length,2);
+   for(const [i,part] of parts.entries()){
+    assert.equal(part.assetId,original[i].assetId);
+    assert.deepEqual(part.size,original[i].size);
+    assert.equal(part.position[1],original[i].position[1]);
+   }
+   const delta=pair=>pair[1].position.map((value,i)=>Math.round(1000*(value-pair[0].position[i])));
+   assert.deepEqual(delta(parts),delta(original),'copy retains the relative layout');
+  }
+  await click(editor,'解散对象组');
+  assert.equal(await count(),5);
+  const ungrouped=(await readDraft()).entities;
+  for(const part of original)assert.deepEqual(ungrouped.find(e=>e.id===part.id),part);
+  await click(editor,'撤销');
+  assert.equal(await count(),6);
+  await click(editor,'重做');
+  assert.equal(await count(),5);
+  await editor.getByRole('tab',{name:'本地',exact:true}).click();
+  await editor.locator('.se-document').filter({hasText:'庭院原稿'}).click();
+  await editor.locator('canvas[data-scene-visible-models="5"]').waitFor();
+  await noFlight();
+
+  // Re-importing an earlier export must not overwrite later work in that project.
+  await field(editor,'场景名称').fill('庭院改稿');
+  await editor.locator('input[data-import=asset]').setInputFiles({name:'庭院.3dbox',mimeType:'application/zip',buffer:bytes});
+  await editor.getByText(/作为副本打开/).waitFor();
+  const copy=await readDraft();
+  assert.notEqual(copy.id,doc.id);
+  assert.equal(copy.name,doc.name);
+  await editor.getByText('已保存到此浏览器',{exact:true}).waitFor();
+  await editor.getByRole('tab',{name:'本地',exact:true}).click();
+  await editor.locator('.se-document').filter({hasText:'庭院改稿'}).click();
+  assert.equal((await readDraft()).id,doc.id);
+  await click(editor,'俯视');
+  const view=await canvas.boundingBox();
+  await button(editor,'球体').dragTo(canvas,{targetPosition:{x:view.width*.68,y:view.height*.36}});
+  await editor.locator('canvas[data-scene-visible-models="6"]').waitFor();
+  const dragged=await readDraft();
+  const sphere=dragged.entities.find(e=>dragged.assets[e.assetId]?.shape==='sphere');
+  assert(sphere.position[0]>50&&sphere.position[2]<50,'palette drag uses the ground under the pointer');
+  assert(sphere.position.every(n=>Number.isInteger(n*2)),'drag uses the half meter snap');
+  await noFlight();
+
+  // A second, offline browser can resume without the original IndexedDB.
+  const other=await browser.newPage({viewport:{width:1280,height:820}});
+  const imported=await openEditor(other);
+  await other.context().setOffline(true);
+  await imported.locator('input[data-import=asset]').setInputFiles({name:'庭院.3dbox',mimeType:'application/zip',buffer:bytes});
+  await imported.locator('canvas[data-scene-visible-models="5"]').waitFor();
+  await click(imported,'圆柱体 1');
+  assert.equal(await field(imported,'高').inputValue(),'9');
+  await field(imported,'自定义颜色').fill('#2367a1');
+  await imported.getByRole('button',{name:'撤销',exact:true,disabled:false}).waitFor();
+  await click(imported,'撤销');
+  assert.equal(await field(imported,'自定义颜色').inputValue(),'#efac73');
+  await click(imported,'紫色');
+  await imported.getByRole('button',{name:'紫色',pressed:true}).waitFor();
+  await click(imported,'预览场景');
+  await click(imported,'退出预览');
+  await click(imported,'添加首台设备');
+  assert(await button(imported,'移动设备').isVisible(),'adding a device exposes the other simulation tools');
+  await click(imported,'添加首项任务');
+  assert(await button(imported,'试运行').isEnabled());
+  assert.deepEqual(launches,[]);
+  assert.deepEqual(errors,[]);
+  console.log('Free building: blank project, live tutorial, manual edits, undo/redo, grouping, repeated placement, static preview, mobile, draft preservation, offline model round trip and optional simulation passed');
+ }finally{await browser?.close();await close(server);await close(world)}
+})().catch(e=>{console.error(e);process.exitCode=1});

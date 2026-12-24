@@ -30,7 +30,7 @@ use crate::http::{bearer_token, http_error};
 
 mod archive;
 mod restock_comparison;
-mod scene_release;
+pub(crate) mod scene_release;
 mod storage;
 
 const VERSION: u8 = 1;
@@ -186,11 +186,12 @@ impl Capabilities {
                 .scene_release_formats
                 .iter()
                 .any(|f| f != "3dbox-scene-release-v1")
-            || self.world_features.len() > 1
+            || self.world_features.len() > 2
+            || self.world_features.windows(2).any(|pair| pair[0] == pair[1])
             || self
                 .world_features
                 .iter()
-                .any(|f| f != "explicit-agent-spawns")
+                .any(|f| !matches!(f.as_str(), "explicit-agent-spawns" | "task-flow-v1"))
             || self.scenes.is_empty()
             || self.scenes.len() > SCENES.len()
             || self.scenes.iter().any(|v| !SCENES.contains(&v.as_str()))
@@ -1166,6 +1167,8 @@ async fn create_session(broker: Broker, id: Uuid, headers: HeaderMap) -> Result<
                         .iter()
                         .any(|f| f == "explicit-agent-spawns")
                         && health["features"]["explicitAgentSpawns"] != 1
+                        || metadata.required_features.iter().any(|f| f == "task-flow-v1")
+                            && health["features"]["taskFlow"] != 1
                     {
                         return Err(invalid("runner_world_features_unsupported"));
                     }

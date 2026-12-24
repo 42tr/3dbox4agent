@@ -69,6 +69,9 @@ export function DroneTrainingPanel({onFly,onClose,initialDraft,initialReference,
  useEffect(()=>{alive.current=true;return ()=>{alive.current=false;keys.current.clear();if(session.current)void disposeSession(session.current)}},[]);
  async function create(id:string,draft?:FlightDraft,reference?:CourseReference|null){
   const epoch=++generation.current;busyRef.current=true;setBusy(true);setError('');setNotice('');setArchive(null);setPlaying(false);setKeyboard(false);keyboardRef.current=false;keys.current.clear();
+  // A replay frame can say "ready" while the new session is still loading.
+  // Only the response for the new flight can enable its start controls.
+  if(archive){setState(null);setEvents([])}
   const old=session.current;
   try{
    const lifetime=account.authenticated?{record:true}:{pageScoped:true};

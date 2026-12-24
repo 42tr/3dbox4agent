@@ -46,6 +46,7 @@ static MANAGEMENT: LazyLock<RegexSet> = LazyLock::new(|| {
     r"^/runs/v1/(?:integrations(?:/[a-zA-Z0-9-]+)?|runs(?:/[a-zA-Z0-9-]+(?:/(?:report|observer|events(?:/stream)?|commands/(?:pause_run|resume_run|cancel_run)))?)?)$",
     r"^/runners/v1/(?:runners(?:/[a-zA-Z0-9-]+)?|runs(?:/[a-zA-Z0-9-]+(?:/(?:report|scene|observer|cancel|restock|restock-comparison))?)?)$",
     r"^/leaderboard/v1/(?:suites|candidates|batches(?:/[a-zA-Z0-9-]+)?|trials/[a-zA-Z0-9-]+/retry)$",
+    r"^/evaluations/v1/(?:access|preflight|(?:calibrations|releases)(?:/[a-zA-Z0-9-]+)?|runs/[a-zA-Z0-9-]+/evidence)$",
     r"^/runtime/v1/runs(?:/(?:prune|[a-f0-9-]{36}(?:/commands/(?:pause|resume|cancel))?))?$",
     r"^/training/v1/(?:courses(?:/custom-[a-f0-9-]{32,40}(?:/versions)?)?|course-validation|leaderboard|storage|sessions|attempts(?:/(?:batch-export|batch-delete|[a-f0-9-]{36}(?:/(?:report|resume))?))?)$",
 ]).unwrap()

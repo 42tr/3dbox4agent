@@ -1,21 +1,61 @@
 import React,{useState} from 'react';
-import {Cube,TreeStructure,Truck,Broadcast,MapPin,Warehouse,Wrench,Warning,Mountains,Wall,SidebarSimple,ArrowsClockwise,Crosshair} from '@phosphor-icons/react';
+import {Cube,Cylinder,Sphere,Triangle,Parallelogram,TreeStructure,Truck,Broadcast,MapPin,Warehouse,Wrench,Warning,Mountains,Wall,SidebarSimple,ArrowsClockwise,Crosshair} from '@phosphor-icons/react';
+import {basicShapes} from './basic-shapes';
 
 const groups=[
- ['设备','agent','sensor'],['设施','obstacle','decoration','group','waypoint'],
+ ['设备','agent','sensor'],['设施','obstacle','waypoint'],
  ['区域','risk','terrain'],['资源','warehouse','site']
 ];
-const icons:Record<string,typeof Cube>={group:TreeStructure,agent:Truck,sensor:Broadcast,waypoint:MapPin,warehouse:Warehouse,site:Wrench,risk:Warning,terrain:Mountains,obstacle:Wall};
-export function Palette({labels,disabled,add}:{labels:Record<string,string>;disabled:boolean;add:(kind:string)=>void}){
- return <div className="se-palette">{groups.map(([name,...kinds])=>
-  <div key={name} role="group" aria-label={name}><small>{name}</small>
-   {kinds.map(kind=>{
-    const Icon=icons[kind]??Cube;
-    return <button type="button" key={kind} disabled={disabled} draggable={!disabled}
-     onDragStart={e=>e.dataTransfer.setData('application/3dbox-object',JSON.stringify({kind}))}
-     onClick={()=>add(kind)}><Icon size={15}/>{labels[kind]}</button>;
+const icons:Record<string,typeof Cube>={cylinder:Cylinder,sphere:Sphere,cone:Triangle,wall:Wall,floor:Parallelogram,group:TreeStructure,agent:Truck,sensor:Broadcast,waypoint:MapPin,warehouse:Warehouse,site:Wrench,risk:Warning,terrain:Mountains,obstacle:Wall};
+export function Palette({labels,disabled,simulation,add,addShape}:{
+ labels:Record<string,string>;disabled:boolean;simulation:boolean;
+ add:(kind:string)=>void;addShape:(shape:string)=>void;
+}){
+ function tool(kind:string){
+  const Icon=icons[kind]??Cube;
+  return <button type="button" key={kind} disabled={disabled} draggable={!disabled}
+   onDragStart={e=>e.dataTransfer.setData('application/3dbox-object',JSON.stringify({kind}))}
+   onClick={()=>add(kind)}><Icon size={15}/>{labels[kind]}</button>;
+ }
+ return <div className="se-palette">
+  <div role="group" aria-label="基础形状">
+   <small>基础形状</small>
+   {Object.entries(basicShapes).map(([shape,spec])=>{
+    const Icon=icons[shape]??Cube;
+    return <button type="button" key={shape} draggable={!disabled} disabled={disabled}
+     onDragStart={e=>e.dataTransfer.setData('application/3dbox-object',JSON.stringify({shape}))}
+     onClick={()=>addShape(shape)}><Icon size={17} weight="duotone" style={{color:spec.color}}/>{spec.label}</button>;
    })}
-  </div>)}</div>;
+  </div>
+  <div role="group" aria-label="常用对象">{tool('group')}{tool('decoration')}</div>
+  <details className="se-simulation-tools" open={simulation}>
+   <summary>仿真对象 <small>设备、设施、区域与资源</small></summary>
+   {groups.map(([name,...kinds])=>
+    <div key={name} role="group" aria-label={name}><small>{name}</small>{kinds.map(tool)}</div>)}
+  </details>
+ </div>;
+}
+
+const swatches=[
+ ['雾蓝','#9db8d6'],['薄荷','#83ccac'],['沙色','#e4c18d'],['橙色','#ef9a65'],
+ ['砖红','#cf6a60'],['紫色','#ad98db'],['米白','#e2e1da'],['岩灰','#72849c']
+];
+export function ShapeColors({color,change}:{color:string;change:(color:string)=>void}){
+ const picker=React.useRef<HTMLInputElement>(null);
+ // Native change fires when a color is committed. React's onChange also
+ // fires for transient input, which would generate a GLB for every shade.
+ React.useEffect(()=>{
+  const input=picker.current;
+  if(!input)return;
+  const commit=()=>change(input.value);
+  input.addEventListener('change',commit);
+  return ()=>input.removeEventListener('change',commit);
+ },[change]);
+ return <div role="group" className="se-swatches" aria-label="形状颜色">
+  {swatches.map(([label,value])=><button type="button" key={value} title={label} aria-label={label}
+   aria-pressed={color===value} onClick={()=>change(value)} style={{backgroundColor:value}}/>)}
+  <input ref={picker} key={color} aria-label="自定义颜色" title="自定义颜色" type="color" defaultValue={color}/>
+ </div>;
 }
 
 export function usePanels(){

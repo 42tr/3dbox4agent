@@ -39,7 +39,7 @@ function releaseGroups({reuseImage=false}={}) {
     else if (/tests\/(rust-action-advance|echelon-world)\.test\.js$/.test(command)) action.push(command);
     else if (backendTests.has(command)) rust.push(command);
     else if (command.includes('tests/world-service-only-ui.test.js')) browser.push(command);
-    else if (command.includes('tests/evaluation-report.test.js')) agent.push(command);
+    else if (/tests\/(evaluation|survey)-report\.test\.js/.test(command)) agent.push(command);
     else if (command.includes('tests/release-checks.test.js')) server.push(command);
     else shards[index++%shards.length].push(command);
   }
@@ -50,6 +50,8 @@ function releaseGroups({reuseImage=false}={}) {
     'cargo test --locked --manifest-path packages/control-server/Cargo.toml',
     'node tests/integration/transport-evaluation.test.js',
     'node tests/integration/leaderboard.test.js',
+    'node tests/integration/survey.test.js',
+    'node tests/integration/survey-browser.test.cjs',
     'node tests/integration/comparison-cli.test.js',
     'node tests/integration/transport-browser.test.cjs',
     'node tests/integration/leaderboard-browser.test.cjs',

@@ -40,6 +40,7 @@ pub fn normalize(mut scene: Value) -> Result<Value, &'static str> {
             "name",
             "worldSize",
             "echelons",
+            "taskFlow",
             "sensorRange",
             "surfaceDomain",
             "constructionSites",

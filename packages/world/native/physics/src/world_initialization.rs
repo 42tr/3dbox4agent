@@ -68,6 +68,7 @@ struct Echelon{id:String,name:String,task_ids:Vec<String>}
 #[derive(Clone,Deserialize,Serialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 struct Scene{
+ #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")]task_flow:Option<Value>,
  #[serde(default,deserialize_with="present")]world_size:Option<f64>,
  #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")]echelons:Option<Vec<Echelon>>,
  #[serde(default,deserialize_with="crate::present",skip_serializing_if="Option::is_none")]surface_domain:Option<crate::surface_domain::Profile>,
@@ -115,6 +116,10 @@ impl Scene{
   for a in &self.agents{if a.camera.as_ref().is_some_and(|camera|!camera.valid()){return Err(invalid())}if a.operating_energy_per_tick.is_some_and(|r|!crate::operating_power::valid_rate(r)){return Err(invalid())}if !crate::rescue::valid(a.rescue.as_ref(),a.recoverable_fault,a.mobility.as_deref().map_or(a.role!="drone",|m|m=="ground"),&a.capabilities){return Err(invalid())}if a.deployable_relay.is_some_and(|v|!v||!a.mobility.as_deref().map_or(a.role!="drone",|m|m=="ground")||!a.capabilities.iter().any(|c|c=="relay")){return Err(invalid())}if let Some(p)=&a.thermal{p.validate(a.work_energy_per_tick.unwrap_or(0.08))?}}
   if self.agents.is_empty()||self.agents.len()>100||!unique(self.agents.iter().map(|a|a.role.as_str()))||self.agents.iter().map(|a|a.count as u64).sum::<u64>()>50||self.agents.iter().any(|a|!token(&a.role,48)||!name(&a.label)||!(1..=100).contains(&a.count)||a.capabilities.is_empty()||a.capabilities.len()>32||a.capabilities.iter().any(|s|!token(s,64))||!positive(a.speed,100.0)||a.mobility.as_deref().is_some_and(|s|!["air","ground","water"].contains(&s))||[a.sensor_range,a.communication_range].iter().flatten().any(|n|!positive(*n,10000.0))||a.communication_bytes_per_tick.is_some_and(|n|!(1..=4096).contains(&n))||[a.move_energy_per_unit,a.work_energy_per_tick].iter().flatten().any(|n|!range(*n,0.001,5.0))){return Err(invalid())}
   if self.tasks.is_empty()||self.tasks.len()>100||self.tasks.iter().any(|t|!token(&t.id,64)||["__proto__","constructor","prototype"].contains(&t.id.as_str())||!name(&t.name)||!token(&t.role,48)||!token(&t.capability,64)||!["survey","detect","confirm","deliver","repair","verify","sample","deploy","build"].contains(&t.behavior.as_str())||(t.behavior=="sample"&&t.capability!="sample")||(t.behavior=="deploy"&&(t.capability!="relay"||!self.agents.iter().any(|a|a.role==t.role&&a.deployable_relay==Some(true))))||!point(t.target,size)||!(1..=10000).contains(&t.duration)||t.depends_on.len()>100||t.priority.is_some_and(|p|p>100)||t.deadline.is_some_and(|n|!(1..=10000000).contains(&n))){return Err(invalid())}
+  if let Some(flow)=&self.task_flow{
+   for a in &self.agents{if a.spawns.is_none(){for i in 1..=a.count{spawn_ids.insert(format!("{}-{}",a.role,i));}}}
+   crate::task_flow::validate(flow,self.tasks.iter().map(|t|(t.id.as_str(),t.depends_on.as_slice())),&spawn_ids,size)?;
+  }
   if self.risk_zones.as_ref().is_some_and(|zs|zs.len()>32||!unique(zs.iter().map(|z|z.id.as_str()))||zs.iter().any(|z|!token(&z.id,64)||!name(&z.name)||!rect(z.x,z.y,z.w,z.h,size)))||self.terrain.as_ref().is_some_and(|zs|zs.len()>32||!unique(zs.iter().map(|z|z.id.as_str()))||zs.iter().any(|z|!token(&z.id,64)||!name(&z.name)||!rect(z.x,z.y,z.w,z.h,size)||!range(z.speed_factor,0.2,1.0)||!range(z.energy_factor,1.0,5.0)))||self.fixed_sensors.as_ref().is_some_and(|fs|fs.len()>32||!unique(fs.iter().map(|f|f.id.as_str()))||fs.iter().any(|f|!token(&f.id,64)||["__proto__","constructor","prototype"].contains(&f.id.as_str())||!name(&f.name)||!point([f.x,f.y],size)||!range(f.height,0.0,1000.0)||!positive(f.range,10000.0)||!(1..=10000).contains(&f.interval))){return Err(invalid())}Ok(())
  }
 }
@@ -140,6 +145,7 @@ fn create(input:&str,physics:Option<&PhysicsWorld>)->Result<String>{
  WorldTasks::new(encode(&json!({"tick":0,"worldSize":size,"tasks":tasks,"agents":catalog}))?).map_err(|_|invalid())?;
  let inboxes:Map<String,Value>=agents.iter().map(|a|(a["id"].as_str().unwrap().into(),json!([]))).collect();
  let mut world=json!({"version":9,"peerMessageMetricsVersion":1,"boundaryMonitoringVersion":1,"footprintMonitoringVersion":1,"riskMonitoringVersion":2,"recoveryEventsVersion":1,"terrainRouteAssessmentsVersion":1,"sceneId":s.id,"seed":i.seed,"policy":i.policy,"physicsMode":o.physics_mode,"dispatchMode":o.dispatch_mode,"executionMode":o.execution_mode,"tick":0});
+ if let Some(flow)=&s.task_flow{world["taskFlow"]=flow.clone();world["taskFlowState"]=json!(crate::task_flow::State::default());}
  if let Some(size)=s.world_size{world["worldSize"]=json!(size)}
  let components=json!({"riskZones":s.risk_zones.clone().unwrap_or_default(),"roadblocks":[],"collisionContacts":0,"sensorRange":s.sensor_range,"obstacles":s.obstacles,"chargingStation":s.resource.warehouse,"agents":agents,"tasks":tasks,"events":[],"faults":0,"replans":0,"done":false,"failed":false,"actions":[],"decisions":[]});for(k,v)in components.as_object().unwrap(){world[k]=v.clone()}
  if let Some(m)=&s.materials{world["materials"]=json!(crate::materials::initial(m))}if let Some(c)=&s.construction_sites{world["construction"]=json!(crate::construction::State::initial(c))}

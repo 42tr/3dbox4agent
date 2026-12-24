@@ -142,3 +142,62 @@
 .scene-editor .se-photo{background:#393953;border-color:#988be4;color:#e2dbff;font-weight:600;min-height:38px}
 .scene-editor .se-photo:hover:not(:disabled){background:#4a466b}
 .scene-editor .se-photo-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:14px;color:#cfc7ff;gap:8px;font-size:12px}
+
+/* General scene building. Keep the same canvas and camera when previewing. */
+.scene-editor .se-add-hint {margin:-6px 0 10px;font-size:12px;color:#b8c8da}
+.scene-editor .se-swatches {display:flex;gap:5px;margin:7px 0 12px}
+.scene-editor .se-swatches button {flex:1;min-width:0;padding:0;min-height:23px;border:1px solid #ffffff26}
+.scene-editor .se-swatches input {flex:1;min-width:0;min-height:23px;height:23px;padding:0;cursor:pointer}
+.scene-editor .se-swatches button:is([aria-pressed=true],:hover) {outline:2px solid #e3ebff;outline-offset:1px}
+.scene-editor .se-stamp {margin-bottom:14px;width:100%}
+.scene-editor .se-setup {display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-left:auto}
+.scene-editor .se-setup button {padding:3px 7px;font-size:12px;min-height:27px}
+.scene-editor .se-scene-lesson strong {overflow-wrap:anywhere}
+.scene-editor .se-scene-lesson p {overflow-wrap:anywhere}
+.scene-editor .se-scene-lesson strong>span {flex:none}
+.se-placement{position:absolute;top:12px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:6px 8px 6px 12px;background:#12252eed;border:1px solid #6dbfb9;border-radius:8px;color:#a2ffef;font-size:12px}
+.se-placement button{margin-left:8px}
+.scene-editor .se-placement {display:flex;align-items:center;max-width:80%;gap:6px;z-index:1}
+.scene-editor .se-placement span {overflow:hidden;text-overflow:ellipsis}
+.scene-editor .se-placement button {flex:none}
+.scene-editor .se-canvas-wrap canvas {position:absolute;inset:0}
+.scene-editor[data-preview=true] {display:flex;overflow:hidden}
+.scene-editor[data-preview=true] :is(.se-header,.se-library,.se-properties,.se-divider,.se-view-tools,.se-view-actions,.se-validation,.se-library-toggle,.se-canvas-help) {display:none}
+.scene-editor[data-preview=true] .se-body {display:flex;flex:1;min-height:0;flex-direction:row}
+.scene-editor[data-preview=true] .se-workspace {flex:1;min-height:0;height:auto}
+.scene-editor .se-preview-tools {
+ position:absolute;top:12px;left:12px;right:12px;display:flex;align-items:center;
+ gap:12px;padding:8px 12px;background:#1b2330e8;border:1px solid #45546c;border-radius:7px
+}
+.se-preview-tools b {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.se-preview-tools :is(span,button) {flex:none}
+.se-preview-tools span {color:#a9d9d2;font-size:12px}
+.se-preview-tools button:first-of-type {margin-left:auto}
+@container(max-width:590px){
+ .scene-editor .se-scene-lesson {flex-wrap:wrap;gap:6px}
+ .scene-editor .se-scene-lesson>div {flex:1 0 calc(100% - 50px)}
+ .scene-editor .se-scene-lesson button:not([aria-label]) {order:1}
+ .scene-editor .se-setup {margin-left:0}
+}
+@media(max-width:760px){
+ .scene-editor .se-workspace:has(.se-scene-lesson) {height:auto;min-height:650px}
+ .scene-editor .se-preview-tools {gap:6px}
+ .se-preview-tools span {display:none}
+ .scene-editor .se-preview-tools button {padding-inline:6px}
+}
+@media(max-width:760px) {
+ .scene-editor .se-header-actions :is(.se-apply:disabled,.se-trial-disabled) {display:none}
+ .scene-editor .se-header-actions .se-primary {flex:1}
+ .scene-editor .se-save-state:not([data-error=true]) {display:inline;font-size:11px;margin-left:auto}
+}
+@media(max-width:370px){.scene-editor .se-header .se-title {width:110px}}
+@media(min-width:761px){
+ .scene-editor .se-library {scroll-padding-top:44px}
+ .scene-editor .se-tabs {position:sticky;top:0;z-index:2;background:#1c222d;height:44px}
+ .se-tree-tools {position:sticky;top:44px;z-index:1;background:#1c222d;padding:7px 0 1px;margin-top:-7px}
+ .se-tree-row {scroll-margin-top:88px}
+}
+.se-simulation-tools {margin-top:5px;font-size:12px}
+.se-simulation-tools summary {cursor:pointer;line-height:24px;color:#d9e3ed}
+.se-simulation-tools summary small {font-size:11px;margin-left:4px}
+.se-simulation-tools [role=group] {margin-top:5px}

@@ -10,7 +10,7 @@ const {tmpdir} = require('node:os');
 const path = require('node:path');
 const {backendPath,root} = require('./backend');
 
-async function startEvaluationServer({password,operator=randomBytes(32).toString('hex'),signal}={}) {
+async function startEvaluationServer({password,operator=randomBytes(32).toString('hex'),signal,includeScene=false,worldRelay}={}) {
   let binary;
   try { binary = backendPath(); }
   catch { throw Error('control_build_required'); }
@@ -64,16 +64,18 @@ async function startEvaluationServer({password,operator=randomBytes(32).toString
   async function close() {
     try {
       for (const child of [...children].reverse()) await stop(child);
+      if(relay) await relay.close();
     } finally {
       process.removeListener('exit',terminate);
       rmSync(dir,{recursive:true,force:true});
     }
   }
-  let world,control,consoleServer;
+  let world,control,consoleServer,scene,relay;
   async function launchControl() {
     const store = path.join(dir,'control');
     control = await launch('control',{
-      WORLD_URL:world.base,CONTROL_BIND:control ? new URL(control.base).host : '127.0.0.1:0',
+      WORLD_URL:relay?.base||world.base,CONTROL_BIND:control ? new URL(control.base).host : '127.0.0.1:0',
+      ...(scene ? {BOX_SCENE_URL:scene.base,BOX_SCENE_TOKEN:operator} : {}),
       BOX_RUNNER_DATA_DIR:store,BOX_CONTROL_DATA_DIR:store,
     });
   }
@@ -82,7 +84,9 @@ async function startEvaluationServer({password,operator=randomBytes(32).toString
     const response = await fetch(control.base+route,{method:body===undefined?'GET':'POST',redirect:'error',
       headers:{authorization:'Bearer '+token,'content-type':'application/json'},
       body:body===undefined?undefined:JSON.stringify(body),signal:signal?AbortSignal.any([timeout,signal]):timeout});
-    const value = await response.json();
+    const value = await response.json().catch(error=>{
+      throw Error(route+' returned invalid JSON (HTTP '+response.status+')',{cause:error});
+    });
     if (response.status!==expected) {
       throw Object.assign(Error(route+' expected '+expected+', received '+response.status+' '+(value.code||'')),
         {code:value.code,status:response.status});
@@ -93,17 +97,20 @@ async function startEvaluationServer({password,operator=randomBytes(32).toString
     world = await launch('world',{WORLD_PORT:'0',BOX_WORLD_WORKERS:'4',
       BOX_CATALOG_PATH:path.join(dir,'catalog.sqlite3'),BOX_EVENT_JOURNAL_DIR:path.join(dir,'journal'),
       BOX_REPLAY_JOURNAL:'1',BOX_TRAINING_DATA_DIR:path.join(dir,'training')});
+    if(worldRelay)relay=await worldRelay(world.base);
+    if (includeScene) scene = await launch('scene',{SCENE_PORT:'0',BOX_SCENE_TOKEN:operator,BOX_SCENE_DATA_DIR:path.join(dir,'scene')});
     await launchControl();
     if (password) {
       const hash = execFileSync(binary,['hash-password'],{input:password,encoding:'utf8'}).trim();
       consoleServer = await launch('console',{CONSOLE_PORT:'0',BOX_WORLD_URL:world.base,BOX_CONTROL_URL:control.base,
+        ...(scene ? {BOX_SCENE_URL:scene.base,BOX_SCENE_TOKEN:operator} : {}),
         BOX_CONSOLE_USERNAME:'admin',BOX_CONSOLE_PASSWORD_HASH:hash,BOX_CONSOLE_DATA_DIR:path.join(dir,'console')});
     }
   } catch (error) {
     await close();
     throw error;
   }
-  return {operator,request,world,dir,get controlBase(){return control.base},consoleBase:consoleServer?.base,
+  return {operator,request,world,relay,dir,sceneBase:scene?.base,get controlBase(){return control.base},consoleBase:consoleServer?.base,
     async restartControl(){await stop(control.child);await launchControl();},close};
 }
 module.exports={startEvaluationServer};

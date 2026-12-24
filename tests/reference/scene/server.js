@@ -50,10 +50,10 @@ function createSceneServer({dataDir=process.env.BOX_SCENE_DATA_DIR||path.resolve
  const server=http.createServer(async(req,res)=>{
   try{
    const url=new URL(req.url,'http://scene.local'),parts=url.pathname.split('/').filter(Boolean),method=req.method;
-   if(url.pathname==='/health'&&method==='GET')return json(res,200,{ok:true,service:'scene',features:['scene-document-v1','glb-upload','scene-bundle-v2','explicit-agent-spawns']});
+   if(url.pathname==='/health'&&method==='GET')return json(res,200,{ok:true,service:'scene',features:['scene-document-v1','glb-upload','scene-bundle-v2','explicit-agent-spawns','task-flow-v1']});
    if(!token||!secretEqual(req.headers.authorization||'','Bearer '+token))return json(res,401,{error:'scene_service_unauthorized'});
    if(parts[0]!=='v1')return json(res,404,{error:'not_found'});
-   if(parts[1]==='capabilities'&&method==='GET')return json(res,200,{format:Core.FORMAT,formats:Core.DOCUMENT_FORMATS,compiler:Core.COMPILER,project:'default',limits:{assetBytes:MAX_ASSET_BYTES,documentBytes:2*1024*1024,obstacles:64,agents:50,tasks:100},features:['explicit-agent-spawns','object-templates-v1','scene-runtime-v1'],identityMode:'single-admin'});
+   if(parts[1]==='capabilities'&&method==='GET')return json(res,200,{format:Core.FORMAT,formats:Core.DOCUMENT_FORMATS,compiler:Core.COMPILER,project:'default',limits:{assetBytes:MAX_ASSET_BYTES,documentBytes:2*1024*1024,obstacles:64,agents:50,tasks:100},features:['explicit-agent-spawns','task-flow-v1','object-templates-v1','scene-runtime-v1'],identityMode:'single-admin'});
    if(parts[1]==='assets'&&parts.length===2&&method==='POST'){
     if(!/^model\/gltf-binary(?:;|$)/i.test(req.headers['content-type']||''))throw error(415,'请上传 GLB 文件');if(uploads>=2)throw error(429,'同时最多处理两个模型，请稍后重试');uploads++;
     let data;try{data=await body(req,MAX_ASSET_BYTES)}catch(e){uploads--;throw e}const name=(url.searchParams.get('name')||'model.glb').slice(0,200),id=randomUUID();db.prepare("INSERT INTO jobs(id,state) VALUES(?,'processing')").run(id);processAsset(data,name,id);return json(res,202,{id,state:'processing'});
@@ -106,7 +106,7 @@ function createSceneServer({dataDir=process.env.BOX_SCENE_DATA_DIR||path.resolve
      db.prepare('INSERT OR IGNORE INTO releases VALUES(?,?,?,?,?)').run(release.id,row.id,row.revision,JSON.stringify(release),new Date().toISOString());return json(res,201,{release,revision:row.revision});
     }
     if(parts[3]==='releases'&&method==='GET'){
-     if(parts.length===4)return json(res,200,{releases:db.prepare('SELECT id,revision,created_at FROM releases WHERE scene_id=? ORDER BY created_at DESC').all(row.id)});
+     if(parts.length===4)return json(res,200,{releases:db.prepare("SELECT id,revision,created_at,json_extract(body,'$.manifest.requiredFeatures') AS requiredFeatures FROM releases WHERE scene_id=? ORDER BY created_at DESC").all(row.id).map(r=>({...r,requiredFeatures:JSON.parse(r.requiredFeatures)}))});
      const release=db.prepare('SELECT body FROM releases WHERE id=? AND scene_id=?').get(parts[4],row.id);if(!release)throw error(404,'场景版本不存在');return json(res,200,JSON.parse(release.body));
     }
     if(parts[3]==='export'&&method==='GET'){

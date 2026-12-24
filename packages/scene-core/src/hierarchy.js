@@ -32,7 +32,9 @@ function duplicateEntities(document,ids,newId){
 }
 function deleteEntities(document,ids){
  require('./training-references').protectTrainingReferences(document,new Set(ids.flatMap(id=>[id,...descendants(document,id)])));
- const removed=new Set(ids.flatMap(id=>[id,...descendants(document,id)]));if([...removed].some(id=>isLocked(document,id)))throw Error('对象或父级已锁定，请先解锁后删除');const referenced=document.tasks.filter(t=>removed.has(t.targetEntityId));if(referenced.length)throw Error('对象被任务引用：'+referenced.map(t=>t.name).join('、')+'。请先调整任务目标。');
+ const removed=new Set(ids.flatMap(id=>[id,...descendants(document,id)]));if([...removed].some(id=>isLocked(document,id)))throw Error('对象或父级已锁定，请先解锁后删除');const controls=document.world.taskFlow?.nodes.filter(n=>Array.isArray(n.conditions)&&n.conditions.some(c=>removed.has(c?.agentId)||removed.has(c?.targetEntityId)));
+ if(controls?.length)throw Error('任务编排中的「'+controls.map(n=>n.name).join('、')+'」引用了该对象。请先修改触发条件。');
+ const referenced=document.tasks.filter(t=>removed.has(t.targetEntityId));if(referenced.length)throw Error('对象被任务引用：'+referenced.map(t=>t.name).join('、')+'。请先调整任务目标。');
  if(document.world.constructionSites?.some(s=>removed.has(s.obstacleId)))throw Error('对象被建设配置引用，请先调整建设配置');
  document.entities=document.entities.filter(e=>!removed.has(e.id));return document;
 }

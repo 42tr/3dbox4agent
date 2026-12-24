@@ -44,6 +44,77 @@ pub fn safe(v: &Value, depth: usize) -> Api<()> {
     }
     Ok(())
 }
+// Drafts may contain unfinished wiring. Enforce the same shape and size
+// limits as the editor, leaving reachability and runtime IDs to compilation.
+fn validate_flow_draft(d: &Value) -> Api<()> {
+    if let Some(layout) = d.get("taskLayout") {
+        let positions = layout
+            .as_object()
+            .ok_or_else(|| invalid("任务编排画布坐标无效"))?;
+        for (id, p) in positions {
+            if !token(id)
+                || ["x", "y"]
+                    .iter()
+                    .any(|k| p[*k].as_f64().is_none_or(|n| n.abs() > 100000.0))
+            {
+                return Err(invalid("任务编排画布坐标无效"));
+            }
+        }
+    }
+    let Some(flow) = d["world"].get("taskFlow") else {
+        return Ok(());
+    };
+    let nodes = array(&flow["nodes"]);
+    let links = array(&flow["links"]);
+    if flow["version"] != 1
+        || !flow["nodes"].is_array()
+        || nodes.len() > 100
+        || !flow["links"].is_array()
+        || links.len() > 500
+    {
+        return Err(invalid("任务编排格式无效"));
+    }
+    let mut used: HashSet<_> = array(&d["tasks"]).iter().map(|t| s(&t["id"])).collect();
+    for node in nodes {
+        let id = s(&node["id"]);
+        let kind = s(&node["type"]);
+        if !token(id)
+            || !used.insert(id)
+            || !node["name"].is_string()
+            || !matches!(kind, "delay" | "wait" | "branch" | "join")
+        {
+            return Err(invalid("任务编排节点无效或 ID 重复"));
+        }
+        if matches!(kind, "branch" | "wait") {
+            let conditions = array(&node["conditions"]);
+            if !(1..=16).contains(&conditions.len())
+                || conditions.iter().any(|c| {
+                    !matches!(
+                        s(&c["kind"]),
+                        "tick"
+                            | "completed"
+                            | "available"
+                            | "disabled"
+                            | "device"
+                            | "battery"
+                            | "near"
+                    )
+                })
+            {
+                return Err(invalid("任务编排条件格式无效"));
+            }
+        }
+    }
+    if links.iter().any(|l| {
+        !token(s(&l["from"]))
+            || !token(s(&l["to"]))
+            || !matches!(s(&l["port"]), "out" | "yes" | "no")
+    }) {
+        return Err(invalid("任务编排连线格式无效"));
+    }
+    Ok(())
+}
+
 pub fn validate(d: &Value) -> Api<()> {
     if encode(d).len() > 2 << 20 {
         return Err(invalid("工程文本超过 2 MiB"));
@@ -78,6 +149,7 @@ pub fn validate(d: &Value) -> Api<()> {
     if tasks.iter().any(|t| !token(s(&t["id"]))) {
         return Err(invalid("任务对象或 ID 无效"));
     }
+    validate_flow_draft(d)?;
     if d["format"] == V1
         && (d.get("importSources").is_some()
             || entities.iter().any(|e| {

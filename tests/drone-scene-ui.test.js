@@ -28,7 +28,8 @@ async function capture(page,name){await page.evaluate(()=>new Promise(r=>request
    const view=builder.locator('canvas[aria-label="场景三维编辑画布"]');
    const count=async n=>until(()=>view.getAttribute('data-route-gates').then(v=>v===String(n)),'overlay count '+n);
    await builder.getByLabel('场景名称',{exact:true}).fill('教程之前的工程');
-   await button(builder,'搭建教程').click();
+   await builder.getByRole('tab',{name:'训练',exact:true}).click();
+   await button(builder,'穿环教程').click();
    await button(builder,'开始搭建').click();
    await count(0);
    const tutorial=builder.getByRole('region',{name:'穿环路线搭建教程'});

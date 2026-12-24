@@ -29,7 +29,7 @@ export function FlightTutorial({lesson,doc,training,disabled,error,start,exit,re
  function step(n:number,title:string,hint:string,label?:string,action?:()=>void){
   return <section className="se-lesson" aria-label="穿环路线搭建教程">
    <div aria-live="polite" aria-atomic="true">
-    <strong><span>{n?n+' / 7':'搭建教程'}</span>{title}</strong>
+    <strong><span>{n?n+' / 7':'穿环教程'}</span>{title}</strong>
     <p>{hint}</p>
     {n>0&&<ol className="se-lesson-track" aria-label="搭建进度">
      {['第一环','第二环','第三环','高度','山林','灯旗','试飞'].map((name,i)=>

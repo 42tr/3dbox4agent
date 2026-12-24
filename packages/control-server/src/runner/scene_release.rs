@@ -68,7 +68,7 @@ impl Packet {
             || self
                 .required_features
                 .iter()
-                .any(|f| f != "explicit-agent-spawns")
+                .any(|f| !matches!(f.as_str(), "explicit-agent-spawns" | "task-flow-v1"))
             || self
                 .viewer_features
                 .iter()
@@ -87,6 +87,7 @@ impl Packet {
                 content["document"]["format"].as_str(),
                 Some("3dbox-scene-document-v1" | "3dbox-scene-document-v2")
             )
+            || world.get("taskFlow").is_some() != self.required_features.iter().any(|f| f == "task-flow-v1")
             || agents.iter().any(|a| a.get("spawns").is_some())
                 && !self
                     .required_features
@@ -114,13 +115,13 @@ impl Packet {
     }
 }
 
-pub(super) struct Source {
+pub(crate) struct Source {
     origin: String,
     token: String,
     client: Client,
 }
 impl Source {
-    pub(super) fn configured() -> anyhow::Result<Option<Arc<Self>>> {
+    pub(crate) fn configured() -> anyhow::Result<Option<Arc<Self>>> {
         let origin = env::var("BOX_SCENE_URL").unwrap_or_else(|_| "http://127.0.0.1:8791".into());
         let token = env::var("BOX_SCENE_TOKEN")
             .ok()
@@ -147,6 +148,69 @@ impl Source {
                 .redirect(reqwest::redirect::Policy::none())
                 .build()?,
         })))
+    }
+    pub(crate) async fn prepare_evaluation(
+        &self,
+        source: &str,
+        plan: &crate::evaluation_plan::Preparation,
+    ) -> anyhow::Result<Value> {
+        anyhow::ensure!(hash_id(source), "evaluation_scene_invalid");
+        let mut response = self
+            .client
+            .post(format!(
+                "{}/v1/releases/{source}/evaluation-runtime",
+                self.origin
+            ))
+            .bearer_auth(&self.token)
+            .timeout(Duration::from_secs(15))
+            .json(plan)
+            .send()
+            .await
+            .context("evaluation_scene_unavailable")?;
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .context("evaluation_scene_unavailable")?
+        {
+            anyhow::ensure!(
+                bytes.len() + chunk.len() <= 8 * 1024 * 1024,
+                "evaluation_scene_too_large"
+            );
+            bytes.extend_from_slice(&chunk);
+        }
+        let mut data: Value =
+            serde_json::from_slice(&bytes).context("evaluation_scene_unavailable")?;
+        if !response.status().is_success() {
+            if response.status() == StatusCode::NOT_FOUND {
+                anyhow::bail!("evaluation_release_missing");
+            }
+            let reason = data["error"]
+                .as_str()
+                .unwrap_or("evaluation_scene_unavailable");
+            anyhow::bail!("{}", reason);
+        }
+        let packet: Packet =
+            serde_json::from_value(data["runtime"].take()).context("evaluation_scene_invalid")?;
+        let reference = Reference {
+            scene_id: plan.scene_id.clone(),
+            release_id: packet.release_id.clone(),
+        };
+        let (metadata, world) = packet
+            .verify(&reference)
+            .map_err(|_| anyhow::anyhow!("evaluation_scene_invalid"))?;
+        anyhow::ensure!(
+            data["source_id"] == source && data["changes"].is_object(),
+            "evaluation_scene_mismatch"
+        );
+        Ok(json!({"derived":metadata,"world":world,"changes":data["changes"]}))
+    }
+    pub(crate) async fn pin_evaluation(&self, source: &str, id: Uuid) -> anyhow::Result<()> {
+        anyhow::ensure!(hash_id(source), "evaluation_scene_invalid");
+        self.send(Method::PUT, &format!("/v1/releases/{source}/pins/{id}"))
+            .await
+            .map_err(|_| anyhow::anyhow!("evaluation_pin_failed"))?;
+        Ok(())
     }
     async fn send(&self, method: Method, route: &str) -> Result<reqwest::Response> {
         let response = self

@@ -332,9 +332,9 @@ impl Simulation {
         }
         let perceptions = WorldPerceptions::new(input.to_string())?;
         let mut requests = bind_requests(w)?;
-        let tasks = WorldTasks::new(
-            json!({"tick":tick,"worldSize":size,"tasks":tasks,"agents":catalog}).to_string(),
-        )?;
+        let mut task_input = json!({"tick":tick,"worldSize":size,"tasks":tasks,"agents":catalog});
+        merge(&mut task_input, pick(w, &["taskFlow", "taskFlowState"]))?;
+        let tasks = WorldTasks::new(task_input.to_string())?;
         control.bind_agent_observations(
             &motion,
             &environment,
@@ -411,7 +411,7 @@ impl Simulation {
             ledger,
             physics,
             ray,
-            extra: pick(w, &["geometryEdits", "equipmentCommands", "echelons"]),
+            extra: pick(w, &["geometryEdits", "equipmentCommands", "echelons", "taskFlow"]),
         })
     }
 
@@ -520,6 +520,9 @@ impl Simulation {
         w["events"] = Value::Null;
         w["agents"] = self.motion.project()?;
         w["tasks"] = self.tasks.project()?;
+        if let Some(flow) = &self.tasks.flow {
+            w["taskFlowState"] = json!(flow.state);
+        }
         w["actions"] = self.actions.project()?;
         w["perceptions"] = self.perceptions.project()?;
         let mut communication = self.peer.project()?;

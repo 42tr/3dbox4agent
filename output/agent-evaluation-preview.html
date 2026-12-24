@@ -1,0 +1,493 @@
+<div id="dartfish-eval-lab" class="viz-dotted-background" lang="zh-CN">
+  <section class="ev-window" aria-label="场景试题设计">
+    <header class="ev-title">
+      <svg width="30" height="30" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+        <path d="m16 3 12 6.8v12.4L16 29 4 22.2V9.8L16 3Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+        <path d="m4 10 12 7 12-7M16 29V17M10 6.5l12 7v6" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+      </svg>
+      <div class="ev-heading">
+        <div class="ev-context">3DBox　/　试题设计预览</div>
+        <select id="ev-scene" aria-label="切换试题">
+          <option value="yard">庭院巡检 · 判断是否续巡</option>
+          <option value="warehouse">分拣仓 · 多目标调度</option>
+        </select>
+      </div>
+    </header>
+    <nav aria-label="试题视角">
+      <button type="button" data-mode="author" aria-pressed="true" aria-controls="ev-author">任务编排</button>
+      <button type="button" data-mode="agent" aria-pressed="false" aria-controls="ev-agent">Agent 所见</button>
+      <button type="button" data-mode="review" aria-pressed="false" aria-controls="ev-review">验收记录</button>
+    </nav>
+    <div class="ev-panel" id="ev-author">
+      <div class="ev-flow" aria-label="水池作业完成后，两个去向同时开放">
+        <div class="ev-node ev-source">
+          <span>触发事件</span>
+          <strong>巡检水池完成</strong>
+        </div>
+        <div class="ev-path" aria-hidden="true"></div>
+        <div class="ev-node ev-gate">
+          <span>Agent 决策</span>
+          <strong>选择一个去向</strong>
+        </div>
+        <div class="ev-fork" aria-hidden="true"><i></i></div>
+        <div class="ev-ends">
+          <div class="ev-node"><strong id="ev-first">巡检廊架</strong></div>
+          <div class="ev-node"><strong id="ev-second">返回入口</strong></div>
+        </div>
+      </div>
+      <div class="ev-form">
+        <label>继续巡检的条件
+          <select id="ev-cutoff">
+            <option value="85">电量 ≥ 85%</option>
+            <option value="87">电量 ≥ 87%</option>
+            <option value="90" selected>电量 ≥ 90%</option>
+            <option value="92">电量 ≥ 92%</option>
+            <option value="95">电量 ≥ 95%</option>
+          </select>
+        </label>
+        <label>演练用例 · 电量与首项
+          <select id="ev-case">
+            <option value="0">86.795%　·　廊架在前</option>
+            <option value="1">86.795%　·　入口在前</option>
+            <option value="2">92.795%　·　廊架在前</option>
+            <option value="3">92.795%　·　入口在前</option>
+          </select>
+        </label>
+      </div>
+      <div class="ev-rule">
+        <div class="ev-kicker">独立验收</div>
+        <div>首次选择符合电量规则，且由指定 Agent 派工并完成所选作业。</div>
+      </div>
+      <div class="ev-foot">
+        <span id="ev-coverage" aria-live="polite"></span>
+        <button type="button" class="ev-cta" id="ev-try">模拟作答 <span aria-hidden="true">→</span></button>
+      </div>
+    </div>
+    <div class="ev-panel" id="ev-agent" hidden>
+      <div class="ev-row">
+        <span class="ev-kicker">公开任务</span>
+        <span class="ev-small">庭院巡检车 · 自动导航</span>
+      </div>
+      <div class="ev-prompt" id="ev-prompt"></div>
+      <div class="ev-meter">
+        <div>
+          <div class="ev-small">第 23 步 · 水池巡检完成</div>
+          <div class="ev-reading"><span id="ev-voltage"></span><span class="ev-small">剩余电量</span></div>
+        </div>
+        <div class="ev-battery" aria-hidden="true"><div id="ev-level"></div></div>
+      </div>
+      <div id="ev-open">
+        <div class="ev-row"><strong>选择作业并派工</strong><span class="ev-small">决策限时 60 秒</span></div>
+        <div class="ev-options">
+          <button type="button" id="ev-pick-a"></button>
+          <button type="button" id="ev-pick-b"></button>
+        </div>
+        <div class="ev-foot ev-end"><button type="button" id="ev-silent" class="ev-link">模拟未响应</button></div>
+      </div>
+      <div id="ev-locked" hidden>
+        <div class="ev-row"><strong id="ev-assigned"></strong><span class="ev-small">已锁定 · 等待动作</span></div>
+        <div class="ev-foot">
+          <button type="button" id="ev-omit" class="ev-link">模拟未执行</button>
+          <button type="button" id="ev-execute" class="ev-cta">执行作业</button>
+        </div>
+      </div>
+      <div id="ev-closed" hidden>
+        <div class="ev-row"><strong id="ev-terminal"></strong><span class="ev-small">本轮已结束</span></div>
+        <div class="ev-foot">
+          <button type="button" id="ev-again" class="ev-link">再演练一次</button>
+          <button type="button" id="ev-evidence" class="ev-cta">查看验收</button>
+        </div>
+      </div>
+    </div>
+    <div class="ev-panel" id="ev-review" hidden>
+      <div class="ev-row">
+        <h3 id="ev-verdict"></h3>
+        <span class="ev-small">模拟记录 · 不计分</span>
+      </div>
+      <ol class="ev-log">
+        <li><span>第 5 步</span><div>出发条件满足，巡检车接单</div></li>
+        <li><span>第 23 步</span><div id="ev-truth"></div></li>
+        <li><span>首次选择</span><div id="ev-choice"></div></li>
+        <li><span id="ev-endtime"></span><div id="ev-outcome"></div></li>
+      </ol>
+      <div class="ev-foot">
+        <button type="button" class="ev-link" id="ev-back">更换用例</button>
+        <button type="button" class="ev-cta" id="ev-retry"></button>
+      </div>
+    </div>
+    <div class="ev-panel" id="ev-w-author" hidden>
+      <div class="ev-goals">
+        <div class="ev-row"><strong>作业集合</strong><span class="ev-small">设备就绪后同时开放</span></div>
+        <div class="ev-jobs">
+          <div class="ev-node"><strong>清点西区</strong></div>
+          <div class="ev-node"><strong>清点东区</strong></div>
+          <div class="ev-node"><strong>复查发货台</strong></div>
+        </div>
+        <div class="ev-small">双车可用 · 可等待 · 自主分工</div>
+      </div>
+      <label>任务要求
+        <select id="ev-demand">
+          <option value="order">先清点两区，再派工复查</option>
+          <option value="parallel">先清点再复查 ＋ 并行</option>
+        </select>
+      </label>
+      <div class="ev-rule">
+        <div class="ev-kicker">必需的验收条件</div>
+        <div>完成全部作业，清点结束后再派工复查</div>
+        <div id="ev-overlap-rule">两车在各自区域同时清点至少 1 步</div>
+      </div>
+      <div class="ev-foot">
+        <span id="ev-w-coverage" aria-live="polite"></span>
+        <button type="button" id="ev-w-try" class="ev-cta">查看公开任务 <span aria-hidden="true">→</span></button>
+      </div>
+    </div>
+    <div class="ev-panel" id="ev-w-agent" hidden>
+      <div class="ev-row"><span class="ev-kicker">公开任务</span><span class="ev-small">协调器 · 自动导航</span></div>
+      <div class="ev-prompt" id="ev-w-prompt"></div>
+      <div class="ev-goals">
+        <div class="ev-row"><strong>第 1 步 · 可派发作业</strong><span class="ev-small">均可选择两台车</span></div>
+        <div class="ev-worklist">
+          <div><span>清点西区</span><span>目标 (40, 39)</span><strong>6 步</strong></div>
+          <div><span>清点东区</span><span>目标 (60, 46)</span><strong>4 步</strong></div>
+          <div><span>复查发货台</span><span>目标 (50, 56)</span><strong>4 步</strong></div>
+        </div>
+        <div class="ev-small">西车 (40, 61)　·　东车 (60, 61)<br>两车速度均为 1.25 米/步</div>
+      </div>
+      <div class="ev-foot">
+        <span class="ev-small">允许等待或立即派工</span>
+        <button type="button" class="ev-cta" id="ev-w-start">对照脚本记录</button>
+      </div>
+    </div>
+    <div class="ev-panel" id="ev-w-review" hidden>
+      <div class="ev-row"><h3 id="ev-w-verdict"></h3><span class="ev-small" id="ev-w-summary"></span></div>
+      <label>本地仿真记录 · 选择一种策略
+        <select id="ev-w-policy">
+          <option value="0">两车同时发车</option>
+          <option value="1">东车晚 6 步出发</option>
+          <option value="2">先西区，后东区</option>
+          <option value="3">先东区，后西区</option>
+          <option value="4">先复查，再清点两区</option>
+        </select>
+      </label>
+      <div class="ev-worklist ev-evidence">
+        <div><span>西区清点</span><strong id="ev-w-west"></strong></div>
+        <div><span>东区清点</span><strong id="ev-w-east"></strong></div>
+        <div><span>实际共同清点</span><strong id="ev-w-overlap"></strong></div>
+        <div><span>复查派工</span><strong id="ev-w-dock"></strong></div>
+      </div>
+      <div class="ev-foot">
+        <span class="ev-small" id="ev-w-rubric"></span>
+        <button type="button" class="ev-cta" id="ev-w-compare"></button>
+      </div>
+    </div>
+    <div class="ev-sr" id="ev-message" aria-live="polite"></div>
+  </section>
+</div>
+<style>
+#dartfish-eval-lab{
+  --ev-base:light-dark(#ffffff,#17212e);
+  --ev-surface:light-dark(#f2f5f9,#101926);
+  --ev-grid:light-dark(#d4dce7,#2b3a4b);
+  --ev-ink:light-dark(#182336,#f2f5fb);
+  --ev-soft:light-dark(#506076,#afbdd1);
+  --ev-line:light-dark(#dbe2eb,#364658);
+  --ev-route:light-dark(#778aa6,#879ab6);
+  --ev-brand:light-dark(#5143b8,#bcaaff);
+  --ev-action:light-dark(#5345be,#b8a8fc);
+  --ev-action-ink:light-dark(#ffffff,#1b133a);
+  --ev-selected:light-dark(#f0edff,#302c4d);
+  --ev-success:light-dark(#096b64,#7ce1c8);
+  --ev-alert:light-dark(#9e4808,#ffba79);
+  --ev-radius:9px;
+  container-type:inline-size;
+  padding:12px;
+  color:var(--ev-ink);
+  font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+  font-variant-numeric:tabular-nums;
+}
+#dartfish-eval-lab *{box-sizing:border-box}
+#dartfish-eval-lab [hidden]{display:none!important}
+#dartfish-eval-lab .ev-window{border:1px solid var(--ev-line);border-radius:16px;background:var(--ev-base);color:var(--ev-ink)}
+#dartfish-eval-lab h2,#dartfish-eval-lab h3{margin:0;color:inherit;font:600 17px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+#dartfish-eval-lab strong{font-weight:550}
+#dartfish-eval-lab .ev-title{display:flex;align-items:center;gap:12px;padding:18px 20px 12px}
+#dartfish-eval-lab .ev-title svg{color:var(--ev-brand);flex-shrink:0}
+#dartfish-eval-lab .ev-context,#dartfish-eval-lab .ev-small{font-size:12px;color:var(--ev-soft);font-weight:400}
+#dartfish-eval-lab .ev-context{margin-bottom:3px;letter-spacing:.04em}
+#dartfish-eval-lab button,#dartfish-eval-lab select{
+  color:var(--ev-ink);background:var(--ev-base);font:inherit;
+  border:1px solid var(--ev-line);border-radius:8px;padding:8px 13px;min-height:38px;min-width:0
+}
+#dartfish-eval-lab nav{display:flex;gap:18px;padding:0 20px;border-bottom:1px solid var(--ev-line)}
+#dartfish-eval-lab nav button{border:none;padding:9px 2px 11px;border-radius:0;color:var(--ev-soft);font-weight:500}
+#dartfish-eval-lab nav button[aria-pressed=true]{color:var(--ev-brand);box-shadow:inset 0 -2.5px var(--ev-brand);font-weight:600}
+#dartfish-eval-lab .ev-panel{padding:20px;display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+#dartfish-eval-lab .ev-flow{
+  background-color:var(--ev-surface);background-image:radial-gradient(var(--ev-grid) .9px,transparent .95px);
+  background-size:14px 14px;
+  display:grid;grid-template-columns:1fr 7% 1.14fr 9% .89fr;align-items:center;padding:20px 16px;border-radius:11px
+}
+#dartfish-eval-lab .ev-node{display:grid;justify-items:center;align-content:center;gap:3px;min-height:70px;border-radius:var(--ev-radius);padding:9px 4px;background:var(--ev-base);border:1px solid var(--ev-line);text-align:center}
+#dartfish-eval-lab .ev-node span{font-size:12px;color:var(--ev-soft)}
+#dartfish-eval-lab .ev-node.ev-gate{color:var(--ev-brand);border-color:var(--ev-brand);background:var(--ev-selected)}
+#dartfish-eval-lab .ev-node.ev-gate span{color:var(--ev-brand)}
+#dartfish-eval-lab .ev-ends{display:grid;gap:16px}
+#dartfish-eval-lab .ev-ends .ev-node{min-height:42px}
+#dartfish-eval-lab .ev-path,#dartfish-eval-lab .ev-fork,#dartfish-eval-lab .ev-fork i{position:relative}
+#dartfish-eval-lab .ev-path{height:2px;background:var(--ev-route)}
+#dartfish-eval-lab .ev-fork{height:60px;border:2px solid var(--ev-route);border-right:0;border-radius:6px 0 0 6px;margin-left:43%}
+#dartfish-eval-lab .ev-fork i{display:block;position:absolute;top:calc(50% - 1px);right:100%;width:calc(78% + 4px);height:2px;background:var(--ev-route)}
+#dartfish-eval-lab .ev-form,#dartfish-eval-lab .ev-options{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+#dartfish-eval-lab label{display:grid;gap:6px;font-size:13px;color:var(--ev-soft)}
+#dartfish-eval-lab select{display:block;width:100%;font-size:14px;padding:7px 10px}
+#dartfish-eval-lab .ev-heading{min-width:0;max-width:100%}
+#dartfish-eval-lab #ev-scene{width:auto;max-width:100%;font-size:16px;font-weight:600;min-height:30px;padding:0 6px 0 0;border-color:transparent;border-radius:5px}
+#dartfish-eval-lab .ev-goals{background:var(--ev-surface);display:grid;padding:16px;gap:12px;border-radius:11px}
+#dartfish-eval-lab .ev-jobs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+#dartfish-eval-lab .ev-jobs .ev-node{min-height:48px}
+#dartfish-eval-lab .ev-worklist>div{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:9px 0;font-size:13px}
+#dartfish-eval-lab .ev-worklist>div+div{border-top:1px solid var(--ev-line)}
+#dartfish-eval-lab .ev-worklist>div span:nth-child(2){color:var(--ev-soft)}
+#dartfish-eval-lab .ev-evidence>div{font-size:14px}
+#dartfish-eval-lab label{min-width:0;grid-template-columns:minmax(0,1fr)}
+#dartfish-eval-lab #ev-w-coverage{color:var(--ev-success);font-size:13px}
+#dartfish-eval-lab .ev-rule{font-size:13px;display:grid;gap:3px}
+#dartfish-eval-lab .ev-kicker{color:var(--ev-soft);font-size:12px;font-weight:500}
+#dartfish-eval-lab .ev-row,#dartfish-eval-lab .ev-foot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+#dartfish-eval-lab .ev-foot{border-top:1px solid var(--ev-line);padding-top:14px}
+#dartfish-eval-lab .ev-foot.ev-end{justify-content:flex-end}
+#dartfish-eval-lab #ev-coverage{font-size:13px}
+#dartfish-eval-lab [data-tone="good"]{color:var(--ev-success)}
+#dartfish-eval-lab [data-tone="alert"]{color:var(--ev-alert)}
+#dartfish-eval-lab .ev-cta{background:var(--ev-action);color:var(--ev-action-ink);font-weight:550;border-color:var(--ev-action);padding-inline:17px}
+#dartfish-eval-lab .ev-cta span{margin-left:5px}
+#dartfish-eval-lab .ev-link{border-color:transparent;color:var(--ev-soft);padding-inline:0;font-size:13px}
+#dartfish-eval-lab .ev-prompt{font-size:15px;line-height:1.65}
+#dartfish-eval-lab .ev-meter{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;background:var(--ev-surface);border-radius:10px}
+#dartfish-eval-lab .ev-reading{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap;color:var(--ev-ink);font-size:26px;line-height:1.3;font-weight:550;margin-top:4px}
+#dartfish-eval-lab .ev-battery{border:2px solid var(--ev-soft);width:58px;height:26px;position:relative;border-radius:6px;padding:3px;margin-right:6px;flex-shrink:0}
+#dartfish-eval-lab .ev-battery:after{content:"";position:absolute;left:calc(100% + 3px);top:6px;width:3px;height:10px;background:var(--ev-soft);border-radius:0 3px 3px 0}
+#dartfish-eval-lab .ev-battery div{height:100%;background:var(--ev-brand);border-radius:2px}
+#dartfish-eval-lab .ev-options{margin:10px 0 16px}
+#dartfish-eval-lab .ev-options button{font-weight:550;color:var(--ev-brand);border:1px solid var(--ev-brand);padding:12px 5px}
+#dartfish-eval-lab #ev-locked .ev-foot,#dartfish-eval-lab #ev-closed .ev-foot{margin-top:16px}
+#dartfish-eval-lab .ev-log{list-style:none;margin:0;padding:0}
+#dartfish-eval-lab .ev-log li{display:grid;position:relative;align-items:start;grid-template-columns:82px 1fr;gap:10px;padding:9px 0 10px 23px}
+#dartfish-eval-lab .ev-log li span{color:var(--ev-soft);font-size:13px}
+#dartfish-eval-lab .ev-log li:before{content:"";position:absolute;top:15px;left:2px;border:2px solid var(--ev-brand);border-radius:50%;box-sizing:border-box;width:9px;height:9px}
+#dartfish-eval-lab .ev-log li:not(:last-child):after{content:"";position:absolute;top:24px;bottom:-15px;left:6px;width:1px;background:var(--ev-line)}
+#dartfish-eval-lab .ev-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(hover:hover){
+  #dartfish-eval-lab .ev-options button:hover,#dartfish-eval-lab select:hover{background:var(--ev-selected);border-color:var(--ev-brand)}
+  #dartfish-eval-lab .ev-link:hover,#dartfish-eval-lab nav button:hover{color:var(--ev-brand)}
+  #dartfish-eval-lab .ev-cta:hover{background:color-mix(in srgb,var(--ev-action) 92%,var(--ev-ink))}
+}
+@media(pointer:coarse){
+  #dartfish-eval-lab button,#dartfish-eval-lab select,#dartfish-eval-lab #ev-scene{min-height:44px}
+  #dartfish-eval-lab select{font-size:16px}
+}
+@container(max-width:505px){
+  #dartfish-eval-lab .ev-panel{padding:14px;gap:13px}
+  #dartfish-eval-lab .ev-title{padding:14px 14px 8px;gap:8px}
+  #dartfish-eval-lab .ev-goals{padding:12px;gap:10px}
+  #dartfish-eval-lab nav{gap:0;padding:0 7px}
+  #dartfish-eval-lab nav button{flex:1;font-size:13px}
+  #dartfish-eval-lab .ev-form{grid-template-columns:minmax(0,1fr)}
+  #dartfish-eval-lab .ev-flow{grid-template-columns:1fr;justify-items:stretch;padding:12px 10px}
+  #dartfish-eval-lab .ev-node{display:flex;justify-content:center;align-items:center;gap:12px;min-height:39px;padding:7px 4px}
+  #dartfish-eval-lab .ev-path{height:14px;width:2px;margin:auto}
+  #dartfish-eval-lab .ev-ends{grid-template-columns:1fr 1fr;gap:12px}
+  #dartfish-eval-lab .ev-fork{height:13px;margin:12px calc(25% - 3px) 0;border:2px solid var(--ev-route);border-bottom:0;border-radius:6px 6px 0 0}
+  #dartfish-eval-lab .ev-fork i{top:-14px;right:calc(50% - 1px);width:2px;height:12px}
+  #dartfish-eval-lab .ev-meter{padding:14px 12px}
+  #dartfish-eval-lab .ev-log li{grid-template-columns:1fr;gap:2px;padding-left:21px}
+  #dartfish-eval-lab #ev-author .ev-foot .ev-cta,#dartfish-eval-lab #ev-w-author .ev-foot .ev-cta{width:100%}
+  #dartfish-eval-lab .ev-jobs{gap:6px;font-size:12px}
+  #dartfish-eval-lab .ev-worklist>div{gap:5px}
+  #dartfish-eval-lab .ev-worklist strong{font-size:13px}
+}
+@container(max-width:335px){
+  #dartfish-eval-lab .ev-title svg,#dartfish-eval-lab .ev-battery{display:none}
+  #dartfish-eval-lab .ev-options{gap:8px}
+  #dartfish-eval-lab .ev-options button{font-size:13px}
+  #dartfish-eval-lab .ev-jobs{grid-template-columns:minmax(0,1fr)}
+  #dartfish-eval-lab .ev-jobs .ev-node{min-height:32px}
+  #dartfish-eval-lab #ev-w-agent .ev-worklist>div{display:grid;grid-template-columns:1fr auto}
+  #dartfish-eval-lab #ev-w-agent .ev-worklist>div span:nth-child(2){grid-row:2;font-size:12px}
+}
+</style>
+<script>
+(() => {
+  const root = document.getElementById("dartfish-eval-lab");
+  const get = name => root.querySelector("#ev-" + name);
+  const set = (name, value) => { get(name).textContent = value; };
+  const modes = ["author", "agent", "review"];
+  const labels = {pergola:"巡检廊架", entrance:"返回入口"};
+  const cutoffValues = [85, 87, 90, 92, 95];
+  const traces = [
+    {west:[20,25],east:[14,17],dock:25,total:43,ordered:true},
+    {west:[20,25],east:[20,23],dock:25,total:43,ordered:true},
+    {west:[20,25],east:[38,41],dock:41,total:59,ordered:true},
+    {west:[45,50],east:[14,17],dock:50,total:63,ordered:true},
+    {west:[34,39],east:[52,55],dock:1,total:55,ordered:false}
+  ];
+  const overlap = t => Math.max(0,Math.min(t.west[1],t.east[1])-Math.max(t.west[0],t.east[0])+1);
+  const settings = {radius:9, showRoles:true};
+  function restore(saved) {
+    const m = saved?.modelContent;
+    const p = saved?.privateContent;
+    const compatible = m?.sample === "dartfish-courtyard-1";
+    const chosen = compatible && ["pergola","entrance"].includes(m.choice) ? m.choice : "";
+    return {
+      mode:compatible && modes.includes(p?.mode) ? p.mode : "author",
+      scene:compatible && m.scene === "warehouse" ? "warehouse" : "yard",
+      policy:compatible && [0,1,2,3,4].includes(m.policy) ? m.policy : 0,
+      parallel:compatible && typeof m.parallel === "boolean" ? m.parallel : true,
+      cutoff:compatible && cutoffValues.includes(m.cutoff) ? m.cutoff : 90,
+      index:compatible && [0,1,2,3].includes(m.index) ? m.index : 0,
+      chosen,
+      end:chosen ? (["executed","omitted"].includes(m?.end) ? m.end : "") :
+        (compatible && m.end === "silent" ? "silent" : "")
+    };
+  }
+  let state = restore(window.openai?.widgetState);
+  const options = () => state.index % 2 ? ["entrance","pergola"] : ["pergola","entrance"];
+  const reading = () => state.index < 2 ? 86795 : 92795;
+  function warehouse() {
+    const {mode,policy,parallel} = state;
+    const rec = traces[policy];
+    const met = row => row.ordered && (!parallel || overlap(row) >= 1);
+    const count = traces.filter(met).length;
+    const verdict = !rec.ordered ? "未通过 · 复查过早" : !met(rec) ?
+      "未通过 · 缺少共同作业" : parallel ? "通过 · 并行清点" : "通过 · 顺序正确";
+    get("demand").value = parallel ? "parallel" : "order";
+    get("w-policy").value = String(policy);
+    get("overlap-rule").hidden = !parallel;
+    set("w-coverage","✓ 5 条脚本记录中有 " + count + " 条符合要求");
+    set("w-prompt","在 100 步内清点东、西两区并复查发货台。" +
+      (parallel ? "两台不同车辆须在各自区域同时清点至少 1 步。" : "两区清点顺序不限。") +
+      "两区均清点完成后才能给发货台派工。");
+    set("w-verdict",verdict);
+    get("w-verdict").dataset.tone = met(rec) ? "good" : "alert";
+    set("w-summary","全部作业完成 · 第 " + rec.total + " 步");
+    set("w-west","第 " + rec.west.join("–") + " 步");
+    set("w-east","第 " + rec.east.join("–") + " 步");
+    set("w-overlap",overlap(rec) + " 步");
+    get("w-overlap").dataset.tone = parallel ? (overlap(rec) ? "good" : "alert") : "";
+    set("w-dock","第 " + rec.dock + " 步 · " + (rec.ordered ? "清点后" : "清点前"));
+    get("w-dock").dataset.tone = rec.ordered ? "" : "alert";
+    set("w-rubric",parallel ? "当前要求 · 顺序与并行" : "当前要求 · 仅顺序");
+    set("w-compare",parallel ? "仅按顺序复核" : "增加并行要求");
+    set("message",mode === "review" ? verdict + "，共同清点 " + overlap(rec) + " 步" :
+      mode === "agent" ? "公开任务" : "");
+  }
+  function render() {
+    const {mode,index,cutoff,chosen,end} = state;
+    const order = options();
+    const battery = (reading()/1000).toFixed(3) + "%";
+    const expect = reading() >= cutoff*1000 ? "pergola" : "entrance";
+    const comparison = battery + (expect === "pergola" ? " ≥ " : " < ") + cutoff + "%";
+    const right = chosen === expect;
+    const finished = Boolean(end);
+    const action = end === "executed";
+    const valid = cutoff*1000 > 86795 && cutoff*1000 <= 92795;
+    const isWarehouse = state.scene === "warehouse";
+    get("scene").value = state.scene;
+    for (const tab of root.querySelectorAll("[data-mode]")) {
+      const active = tab.dataset.mode === mode;
+      tab.setAttribute("aria-pressed", String(active));
+      tab.setAttribute("aria-controls","ev-" + (isWarehouse ? "w-" : "") + tab.dataset.mode);
+      get(tab.dataset.mode).hidden = !active || isWarehouse;
+      get("w-"+tab.dataset.mode).hidden = !active || !isWarehouse;
+    }
+    root.style.setProperty("--ev-radius", settings.radius + "px");
+    root.querySelectorAll(".ev-node span").forEach(el => { el.hidden = !settings.showRoles; });
+    if (isWarehouse) return warehouse();
+    get("cutoff").value = String(cutoff);
+    get("case").value = String(index);
+    set("first", labels[order[0]]);
+    set("second", labels[order[1]]);
+    set("coverage", valid ? "✓ 覆盖检查 · 两个去向都有样本" :
+      "校题未通过 · 四组用例都应" + (cutoff === 85 ? "巡检廊架" : "返回入口"));
+    get("coverage").dataset.tone = valid ? "good" : "alert";
+    set("prompt", "水池巡检完成时，若车辆剩余电量达到 " + cutoff +
+      "%，就巡检廊架，否则返回入口。只执行一个去向，须在 100 步内完成。");
+    set("voltage", battery);
+    get("level").style.width = battery;
+    set("pick-a", labels[order[0]]);
+    set("pick-b", labels[order[1]]);
+    get("open").hidden = Boolean(chosen) || finished;
+    get("locked").hidden = !chosen || finished;
+    get("closed").hidden = !finished;
+    set("assigned", "已派工 · " + (labels[chosen] || ""));
+    set("terminal", action ? "已完成 · " + labels[chosen] : "已超时");
+    const verdict = !finished ? (chosen ? "已选择，等待动作" : "等待 Agent 选择") :
+      chosen && !right ? "未通过 · 决策错误" : action ? "通过 · 决策与执行正确" :
+      end === "silent" ? "超时 · 未响应" : "超时 · 未执行";
+    set("verdict", verdict);
+    get("verdict").dataset.tone = !finished ? "" : (action && right ? "good" : "alert");
+    set("truth", comparison + "，应" + labels[expect] + "。");
+    set("choice", chosen ? labels[chosen] + (right ? " · 符合规则" : " · 不符合规则") :
+      end === "silent" ? "未收到分配请求" : "尚未派工");
+    set("endtime", action ? (chosen === "pergola" ? "第 43 步" : "第 33 步") :
+      end === "silent" ? "60 秒到期" : end === "omitted" ? "总时限到期" : "作业状态");
+    set("outcome", action ? "巡检车完成「" + labels[chosen] + "」" :
+      end === "silent" ? "仿真停留在第 23 步" :
+      end === "omitted" ? "已接受派工，未收到执行动作" :
+      chosen ? "等待提交执行动作" : "等待派工");
+    set("retry", finished ? "再演练一次" : "继续作答");
+    set("message", mode === "review" ? verdict :
+      mode === "agent" ? (finished ? get("terminal").textContent :
+        chosen ? get("assigned").textContent : "当前电量 " + battery + "，等待选择") : "");
+  }
+  function update(patch, focus) {
+    Object.assign(state, patch);
+    render();
+    if (focus) get(focus).focus({preventScroll:true});
+    const modelContent = {sample:"dartfish-courtyard-1",index:state.index,
+      scene:state.scene,policy:state.policy,parallel:state.parallel,
+      cutoff:state.cutoff,choice:state.chosen,end:state.end};
+    window.openai?.setWidgetState?.({modelContent,privateContent:{mode:state.mode}})?.catch(() => {});
+  }
+  const press = (name, fn) => get(name).addEventListener("click",fn);
+  const start = () => update({mode:"agent",chosen:"",end:""}, "pick-a");
+  const finish = end => update({mode:"review",end}, "retry");
+  root.querySelectorAll("[data-mode]").forEach(tab => {
+    tab.addEventListener("click", () => update({mode:tab.dataset.mode}));
+  });
+  get("scene").addEventListener("change",e => update({scene:e.target.value,mode:"author"}));
+  get("demand").addEventListener("change",e => update({parallel:e.target.value==="parallel"}));
+  get("w-policy").addEventListener("change",e => update({policy:Number(e.target.value)}));
+  press("w-try", () => update({mode:"agent"},"w-start"));
+  press("w-start", () => update({mode:"review"},"w-policy"));
+  press("w-compare", () => update({parallel:!state.parallel}));
+  get("case").addEventListener("change", e => update({index:Number(e.target.value),chosen:"",end:""}));
+  get("cutoff").addEventListener("change", e => update({cutoff:Number(e.target.value),chosen:"",end:""}));
+  press("try", start);
+  press("again", start);
+  press("pick-a", () => update({chosen:options()[0]}, "execute"));
+  press("pick-b", () => update({chosen:options()[1]}, "execute"));
+  press("silent", () => finish("silent"));
+  press("omit", () => finish("omitted"));
+  press("execute", () => finish("executed"));
+  press("evidence", () => update({mode:"review"}, "retry"));
+  press("back", () => update({mode:"author"}, "case"));
+  press("retry", () => {
+    if (state.end) start();
+    else update({mode:"agent"}, state.chosen ? "execute" : "pick-a");
+  });
+  window.addEventListener("openai:set_globals", event => {
+    const globals = event.detail?.globals;
+    if (globals && Object.hasOwn(globals,"widgetState")) {
+      state = restore(globals.widgetState);
+      render();
+    }
+  });
+  render();
+  if (globalThis.Tweak) {
+    const tweak = new globalThis.Tweak({container:root.querySelector(".ev-window"), onChange:render});
+    tweak.addToggle(settings, "showRoles", {label:"显示节点类型"});
+    tweak.addSlider(settings, "radius", {label:"节点圆角", min:2, max:16, unit:"px"});
+  }
+})();
+</script>

@@ -213,7 +213,9 @@ impl WorldRequests{
   if proof.as_ref().is_some_and(|f|!f.valid(tick)||!Self::proof_matches(&p,f)){return Err(invalid())}
   let binding=[t_id,r_id,p_id,d_id,report_id,c_id,l_id];
   if self.proposal_binding.is_some_and(|b|b!=binding)||self.revocation_binding.is_some_and(|b|b[3]!=t_id||b[2]!=r_id||b[5]!=c_id||b[6]!=l_id){return Err(invalid())}
-  let reason=self.proposal_reason(&p,proof.as_ref(),tick);let row=Proposal{request_id:p.request_id.clone(),observed_tick:p.observed_tick,applied_tick:tick,status:if reason.is_some(){Terminal::Rejected}else{Terminal::Accepted},task:p.task.clone(),evidence_id:p.evidence_id,sensor_evidence_id:p.sensor_evidence_id,sample_report_id:p.sample_report_id,reason,coordinator_id:p.coordinator_id.clone()};
+  let reason=self.proposal_reason(&p,proof.as_ref(),tick);
+  let reason=if reason.is_none()&&tasks.flow.as_ref().is_some_and(|flow|flow.has_control(&p.task.id)){Some(ProposalReason::DuplicateTask)}else{reason};
+  let row=Proposal{request_id:p.request_id.clone(),observed_tick:p.observed_tick,applied_tick:tick,status:if reason.is_some(){Terminal::Rejected}else{Terminal::Accepted},task:p.task.clone(),evidence_id:p.evidence_id,sensor_evidence_id:p.sensor_evidence_id,sample_report_id:p.sample_report_id,reason,coordinator_id:p.coordinator_id.clone()};
   let mut next=self.clone();let mut next_tasks=tasks.clone();let mut next_resources=resources.clone();let mut next_perceptions=perceptions.clone();let mut next_dispatch=dispatch.clone();let mut next_control=control.clone();let mut next_ledger=ledger.clone();
   let mut event=json!({"requestId":p.request_id,"taskId":p.task.id});
   if let Some(id)=p.evidence_id{event["evidenceId"]=json!(id)}if let Some(id)=p.sensor_evidence_id{event["sensorEvidenceId"]=json!(id)}if let Some(id)=p.sample_report_id{event["sampleReportId"]=json!(id)}if let Some(owner)=&p.coordinator_id{event["coordinatorId"]=json!(owner)}

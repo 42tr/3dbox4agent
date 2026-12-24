@@ -23,7 +23,10 @@ fn empty_settings() -> Value {
 struct BatchInput {
     request_id: String,
     name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     suite_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    evaluation_release_id: Option<String>,
     candidate_ids: Vec<String>,
     #[serde(default = "one")]
     repetitions: u64,
@@ -227,6 +230,27 @@ fn current_run(tx: &Transaction<'_>, t: &Value) -> Result<Value> {
     )?)
 }
 fn infrastructure_reason(r: &Value) -> bool {
+    if evaluations::custom(r) {
+        return r["result"]["verdict"] == "invalid_platform"
+            && matches!(
+                r["reason"].as_str(),
+                Some(
+                    "world_session_lost"
+                        | "session_limit"
+                        | "world_step_failed"
+                        | "journal_write_failed"
+                        | "evaluation_runtime_mismatch"
+                        | "evaluation_runtime_unavailable"
+                        | "evaluation_receipt_missing"
+                        | "evaluation_frame_gap"
+                        | "evaluation_completion_missing"
+                        | "evaluation_work_missing"
+                        | "evaluation_position_missing"
+                        | "evaluation_action_mismatch"
+                        | "evaluation_assignment_mismatch"
+                )
+            );
+    }
     matches!(
         r["reason"].as_str(),
         Some(
@@ -295,6 +319,52 @@ fn measured_trial(
     out["usage"] = usage;
     out["experiment_score"] = r["experiment_score"].clone();
     out["execution_report"] = execution;
+    if evaluations::custom(r) && finished {
+        out["elapsed_seconds"] = r["assessment"]["started_at_ms"]
+            .as_u64()
+            .zip(r["assessment"]["stopped_at_ms"].as_u64())
+            .map_or(Value::Null, |(start, stop)| {
+                json!(stop.saturating_sub(start) as f64 / 1000.0)
+            });
+        out["lifecycle"] = r["status"].clone();
+        out["verdict"] = r["result"]["verdict"].clone();
+        out["retryable"] = json!(invalid && evaluations::compatible(r));
+        out["reason"] = r["result"]["reason"].clone();
+        out["stop_reason"] = r["result"]["stop_reason"].clone();
+        out["success"] = json!(out["verdict"] == "pass");
+        out["status"] = match out["verdict"].as_str() {
+            Some("invalid_platform") => json!("infrastructure_error"),
+            Some("invalid_case") => json!("invalid_case"),
+            Some("fail") => json!("failed"),
+            _ => r["status"].clone(),
+        };
+        out["conditions"] = r["conditions"].clone();
+        out["evidence_status"] = json!(if r["assessment"]["progress"]["revision"].is_number()
+            && r["result"]["version"].is_string()
+            && r["result"]["conditions"] == r["conditions"]
+            && conditions.is_some_and(|c| !c.is_empty())
+        {
+            "recorded"
+        } else {
+            "missing"
+        });
+        let choice = &r["assessment"]["progress"]["choice"];
+        if r["assessment"]["draft"]["decision"].is_object() {
+            let met = |code: &str| {
+                conditions.is_some_and(|checks| {
+                    checks
+                        .iter()
+                        .any(|c| c["code"] == code && c["done"] == true)
+                })
+            };
+            out["decision_reached"] = json!(choice.is_object());
+            out["decided"] = json!(choice["selected"].is_string());
+            out["correct_choice"] = json!(met("first_choice"));
+            out["execution_completed"] = json!(met("execution"));
+        }
+        out["response_ms"] = r["result"]["response_ms"].clone();
+        out["overlap_ticks"] = r["assessment"]["progress"]["overlap_ticks"].clone();
+    }
     out
 }
 
@@ -302,6 +372,7 @@ fn measured_trial(
 // snapshot, including usage, event counts and the current retry attempt.
 #[derive(Default)]
 struct TrialQuery<'a> {
+    with_trace: bool,
     batch: Option<&'a str>,
     candidate: Option<&'a str>,
     owner: Option<&'a str>,
@@ -372,14 +443,19 @@ fn measured_trials(
                 None => Value::Null,
             })
         };
-        trials.push(measured_trial(
+        let run = value(2)?;
+        let mut trial = measured_trial(
             value(1)?,
-            &value(2)?,
+            &run,
             value(3)?,
             value(4)?,
             row.get(5)?,
             row.get(6)?,
-        ));
+        );
+        if query.with_trace && trial["evidence_status"] == "recorded" {
+            trial["trace"] = evaluations::trace(&run["assessment"]["progress"]);
+        }
+        trials.push(trial);
     }
     Ok((trials, None))
 }
@@ -388,6 +464,7 @@ pub(super) fn work(s: &RunService, p: &Principal, input: &Value) -> Result<Value
     ensure!(!p.operator, "integration_token_required");
     let candidate = input["candidate_id"].as_str();
     let query = TrialQuery {
+        with_trace: false,
         batch: input["batch_id"].as_str(),
         candidate,
         owner: candidate.is_none().then_some(p.id.as_str()),
@@ -408,26 +485,59 @@ pub(super) fn work(s: &RunService, p: &Principal, input: &Value) -> Result<Value
         let (trials, cursor) = measured_trials(tx, query)?;
         Ok((candidates, trials, cursor))
     })?;
+    let trials = trials
+        .iter()
+        .map(evaluations::public_trial)
+        .collect::<Vec<_>>();
     Ok(
         json!({"trials":trials,"candidates":candidates,"next_cursor":next_cursor,
         "workflow":"Follow next_cursor before starting pending trials. Resume running trials first. Platform failures require an administrator retry."}),
     )
 }
 
-pub(super) async fn start(s: &RunService, p: &Principal, id: &str) -> Result<Value> {
+pub(super) async fn start(
+    s: &RunService,
+    p: &Principal,
+    id: &str,
+    protocol: Option<&str>,
+) -> Result<Value> {
     ensure!(!p.operator, "integration_token_required");
     let (t, c) = trial(s, p, id)?;
     let b = s
         .store
         .transaction(|tx| read(tx, "evaluation_batches", field(&t, "batch_id")?))?;
     let suite = &b["suite"];
-    ensure!(available(suite), "suite_version_unavailable");
+    let exam = if evaluations::private_suite(suite) {
+        ensure!(
+            protocol == Some(evaluations::PROTOCOL)
+                && c["settings"]["evaluation_protocol"] == evaluations::PROTOCOL,
+            "evaluation_protocol_required"
+        );
+        if !evaluations::access(s)?.claim {
+            ensure!(
+                s.store.transaction(|tx| current_run(tx, &t)).is_ok(),
+                "evaluation_claims_disabled"
+            );
+        }
+        let private = evaluations::load_release(s, field(suite, "id")?)?;
+        ensure!(
+            evaluations::manifest(&private) == *suite,
+            "evaluation_version_unavailable"
+        );
+        Some((private, evaluations::case_fields(&t)))
+    } else {
+        ensure!(available(suite), "suite_version_unavailable");
+        None
+    };
     let mut config = suite["config"].clone();
     config["seed"] = t["seed"].clone();
     let input = json!({"request_id":format!("eval-{}-{}",id,t["attempt"]),"scene_id":suite["scene_id"],"objective":suite["objective"],"config":config});
     let mark = json!({"trial_id":id,"batch_id":b["id"],"candidate_id":c["id"],"attempt":t["attempt"],"suite_digest":suite["digest"]});
     // The mark and run are inserted in the same transaction. A lost response or restart cannot orphan a run.
-    let run = s.create_with_evaluation(p, input, Some(mark)).await?;
+    let run = s
+        .create_with_evaluation(p, input, Some(mark), exam.as_ref().map(|(a, b)| (a, b)))
+        .await?;
+    let run = s.store.run(field(&run, "run_id")?)?;
     if !terminal(&run) && run["status"] != "stopping" {
         if let Some(digest) = runtime_digest(&run) {
             let compatible = s.store.transaction(|tx| {
@@ -601,7 +711,7 @@ fn combined_score(trials: &[&Value]) -> Value {
     finish_score(out)
 }
 fn board(s: &RunService, id: &str) -> Result<Value> {
-    let (batch, candidates, trials) = s.store.transaction(|tx| {
+    let (batch, candidates, trials, blocked) = s.store.transaction(|tx| {
         let b = read(tx, "evaluation_batches", id)?;
         let c = b["candidate_ids"]
             .as_array()
@@ -619,12 +729,22 @@ fn board(s: &RunService, id: &str) -> Result<Value> {
             tx,
             TrialQuery {
                 batch: Some(id),
+                with_trace: evaluations::private_suite(&b["suite"]),
                 ..Default::default()
             },
         )?;
-        Ok((b, c, rows))
+        let blocked = evaluations::private_suite(&b["suite"])
+            && Store::evaluation_blocked(tx, field(&b["suite"], "id")?)?;
+        Ok((b, c, rows, blocked))
     })?;
     let mut rows = trials;
+    if evaluations::private_suite(&batch["suite"]) {
+        ensure!(
+            evaluations::access(s)?.reports,
+            "evaluation_reports_disabled"
+        );
+        return Ok(evaluations::board(batch, candidates, rows, blocked));
+    }
     for row in &mut rows {
         row["score"] = trial_score(row, &batch["suite"]);
     }
@@ -903,6 +1023,7 @@ async fn public_suites(State(s): State<RunService>) -> ApiResult {
 async fn public_batches(State(s): State<RunService>) -> ApiResult {
     let batches = s.store.transaction(|tx| {
         let mut batches = all(tx,"evaluation_batches")?;
+        batches.retain(|b|!evaluations::private_suite(&b["suite"]));
         for batch in &mut batches {
             let (total, incompatible):(u64,u64)=tx.query_row("SELECT COUNT(*), COALESCE(SUM(json_extract(r.body,'$.outcome')='unsupported_protocol'),0) FROM evaluation_trials t LEFT JOIN evaluation_execution_reports r ON r.trial=t.id AND r.attempt=json_extract(t.body,'$.attempt') WHERE t.batch=?",[field(batch,"id")?],|row|Ok((row.get(0)?,row.get(1)?)))?;
             batch["compatibility_only"]=json!(total>0 && total==incompatible);
@@ -914,6 +1035,12 @@ async fn public_batches(State(s): State<RunService>) -> ApiResult {
     ))
 }
 async fn public_get_board(State(s): State<RunService>, Path(id): Path<String>) -> ApiResult {
+    let b = s
+        .store
+        .transaction(|tx| read(tx, "evaluation_batches", &id))?;
+    if evaluations::private_suite(&b["suite"]) {
+        return Err(anyhow!("evaluation_not_found").into());
+    }
     Ok(Json(public_board(&board(&s, &id)?)))
 }
 
@@ -1079,25 +1206,54 @@ fn register_batch(s: &RunService, raw: Value) -> Result<Value> {
     );
     v.candidate_ids.sort();
     v.candidate_ids.dedup();
-    let suite = catalog(s)?
-        .into_iter()
-        .find(|s| s["id"] == v.suite_id)
-        .context("suite_not_found")?;
+    ensure!(
+        v.suite_id.is_empty() == v.evaluation_release_id.is_some(),
+        "invalid_evaluation_batch"
+    );
+    let release = v
+        .evaluation_release_id
+        .as_ref()
+        .map(|id| evaluations::load_release(s, id))
+        .transpose()?;
+    if release.is_some() {
+        ensure!(evaluations::access(s)?.claim, "evaluation_claims_disabled");
+    }
+    let suite = match &release {
+        Some(r) => evaluations::manifest(r),
+        None => catalog(s)?
+            .into_iter()
+            .find(|s| s["id"] == v.suite_id)
+            .context("suite_not_found")?,
+    };
     let signature = hash(&serde_json::to_value(&v)?.to_string());
     let saved = s.store.transaction(|tx| {
         let existing: Option<(String,String)> = tx.query_row("SELECT signature,body FROM evaluation_batches WHERE request=?",[&v.request_id],|r| Ok((r.get(0)?,r.get(1)?))).optional()?;
         if let Some((sig,body)) = existing { ensure!(sig==signature,"request_id_conflict"); return Ok(serde_json::from_str::<Value>(&body)?); }
-        ensure!(available(&suite), "suite_version_unavailable");
+        ensure!(release.is_some() || available(&suite), "suite_version_unavailable");
+        if let Some(id)=&v.evaluation_release_id{
+            ensure!(!Store::evaluation_blocked(tx,id)?,"evaluation_release_blocked");
+        }
         let candidates = v.candidate_ids.iter().map(|id|read(tx,"evaluation_candidates",id)).collect::<Result<Vec<_>>>()?;
         for c in &candidates {
             let owner: Option<String> = tx.query_row("SELECT body FROM integrations WHERE id=?",[field(c,"integration_id")?],|r|r.get(0)).optional()?;
             let owner: Value = serde_json::from_str(&owner.context("integration_not_found")?)?;
             ensure!(owner["revoked"] != true && owner["expires_at"].as_u64().unwrap_or(0)>now(),"integration_not_found");
-            ensure!(owner["scenes"].as_array().is_some_and(|scenes|scenes.contains(&suite["scene_id"])) && owner["max_wall_seconds"].as_u64()>=suite["config"]["max_wall_seconds"].as_u64(),"evaluation_scope_mismatch");
+            if release.is_some() {
+                ensure!(owner["transport_demo"]!=true && owner["coordinator"]==true && c["settings"]["evaluation_protocol"]==evaluations::PROTOCOL,"evaluation_protocol_required");
+            } else {
+                ensure!(owner["scenes"].as_array().is_some_and(|scenes|scenes.contains(&suite["scene_id"])),"evaluation_scope_mismatch");
+            }
+            ensure!(owner["max_wall_seconds"].as_u64()>=suite["config"]["max_wall_seconds"].as_u64(),"evaluation_scope_mismatch");
         }
         let id=Uuid::new_v4().to_string();
-        let body=json!({"id":id,"name":v.name,"candidate_ids":v.candidate_ids,"suite":suite,"repetitions":v.repetitions,"created_at":now(),"runtime_digest":null});
+        let body=json!({"id":id,"name":v.name,"candidate_ids":v.candidate_ids,"suite":suite,"repetitions":v.repetitions,"created_at":now(),"runtime_digest":suite["runtime_digest"]});
         tx.execute("INSERT INTO evaluation_batches VALUES(?,?,?,?)",params![id,v.request_id,signature,body.to_string()])?;
+        if let Some(exam)=&release {
+            for t in evaluations::shuffle_trials(exam,&id,&candidates,v.repetitions) {
+                tx.execute("INSERT INTO evaluation_trials VALUES(?,?,?,?)",params![field(&t,"id")?,id,field(&t,"candidate_id")?,t.to_string()])?;
+            }
+            return Ok(body);
+        }
         // Rotate participant order per case to avoid always giving one participant the first slot.
         for (seed_index,seed) in suite["seeds"].as_array().unwrap().iter().enumerate() {
             for repeat in 0..v.repetitions {
@@ -1144,7 +1300,7 @@ async fn retry(
         ensure!(latest["attempt"] == expected, "evaluation_attempt_conflict");
         let run = current_run(tx, &latest)?;
         ensure!(
-            terminal(&run) && infrastructure_reason(&run),
+            terminal(&run) && infrastructure_reason(&run) && evaluations::compatible(&run),
             "evaluation_retry_not_allowed"
         );
         ensure!(expected < 5, "evaluation_retry_limit");

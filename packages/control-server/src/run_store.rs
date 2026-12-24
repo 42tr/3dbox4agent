@@ -50,6 +50,12 @@ impl Store {
           CREATE TABLE IF NOT EXISTS run_commands(run TEXT NOT NULL,tool TEXT NOT NULL,request TEXT NOT NULL,signature TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(run,tool,request));
           CREATE TABLE IF NOT EXISTS integrations(id TEXT PRIMARY KEY,hash TEXT NOT NULL UNIQUE,body TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS evaluation_suites(id TEXT PRIMARY KEY,body TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS evaluation_releases(id TEXT PRIMARY KEY,body TEXT NOT NULL);
+          CREATE INDEX IF NOT EXISTS evaluation_invalid_releases ON task_runs(json_extract(body,'$.assessment.release_id'))
+            WHERE json_extract(body,'$.result.verdict')='invalid_case';
+          CREATE TABLE IF NOT EXISTS evaluation_publications(request TEXT PRIMARY KEY,signature TEXT NOT NULL,release_id TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS evaluation_calibrations(id TEXT PRIMARY KEY,request TEXT NOT NULL UNIQUE,signature TEXT NOT NULL,body TEXT NOT NULL);
+          CREATE UNIQUE INDEX IF NOT EXISTS one_active_calibration ON evaluation_calibrations(json_extract(body,'$.status')) WHERE json_extract(body,'$.status')='running';
           CREATE TABLE IF NOT EXISTS evaluation_candidates(id TEXT PRIMARY KEY,body TEXT NOT NULL);
           CREATE INDEX IF NOT EXISTS evaluation_candidates_owner ON evaluation_candidates(json_extract(body,'$.integration_id'));
           CREATE TABLE IF NOT EXISTS evaluation_batches(id TEXT PRIMARY KEY,request TEXT NOT NULL UNIQUE,signature TEXT NOT NULL,body TEXT NOT NULL);
@@ -111,6 +117,17 @@ impl Store {
             [],
         )
     }
+    /// A faulty case retires the entire immutable definition. History stays
+    /// readable, and re-claiming an existing attempt still works.
+    pub(crate) fn evaluation_blocked(tx: &Transaction<'_>, release_id: &str) -> Result<bool> {
+        Ok(tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM task_runs WHERE
+            json_extract(body,'$.result.verdict')='invalid_case'
+            AND json_extract(body,'$.assessment.release_id')=?1)",
+            [release_id],
+            |r| r.get(0),
+        )?)
+    }
     pub fn create(
         &self,
         mut run: Value,
@@ -131,6 +148,12 @@ impl Store {
         if let Some((body, hash)) = old {
             anyhow::ensure!(hash == signature, "request_id_conflict");
             return Ok((serde_json::from_str(&body)?, false));
+        }
+        if let Some(release_id) = run["assessment"]["release_id"].as_str() {
+            anyhow::ensure!(
+                !Self::evaluation_blocked(&tx, release_id)?,
+                "evaluation_release_blocked"
+            );
         }
         let active: u64 = tx.query_row(
             "SELECT COUNT(*) FROM task_runs WHERE owner=? AND json_extract(body,'$.status') IN ('starting','running','stopping')",

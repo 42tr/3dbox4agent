@@ -24,4 +24,30 @@ let calls=0;const props={view,history:false,source:'浏览器仿真',assignment:
 const scopedHtml=renderToStaticMarkup(React.createElement(D.TaskChainPanel,{...props,view:own,history:true}));assert(scopedHtml.includes('设备观察未提供完整依赖'));assert(!scopedHtml.includes('选择设备并分配'));assert(!scopedHtml.includes('PRIVATE-'));assert(scopedHtml.includes('历史快照'));
 const readonly=renderToStaticMarkup(React.createElement(D.TaskChainPanel,{...props,assignment:{...c,observer:true}}));assert(/disabled=""[^>]*>选择设备并分配/.test(readonly));
 const malicious={...view,nodes:[{...view.nodes[0],name:'<script>unsafe</script>'}]},safe=renderToStaticMarkup(React.createElement(D.TaskChainPanel,{...props,view:malicious}));assert(safe.includes('&lt;script&gt;'));assert(!safe.includes('<script>unsafe'));
+// Workbench progress counts only jobs and exposes control decisions separately.
+{
+ const Core=require('../packages/scene-core'),doc=Core.createDocument('control-check','流程进度');
+ const job=doc.tasks[0];
+ doc.world.taskFlow={version:1,nodes:[{id:'gate',name:'<启动>',type:'wait',timeout:2,match:'all',conditions:[{kind:'tick',op:'gte',value:10}]}],
+   links:[{from:'gate',port:'yes',to:job.id}]};
+ const state=E.create(42,'nearest',Core.compileDocument(doc,E).world);
+ E.step(state);
+ const early=D.projectTaskChain(state,null);
+ assert.equal(early.nodes.find(n=>n.id==='gate').flowWaiting,true);
+ assert.equal(early.nodes.find(n=>n.id===job.id).readiness,'blocked');
+ assert.equal(D.taskColumns(early,'','ready').length,0);
+ const initial=renderToStaticMarkup(React.createElement(D.TaskChainPanel,{...props,view:early}));
+ assert(initial.includes('等待条件 · 等待中')&&initial.includes('0/1 完成'));
+ assert(initial.includes('节点详情 · &lt;启动&gt;'));
+ assert(!initial.includes('选择设备并分配'));
+ E.step(state);E.step(state);
+ assert(state.done&&!state.failed);
+ const end=D.projectTaskChain(state,null);
+ assert.equal(D.taskColumns(end,'','skipped')[0].nodes[0].id,job.id);
+ assert.equal(D.taskProgress(end).completed,0);
+ const result=renderToStaticMarkup(React.createElement(D.TaskChainPanel,{...props,view:end}));
+ assert(result.includes('等待条件 · T+3 · 超时'));
+ assert(result.includes('0/1 完成 · 1 跳过'));
+ assert.equal(D.projectTaskChain(state,E.observe(state,state.agents[0].id),state.agents[0].id).nodes.length,0);
+}
 console.log('Typed task chain: actual DAG and dynamic proposals, ready/queued/assigned/active/ended states, scoped metadata without global reads, primitive observations, recorded deadline/attempt timing, detached history/no future events, filters/React semantics, stale explicit task/device selection and read-only rendering passed');

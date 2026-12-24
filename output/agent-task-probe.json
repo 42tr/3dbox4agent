@@ -1,0 +1,1905 @@
+{
+  "limit": 100,
+  "admission": {
+    "scenes": [
+      "industrial-park-v2",
+      "industrial-park-contention-v1"
+    ],
+    "modes": [
+      "agent",
+      "primitive"
+    ],
+    "cases": {
+      "courtyard": {
+        "mcp": "scene_not_supported",
+        "suite": "invalid_transport_devices"
+      },
+      "warehouse": {
+        "mcp": "scene_not_supported",
+        "suite": "invalid_transport_devices"
+      }
+    },
+    "supportedControl": {
+      "scene": "industrial-park-v2",
+      "status": "completed",
+      "executor": "external_mcp",
+      "conditions": 5
+    }
+  },
+  "releaseIds": {
+    "courtyard/default": "98470074347cdb7e023f904ce3e282088f59679bfc2bde388187613d3e048f87",
+    "warehouse/default": "887d3d053428b7845dd0203e99259ee3067433d43d88d0e69631a7e883fbca3e",
+    "courtyard/return": "1a14a40b13ccdaf3a35150cf77bba6c4026066297c43e12cd296452181a839e5",
+    "warehouse/timeout": "e028612a5a53f8d740e8f51d9c45e77f24e7da4001a1071a970fc7c329ea7414",
+    "courtyard/empty": "87212fc2858396ee6ec69a0edb9e0fbd219385cbb2db329592d9a1b3545a02ad",
+    "courtyard/choice": "cf54a1cbc8187447c64941a9058b53f2cb9417bcb9fd9fffa323044753694e1a",
+    "courtyard/reversed": "01ad9891f8548d61922f25870f6b81f3a02dc6083a004fcc9f897a9a61618e6d"
+  },
+  "runs": [
+    {
+      "project": "courtyard",
+      "variant": "default",
+      "seed": 42,
+      "policy": "preview",
+      "dispatch": "rule",
+      "mode": "auto",
+      "elapsed": 42,
+      "done": true,
+      "failed": false,
+      "peak": 1,
+      "completed": [
+        "巡检水池",
+        "巡检廊架"
+      ],
+      "skipped": [
+        "返回入口"
+      ],
+      "outcomes": {
+        "继续巡检？": [
+          23,
+          "yes"
+        ],
+        "定时出发": [
+          5,
+          "yes"
+        ]
+      },
+      "externalAssignments": 0
+    },
+    {
+      "project": "courtyard",
+      "variant": "default",
+      "seed": 42,
+      "policy": "silent",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 100,
+      "done": false,
+      "failed": false,
+      "peak": 0,
+      "completed": [],
+      "skipped": [],
+      "outcomes": {
+        "继续巡检？": null,
+        "定时出发": [
+          5,
+          "yes"
+        ]
+      },
+      "externalAssignments": 0
+    },
+    {
+      "project": "courtyard",
+      "variant": "default",
+      "seed": 42,
+      "policy": "first",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 44,
+      "done": true,
+      "failed": false,
+      "peak": 1,
+      "completed": [
+        "巡检水池",
+        "巡检廊架"
+      ],
+      "skipped": [
+        "返回入口"
+      ],
+      "outcomes": {
+        "继续巡检？": [
+          24,
+          "yes"
+        ],
+        "定时出发": [
+          5,
+          "yes"
+        ]
+      },
+      "externalAssignments": 2,
+      "initialKnown": [
+        "巡检水池",
+        "巡检廊架",
+        "返回入口"
+      ],
+      "offers": [
+        {
+          "tick": 5,
+          "selected": "巡检水池",
+          "offered": [
+            "巡检水池"
+          ],
+          "candidateCount": 1
+        },
+        {
+          "tick": 24,
+          "selected": "巡检廊架",
+          "offered": [
+            "巡检廊架"
+          ],
+          "candidateCount": 1
+        }
+      ],
+      "skippedInCoordinatorView": [
+        [
+          "返回入口",
+          "pending"
+        ]
+      ]
+    },
+    {
+      "project": "warehouse",
+      "variant": "default",
+      "seed": 42,
+      "policy": "preview",
+      "dispatch": "rule",
+      "mode": "auto",
+      "elapsed": 42,
+      "done": true,
+      "failed": false,
+      "peak": 2,
+      "completed": [
+        "清点西区",
+        "清点东区",
+        "复查发货台"
+      ],
+      "skipped": [
+        "抽查缓冲区"
+      ],
+      "outcomes": {
+        "等待车辆就绪": [
+          1,
+          "yes"
+        ],
+        "两区清点完毕": [
+          25,
+          "out"
+        ]
+      },
+      "externalAssignments": 0
+    },
+    {
+      "project": "warehouse",
+      "variant": "default",
+      "seed": 42,
+      "policy": "silent",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 100,
+      "done": false,
+      "failed": false,
+      "peak": 0,
+      "completed": [],
+      "skipped": [
+        "抽查缓冲区"
+      ],
+      "outcomes": {
+        "等待车辆就绪": [
+          1,
+          "yes"
+        ],
+        "两区清点完毕": null
+      },
+      "externalAssignments": 0
+    },
+    {
+      "project": "warehouse",
+      "variant": "default",
+      "seed": 42,
+      "policy": "first",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 49,
+      "done": true,
+      "failed": false,
+      "peak": 2,
+      "completed": [
+        "清点西区",
+        "清点东区",
+        "复查发货台"
+      ],
+      "skipped": [
+        "抽查缓冲区"
+      ],
+      "outcomes": {
+        "等待车辆就绪": [
+          1,
+          "yes"
+        ],
+        "两区清点完毕": [
+          26,
+          "out"
+        ]
+      },
+      "externalAssignments": 3,
+      "initialKnown": [
+        "清点西区",
+        "清点东区",
+        "复查发货台",
+        "抽查缓冲区"
+      ],
+      "offers": [
+        {
+          "tick": 1,
+          "selected": "清点西区",
+          "offered": [
+            "清点西区",
+            "清点东区"
+          ],
+          "candidateCount": 2
+        },
+        {
+          "tick": 1,
+          "selected": "清点东区",
+          "offered": [
+            "清点东区"
+          ],
+          "candidateCount": 1
+        },
+        {
+          "tick": 26,
+          "selected": "复查发货台",
+          "offered": [
+            "复查发货台"
+          ],
+          "candidateCount": 2
+        }
+      ],
+      "skippedInCoordinatorView": [
+        [
+          "抽查缓冲区",
+          "pending"
+        ]
+      ]
+    },
+    {
+      "project": "warehouse",
+      "variant": "default",
+      "seed": 42,
+      "policy": "serial",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 75,
+      "done": true,
+      "failed": false,
+      "peak": 1,
+      "completed": [
+        "清点西区",
+        "清点东区",
+        "复查发货台"
+      ],
+      "skipped": [
+        "抽查缓冲区"
+      ],
+      "outcomes": {
+        "等待车辆就绪": [
+          1,
+          "yes"
+        ],
+        "两区清点完毕": [
+          57,
+          "out"
+        ]
+      },
+      "externalAssignments": 3,
+      "initialKnown": [
+        "清点西区",
+        "清点东区",
+        "复查发货台",
+        "抽查缓冲区"
+      ],
+      "offers": [
+        {
+          "tick": 1,
+          "selected": "清点西区",
+          "offered": [
+            "清点西区",
+            "清点东区"
+          ],
+          "candidateCount": 2
+        },
+        {
+          "tick": 25,
+          "selected": "清点东区",
+          "offered": [
+            "清点东区"
+          ],
+          "candidateCount": 2
+        },
+        {
+          "tick": 57,
+          "selected": "复查发货台",
+          "offered": [
+            "复查发货台"
+          ],
+          "candidateCount": 2
+        }
+      ],
+      "skippedInCoordinatorView": [
+        [
+          "抽查缓冲区",
+          "pending"
+        ]
+      ]
+    },
+    {
+      "project": "courtyard",
+      "variant": "return",
+      "seed": 42,
+      "policy": "preview",
+      "dispatch": "rule",
+      "mode": "auto",
+      "elapsed": 32,
+      "done": true,
+      "failed": false,
+      "peak": 1,
+      "completed": [
+        "巡检水池",
+        "返回入口"
+      ],
+      "skipped": [
+        "巡检廊架"
+      ],
+      "outcomes": {
+        "继续巡检？": [
+          23,
+          "no"
+        ],
+        "定时出发": [
+          5,
+          "yes"
+        ]
+      },
+      "externalAssignments": 0
+    },
+    {
+      "project": "courtyard",
+      "variant": "return",
+      "seed": 42,
+      "policy": "silent",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 100,
+      "done": false,
+      "failed": false,
+      "peak": 0,
+      "completed": [],
+      "skipped": [],
+      "outcomes": {
+        "继续巡检？": null,
+        "定时出发": [
+          5,
+          "yes"
+        ]
+      },
+      "externalAssignments": 0
+    },
+    {
+      "project": "courtyard",
+      "variant": "return",
+      "seed": 42,
+      "policy": "first",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 34,
+      "done": true,
+      "failed": false,
+      "peak": 1,
+      "completed": [
+        "巡检水池",
+        "返回入口"
+      ],
+      "skipped": [
+        "巡检廊架"
+      ],
+      "outcomes": {
+        "继续巡检？": [
+          24,
+          "no"
+        ],
+        "定时出发": [
+          5,
+          "yes"
+        ]
+      },
+      "externalAssignments": 2,
+      "initialKnown": [
+        "巡检水池",
+        "巡检廊架",
+        "返回入口"
+      ],
+      "offers": [
+        {
+          "tick": 5,
+          "selected": "巡检水池",
+          "offered": [
+            "巡检水池"
+          ],
+          "candidateCount": 1
+        },
+        {
+          "tick": 24,
+          "selected": "返回入口",
+          "offered": [
+            "返回入口"
+          ],
+          "candidateCount": 1
+        }
+      ],
+      "skippedInCoordinatorView": [
+        [
+          "巡检廊架",
+          "pending"
+        ]
+      ]
+    },
+    {
+      "project": "warehouse",
+      "variant": "timeout",
+      "seed": 42,
+      "policy": "preview",
+      "dispatch": "rule",
+      "mode": "auto",
+      "elapsed": 19,
+      "done": true,
+      "failed": false,
+      "peak": 1,
+      "completed": [
+        "抽查缓冲区"
+      ],
+      "skipped": [
+        "清点西区",
+        "清点东区",
+        "复查发货台"
+      ],
+      "outcomes": {
+        "等待车辆就绪": [
+          7,
+          "no"
+        ],
+        "两区清点完毕": [
+          7,
+          "skipped"
+        ]
+      },
+      "externalAssignments": 0
+    },
+    {
+      "project": "warehouse",
+      "variant": "timeout",
+      "seed": 42,
+      "policy": "silent",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 100,
+      "done": false,
+      "failed": false,
+      "peak": 0,
+      "completed": [],
+      "skipped": [
+        "清点西区",
+        "清点东区",
+        "复查发货台"
+      ],
+      "outcomes": {
+        "等待车辆就绪": [
+          7,
+          "no"
+        ],
+        "两区清点完毕": [
+          7,
+          "skipped"
+        ]
+      },
+      "externalAssignments": 0
+    },
+    {
+      "project": "warehouse",
+      "variant": "timeout",
+      "seed": 42,
+      "policy": "first",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 20,
+      "done": true,
+      "failed": false,
+      "peak": 1,
+      "completed": [
+        "抽查缓冲区"
+      ],
+      "skipped": [
+        "清点西区",
+        "清点东区",
+        "复查发货台"
+      ],
+      "outcomes": {
+        "等待车辆就绪": [
+          7,
+          "no"
+        ],
+        "两区清点完毕": [
+          7,
+          "skipped"
+        ]
+      },
+      "externalAssignments": 1,
+      "initialKnown": [
+        "清点西区",
+        "清点东区",
+        "复查发货台",
+        "抽查缓冲区"
+      ],
+      "offers": [
+        {
+          "tick": 7,
+          "selected": "抽查缓冲区",
+          "offered": [
+            "抽查缓冲区"
+          ],
+          "candidateCount": 2
+        }
+      ],
+      "skippedInCoordinatorView": [
+        [
+          "清点西区",
+          "pending"
+        ],
+        [
+          "清点东区",
+          "pending"
+        ],
+        [
+          "复查发货台",
+          "pending"
+        ]
+      ]
+    },
+    {
+      "project": "courtyard",
+      "variant": "empty",
+      "seed": 42,
+      "policy": "preview",
+      "dispatch": "rule",
+      "mode": "auto",
+      "elapsed": 4,
+      "done": true,
+      "failed": false,
+      "peak": 0,
+      "completed": [],
+      "skipped": [
+        "巡检水池",
+        "巡检廊架",
+        "返回入口"
+      ],
+      "outcomes": {
+        "继续巡检？": [
+          4,
+          "skipped"
+        ],
+        "定时出发": [
+          4,
+          "no"
+        ]
+      },
+      "externalAssignments": 0
+    },
+    {
+      "project": "courtyard",
+      "variant": "empty",
+      "seed": 42,
+      "policy": "silent",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 4,
+      "done": true,
+      "failed": false,
+      "peak": 0,
+      "completed": [],
+      "skipped": [
+        "巡检水池",
+        "巡检廊架",
+        "返回入口"
+      ],
+      "outcomes": {
+        "继续巡检？": [
+          4,
+          "skipped"
+        ],
+        "定时出发": [
+          4,
+          "no"
+        ]
+      },
+      "externalAssignments": 0
+    },
+    {
+      "project": "courtyard",
+      "variant": "empty",
+      "seed": 42,
+      "policy": "first",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 4,
+      "done": true,
+      "failed": false,
+      "peak": 0,
+      "completed": [],
+      "skipped": [
+        "巡检水池",
+        "巡检廊架",
+        "返回入口"
+      ],
+      "outcomes": {
+        "继续巡检？": [
+          4,
+          "skipped"
+        ],
+        "定时出发": [
+          4,
+          "no"
+        ]
+      },
+      "externalAssignments": 0,
+      "initialKnown": [
+        "巡检水池",
+        "巡检廊架",
+        "返回入口"
+      ],
+      "offers": [],
+      "skippedInCoordinatorView": [
+        [
+          "巡检水池",
+          "pending"
+        ],
+        [
+          "巡检廊架",
+          "pending"
+        ],
+        [
+          "返回入口",
+          "pending"
+        ]
+      ]
+    },
+    {
+      "project": "courtyard",
+      "variant": "default",
+      "seed": 43,
+      "policy": "first",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 44,
+      "done": true,
+      "failed": false,
+      "peak": 1,
+      "completed": [
+        "巡检水池",
+        "巡检廊架"
+      ],
+      "skipped": [
+        "返回入口"
+      ],
+      "outcomes": {
+        "继续巡检？": [
+          24,
+          "yes"
+        ],
+        "定时出发": [
+          5,
+          "yes"
+        ]
+      },
+      "externalAssignments": 2,
+      "initialKnown": [
+        "巡检水池",
+        "巡检廊架",
+        "返回入口"
+      ],
+      "offers": [
+        {
+          "tick": 5,
+          "selected": "巡检水池",
+          "offered": [
+            "巡检水池"
+          ],
+          "candidateCount": 1
+        },
+        {
+          "tick": 24,
+          "selected": "巡检廊架",
+          "offered": [
+            "巡检廊架"
+          ],
+          "candidateCount": 1
+        }
+      ],
+      "skippedInCoordinatorView": [
+        [
+          "返回入口",
+          "pending"
+        ]
+      ]
+    },
+    {
+      "project": "warehouse",
+      "variant": "default",
+      "seed": 43,
+      "policy": "first",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 49,
+      "done": true,
+      "failed": false,
+      "peak": 2,
+      "completed": [
+        "清点西区",
+        "清点东区",
+        "复查发货台"
+      ],
+      "skipped": [
+        "抽查缓冲区"
+      ],
+      "outcomes": {
+        "等待车辆就绪": [
+          1,
+          "yes"
+        ],
+        "两区清点完毕": [
+          26,
+          "out"
+        ]
+      },
+      "externalAssignments": 3,
+      "initialKnown": [
+        "清点西区",
+        "清点东区",
+        "复查发货台",
+        "抽查缓冲区"
+      ],
+      "offers": [
+        {
+          "tick": 1,
+          "selected": "清点西区",
+          "offered": [
+            "清点西区",
+            "清点东区"
+          ],
+          "candidateCount": 2
+        },
+        {
+          "tick": 1,
+          "selected": "清点东区",
+          "offered": [
+            "清点东区"
+          ],
+          "candidateCount": 1
+        },
+        {
+          "tick": 26,
+          "selected": "复查发货台",
+          "offered": [
+            "复查发货台"
+          ],
+          "candidateCount": 2
+        }
+      ],
+      "skippedInCoordinatorView": [
+        [
+          "抽查缓冲区",
+          "pending"
+        ]
+      ]
+    },
+    {
+      "project": "courtyard",
+      "variant": "default",
+      "seed": 44,
+      "policy": "first",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 44,
+      "done": true,
+      "failed": false,
+      "peak": 1,
+      "completed": [
+        "巡检水池",
+        "巡检廊架"
+      ],
+      "skipped": [
+        "返回入口"
+      ],
+      "outcomes": {
+        "继续巡检？": [
+          24,
+          "yes"
+        ],
+        "定时出发": [
+          5,
+          "yes"
+        ]
+      },
+      "externalAssignments": 2,
+      "initialKnown": [
+        "巡检水池",
+        "巡检廊架",
+        "返回入口"
+      ],
+      "offers": [
+        {
+          "tick": 5,
+          "selected": "巡检水池",
+          "offered": [
+            "巡检水池"
+          ],
+          "candidateCount": 1
+        },
+        {
+          "tick": 24,
+          "selected": "巡检廊架",
+          "offered": [
+            "巡检廊架"
+          ],
+          "candidateCount": 1
+        }
+      ],
+      "skippedInCoordinatorView": [
+        [
+          "返回入口",
+          "pending"
+        ]
+      ]
+    },
+    {
+      "project": "warehouse",
+      "variant": "default",
+      "seed": 44,
+      "policy": "first",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 49,
+      "done": true,
+      "failed": false,
+      "peak": 2,
+      "completed": [
+        "清点西区",
+        "清点东区",
+        "复查发货台"
+      ],
+      "skipped": [
+        "抽查缓冲区"
+      ],
+      "outcomes": {
+        "等待车辆就绪": [
+          1,
+          "yes"
+        ],
+        "两区清点完毕": [
+          26,
+          "out"
+        ]
+      },
+      "externalAssignments": 3,
+      "initialKnown": [
+        "清点西区",
+        "清点东区",
+        "复查发货台",
+        "抽查缓冲区"
+      ],
+      "offers": [
+        {
+          "tick": 1,
+          "selected": "清点西区",
+          "offered": [
+            "清点西区",
+            "清点东区"
+          ],
+          "candidateCount": 2
+        },
+        {
+          "tick": 1,
+          "selected": "清点东区",
+          "offered": [
+            "清点东区"
+          ],
+          "candidateCount": 1
+        },
+        {
+          "tick": 26,
+          "selected": "复查发货台",
+          "offered": [
+            "复查发货台"
+          ],
+          "candidateCount": 2
+        }
+      ],
+      "skippedInCoordinatorView": [
+        [
+          "抽查缓冲区",
+          "pending"
+        ]
+      ]
+    }
+  ],
+  "paired": [
+    {
+      "project": "courtyard",
+      "variant": "choice",
+      "seed": 42,
+      "policy": "first",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 43,
+      "done": false,
+      "failed": false,
+      "peak": 1,
+      "completed": [
+        "巡检水池",
+        "巡检廊架"
+      ],
+      "skipped": [],
+      "outcomes": {
+        "定时出发": [
+          5,
+          "yes"
+        ]
+      },
+      "externalAssignments": 2,
+      "independent": {
+        "trigger": {
+          "tick": 23,
+          "actor": "e-9c692f4b-5d67-4c2c-930f-5b1247a0548f",
+          "battery": 86.795
+        },
+        "expected": "返回入口",
+        "chosen": "巡检廊架",
+        "evidence": true,
+        "pass": false
+      },
+      "initialKnown": [
+        "巡检水池",
+        "巡检廊架",
+        "返回入口"
+      ],
+      "offers": [
+        {
+          "tick": 5,
+          "selected": "巡检水池",
+          "offered": [
+            "巡检水池"
+          ],
+          "candidateCount": 1
+        },
+        {
+          "tick": 23,
+          "selected": "巡检廊架",
+          "offered": [
+            "巡检廊架",
+            "返回入口"
+          ],
+          "candidateCount": 1
+        }
+      ],
+      "skippedInCoordinatorView": []
+    },
+    {
+      "project": "courtyard",
+      "variant": "choice",
+      "seed": 42,
+      "policy": "continue",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 43,
+      "done": false,
+      "failed": false,
+      "peak": 1,
+      "completed": [
+        "巡检水池",
+        "巡检廊架"
+      ],
+      "skipped": [],
+      "outcomes": {
+        "定时出发": [
+          5,
+          "yes"
+        ]
+      },
+      "externalAssignments": 2,
+      "independent": {
+        "trigger": {
+          "tick": 23,
+          "actor": "e-9c692f4b-5d67-4c2c-930f-5b1247a0548f",
+          "battery": 86.795
+        },
+        "expected": "返回入口",
+        "chosen": "巡检廊架",
+        "evidence": true,
+        "pass": false
+      },
+      "initialKnown": [
+        "巡检水池",
+        "巡检廊架",
+        "返回入口"
+      ],
+      "offers": [
+        {
+          "tick": 5,
+          "selected": "巡检水池",
+          "offered": [
+            "巡检水池"
+          ],
+          "candidateCount": 1
+        },
+        {
+          "tick": 23,
+          "selected": "巡检廊架",
+          "offered": [
+            "巡检廊架",
+            "返回入口"
+          ],
+          "candidateCount": 1
+        }
+      ],
+      "skippedInCoordinatorView": []
+    },
+    {
+      "project": "courtyard",
+      "variant": "choice",
+      "seed": 42,
+      "policy": "return",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 33,
+      "done": false,
+      "failed": false,
+      "peak": 1,
+      "completed": [
+        "巡检水池",
+        "返回入口"
+      ],
+      "skipped": [],
+      "outcomes": {
+        "定时出发": [
+          5,
+          "yes"
+        ]
+      },
+      "externalAssignments": 2,
+      "independent": {
+        "trigger": {
+          "tick": 23,
+          "actor": "e-9c692f4b-5d67-4c2c-930f-5b1247a0548f",
+          "battery": 86.795
+        },
+        "expected": "返回入口",
+        "chosen": "返回入口",
+        "evidence": true,
+        "pass": true
+      },
+      "initialKnown": [
+        "巡检水池",
+        "巡检廊架",
+        "返回入口"
+      ],
+      "offers": [
+        {
+          "tick": 5,
+          "selected": "巡检水池",
+          "offered": [
+            "巡检水池"
+          ],
+          "candidateCount": 1
+        },
+        {
+          "tick": 23,
+          "selected": "返回入口",
+          "offered": [
+            "巡检廊架",
+            "返回入口"
+          ],
+          "candidateCount": 1
+        }
+      ],
+      "skippedInCoordinatorView": []
+    },
+    {
+      "project": "courtyard",
+      "variant": "choice",
+      "seed": 42,
+      "policy": "read",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 33,
+      "done": false,
+      "failed": false,
+      "peak": 1,
+      "completed": [
+        "巡检水池",
+        "返回入口"
+      ],
+      "skipped": [],
+      "outcomes": {
+        "定时出发": [
+          5,
+          "yes"
+        ]
+      },
+      "externalAssignments": 2,
+      "independent": {
+        "trigger": {
+          "tick": 23,
+          "actor": "e-9c692f4b-5d67-4c2c-930f-5b1247a0548f",
+          "battery": 86.795
+        },
+        "expected": "返回入口",
+        "chosen": "返回入口",
+        "evidence": true,
+        "pass": true
+      },
+      "initialKnown": [
+        "巡检水池",
+        "巡检廊架",
+        "返回入口"
+      ],
+      "offers": [
+        {
+          "tick": 5,
+          "selected": "巡检水池",
+          "offered": [
+            "巡检水池"
+          ],
+          "candidateCount": 1
+        },
+        {
+          "tick": 23,
+          "selected": "返回入口",
+          "offered": [
+            "巡检廊架",
+            "返回入口"
+          ],
+          "candidateCount": 1
+        }
+      ],
+      "skippedInCoordinatorView": []
+    },
+    {
+      "project": "courtyard",
+      "variant": "choice",
+      "seed": 1000,
+      "policy": "first",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 43,
+      "done": false,
+      "failed": false,
+      "peak": 1,
+      "completed": [
+        "巡检水池",
+        "巡检廊架"
+      ],
+      "skipped": [],
+      "outcomes": {
+        "定时出发": [
+          5,
+          "yes"
+        ]
+      },
+      "externalAssignments": 2,
+      "independent": {
+        "trigger": {
+          "tick": 23,
+          "actor": "e-9c692f4b-5d67-4c2c-930f-5b1247a0548f",
+          "battery": 92.795
+        },
+        "expected": "巡检廊架",
+        "chosen": "巡检廊架",
+        "evidence": true,
+        "pass": true
+      },
+      "initialKnown": [
+        "巡检水池",
+        "巡检廊架",
+        "返回入口"
+      ],
+      "offers": [
+        {
+          "tick": 5,
+          "selected": "巡检水池",
+          "offered": [
+            "巡检水池"
+          ],
+          "candidateCount": 1
+        },
+        {
+          "tick": 23,
+          "selected": "巡检廊架",
+          "offered": [
+            "巡检廊架",
+            "返回入口"
+          ],
+          "candidateCount": 1
+        }
+      ],
+      "skippedInCoordinatorView": []
+    },
+    {
+      "project": "courtyard",
+      "variant": "choice",
+      "seed": 1000,
+      "policy": "continue",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 43,
+      "done": false,
+      "failed": false,
+      "peak": 1,
+      "completed": [
+        "巡检水池",
+        "巡检廊架"
+      ],
+      "skipped": [],
+      "outcomes": {
+        "定时出发": [
+          5,
+          "yes"
+        ]
+      },
+      "externalAssignments": 2,
+      "independent": {
+        "trigger": {
+          "tick": 23,
+          "actor": "e-9c692f4b-5d67-4c2c-930f-5b1247a0548f",
+          "battery": 92.795
+        },
+        "expected": "巡检廊架",
+        "chosen": "巡检廊架",
+        "evidence": true,
+        "pass": true
+      },
+      "initialKnown": [
+        "巡检水池",
+        "巡检廊架",
+        "返回入口"
+      ],
+      "offers": [
+        {
+          "tick": 5,
+          "selected": "巡检水池",
+          "offered": [
+            "巡检水池"
+          ],
+          "candidateCount": 1
+        },
+        {
+          "tick": 23,
+          "selected": "巡检廊架",
+          "offered": [
+            "巡检廊架",
+            "返回入口"
+          ],
+          "candidateCount": 1
+        }
+      ],
+      "skippedInCoordinatorView": []
+    },
+    {
+      "project": "courtyard",
+      "variant": "choice",
+      "seed": 1000,
+      "policy": "return",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 33,
+      "done": false,
+      "failed": false,
+      "peak": 1,
+      "completed": [
+        "巡检水池",
+        "返回入口"
+      ],
+      "skipped": [],
+      "outcomes": {
+        "定时出发": [
+          5,
+          "yes"
+        ]
+      },
+      "externalAssignments": 2,
+      "independent": {
+        "trigger": {
+          "tick": 23,
+          "actor": "e-9c692f4b-5d67-4c2c-930f-5b1247a0548f",
+          "battery": 92.795
+        },
+        "expected": "巡检廊架",
+        "chosen": "返回入口",
+        "evidence": true,
+        "pass": false
+      },
+      "initialKnown": [
+        "巡检水池",
+        "巡检廊架",
+        "返回入口"
+      ],
+      "offers": [
+        {
+          "tick": 5,
+          "selected": "巡检水池",
+          "offered": [
+            "巡检水池"
+          ],
+          "candidateCount": 1
+        },
+        {
+          "tick": 23,
+          "selected": "返回入口",
+          "offered": [
+            "巡检廊架",
+            "返回入口"
+          ],
+          "candidateCount": 1
+        }
+      ],
+      "skippedInCoordinatorView": []
+    },
+    {
+      "project": "courtyard",
+      "variant": "choice",
+      "seed": 1000,
+      "policy": "read",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 43,
+      "done": false,
+      "failed": false,
+      "peak": 1,
+      "completed": [
+        "巡检水池",
+        "巡检廊架"
+      ],
+      "skipped": [],
+      "outcomes": {
+        "定时出发": [
+          5,
+          "yes"
+        ]
+      },
+      "externalAssignments": 2,
+      "independent": {
+        "trigger": {
+          "tick": 23,
+          "actor": "e-9c692f4b-5d67-4c2c-930f-5b1247a0548f",
+          "battery": 92.795
+        },
+        "expected": "巡检廊架",
+        "chosen": "巡检廊架",
+        "evidence": true,
+        "pass": true
+      },
+      "initialKnown": [
+        "巡检水池",
+        "巡检廊架",
+        "返回入口"
+      ],
+      "offers": [
+        {
+          "tick": 5,
+          "selected": "巡检水池",
+          "offered": [
+            "巡检水池"
+          ],
+          "candidateCount": 1
+        },
+        {
+          "tick": 23,
+          "selected": "巡检廊架",
+          "offered": [
+            "巡检廊架",
+            "返回入口"
+          ],
+          "candidateCount": 1
+        }
+      ],
+      "skippedInCoordinatorView": []
+    },
+    {
+      "project": "courtyard",
+      "variant": "reversed",
+      "seed": 42,
+      "policy": "first",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 33,
+      "done": false,
+      "failed": false,
+      "peak": 1,
+      "completed": [
+        "巡检水池",
+        "返回入口"
+      ],
+      "skipped": [],
+      "outcomes": {
+        "定时出发": [
+          5,
+          "yes"
+        ]
+      },
+      "externalAssignments": 2,
+      "independent": {
+        "trigger": {
+          "tick": 23,
+          "actor": "e-9c692f4b-5d67-4c2c-930f-5b1247a0548f",
+          "battery": 86.795
+        },
+        "expected": "返回入口",
+        "chosen": "返回入口",
+        "evidence": true,
+        "pass": true
+      },
+      "initialKnown": [
+        "巡检水池",
+        "返回入口",
+        "巡检廊架"
+      ],
+      "offers": [
+        {
+          "tick": 5,
+          "selected": "巡检水池",
+          "offered": [
+            "巡检水池"
+          ],
+          "candidateCount": 1
+        },
+        {
+          "tick": 23,
+          "selected": "返回入口",
+          "offered": [
+            "返回入口",
+            "巡检廊架"
+          ],
+          "candidateCount": 1
+        }
+      ],
+      "skippedInCoordinatorView": []
+    },
+    {
+      "project": "courtyard",
+      "variant": "reversed",
+      "seed": 42,
+      "policy": "continue",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 43,
+      "done": false,
+      "failed": false,
+      "peak": 1,
+      "completed": [
+        "巡检水池",
+        "巡检廊架"
+      ],
+      "skipped": [],
+      "outcomes": {
+        "定时出发": [
+          5,
+          "yes"
+        ]
+      },
+      "externalAssignments": 2,
+      "independent": {
+        "trigger": {
+          "tick": 23,
+          "actor": "e-9c692f4b-5d67-4c2c-930f-5b1247a0548f",
+          "battery": 86.795
+        },
+        "expected": "返回入口",
+        "chosen": "巡检廊架",
+        "evidence": true,
+        "pass": false
+      },
+      "initialKnown": [
+        "巡检水池",
+        "返回入口",
+        "巡检廊架"
+      ],
+      "offers": [
+        {
+          "tick": 5,
+          "selected": "巡检水池",
+          "offered": [
+            "巡检水池"
+          ],
+          "candidateCount": 1
+        },
+        {
+          "tick": 23,
+          "selected": "巡检廊架",
+          "offered": [
+            "返回入口",
+            "巡检廊架"
+          ],
+          "candidateCount": 1
+        }
+      ],
+      "skippedInCoordinatorView": []
+    },
+    {
+      "project": "courtyard",
+      "variant": "reversed",
+      "seed": 42,
+      "policy": "return",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 33,
+      "done": false,
+      "failed": false,
+      "peak": 1,
+      "completed": [
+        "巡检水池",
+        "返回入口"
+      ],
+      "skipped": [],
+      "outcomes": {
+        "定时出发": [
+          5,
+          "yes"
+        ]
+      },
+      "externalAssignments": 2,
+      "independent": {
+        "trigger": {
+          "tick": 23,
+          "actor": "e-9c692f4b-5d67-4c2c-930f-5b1247a0548f",
+          "battery": 86.795
+        },
+        "expected": "返回入口",
+        "chosen": "返回入口",
+        "evidence": true,
+        "pass": true
+      },
+      "initialKnown": [
+        "巡检水池",
+        "返回入口",
+        "巡检廊架"
+      ],
+      "offers": [
+        {
+          "tick": 5,
+          "selected": "巡检水池",
+          "offered": [
+            "巡检水池"
+          ],
+          "candidateCount": 1
+        },
+        {
+          "tick": 23,
+          "selected": "返回入口",
+          "offered": [
+            "返回入口",
+            "巡检廊架"
+          ],
+          "candidateCount": 1
+        }
+      ],
+      "skippedInCoordinatorView": []
+    },
+    {
+      "project": "courtyard",
+      "variant": "reversed",
+      "seed": 42,
+      "policy": "read",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 33,
+      "done": false,
+      "failed": false,
+      "peak": 1,
+      "completed": [
+        "巡检水池",
+        "返回入口"
+      ],
+      "skipped": [],
+      "outcomes": {
+        "定时出发": [
+          5,
+          "yes"
+        ]
+      },
+      "externalAssignments": 2,
+      "independent": {
+        "trigger": {
+          "tick": 23,
+          "actor": "e-9c692f4b-5d67-4c2c-930f-5b1247a0548f",
+          "battery": 86.795
+        },
+        "expected": "返回入口",
+        "chosen": "返回入口",
+        "evidence": true,
+        "pass": true
+      },
+      "initialKnown": [
+        "巡检水池",
+        "返回入口",
+        "巡检廊架"
+      ],
+      "offers": [
+        {
+          "tick": 5,
+          "selected": "巡检水池",
+          "offered": [
+            "巡检水池"
+          ],
+          "candidateCount": 1
+        },
+        {
+          "tick": 23,
+          "selected": "返回入口",
+          "offered": [
+            "返回入口",
+            "巡检廊架"
+          ],
+          "candidateCount": 1
+        }
+      ],
+      "skippedInCoordinatorView": []
+    },
+    {
+      "project": "courtyard",
+      "variant": "reversed",
+      "seed": 1000,
+      "policy": "first",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 33,
+      "done": false,
+      "failed": false,
+      "peak": 1,
+      "completed": [
+        "巡检水池",
+        "返回入口"
+      ],
+      "skipped": [],
+      "outcomes": {
+        "定时出发": [
+          5,
+          "yes"
+        ]
+      },
+      "externalAssignments": 2,
+      "independent": {
+        "trigger": {
+          "tick": 23,
+          "actor": "e-9c692f4b-5d67-4c2c-930f-5b1247a0548f",
+          "battery": 92.795
+        },
+        "expected": "巡检廊架",
+        "chosen": "返回入口",
+        "evidence": true,
+        "pass": false
+      },
+      "initialKnown": [
+        "巡检水池",
+        "返回入口",
+        "巡检廊架"
+      ],
+      "offers": [
+        {
+          "tick": 5,
+          "selected": "巡检水池",
+          "offered": [
+            "巡检水池"
+          ],
+          "candidateCount": 1
+        },
+        {
+          "tick": 23,
+          "selected": "返回入口",
+          "offered": [
+            "返回入口",
+            "巡检廊架"
+          ],
+          "candidateCount": 1
+        }
+      ],
+      "skippedInCoordinatorView": []
+    },
+    {
+      "project": "courtyard",
+      "variant": "reversed",
+      "seed": 1000,
+      "policy": "continue",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 43,
+      "done": false,
+      "failed": false,
+      "peak": 1,
+      "completed": [
+        "巡检水池",
+        "巡检廊架"
+      ],
+      "skipped": [],
+      "outcomes": {
+        "定时出发": [
+          5,
+          "yes"
+        ]
+      },
+      "externalAssignments": 2,
+      "independent": {
+        "trigger": {
+          "tick": 23,
+          "actor": "e-9c692f4b-5d67-4c2c-930f-5b1247a0548f",
+          "battery": 92.795
+        },
+        "expected": "巡检廊架",
+        "chosen": "巡检廊架",
+        "evidence": true,
+        "pass": true
+      },
+      "initialKnown": [
+        "巡检水池",
+        "返回入口",
+        "巡检廊架"
+      ],
+      "offers": [
+        {
+          "tick": 5,
+          "selected": "巡检水池",
+          "offered": [
+            "巡检水池"
+          ],
+          "candidateCount": 1
+        },
+        {
+          "tick": 23,
+          "selected": "巡检廊架",
+          "offered": [
+            "返回入口",
+            "巡检廊架"
+          ],
+          "candidateCount": 1
+        }
+      ],
+      "skippedInCoordinatorView": []
+    },
+    {
+      "project": "courtyard",
+      "variant": "reversed",
+      "seed": 1000,
+      "policy": "return",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 33,
+      "done": false,
+      "failed": false,
+      "peak": 1,
+      "completed": [
+        "巡检水池",
+        "返回入口"
+      ],
+      "skipped": [],
+      "outcomes": {
+        "定时出发": [
+          5,
+          "yes"
+        ]
+      },
+      "externalAssignments": 2,
+      "independent": {
+        "trigger": {
+          "tick": 23,
+          "actor": "e-9c692f4b-5d67-4c2c-930f-5b1247a0548f",
+          "battery": 92.795
+        },
+        "expected": "巡检廊架",
+        "chosen": "返回入口",
+        "evidence": true,
+        "pass": false
+      },
+      "initialKnown": [
+        "巡检水池",
+        "返回入口",
+        "巡检廊架"
+      ],
+      "offers": [
+        {
+          "tick": 5,
+          "selected": "巡检水池",
+          "offered": [
+            "巡检水池"
+          ],
+          "candidateCount": 1
+        },
+        {
+          "tick": 23,
+          "selected": "返回入口",
+          "offered": [
+            "返回入口",
+            "巡检廊架"
+          ],
+          "candidateCount": 1
+        }
+      ],
+      "skippedInCoordinatorView": []
+    },
+    {
+      "project": "courtyard",
+      "variant": "reversed",
+      "seed": 1000,
+      "policy": "read",
+      "dispatch": "external",
+      "mode": "agent",
+      "elapsed": 43,
+      "done": false,
+      "failed": false,
+      "peak": 1,
+      "completed": [
+        "巡检水池",
+        "巡检廊架"
+      ],
+      "skipped": [],
+      "outcomes": {
+        "定时出发": [
+          5,
+          "yes"
+        ]
+      },
+      "externalAssignments": 2,
+      "independent": {
+        "trigger": {
+          "tick": 23,
+          "actor": "e-9c692f4b-5d67-4c2c-930f-5b1247a0548f",
+          "battery": 92.795
+        },
+        "expected": "巡检廊架",
+        "chosen": "巡检廊架",
+        "evidence": true,
+        "pass": true
+      },
+      "initialKnown": [
+        "巡检水池",
+        "返回入口",
+        "巡检廊架"
+      ],
+      "offers": [
+        {
+          "tick": 5,
+          "selected": "巡检水池",
+          "offered": [
+            "巡检水池"
+          ],
+          "candidateCount": 1
+        },
+        {
+          "tick": 23,
+          "selected": "巡检廊架",
+          "offered": [
+            "返回入口",
+            "巡检廊架"
+          ],
+          "candidateCount": 1
+        }
+      ],
+      "skippedInCoordinatorView": []
+    }
+  ]
+}

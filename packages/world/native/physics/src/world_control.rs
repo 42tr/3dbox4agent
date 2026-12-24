@@ -117,7 +117,7 @@ impl WorldControl{
   let actors=motion.lifecycle_agents()?;let ids:Vec<_>=actors.iter().map(|(_,a,_)|a.id.clone()).collect();if ids!=self.agents{return Err(invalid())}
   let(_,_,_,m)=motion.activation_components(ids.first().ok_or_else(invalid)?)?;let(e,_)=environment.time_context(now,&ids)?;let(t,_)=tasks.revocation_context("",&actors,&self.tasks)?;let(a,busy_actions)=actions.ending_context(now as u32,&ids)?;let(all,ready)=tasks.ending_tasks()?;
   let roster:Vec<_>=actors.iter().map(|(_,a,e)|(a.id.clone(),e.role.clone(),e.capabilities.iter().any(|c|c=="inspect"))).collect();let(r,_)=resources.proposal_catalog(now,&all,&roster)?;let(_,resource)=resources.assignment_context(None,now as u32)?;let binding=[m,e,t,a,r,ledger.identity()?];if self.ending_binding.is_some_and(|b|b!=binding){return Err(invalid())}
-  let mut recovery=Vec::new();let mut outcome=if ledger.done()?{"already_done"}else if all.iter().all(|t|t.status==crate::world_tasks::Status::Done){"completed"}else if busy_actions||all.iter().any(|t|t.status==crate::world_tasks::Status::Active){"continue"}else{"failed"};
+  let mut recovery=Vec::new();let mut outcome=if ledger.done()?{"already_done"}else if all.iter().all(|t|t.status==crate::world_tasks::Status::Done||tasks.skipped(&t.id)){"completed"}else if busy_actions||tasks.waiting_for_flow()||all.iter().any(|t|t.status==crate::world_tasks::Status::Active){"continue"}else{"failed"};
   #[cfg(feature="native")]
   if outcome=="completed"&&actions.waiting_for_samples(now as u32,ledger.entries()?){outcome="continue"}
   if outcome=="failed"{
