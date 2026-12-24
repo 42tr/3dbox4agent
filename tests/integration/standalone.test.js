@@ -103,8 +103,14 @@ async function run(dir) {
     assert.match(await request('/login'),/<form/i);
     await request('/deployment.json');
     await request('/console-api/runners/v1/runners',null,{status:401});
+    const accessPath='/console-api/evaluations/v1/access';
+    await request(accessPath,null,{status:401});
     await request('/auth/login',{username:'admin',password});
     assert.equal((await request('/auth/session')).authenticated,true);
+    assert.deepEqual(await request(accessPath),{publish:false,claim:false,reports:false});
+    const enabled={publish:true,claim:false,reports:true};
+    assert.deepEqual(await request(accessPath,enabled),enabled);
+    assert.deepEqual((await request('/console-api/evaluations/v1/releases')).releases,[]);
     await request('/console-api/sessions',{}, {status:404});
     const registry = await request('/console-api/runners/v1/runners');
     const builtin = registry.runners.find(r => r.runnerId === 'builtin');
@@ -187,9 +193,11 @@ async function run(dir) {
     const second = await start();
     assert.equal(fs.readFileSync(operator,'utf8').trim(),secret);
     assert.equal((await request('/auth/session')).authenticated,true);
+    assert.deepEqual(await request(accessPath),enabled);
     validateArchive(await request(jobPath + '/report'));
     await request('/auth/logout',{});
     await request(jobPath,null,{status:401});
+    await request(accessPath,null,{status:401});
     assert.equal(await second.stop(),0,second.output());
     console.log('standalone: Rust startup, login, scene, WebSocket, runner, archive, restart and shutdown passed');
   } finally {

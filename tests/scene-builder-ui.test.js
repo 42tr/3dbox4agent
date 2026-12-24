@@ -17,6 +17,7 @@ async function until(check,label,timeout=15000){const end=Date.now()+timeout;whi
   await page.route('**/control/world/health',async route=>{await route.fulfill({response:await context.request.get(worldUrl+'/health')})});
   page.on('request',req=>{if(new URL(req.url()).pathname.startsWith('/control/sessions'))trialRequests.push([req.method(),new URL(req.url()).pathname])});
   page.on('pageerror',e=>errors.push(e.message));await page.goto(base);await page.waitForFunction(()=>remoteId&&!busy);trialRequests.length=0;await page.getByRole('button',{name:'场景编辑器',exact:true}).click();const editor=page.getByRole('region',{name:'场景搭建'});await editor.waitFor();await until(()=>editor.getByText('已保存到此浏览器',{exact:true}).count(),'local autosave');
+  await require('./fixtures/scene-editor').openInspectionScene(editor);
   assert.equal(await editor.getByRole('button',{name:'试运行',exact:true}).isEnabled(),true);
   await editor.getByRole('button',{name:'障碍设施',exact:true}).click();await editor.getByLabel('东向 X',{exact:true}).fill('65');
   await editor.locator('input[data-import=asset]').setInputFiles(path.resolve('packages/console/assets/mission-control/codex-outpost/scout-rover.glb'));await until(async()=>await editor.getByText(/已导入 scout-rover.glb/).count()>0,'GLB import');

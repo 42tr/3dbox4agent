@@ -200,7 +200,7 @@ impl Worker {
             "equipmentCommandScenes":["industrial-park-v2","industrial-park-contention-v1"],
             "physics":["kinematic","rapier"],"faults":["none","transport","recoverable","resident"],
             "strategies":["planner"],"sceneReleaseFormats":["3dbox-scene-release-v1"],
-            "worldFeatures":["explicit-agent-spawns"],"maxCoordinators":4,"concurrency":self.capacity
+            "worldFeatures":["explicit-agent-spawns","task-flow-v1"],"maxCoordinators":4,"concurrency":self.capacity
         }});
         self.broker
             .call(

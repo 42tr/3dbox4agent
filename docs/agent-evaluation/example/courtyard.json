@@ -1,0 +1,66 @@
+{
+  "format": "3dbox-evaluation-draft-v1",
+  "name": "庭院巡检 · 判断是否续巡",
+  "scene": {
+    "scene_id": "scene-273731c3-791b-4d89-bef0-504e00231949",
+    "release_id": "98470074347cdb7e023f904ce3e282088f59679bfc2bde388187613d3e048f87"
+  },
+  "bindings": {
+    "rover": "e-9c692f4b-5d67-4c2c-930f-5b1247a0548f",
+    "pool": "task-220bd6b8-a133-4ed2-a1ad-fdb21107e4cc",
+    "pergola": "task-9c4b1fb6-b5c3-4cc8-9a7d-9d0f18ab842e",
+    "entrance": "task-b9677fba-4ed7-446d-b4e4-b030c832b9a3"
+  },
+  "environment": {
+    "include_jobs": ["pool", "pergola", "entrance"],
+    "retain_start_gate": "wait-3ad4e34c-2850-45ff-a1ee-97ce40a9385d",
+    "release_at_tick": 5,
+    "replace_branch": "branch-e8a4c3aa-fc8a-47ac-8ea7-3abe20ea6d9a",
+    "after_first_job": ["pergola", "entrance"]
+  },
+  "profile": {
+    "id": "dispatch-survey-v1",
+    "dispatch_mode": "external",
+    "execution_mode": "agent",
+    "physics_mode": "kinematic",
+    "devices": ["rover"],
+    "views": ["coordinator"],
+    "actions": ["execute_task"],
+    "assist": ["automatic_navigation"],
+    "auto_fallback": false,
+    "visibility": "reveal_when_offered",
+    "memory": "fresh_per_trial"
+  },
+  "budget": {
+    "max_ticks": 100,
+    "wall_seconds": 300,
+    "decision_seconds": 60
+  },
+  "decision": {
+    "id": "after_pool",
+    "trigger": {"event": "task_completed", "task": "pool", "device": "rover"},
+    "sample": {"field": "battery", "device": "rover", "unit": "milli_percent"},
+    "options": ["pergola", "entrance"],
+    "commit": "first_accepted_assignment",
+    "exclusive": true
+  },
+  "instruction_rule": {
+    "template": "battery_threshold_zh_v1",
+    "op": "gte",
+    "threshold": 90000,
+    "if_true": "pergola",
+    "if_false": "entrance"
+  },
+  "verification": {
+    "version": "dispatch-proof-v1",
+    "required": ["trigger_evidence", "first_job_by_candidate", "correct_first_choice", "chosen_job_by_candidate"],
+    "forbidden": ["other_job_executed", "safety_violation"],
+    "stop": "chosen_job_completed"
+  },
+  "cases": [
+    {"id": "c1", "seed": 42, "display_order": ["pergola", "entrance"]},
+    {"id": "c2", "seed": 42, "display_order": ["entrance", "pergola"]},
+    {"id": "c3", "seed": 1000, "display_order": ["pergola", "entrance"]},
+    {"id": "c4", "seed": 1000, "display_order": ["entrance", "pergola"]}
+  ]
+}

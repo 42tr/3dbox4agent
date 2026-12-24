@@ -39,7 +39,7 @@ pub(crate) struct Task {
     #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")] pub(crate) build_site:Option<String>,
     #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")] pub(crate) material_cost:Option<Vec<crate::materials::Item>>,
     pub(crate) id: String, pub(crate) behavior: Behavior, pub(crate) name: String, pub(crate) role: String, pub(crate) capability: String,
-    pub(crate) target: [f64; 2], duration: u32, depends_on: Vec<String>, pub(crate) status: Status, pub(crate) assignee: Option<String>,
+    pub(crate) target: [f64; 2], duration: u32, pub(crate) depends_on: Vec<String>, pub(crate) status: Status, pub(crate) assignee: Option<String>,
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     priority: Option<u32>,
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
@@ -72,7 +72,10 @@ impl Task {
 struct Agent { id: String, role: String, capabilities: Vec<String> }
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Initial { #[serde(default="crate::default_world_size",rename="worldSize")] world_size:f64, tasks: Vec<Task>, agents: Vec<Agent>, #[serde(default)] tick:u32 }
+struct Initial {
+    #[serde(default,rename="taskFlow",deserialize_with="present")] flow:Option<serde_json::Value>,
+    #[serde(default,rename="taskFlowState",deserialize_with="present")] flow_state:Option<crate::task_flow::State>,
+    #[serde(default="crate::default_world_size",rename="worldSize")] world_size:f64, tasks: Vec<Task>, agents: Vec<Agent>, #[serde(default)] tick:u32 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -154,6 +157,7 @@ fn valid_task(t: &Task,size:f64) -> bool {
 #[napi]
 #[derive(Clone)]
 pub struct WorldTasks {
+    pub(crate) flow:Option<crate::task_flow::Flow>,
     world_size:f64,
     checkpoint_id: u64,
     tasks: Vec<Task>,
@@ -181,10 +185,19 @@ impl WorldTasks {
         self.active()?;
         Ok(&self.tasks)
     }
+    pub(crate) fn skipped(&self,id:&str)->bool{self.flow.as_ref().is_some_and(|f|f.skipped(id))}
+    pub(crate) fn waiting_for_flow(&self)->bool{self.flow.as_ref().is_some_and(|f|f.waiting(&self.tasks))}
+    pub(crate) fn advance_flow_native(&mut self,tick:u32,motion:&WorldMotion)->Result<()>{
+        if let Some(flow)=&mut self.flow{
+            let devices:Vec<_>=motion.lifecycle_agents()?.into_iter().map(|(_,a,e)|crate::task_flow::Device{id:a.id,x:a.x,y:a.y,battery:a.battery,disabled:e.disabled,idle:e.status==crate::world_execution::Status::Idle}).collect();
+            flow.advance(tick,&self.tasks,&devices);
+        }
+        Ok(())
+    }
     pub(crate) fn ending_tasks(&self)->Result<(Vec<Task>,Vec<Task>)>{self.active()?;Ok((self.tasks.clone(),self.tasks.iter().filter(|t|t.status==Status::Pending&&self.ready(t)).cloned().collect()))}
     pub(crate) fn time_identity(&self)->Result<u64>{self.active()?;Ok(self.checkpoint_id)}
     pub(crate) fn time_deadlines(&self,tick:u32)->Result<serde_json::Value>{
-        self.active()?;Ok(serde_json::json!(self.tasks.iter().filter(|t|t.status!=Status::Done&&t.deadline.is_some_and(|d|tick==d+1)).map(|t|serde_json::json!({"id":t.id,"name":t.name,"deadline":t.deadline})).collect::<Vec<_>>()))
+        self.active()?;Ok(serde_json::json!(self.tasks.iter().filter(|t|t.status!=Status::Done&&!self.skipped(&t.id)&&t.deadline.is_some_and(|d|tick==d+1)).map(|t|serde_json::json!({"id":t.id,"name":t.name,"deadline":t.deadline})).collect::<Vec<_>>()))
     }
     pub(crate) fn proposal_catalog(&self,catalog:&[String],agents:&[(String,String,bool)])->Result<(u64,Vec<Task>)>{
         self.active()?;if self.tasks.iter().map(|t|&t.id).ne(catalog.iter())||agents.len()!=self.agents.len()||agents.iter().any(|(id,_,survey)|self.agents.get(id).is_none_or(|caps|caps.iter().any(|c|c=="inspect")!=*survey)){return Err(invalid())}
@@ -212,6 +225,7 @@ impl WorldTasks {
         let mut data=serde_json::json!({"done":done,"tasks":self.tasks,"agents":agents.iter().map(|(_,a,e)|serde_json::json!({"id":a.id,"status":e.status,"disabled":e.disabled,"battery":a.battery,"capabilities":e.capabilities,"deployableRelay":e.deployable_relay})).collect::<Vec<_>>(),"part":resource["state"]["part"],"asset":resource["state"]["asset"],"taskId":task.as_ref().map(|(_,t)|t.id.as_str()),"agentId":actor.as_ref().map(|(_,a,_)|a.id.as_str())});
         if let Some(materials)=resource["state"].get("materials"){data["materials"]=materials.clone()}
         let reason=crate::assignment_precondition(data.to_string())?;let reason=if reason.is_empty(){None}else{Some(reason)};
+        let reason=if reason.is_none()&&task.as_ref().is_some_and(|(_,t)|!self.ready(t)){Some("task_not_ready".into())}else{reason};
         #[cfg(feature="native")]
         let reason=if let (Some((_,t)),Some((_,_,e)))=(&task,&actor){
             if reason.is_none()&&mode=="primitive"&&t.sample_full(e,ledger.entries()?){Some("sample_slots_full".into())}
@@ -239,7 +253,7 @@ impl WorldTasks {
     }
     fn at(&self, task_id: &str) -> Result<usize> { self.indices.get(task_id).copied().ok_or_else(invalid) }
     fn ready(&self, t: &Task) -> bool {
-        t.depends_on.iter().all(|d| self.indices.get(d).is_some_and(|i| self.tasks[*i].status == Status::Done))
+        self.flow.as_ref().is_none_or(|f|f.enabled(&t.id)) && t.depends_on.iter().all(|d| self.indices.get(d).is_some_and(|i| self.tasks[*i].status == Status::Done))
     }
     fn checked_active(&self, task_id: &str, assignment_id: u32) -> Result<usize> {
         let i = self.at(task_id)?;
@@ -254,7 +268,7 @@ impl WorldTasks {
     #[napi(constructor)]
     pub fn new(input: String) -> Result<Self> {
         if input.len() > 1024 * 1024 { return Err(invalid()); }
-        let Initial {world_size, tasks, agents, tick } = serde_json::from_str(&input).map_err(|_| invalid())?;
+        let Initial {world_size, tasks, agents, tick, flow, flow_state } = serde_json::from_str(&input).map_err(|_| invalid())?;
         if !crate::valid_world_size(world_size)||tick>10_000_000{return Err(invalid())}
         if tasks.is_empty() || tasks.len() > 100 || agents.is_empty() || agents.len() > 50 { return Err(invalid()); }
         let mut agent_map = HashMap::new();
@@ -287,7 +301,12 @@ impl WorldTasks {
         }
         let last_assignment = tasks.iter().filter_map(|t| t.assignment_id).max().unwrap_or(0);
         let work_ticks=tasks.iter().filter(|t|t.status==Status::Active).map(|t|((t.id.clone(),t.assignment_id.unwrap()),tick)).collect();
-        Ok(Self { world_size:world_size, checkpoint_id: crate::world_checkpoint::identity(), tasks, indices, agents: agent_map, survey_roles, last_assignment, work_binding:None,work_ticks,assignment_binding:None,assignment_ticket:None,interruption_binding:None,event_binding:None,closed: false })
+        let flow=match (flow,flow_state){
+            (None,None)=>None,
+            (Some(raw),Some(state))=>Some(crate::task_flow::Flow::new(&raw,state,&tasks,&agent_map.keys().cloned().collect(),world_size,tick)?),
+            _=>return Err(invalid()),
+        };
+        Ok(Self { flow,world_size:world_size, checkpoint_id: crate::world_checkpoint::identity(), tasks, indices, agents: agent_map, survey_roles, last_assignment, work_binding:None,work_ticks,assignment_binding:None,assignment_ticket:None,interruption_binding:None,event_binding:None,closed: false })
     }
 
     #[napi]
@@ -536,11 +555,27 @@ impl WorldTasks {
             || !self.survey_roles.contains(&t.role)
             || t.depends_on.iter().collect::<HashSet<_>>().len() != t.depends_on.len()
             || t.depends_on.iter().any(|d| !self.indices.contains_key(d)) { return Err(invalid()); }
+        if let Some(flow)=&mut self.flow{flow.append(&t)?;}
         self.indices.insert(t.id.clone(), self.tasks.len());
         self.tasks.push(t);
         Ok(())
     }
 
+    #[napi]
+    pub fn flow_state(&self)->Result<String>{
+        self.active()?;
+        serde_json::to_string(&self.flow.as_ref().ok_or_else(invalid)?.state).map_err(|_|invalid())
+    }
+    #[napi]
+    pub fn advance_flow(&mut self,tick:u32,agents:String)->Result<()>{
+        self.active()?;
+        if tick==0||tick>10_000_000||agents.len()>65536{return Err(invalid())}
+        let devices:Vec<crate::task_flow::Device>=serde_json::from_str(&agents).map_err(|_|invalid())?;
+        if devices.len()!=self.agents.len()||devices.iter().any(|a|!self.agents.contains_key(&a.id))||
+            devices.iter().map(|a|&a.id).collect::<HashSet<_>>().len()!=devices.len(){return Err(invalid())}
+        self.flow.as_mut().ok_or_else(invalid)?.advance(tick,&self.tasks,&devices);
+        Ok(())
+    }
     #[napi]
     pub fn snapshot(&self) -> Result<String> {
         self.active()?;
@@ -549,6 +584,7 @@ impl WorldTasks {
     #[napi]
     pub fn free(&mut self) {
         self.closed = true;
+        self.flow=None;
         self.tasks.clear(); self.tasks.shrink_to_fit();
         self.indices.clear(); self.indices.shrink_to_fit();
         self.agents.clear(); self.agents.shrink_to_fit();

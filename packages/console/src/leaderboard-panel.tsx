@@ -3,6 +3,8 @@ import React,{useEffect,useRef,useState} from 'react';
 import {ArrowClockwise,ArrowSquareOut,Plus,Trophy} from '@phosphor-icons/react';
 import {consoleFetch,loginUrl,useConsoleSession} from './console-session';
 import {DroneLeaderboard} from './drone-leaderboard';
+import {Shell} from './evaluation/studio';
+import {BatchWorkspace} from './evaluation/batches';
 import droneStyles from './drone-leaderboard.css';
 import {randomUUID} from '../../scene-core/src/browser-crypto.js';
 
@@ -55,6 +57,7 @@ export function LeaderboardPanel({active,onDroneReplay}:{active:boolean;onDroneR
  return <section aria-label="排行榜"><style>{droneStyles}</style><div className="lb-source-nav" role="group" aria-label="排行榜类别"><button aria-pressed={domain==='agent'} onClick={()=>setDomain('agent')}>Agent × 模型</button><button aria-pressed={domain==='drone'} onClick={()=>setDomain('drone')}>飞行成绩</button></div>{domain==='agent'?<AgentLeaderboardPanel active={active}/>:<div className="lb-drone-results"><DroneLeaderboard authenticated={session.authenticated} active={active} onReplay={onDroneReplay}/></div>}</section>;
 }
 function AgentLeaderboardPanel({active}:{active:boolean}){
+  const [privateTests,setPrivateTests]=useState(false);
   const session=useConsoleSession();
   const [suites,setSuites]=useState<Suite[]>([]),[candidates,setCandidates]=useState<Candidate[]>([]),[batches,setBatches]=useState<Batch[]>([]),[integrations,setIntegrations]=useState<Integration[]>([]);
   const [suiteId,setSuiteId]=useState(()=>new URLSearchParams(location.search).get('evaluationSuite')||''),[batchId,setBatchId]=useState(''),[board,setBoard]=useState<Board|null>(null);
@@ -135,8 +138,13 @@ function AgentLeaderboardPanel({active}:{active:boolean}){
   const activeCandidates=candidates.filter(c=>integrations.some(i=>i.id===c.integration_id));
 
   return <section className="lb-panel" aria-label="Agent 评测排行榜" aria-busy={loading||busy}>
+    {active&&privateTests&&session.authenticated&&<Shell exit={()=>setPrivateTests(false)}>
+      <div className="ev-head"><button onClick={()=>setPrivateTests(false)}>返回排行榜</button><strong>Agent 试题 · 批次与复盘</strong></div>
+      <BatchWorkspace/>
+    </Shell>}
     <div className="lb-heading"><div><h2><Trophy size={23} aria-hidden="true"/>Agent × 模型排行榜</h2><p>在相同任务、种子和预算下比较执行效果，从成绩追到每一次运行。</p></div><div className="lb-actions">
       <button type="button" className="lb-button" aria-label="刷新排行榜" disabled={loading||busy} onClick={()=>setRefresh(x=>x+1)}><ArrowClockwise size={16}/></button>
+      {session.authenticated&&<button type="button" className="lb-button" onClick={()=>setPrivateTests(true)}>私有试题</button>}
       {session.authenticated?<><button type="button" className="lb-button" aria-expanded={form==='candidate'} onClick={()=>setForm(form==='candidate'?null:'candidate')}>登记组合</button>
       <button type="button" className="lb-button is-primary" disabled={!suite||busy} aria-expanded={form==='batch'} onClick={()=>setForm(form==='batch'?null:'batch')}><Plus size={16}/>新建评测</button></>:<a className="lb-button" href={loginUrl()}>登录管理</a>}
     </div></div>

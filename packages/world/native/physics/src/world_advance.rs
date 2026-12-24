@@ -32,6 +32,7 @@ impl WorldControl{
   control.commit_time(&mut ticket,&motion_next,&environment_next,&tasks_next,&peer_next,&ledger_next)?;ticket.free();
   let now=control.linked(&ledger_next)?;let tick=now as f64;
   if motion_next.has_operating_energy()?{control.operating_energy_phase(now as u32,&mut motion_next,&environment_next,&mut tasks_next,&mut actions_next,&mut resources_next,&mut ledger_next)?;}
+  tasks_next.advance_flow_native(now as u32,&motion_next)?;
   if reports_next.has_fixed_sensors()?{if ray{reports_next.fixed_events_ray(tick,&motion_next,&environment_next,&tasks_next,&actions_next,&resources_next,&peer_next,&mut control,&mut ledger_next,physics_next.as_ref().ok_or_else(invalid)?)?;}else{reports_next.fixed_events(tick,&motion_next,&environment_next,&tasks_next,&actions_next,&resources_next,&peer_next,&mut control,&mut ledger_next)?;}}
   reports_next.advance_events("evidence".into(),tick,&motion_next,&environment_next,&tasks_next,&actions_next,&resources_next,&peer_next,&mut control,&mut ledger_next)?;
   reports_next.advance_events("sample".into(),tick,&motion_next,&environment_next,&tasks_next,&actions_next,&resources_next,&peer_next,&mut control,&mut ledger_next)?;

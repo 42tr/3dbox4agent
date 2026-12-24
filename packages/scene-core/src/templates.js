@@ -24,6 +24,7 @@ async function createTemplate(document,selected,{name,includeTasks=false}={}){
  for(const e of entities)e.position=e.position.map((v,i)=>v-pivot[i]);
  const assets={};for(const e of entities)if(e.assetId)assets[e.assetId]=C.clone(document.assets[e.assetId]);
  const tasks=includeTasks?document.tasks.filter(t=>all.has(t.targetEntityId)).map(t=>{const next=C.clone(t);delete next.target;return next}):[];
+ if(document.world.taskFlow?.links.some(l=>tasks.some(t=>l.from===t.id||l.to===t.id)))throw Error('所选任务关联了流程控制节点，请导出完整场景工程以保留编排，或取消包含任务。');
  const template=validateTemplate({format:FORMAT,name:(name??entities[0].name).trim(),assets,entities,tasks});return {id:await C.digest(template),template};
 }
 async function templateRecord(template){const value=validateTemplate(template);return {id:await C.digest(value),template:value}}
@@ -38,4 +39,4 @@ async function instantiateTemplate(document,input,{position=[50,0,50],rotation=0
  for(const source of template.tasks){const task=C.clone(source);task.id=taskMap.get(source.id);task.targetEntityId=entityMap.get(source.targetEntityId);task.dependsOn=source.dependsOn.map(id=>taskMap.get(id));if(roleMap.has(task.role))task.role=roleMap.get(task.role);next.tasks.push(task)}
  for(const [hash,asset]of Object.entries(template.assets))next.assets[hash]??=C.clone(asset);next.format=C.HIERARCHY_FORMAT;C.validateDocument(next);return {document:next,instanceId,entityIds:[...entityMap.values()],taskIds:[...taskMap.values()],version};
 }
-module.exports={FORMAT,validateTemplate,createTemplate,templateRecord,instantiateTemplate};
+module.exports={FORMAT,validateTemplate,createTemplate,templateRecord,instantiateTemplate,extent};

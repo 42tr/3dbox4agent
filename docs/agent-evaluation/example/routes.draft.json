@@ -1,0 +1,40 @@
+{
+  "format": "survey-evaluation-v1",
+  "name": "任选两处再收尾",
+  "context": "外部巡检测试",
+  "release_id": "67c03ed5e2497a73f9c81a21025f8c9154fa8e3e45a310b74e2dadb3d7a42cef",
+  "plan": {
+    "scene_id": "survey-warehouse",
+    "task_ids": [
+      "backup",
+      "scan-w",
+      "scan-e",
+      "verify"
+    ],
+    "start": {
+      "gate_id": "ready"
+    }
+  },
+  "device_ids": [
+    "west-car",
+    "east-car"
+  ],
+  "seeds": [
+    42
+  ],
+  "budget": {
+    "wall_seconds": 150,
+    "max_ticks": 100
+  },
+  "goals": {
+    "min_completed": 3,
+    "last_task": "verify",
+    "exclusion": {
+      "center": [
+        50,
+        63
+      ],
+      "radius": 1.5
+    }
+  }
+}

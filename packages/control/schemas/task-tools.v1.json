@@ -16,7 +16,7 @@
   {
     "name": "box_start_evaluation_trial",
     "description": "Idempotently start or resume one assigned evaluation trial. Returns a normal task run to execute using box_observe, box_assign_task, box_submit_action and box_advance. Always retry the same trial_id after an uncertain outcome.",
-    "inputSchema": {"type":"object","properties":{"trial_id":{"type":"string","minLength":1,"maxLength":80}},"required":["trial_id"]}
+    "inputSchema": {"type":"object","properties":{"trial_id":{"type":"string","minLength":1,"maxLength":80},"protocol":{"type":"string","enum":["survey-evaluation-v1"],"description":"Required for survey-evaluation-v1 trials. Use the coordinator view, honor work/decision/action stops and send execute_task after assignment."}},"required":["trial_id"]}
   },
   {
     "name": "box_report_evaluation_usage",

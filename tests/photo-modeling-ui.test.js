@@ -123,6 +123,7 @@ async function test() {
     const field = (name) => dialog.getByLabel(name, { exact: true });
     await button('场景编辑器').click();
     await editor.getByText('已保存到此浏览器', { exact: true }).waitFor();
+    await require('./fixtures/scene-editor').openInspectionScene(editor);
     await shot('entry');
     await button('照片建模', editor).click();
     await shot('start');

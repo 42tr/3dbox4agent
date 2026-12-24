@@ -1,0 +1,577 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:3dbox4agent:control:survey-evaluation:v1",
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_-]{1,64}$",
+      "not": {
+        "enum": [
+          "__proto__",
+          "constructor",
+          "prototype"
+        ]
+      }
+    },
+    "point": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 256
+      }
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "name",
+    "release_id",
+    "plan",
+    "device_ids",
+    "seeds",
+    "budget"
+  ],
+  "properties": {
+    "format": {
+      "const": "survey-evaluation-v1"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60
+    },
+    "context": {
+      "type": "string",
+      "minLength": 0,
+      "maxLength": 500
+    },
+    "release_id": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scene_id",
+        "task_ids"
+      ],
+      "properties": {
+        "scene_id": {
+          "$ref": "#/$defs/id"
+        },
+        "task_ids": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "additional_tasks": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 12,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "name",
+              "role",
+              "duration"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 48
+              },
+              "role": {
+                "$ref": "#/$defs/id"
+              },
+              "duration": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 120
+              },
+              "target_entity_id": {
+                "$ref": "#/$defs/id"
+              },
+              "target": {
+                "$ref": "#/$defs/point"
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "target_entity_id"
+                ]
+              },
+              {
+                "required": [
+                  "target"
+                ]
+              }
+            ]
+          }
+        },
+        "start": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {
+            "tick": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 500
+            },
+            "gate_id": {
+              "$ref": "#/$defs/id"
+            },
+            "when": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "match",
+                "timeout",
+                "conditions"
+              ],
+              "properties": {
+                "match": {
+                  "enum": [
+                    "any",
+                    "all"
+                  ]
+                },
+                "timeout": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 500
+                },
+                "conditions": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 16,
+                  "items": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "kind",
+                          "op",
+                          "value"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "available",
+                              "disabled"
+                            ]
+                          },
+                          "op": {
+                            "enum": [
+                              "gt",
+                              "gte",
+                              "lt",
+                              "lte",
+                              "eq"
+                            ]
+                          },
+                          "value": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 100
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "kind",
+                          "op",
+                          "value"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "const": "tick"
+                          },
+                          "op": {
+                            "enum": [
+                              "gt",
+                              "gte",
+                              "lt",
+                              "lte",
+                              "eq"
+                            ]
+                          },
+                          "value": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10000000
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "kind",
+                          "agentId",
+                          "op",
+                          "value"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "const": "battery"
+                          },
+                          "agentId": {
+                            "$ref": "#/$defs/id"
+                          },
+                          "op": {
+                            "enum": [
+                              "gt",
+                              "gte",
+                              "lt",
+                              "lte",
+                              "eq"
+                            ]
+                          },
+                          "value": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 100
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "kind",
+                          "agentId",
+                          "state"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "const": "device"
+                          },
+                          "agentId": {
+                            "$ref": "#/$defs/id"
+                          },
+                          "state": {
+                            "enum": [
+                              "idle",
+                              "busy",
+                              "online",
+                              "disabled"
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "kind",
+                          "agentId",
+                          "x",
+                          "z",
+                          "radius"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "const": "near"
+                          },
+                          "agentId": {
+                            "$ref": "#/$defs/id"
+                          },
+                          "x": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 256
+                          },
+                          "z": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 256
+                          },
+                          "radius": {
+                            "type": "number",
+                            "exclusiveMinimum": 0,
+                            "maximum": 512
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "kind",
+                          "agentId",
+                          "targetEntityId",
+                          "radius"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "const": "near"
+                          },
+                          "agentId": {
+                            "$ref": "#/$defs/id"
+                          },
+                          "targetEntityId": {
+                            "$ref": "#/$defs/id"
+                          },
+                          "radius": {
+                            "type": "number",
+                            "exclusiveMinimum": 0,
+                            "maximum": 512
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "gate_id"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "when"
+                    ]
+                  }
+                ]
+              },
+              "then": {
+                "properties": {
+                  "tick": {
+                    "const": 0
+                  }
+                }
+              }
+            },
+            {
+              "not": {
+                "required": [
+                  "gate_id",
+                  "when"
+                ]
+              }
+            }
+          ]
+        },
+        "after_task": {
+          "$ref": "#/$defs/id"
+        }
+      }
+    },
+    "device_ids": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/id"
+      }
+    },
+    "seeds": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 2147483647
+      }
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_ticks",
+        "wall_seconds"
+      ],
+      "properties": {
+        "max_ticks": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 500
+        },
+        "wall_seconds": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 1800
+        }
+      }
+    },
+    "decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "if_true",
+        "if_false",
+        "threshold_milli_percent",
+        "operator",
+        "timeout_seconds"
+      ],
+      "properties": {
+        "if_true": {
+          "$ref": "#/$defs/id"
+        },
+        "if_false": {
+          "$ref": "#/$defs/id"
+        },
+        "threshold_milli_percent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "operator": {
+          "enum": [
+            "gt",
+            "lt",
+            "gte",
+            "lte"
+          ]
+        },
+        "timeout_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1800
+        }
+      }
+    },
+    "goals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "min_completed"
+      ],
+      "properties": {
+        "min_completed": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "last_task": {
+          "$ref": "#/$defs/id"
+        },
+        "overlap_pair": {
+          "oneOf": [
+            {
+              "type": "array",
+              "minItems": 0,
+              "maxItems": 0,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/id"
+              }
+            },
+            {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/id"
+              }
+            }
+          ]
+        },
+        "min_overlap_ticks": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 120
+        },
+        "exclusion": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "center",
+            "radius"
+          ],
+          "properties": {
+            "center": {
+              "$ref": "#/$defs/point"
+            },
+            "radius": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 256
+            }
+          }
+        }
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "required": [
+        "decision"
+      ]
+    },
+    {
+      "required": [
+        "goals"
+      ]
+    }
+  ],
+  "if": {
+    "required": [
+      "decision"
+    ]
+  },
+  "then": {
+    "properties": {
+      "device_ids": {
+        "maxItems": 1
+      },
+      "seeds": {
+        "minItems": 2
+      },
+      "plan": {
+        "required": [
+          "after_task"
+        ],
+        "properties": {
+          "task_ids": {
+            "minItems": 3,
+            "maxItems": 3
+          }
+        }
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "plan": {
+        "not": {
+          "required": [
+            "after_task"
+          ]
+        }
+      }
+    }
+  }
+}

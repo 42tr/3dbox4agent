@@ -1,0 +1,56 @@
+{
+  "format": "3dbox-evaluation-goals-proposal",
+  "name": "分拣仓 · 清点与复查",
+  "scene": {
+    "scene_id": "warehouse-twin-inspection",
+    "release_id": "887d3d053428b7845dd0203e99259ee3067433d43d88d0e69631a7e883fbca3e"
+  },
+  "environment": {
+    "retain_gate": "ready",
+    "replace_join": "join",
+    "open_together": ["scan-w", "scan-e", "verify"],
+    "on_unavailable": "invalid_case"
+  },
+  "profile": {
+    "devices": ["west-car", "east-car"],
+    "actions": ["execute_task"],
+    "allow_wait": true,
+    "max_ticks": 100
+  },
+  "groups": {
+    "zones": ["scan-w", "scan-e"],
+    "all_jobs": ["scan-w", "scan-e", "verify"]
+  },
+  "rules": {
+    "coverage": {
+      "kind": "completed_by_candidate",
+      "group": "all_jobs",
+      "count_distinct": 3
+    },
+    "order": {
+      "kind": "before",
+      "left": {"group": "zones", "aggregate": "last", "event": "task_completed"},
+      "right": {"task": "verify", "aggregate": "first", "event": "task_assigned"},
+      "compare": "world_event_seq"
+    },
+    "parallel": {
+      "kind": "overlap",
+      "group": "zones",
+      "evidence": "survey_work_progress",
+      "distinct_devices": 2,
+      "min_ticks": 1
+    }
+  },
+  "variants": [
+    {
+      "key": "order",
+      "instruction": "在 100 步内清点东、西两区并复查发货台。两区均清点完成后才能给发货台派工，两区清点顺序不限。",
+      "must": ["coverage", "order"]
+    },
+    {
+      "key": "parallel",
+      "instruction": "在 100 步内清点东、西两区并复查发货台。两台不同车辆须在各自区域同时清点至少 1 步。两区均清点完成后才能给发货台派工。",
+      "must": ["coverage", "order", "parallel"]
+    }
+  ]
+}

@@ -246,7 +246,7 @@ impl Scene {
             ("GET", ["v1", "capabilities"]) => Ok(ok(
                 &json!({"format":V1,"formats":[V1,V2],"compiler":COMPILER,"project":"default",
                 "limits":{"assetBytes":glb::MAX,"documentBytes":MAX_DOC,"obstacles":64,"agents":50,"tasks":100},
-                "features":["explicit-agent-spawns","object-templates-v1","scene-runtime-v1"],"identityMode":"single-admin"}),
+                "features":["explicit-agent-spawns","task-flow-v1","object-templates-v1","scene-runtime-v1"],"identityMode":"single-admin"}),
             )),
             ("GET", ["v1", "asset-jobs", id]) => {
                 let (state, output, error): (String, Option<String>, Option<String>) = self
@@ -319,6 +319,19 @@ impl Scene {
             ("GET", ["v1", "templates", id, "export"]) => self.template(id, true),
             ("GET", ["v1", "releases", id, "runtime"]) => {
                 Ok(ok(&compiler::runtime(&self.release(id, None)?)?))
+            }
+            ("POST", ["v1", "releases", id, "evaluation-runtime"]) => {
+                let plan: threebox_control_server::evaluation_plan::Preparation =
+                    serde_json::from_value(data()?).map_err(|_| invalid("evaluation_plan_invalid"))?;
+                let source = self.release(id, Some(&plan.scene_id))?;
+                // Verify the stored release before reading the editable document.
+                compiler::runtime(&source)?;
+                let (doc, changes) = plan.apply(&source["document"])
+                    .map_err(|error| invalid(&error.to_string()))?;
+                self.check_assets(&doc)?;
+                let derived = compiler::compile(&doc, true)?;
+                Ok(ok(&json!({"source_id":id, "changes":changes,
+                    "runtime":compiler::runtime(&derived)?})))
             }
             (_, ["v1", "releases", id, "pins", rest @ ..]) if rest.len() <= 1 => {
                 self.pins(&method, id, rest.first().copied())
@@ -418,8 +431,18 @@ impl Scene {
                 ))
             }
             ("GET", ["v1", "scenes", id, "releases"]) => {
-                let releases=select_rows(&self.db(),"SELECT id,revision,created_at FROM releases WHERE scene_id=?1 ORDER BY created_at DESC",[*id],
-                    |r|Ok(json!({"id":r.get::<_,String>(0)?,"revision":r.get::<_,u64>(1)?,"created_at":r.get::<_,String>(2)?})))?;
+                let releases = select_rows(
+                    &self.db(),
+                    "SELECT id,revision,created_at,json_extract(body,'$.manifest.requiredFeatures') \
+                     FROM releases WHERE scene_id=?1 ORDER BY created_at DESC",
+                    [*id],
+                    |r| {
+                        let required = r.get::<_, Option<String>>(3)?
+                            .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok());
+                        Ok(json!({"id":r.get::<_,String>(0)?,"revision":r.get::<_,u64>(1)?,
+                            "created_at":r.get::<_,String>(2)?,"requiredFeatures":required}))
+                    },
+                )?;
                 Ok(ok(&json!({"releases":releases})))
             }
             ("GET", ["v1", "scenes", id, "releases", release]) => {
@@ -446,7 +469,7 @@ async fn request(State(app): State<Arc<Scene>>, req: Request) -> Api {
     let (parts, body) = req.into_parts();
     if parts.uri.path() == "/health" && parts.method == Method::GET {
         return Ok(ok(
-            &json!({"ok":true,"service":"scene","features":["scene-document-v1","glb-upload","scene-bundle-v2","explicit-agent-spawns"]}),
+            &json!({"ok":true,"service":"scene","features":["scene-document-v1","glb-upload","scene-bundle-v2","explicit-agent-spawns","task-flow-v1"]}),
         ));
     }
     if app.token.is_empty() || bearer(&parts.headers).is_none_or(|token| !same(token, &app.token)) {

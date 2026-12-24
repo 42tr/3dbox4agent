@@ -1,4 +1,5 @@
 mod artifact;
+pub mod evaluation_plan;
 pub mod http;
 pub mod run_store;
 mod runner;

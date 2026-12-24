@@ -30,6 +30,8 @@ use uuid::Uuid;
 
 #[path = "leaderboard.rs"]
 mod leaderboard;
+#[path = "evaluations/mod.rs"]
+mod evaluations;
 
 const MAX_ARCHIVE_BYTES: usize = crate::artifact::MAX_BYTES;
 const MAX_ARCHIVE_FRAMES: usize = 5000;
@@ -355,6 +357,9 @@ impl RunService {
             .clone()
     }
     pub fn summary(&self, r: &Value) -> Value {
+        if evaluations::custom(r) {
+            return evaluations::public_summary(r);
+        }
         self.summarize(r.clone())
     }
     fn summarize(&self, mut out: Value) -> Value {
@@ -368,6 +373,7 @@ impl RunService {
             "creation_expires_at",
             "credentials",
             "scene",
+            "assessment",
             "last_world_event",
             "require_maintenance_evidence",
         ] {
@@ -412,7 +418,11 @@ impl RunService {
         // Keep the body-level ownership check as well, including for imported rows.
         runs.retain(|r| p.operator || r["owner_id"] == p.id);
         for run in &mut runs {
-            *run = self.summarize(run.take());
+            *run = if p.operator {
+                self.summarize(run.take())
+            } else {
+                self.summary(run)
+            };
         }
         let mut result = Value::Object(Default::default());
         result["runs"] = Value::Array(runs);
@@ -422,7 +432,7 @@ impl RunService {
         let scenes = [PARK_SCENE, CONTENTION_SCENE].into_iter()
             .filter(|id| p.operator || p.scopes["scenes"].as_array().is_some_and(|ids| ids.iter().any(|allowed| allowed == *id)))
             .map(|id| scene(id).expect("embedded park scene")).collect::<Vec<_>>();
-        json!({"version":1,"scenes":scenes,"experiments":[&*TRANSPORT_EXPERIMENT],"execution_modes":["agent","primitive"],"dispatch_modes":["external"],"objectives":["all_tasks_done","scene_completed"],"limits":{"max_ticks_per_call":100,"max_wall_ms_per_call":2000,"max_ticks":10000},"permissions":p.scopes,"tools":tool_definitions(),"workflow":"create_run → observe(coordinator) → assign_task → submit_action → advance → repeat until get_run.status is terminal. Agent thinking does not advance simulation."})
+        json!({"version":1,"evaluation_protocols":[evaluations::PROTOCOL],"scenes":scenes,"experiments":[&*TRANSPORT_EXPERIMENT],"execution_modes":["agent","primitive"],"dispatch_modes":["external"],"objectives":["all_tasks_done","scene_completed"],"limits":{"max_ticks_per_call":100,"max_wall_ms_per_call":2000,"max_ticks":10000},"permissions":p.scopes,"tools":tool_definitions(),"workflow":"create_run → observe(coordinator) → assign_task → submit_action → advance → repeat until get_run.status is terminal. Agent thinking does not advance simulation."})
     }
     async fn world(
         &self,
@@ -523,7 +533,10 @@ impl RunService {
             let ids=r["objective"]["task_ids"].as_array().cloned().unwrap_or_default();let tasks=world["tasks"].as_array().context("invalid_world_response")?;
             r["conditions"]=json!(ids.iter().map(|id|json!({"task_id":id,"done":tasks.iter().any(|t|t["id"]==*id&&t["status"]=="done")})).collect::<Vec<_>>());Ok(())},"world.updated",json!({"events":events.iter().skip(from).collect::<Vec<_>>()}))
     }
-    async fn evaluate(&self, id: &str, snapshot: &Value) -> Result<bool> {
+    async fn evaluate(&self, id: &str, snapshot: &Value, custom: bool) -> Result<bool> {
+        if custom {
+            return evaluations::sync(self, &self.store.run(id)?, snapshot, None).await;
+        }
         let run = self.record_snapshot(id, snapshot)?;
         if run["status"] != "running" {
             return Ok(terminal(&run) || run["status"] == "stopping");
@@ -602,12 +615,42 @@ impl RunService {
         }
         match name {
             "box_list_evaluation_trials" => return leaderboard::work(self, p, &input),
-            "box_start_evaluation_trial" => return leaderboard::start(self, p, field(&input, "trial_id")?).await,
+            "box_start_evaluation_trial" => {
+                return leaderboard::start(
+                    self,
+                    p,
+                    field(&input, "trial_id")?,
+                    input["protocol"].as_str(),
+                )
+                .await
+            }
             "box_report_evaluation_usage" => return leaderboard::usage(self, p, input),
             _ => {}
         }
         let id = field(&input, "run_id")?.to_string();
         let r = self.authorized(p, &id)?;
+        if evaluations::custom(&r) {
+            if p.operator {
+                ensure!(
+                    matches!(name, "box_get_run" | "box_get_events" | "box_cancel_run"),
+                    "forbidden"
+                );
+            } else {
+                ensure!(
+                    matches!(
+                        name,
+                        "box_get_run"
+                            | "box_observe"
+                            | "box_assign_task"
+                            | "box_submit_action"
+                            | "box_advance"
+                            | "box_cancel_run"
+                            | "box_resume_run"
+                    ),
+                    "evaluation_tool_not_allowed"
+                );
+            }
+        }
         if !p.operator && r["status"] == "running" {
             self.store.edit(
                 &id,
@@ -621,7 +664,11 @@ impl RunService {
         }
         let result = async {
             match name {
-                "box_get_run" => Ok(self.summary(&r)),
+                "box_get_run" => Ok(if p.operator {
+                    self.summarize(r.clone())
+                } else {
+                    self.summary(&r)
+                }),
                 "box_get_events" => {
                     let mut events = self.store.events(
                         &id,
@@ -644,6 +691,10 @@ impl RunService {
                 "box_observe" => {
                     let _guard = self.lock(&id).lock_owned().await;
                     self.observe(p, &id, &input).await
+                }
+                "box_cancel_run" if evaluations::custom(&r) => {
+                    let _guard = self.lock(&id).lock_owned().await;
+                    self.interrupt(p, name, &input)
                 }
                 "box_cancel_run" | "box_pause_run" => self.interrupt(p, name, &input),
                 _ => {
@@ -672,6 +723,7 @@ impl RunService {
         }
         let result: Result<Value> = async {
             ensure!(!terminal(&r), "run_not_writable");
+            if evaluations::custom(&r) {return evaluations::observe(self, &r, input);}
             let include = if input["include_device"] == true { "?include=device" } else { "" };
             let (agent, path) = if input["view"] == "agent" || input["view"] == "equipment" {
                 let agent = field(input, "agent_id")?;
@@ -711,6 +763,10 @@ impl RunService {
         result
     }
     fn check_agent(&self, p: &Principal, r: &Value, agent: &str) -> Result<()> {
+        if evaluations::custom(r) {
+            ensure!(evaluations::authorized_device(p, r, agent), "forbidden");
+            return Ok(());
+        }
         let agents = r["agents"].as_array().context("invalid_run")?;
         let a = agents
             .iter()
@@ -761,13 +817,20 @@ impl RunService {
         Ok(token)
     }
     async fn create(&self, p: &Principal, input: Value) -> Result<Value> {
-        self.create_with_evaluation(p, input, None).await
+        self.create_with_evaluation(p, input, None, None).await
     }
-    async fn create_with_evaluation(&self, p: &Principal, input: Value, evaluation: Option<Value>) -> Result<Value> {
+    async fn create_with_evaluation(
+        &self,
+        p: &Principal,
+        input: Value,
+        evaluation: Option<Value>,
+        assessment: Option<(&Value, &Value)>,
+    ) -> Result<Value> {
         ensure!(!p.operator, "integration_token_required");
         let _creation = self.create_lock.lock().await;
         ensure!(
-            p.scopes["scenes"]
+            (assessment.is_some() && evaluation.is_some() && p.scopes["coordinator"] == true)
+                || p.scopes["scenes"]
                     .as_array()
                     .is_some_and(|a| a.contains(&input["scene_id"])),
             "scene_not_supported"
@@ -819,19 +882,25 @@ impl RunService {
             "budget_exhausted"
         );
         let mut objective = input["objective"].clone();
-        let sc = run_scene(field(&input, "scene_id")?, &config)?;
+        let sc = if let Some((release, _)) = assessment {
+            release["world"].clone()
+        } else {
+            run_scene(field(&input, "scene_id")?, &config)?
+        };
         let tasks = sc["tasks"].as_array().unwrap();
-        if objective["type"] == "scene_completed" {
+        if assessment.is_none() && objective["type"] == "scene_completed" {
             ensure!(objective.get("task_ids").is_none(), "objective_unsupported");
             objective["task_ids"] = json!(tasks.iter().map(|t| t["id"].clone()).collect::<Vec<_>>())
         }
-        let ids = objective["task_ids"]
-            .as_array()
-            .context("objective_unsupported")?;
-        ensure!(
-            !ids.is_empty() && ids.iter().all(|id| tasks.iter().any(|t| t["id"] == *id)),
-            "objective_unsupported"
-        );
+        if assessment.is_none() {
+            let ids = objective["task_ids"]
+                .as_array()
+                .context("objective_unsupported")?;
+            ensure!(
+                !ids.is_empty() && ids.iter().all(|id| tasks.iter().any(|t| t["id"] == *id)),
+                "objective_unsupported"
+            );
+        }
         let request = field(&input, "request_id")?;
         let signature = if evaluation.is_some() {
             hash(&json!({"input":input,"evaluation":evaluation}).to_string())
@@ -841,6 +910,10 @@ impl RunService {
         let creation_expires_at = deadline.min(created_at + 30 * 60) * 1000;
         let mut run = json!({"run_id":Uuid::new_v4().to_string(),"owner_id":p.id,"owner_label":p.scopes["label"],"request_id":request,"executor_kind":executor,"require_maintenance_evidence":input["scene_id"] == PARK_SCENE,"scene_id":input["scene_id"],"objective_hash":hash(&objective.to_string()),"objective":objective,"config":config,"status":"starting","phase":"creating_world","control_epoch":1,"created_at":created_at,"last_active":created_at,"deadline":deadline,"event_cursor":0,"world_revision":0,"tick":0,"last_world_event":0,"creation_key":secret(),"creation_expires_at":creation_expires_at,"credentials":{},"archive_status":"pending"});
         run["creation_attempted"] = json!(false);
+        if let Some((release, case)) = assessment {
+            evaluations::attach(&mut run, release, case)?;
+            run["require_maintenance_evidence"] = json!(false);
+        }
         if let Some(evaluation) = evaluation { run["evaluation"] = evaluation; }
         let (r, _) = self.store.create(
             run,
@@ -860,7 +933,27 @@ impl RunService {
                 }
                 return Err(error);
             }
-        };
+        } else if evaluations::custom(&r) && r["phase"] == "reconciling" {
+            // A replacement Worker may not have the previous request in
+            // memory. Only replay its own pending, signed ledger entry.
+            let receipt = &r["pending_command"];
+            let tool = field(receipt, "tool")?;
+            let request = field(receipt, "request_id")?;
+            let cmd = self
+                .store
+                .command(id, tool, request)?
+                .context("evaluation_receipt_missing")?;
+            ensure!(
+                cmd["actor_id"] == p.id
+                    && cmd["input"]["run_id"] == id
+                    && matches!(
+                        tool,
+                        "box_assign_task" | "box_submit_action" | "box_advance"
+                    ),
+                "evaluation_receipt_missing"
+            );
+            self.command(p, tool, &cmd["input"]).await?;
+        }
         Ok(self.summary(&self.store.run(id)?))
     }
     async fn setup(&self, id: &str) -> Result<()> {
@@ -868,6 +961,10 @@ impl RunService {
         if r["session"].is_null() {
             let c = &r["config"];
             let mut creation = json!({"creationKey":r["creation_key"],"sceneId":r["scene_id"],"seed":c["seed"],"physicsMode":c["physics_mode"],"executionMode":c["execution_mode"],"dispatchMode":c["dispatch_mode"]});
+            if evaluations::custom(&r) {
+                creation.as_object_mut().unwrap().remove("sceneId");
+                creation["scene"] = r["scene"].clone();
+            }
             if let Some(experiment) = c.get("experiment") {
                 creation["experimentId"] = experiment["id"].clone();
                 if c.get("transport_route").is_some() {
@@ -928,6 +1025,14 @@ impl RunService {
             id,
             |r| {
                 if r["status"] == "starting" {
+                    if evaluations::custom(r) {
+                        let start = evaluations::now_ms();
+                        r["assessment"]["started_at_ms"] = json!(start);
+                        let end =
+                            start + 1000 * r["config"]["max_wall_seconds"].as_u64().unwrap_or(0);
+                        r["assessment"]["deadline_ms"] = json!(end);
+                        r["deadline"] = json!(end.div_ceil(1000));
+                    }
                     r["status"] = json!("running");
                     r["phase"] = json!("waiting_for_agent")
                 }
@@ -937,7 +1042,12 @@ impl RunService {
             json!({}),
         )?;
         let r = self.store.run(id)?;
-        self.record_snapshot(id, &self.snapshot(&r).await?)?;
+        let snapshot = self.snapshot(&r).await?;
+        if evaluations::custom(&r) {
+            evaluations::sync(self, &r, &snapshot, None).await?;
+        } else {
+            self.record_snapshot(id, &snapshot)?;
+        }
         Ok(())
     }
 
@@ -960,8 +1070,21 @@ impl RunService {
                 if !terminal(r) && r["status"] != "stopping" {
                     r["control_epoch"] = json!(r["control_epoch"].as_u64().unwrap() + 1);
                     if name == "box_cancel_run" {
+                        if evaluations::custom(r) {
+                            let reason = if p.operator {
+                                "operator_cancelled"
+                            } else {
+                                "candidate_abandoned"
+                            };
+                            evaluations::finish(r, "cancelled", reason)?;
+                            r["reason"] = json!(reason);
+                        }
                         r["status"] = json!("stopping");
-                        r["outcome"] = json!("cancelled");
+                        r["outcome"] = json!(if evaluations::custom(r) && !p.operator {
+                            "failed"
+                        } else {
+                            "cancelled"
+                        });
                         r["phase"] = json!("archiving");
                     } else {
                         r["phase"] = json!("paused");
@@ -981,6 +1104,9 @@ impl RunService {
         };
         let sig = hash(&input.to_string());
         let mut cmd=self.store.command(id,name,request)?.unwrap_or_else(||json!({"signature":sig,"status":"pending","command_id":Uuid::new_v4().to_string(),"input":input,"started_at":now(),"steps":0}));
+        if cmd.get("submitted_ms").is_none() {
+            cmd["submitted_ms"] = json!(evaluations::now_ms());
+        }
         cmd["actor_id"] = json!(p.id);
         cmd["call_id"] = json!(Uuid::new_v4().to_string());
         let r = self.authorized(p, id)?;
@@ -1041,6 +1167,9 @@ impl RunService {
                 && cmd["status"] == "pending")
             {
                 self.writable(&r, input)?
+            }
+            if evaluations::custom(&r) {
+                evaluations::check_command(p, &r, name, input, &cmd)?;
             }
             Ok(None)
         };
@@ -1199,7 +1328,22 @@ impl RunService {
                 let token = self.credential(id, None).await?;
                 let v=self.session_request(&r,"POST","/coordinator/decisions",&token,Some(json!({"requestId":input["request_id"],"expectedRevision":input["expected_revision"],"taskId":input["task_id"],"agentId":a,"observedTick":r["tick"]}))).await?;
                 let s = self.snapshot(&r).await?;
-                self.record_snapshot(id, &s)?;
+                if evaluations::custom(&r) {
+                    let accepted = v["decision"]["status"] == "accepted";
+                    let receipt = accepted.then_some(evaluations::Receipt::Assign {
+                        task: field(input, "task_id")?,
+                        agent: a,
+                        request: field(input, "request_id")?,
+                        submitted_ms: cmd["submitted_ms"].as_u64().unwrap_or(0),
+                    });
+                    evaluations::sync(self, &r, &s, receipt).await?;
+                    ensure!(accepted, "decision_rejected");
+                    return Ok(
+                        json!({"run_id":id,"world_revision":s["revision"],"decision":evaluations::assignment_receipt(&v["decision"])}),
+                    );
+                } else {
+                    self.record_snapshot(id, &s)?;
+                }
                 ensure!(
                     !matches!(
                         v["decision"]["status"].as_str(),
@@ -1235,8 +1379,24 @@ impl RunService {
                     .session_request(&r, "POST", &path, &token, Some(body))
                     .await?;
                 let s = self.snapshot(&r).await?;
-                self.record_snapshot(id, &s)?;
-                let mut result = json!({"run_id":id,"world_revision":s["revision"],"action":v["action"]});
+                if evaluations::custom(&r) {
+                    let accepted =
+                        matches!(v["action"]["status"].as_str(), Some("pending" | "accepted"));
+                    let receipt = accepted.then_some(evaluations::Receipt::Action {
+                        task: field(&input["action"], "taskId")?,
+                        agent: a,
+                        request: field(&input["action"], "requestId")?,
+                    });
+                    evaluations::sync(self, &r, &s, receipt).await?;
+                    ensure!(accepted, "action_rejected");
+                    return Ok(
+                        json!({"run_id":id,"world_revision":s["revision"],"action":evaluations::action_receipt(&v["action"])}),
+                    );
+                } else {
+                    self.record_snapshot(id, &s)?;
+                }
+                let mut result =
+                    json!({"run_id":id,"world_revision":s["revision"],"action":v["action"]});
                 if name == "box_execute_equipment" {
                     result["command"] = v["command"].clone();
                 }
@@ -1296,14 +1456,23 @@ impl RunService {
         )?;
         let start = std::time::Instant::now();
         let mut stop = "max_ticks";
-        let already_finished = self.evaluate(id, &snapshot).await?;
+        let already_finished = self
+            .evaluate(id, &snapshot, evaluations::custom(&r))
+            .await?;
         if already_finished {
             stop = "terminal";
+        } else if evaluations::custom(&r) {
+            if let Some(reason) = evaluations::blocker(self, id)? {
+                stop = reason;
+            } else if reconciled {
+                stop = "reconciled";
+            }
         } else if reconciled {
             stop = "reconciled";
         }
         while !already_finished
             && !reconciled
+            && stop == "max_ticks"
             && cmd["steps"].as_u64().unwrap() < input["max_ticks"].as_u64().unwrap()
         {
             let r = self.store.run(id)?;
@@ -1326,6 +1495,11 @@ impl RunService {
                             && i["expires_at"].as_u64().unwrap_or(0) > now()),
                 "unauthorized"
             );
+            if let Some(reason) = evaluations::deadline_reason(&r) {
+                self.stop(id, "timeout", reason)?;
+                stop = "budget_exhausted";
+                break;
+            }
             if now() >= r["deadline"].as_u64().unwrap()
                 || snapshot["world"]["tick"].as_u64().unwrap()
                     >= r["config"]["max_ticks"].as_u64().unwrap()
@@ -1348,9 +1522,18 @@ impl RunService {
             cmd["next_revision"] = snapshot["revision"].clone();
             self.store
                 .write_command(id, "box_advance", request, cmd, "", Value::Null)?;
-            if self.evaluate(id, &snapshot).await? {
+            if self
+                .evaluate(id, &snapshot, evaluations::custom(&r))
+                .await?
+            {
                 stop = "terminal";
                 break;
+            }
+            if evaluations::custom(&r) {
+                if let Some(reason) = evaluations::blocker(self, id)? {
+                    stop = reason;
+                    break;
+                }
             }
             let selected = input["until"]
                 .as_array()
@@ -1411,6 +1594,7 @@ impl RunService {
             id,
             |r| {
                 if !terminal(r) && r["status"] != "stopping" {
+                    evaluations::finish(r, outcome, reason)?;
                     r["status"] = json!("stopping");
                     r["phase"] = json!("archiving");
                     r["outcome"] = json!(outcome);
@@ -1498,7 +1682,7 @@ impl RunService {
         let world = &snapshot["world"];
         let mut report = json!({
             "format":"3dbox-prototype-v1", "source":"server", "recordingContext":run["recording_context"],
-            "config":{"seed":run["config"]["seed"],"policy":world["policy"],"sceneId":run["scene_id"],"scene":run_scene(field(run, "scene_id")?, &run["config"])?},
+            "config":{"seed":run["config"]["seed"],"policy":world["policy"],"sceneId":run["scene_id"],"scene":if evaluations::custom(run) {run["scene"].clone()} else {run_scene(field(run, "scene_id")?, &run["config"])?}},
             "metrics":snapshot["metrics"], "events":world["events"],
             "coverage":{"start":"partial", "end":if world["done"] == true {"finished"} else {"unfinished"},"revisionRange":[through,through]},
             "frames":[]
@@ -1640,7 +1824,14 @@ impl RunService {
         Ok(())
     }
     pub async fn recover(&self) -> Result<()> {
+        evaluations::recover_calibrations(self)?;
         for r in self.store.active_runs()? {
+            if !evaluations::compatible(&r)
+                && matches!(r["status"].as_str(), Some("starting" | "running"))
+            {
+                self.fail(field(&r, "run_id")?, "evaluation_version_unavailable")?;
+                continue;
+            }
             if r["status"] == "starting" {
                 let id = field(&r, "run_id")?;
                 if let Err(error) = self.setup(id).await {
@@ -1657,7 +1848,9 @@ impl RunService {
             let id = field(&r, "run_id")?;
             match self.snapshot(&r).await {
                 Ok(snapshot) => {
-                    self.record_snapshot(id, &snapshot)?;
+                    if !evaluations::custom(&r) {
+                        self.record_snapshot(id, &snapshot)?;
+                    }
                     let pending = self.store.pending(id)?;
                     if let Some(c) = pending.first() {
                         self.store.edit(
@@ -1674,7 +1867,8 @@ impl RunService {
                             json!({"pending":true}),
                         )?;
                     } else {
-                        self.evaluate(id, &snapshot).await?;
+                        self.evaluate(id, &snapshot, evaluations::custom(&r))
+                            .await?;
                     }
                 }
                 Err(e) if e.to_string() == "world_session_lost" => {
@@ -1728,9 +1922,10 @@ impl RunService {
                     if terminal(&r) {
                         continue;
                     }
-                    if now() >= r["deadline"].as_u64().unwrap_or(0) {
+                    if !evaluations::custom(&r) && now() >= r["deadline"].as_u64().unwrap_or(0) {
                         let _ = svc.stop(id, "timeout", "wall_budget_exhausted");
-                    } else if r["status"] == "running"
+                    } else if !evaluations::custom(&r)
+                        && r["status"] == "running"
                         && r["phase"] == "waiting_for_agent"
                         && now().saturating_sub(r["last_active"].as_u64().unwrap_or(now()))
                             >= r["config"]["idle_timeout_seconds"].as_u64().unwrap_or(300)
@@ -1753,6 +1948,26 @@ impl RunService {
                     let Ok(latest) = svc.store.run(id) else {
                         continue;
                     };
+                    if evaluations::custom(&latest)
+                        && !terminal(&latest)
+                        && latest["status"] != "stopping"
+                    {
+                        let expired = evaluations::deadline_reason(&latest).or_else(|| {
+                            (now() >= latest["deadline"].as_u64().unwrap_or(0))
+                                .then_some("wall_budget_exhausted")
+                        });
+                        if let Some(reason) = expired {
+                            if latest["phase"] == "reconciling" || latest["status"] == "starting" {
+                                let _ = svc.fail(id, "evaluation_receipt_missing");
+                            } else {
+                                let _ = svc.stop(id, "timeout", reason);
+                            }
+                            continue;
+                        }
+                        if latest["phase"] == "reconciling" {
+                            continue;
+                        }
+                    }
                     if latest["status"] == "running"
                         && now().saturating_sub(*last_probe.get(id).unwrap_or(&0)) >= 5
                     {
@@ -1760,7 +1975,9 @@ impl RunService {
                         // Read-only health checks never renew the external controller's idle budget.
                         match svc.snapshot(&latest).await {
                             Ok(snapshot) if snapshot["revision"] != latest["world_revision"] => {
-                                let _ = svc.evaluate(id, &snapshot).await;
+                                let _ = svc
+                                    .evaluate(id, &snapshot, evaluations::custom(&latest))
+                                    .await;
                             }
                             Err(e) if e.to_string() == "world_session_lost" => {
                                 let _ = svc.fail(id, "world_session_lost");
@@ -1817,13 +2034,23 @@ impl RunService {
                 "label",
                 "max_concurrency",
                 "max_wall_seconds",
-                "transport_demo"
+                "transport_demo",
+                "evaluation_only"
             ]
             .contains(&k.as_str()))),
             "invalid_arguments"
         );
-        let demo = input.get("transport_demo").map(|v| v.as_bool().context("invalid_arguments"))
-            .transpose()?.unwrap_or(false);
+        let demo = input
+            .get("transport_demo")
+            .map(|v| v.as_bool().context("invalid_arguments"))
+            .transpose()?
+            .unwrap_or(false);
+        let evaluation_only = input
+            .get("evaluation_only")
+            .map(|v| v.as_bool().context("invalid_arguments"))
+            .transpose()?
+            .unwrap_or(false);
+        ensure!(!evaluation_only || !demo, "invalid_arguments");
         let max = input
             .get("max_concurrency")
             .map(|v| v.as_u64().context("invalid_limits"))
@@ -1847,6 +2074,11 @@ impl RunService {
             b["max_wall_seconds"] = json!(300);
             b["max_concurrency"] = json!(1);
             b["scenes"] = json!([PARK_SCENE]);
+        }
+        if evaluation_only {
+            b["evaluation_only"] = json!(true);
+            b["scenes"] = json!([]);
+            b["roles"] = json!([]);
         }
         self.store.enroll_integration(&id, &hash(&token), &b, now())?;
         Ok(json!({"integration":b,"token":token,"mcp_url":"/control/mcp/control"}))
@@ -1957,6 +2189,7 @@ pub async fn auth(State(s): State<RunService>, req: Request<Body>, next: Next) -
 pub fn router<S: Clone + Send + Sync + 'static>(svc: RunService) -> Router<S> {
     Router::new()
         .merge(leaderboard::router())
+        .merge(evaluations::router())
         .route("/runs/v1/capabilities", get(capabilities))
         .route("/runs/v1/integrations", get(integrations).post(enroll))
         .route("/runs/v1/integrations/{id}", axum::routing::delete(revoke))
@@ -2080,7 +2313,10 @@ async fn stream(
     Query(q): Query<EventQuery>,
 ) -> std::result::Result<Response, ApiError> {
     let p = principal(&s, &h)?;
-    s.authorized(&p, &id)?;
+    let run = s.authorized(&p, &id)?;
+    if evaluations::custom(&run) && !p.operator {
+        return Err(anyhow!("forbidden").into());
+    }
     let token = bearer(&h).unwrap().to_string();
     let permit = s
         .streams

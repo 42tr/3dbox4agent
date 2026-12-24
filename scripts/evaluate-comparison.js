@@ -3,15 +3,18 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const {parseArgs} = require('node:util');
-const {FORMAT,compareBoard,compareFlights,markdown} = require('../packages/control/src/evaluation-report');
+const {FORMAT,compareBoard,compareFlights,markdown:originalMarkdown} = require('../packages/control/src/evaluation-report');
+const {compareSurvey,surveyMarkdown} = require('../packages/control/src/survey-report');
+const markdown=report=>report.domain==='survey'?surveyMarkdown(report):originalMarkdown(report);
 const {demoComparison} = require('./lib/demo-comparison');
 
 function parse(args) {
   const flag = {type:'boolean'}, string = {type:'string'};
   const {values} = parseArgs({args,options:{local:flag,demo:flag,batch:string,flights:flag,
     baseline:string,candidate:string,suite:string,manifest:string,repetitions:string,
-    out:string,timeout:string,gate:flag,help:flag}});
+    out:string,timeout:string,gate:flag,help:flag,survey:flag}});
   if (values.help) return values;
+  if (values.survey && !values.batch) throw Error('--survey requires --batch');
   for (const [name,value] of Object.entries(values)) {
     if (typeof value === 'string' && !value.trim()) throw Error('--'+name+' cannot be blank');
   }
@@ -53,6 +56,15 @@ async function evaluate(options,signal) {
     if (!token) throw Object.assign(Error('Set BOX_CONTROL_TOKEN to an Agent integration token'),{code:'missing_integration_token'});
     return demoComparison({endpoint,token,consoleBase,signal});
   }
+  if (options.survey) {
+    const token=process.env.BOX_RUNNER_OPERATOR_TOKEN;
+    if (!token || proxy || (api.protocol!=='https:' && !['127.0.0.1','localhost','[::1]'].includes(api.hostname)))
+      throw Error('Private comparison requires a direct local or HTTPS Control URL and BOX_RUNNER_OPERATOR_TOKEN');
+    const response=await fetch(control+'/leaderboard/v1/batches/'+options.batch,
+      {signal,redirect:'error',headers:{authorization:'Bearer '+token}});
+    if (!response.ok) throw Object.assign(Error('Board HTTP '+response.status),{status:response.status});
+    return compareSurvey(await response.json(),options.baseline,options.candidate,consoleBase);
+  }
   const response = await fetch(control+'/leaderboard/v1/public/batches/'+options.batch,{signal,redirect:'error'});
   if (!response.ok) throw Object.assign(Error('Board HTTP '+response.status),{status:response.status});
   return compareBoard(await response.json(),options.baseline,options.candidate,consoleBase);
@@ -76,7 +88,7 @@ function errorCode(error, signal) {
 async function main(args) {
   const options = parse(args);
   if (options.help) {
-    console.log('npm run eval:compare -- (--local [--suite ID | --manifest FILE] [--repetitions 1..5] | --demo | --batch ID | --flights) [--baseline PATH_OR_ID --candidate PATH_OR_ID] [--out DIR] [--timeout 1..3600] [--gate]');
+    console.log('npm run eval:compare -- (--local [--suite ID | --manifest FILE] [--repetitions 1..5] | --demo | --batch ID [--survey] | --flights) [--baseline PATH_OR_ID --candidate PATH_OR_ID] [--out DIR] [--timeout 1..3600] [--gate]');
     return 0;
   }
   await fs.mkdir(options.out,{recursive:true});

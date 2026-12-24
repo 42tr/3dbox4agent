@@ -209,6 +209,9 @@ pub fn metrics(w: &Value) -> Value {
         "terrainEffectAgents":e.iter().filter(|v|v["kind"]=="terrain_effect_exposure").map(|v|s(&v["agentId"])).collect::<HashSet<_>>().len(),
         "energyUsed":rounded(used-injected+charged),"energyCharged":rounded(charged),"energyInjected":rounded(injected),"collisionContacts":w["collisionContacts"]
     });
+    if let Some(flow) = w.get("taskFlowState") {
+        out["skipped"] = json!(array(&flow["skipped"]).len());
+    }
     if let Some(materials) = w.get("materials") {
         out["materials"] = Value::Array(
             array(&materials["stock"])

@@ -216,7 +216,7 @@ impl World {
         self.0.registry.lock().unwrap_or_else(|e| e.into_inner())
     }
     fn health(&self) -> Value {
-        let mut features = json!({"droneTraining":1,"primitiveDeviceActions":1,"sceneGeometryEditing":1,"managedRunLifecycle":1,"explicitAgentSpawns":1,"idempotentCreation":1,"idempotentStep":1,"observerAccess":1,"decisionPreconditions":1});
+        let mut features = json!({"droneTraining":1,"primitiveDeviceActions":1,"sceneGeometryEditing":1,"managedRunLifecycle":1,"explicitAgentSpawns":1,"taskFlow":1,"idempotentCreation":1,"idempotentStep":1,"observerAccess":1,"decisionPreconditions":1});
         for name in MODULES {
             features[name] = 1.into()
         }

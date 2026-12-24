@@ -204,6 +204,30 @@ pub fn compile(d: &Value, publish: bool) -> Api<Value> {
         }
         push(&mut w, "agents", config)?
     }
+    if let Some(nodes) = w.get_mut("taskFlow").and_then(|f| f["nodes"].as_array_mut()) {
+        for node in nodes {
+            let name = s(&node["name"]).to_owned();
+            let Some(conditions) = node.get_mut("conditions").and_then(Value::as_array_mut) else { continue };
+            for condition in conditions {
+                if let Some(id) = condition["agentId"].as_str() {
+                    if mapping[id]["kind"] == "agent" {
+                        condition["agentId"] = mapping[id]["runtimeIds"][0].clone();
+                    } else {
+                        add(&mut issues, "error", "missing_flow_agent", format!("请为「{name}」选择场景中的设备"), "");
+                    }
+                }
+                if condition["kind"] != "near" { continue }
+                if let Some(target) = condition.as_object_mut().and_then(|obj| obj.remove("targetEntityId")) {
+                    if let Some(e) = index.get(s(&target)).filter(|e| !moving(e)) {
+                        condition["x"] = e["position"][0].clone();
+                        condition["z"] = e["position"][2].clone();
+                    } else {
+                        add(&mut issues, "error", "missing_flow_anchor", format!("请为「{name}」选择静态区域中心"), "");
+                    }
+                }
+            }
+        }
+    }
     let mut task_ids = HashSet::new();
     for task in array(&d["tasks"]) {
         if !task_ids.insert(s(&task["id"])) {
@@ -276,6 +300,7 @@ pub fn compile(d: &Value, publish: bool) -> Api<Value> {
         .any(|a| a["spawns"].is_array())
         .then_some("explicit-agent-spawns")
         .into_iter()
+        .chain(world.get("taskFlow").map(|_| "task-flow-v1"))
         .collect();
     let viewer = if d["format"] == V2 {
         vec!["gltf-node-visuals-v1", "scene-hierarchy-v1"]

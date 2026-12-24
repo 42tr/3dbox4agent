@@ -175,6 +175,8 @@ node tests/route-comparison.test.js
 node tests/task-behavior.test.js
 node tests/task-priority.test.js
 node tests/task-graph.test.js
+node tests/task-flow.test.js --native
+node --test tests/survey-report.test.js
 node tests/scene-file.test.js
 node tests/scene-format.test.js
 node tests/scene-package.test.js

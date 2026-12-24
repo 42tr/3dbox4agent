@@ -109,7 +109,7 @@ function createConsoleServer({
       // Only browser management routes may borrow the operator identity.
       const taskRoute = /^\/runs\/v1\/(?:integrations(?:\/[a-zA-Z0-9-]+)?|runs(?:\/[a-zA-Z0-9-]+(?:\/(?:report|observer|events(?:\/stream)?|commands\/(?:pause_run|resume_run|cancel_run)))?)?)$/;
       const runnerRoute = /^\/runners\/v1\/(?:runners(?:\/[a-zA-Z0-9-]+)?|runs(?:\/[a-zA-Z0-9-]+(?:\/(?:report|scene|observer|cancel|restock|restock-comparison))?)?)$/;
-      const evaluationRoute = /^\/leaderboard\/v1\/(?:suites|candidates|batches(?:\/[a-zA-Z0-9-]+)?|trials\/[a-zA-Z0-9-]+\/retry)$/;
+      const evaluationRoute = /^\/(?:evaluations\/v1\/(?:access|preflight|calibrations(?:\/[a-zA-Z0-9-]+)?|releases(?:\/[a-zA-Z0-9-]+)?|runs\/[a-zA-Z0-9-]+\/evidence)|leaderboard\/v1\/(?:suites|candidates|batches(?:\/[a-zA-Z0-9-]+)?|trials\/[a-zA-Z0-9-]+\/retry))$/;
       const runtimeRoute = /^\/runtime\/v1\/runs(?:\/(?:prune|[a-f0-9-]{36}(?:\/commands\/(?:pause|resume|cancel))?))?$/;
       const trainingRoute = /^\/training\/v1\/(?:courses(?:\/custom-[a-f0-9-]{32,40}(?:\/versions)?)?|course-validation|leaderboard|storage|sessions|attempts(?:\/(?:batch-export|batch-delete|[a-f0-9-]{36}(?:\/(?:report|resume))?))?)$/;
       const route = target.split('?', 1)[0];

@@ -86,7 +86,7 @@ export function TrainingLibrary({disabled,document,onRefresh,open,play}:Props){
     <button disabled={action!=='delete'&&!title.trim()} onClick={()=>void perform(change)}>{action==='delete'?'确认删除本地工程':action==='copy'?'创建训练场副本':'保存训练场名称'}</button>
     <button onClick={()=>setAction('')}>取消</button>
    </>}
-   </>:<p>{projects.length?'没有匹配的训练场':'本机暂无训练场，可新建空白训练场或跟随搭建教程练习。'}</p>}
+   </>:<p>{projects.length?'没有匹配的训练场':'本机暂无训练场，可新建空白训练场或跟随穿环教程练习。'}</p>}
   </fieldset>
   {message&&<p role="status">{message}</p>}
  </details>;

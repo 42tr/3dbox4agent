@@ -7,12 +7,17 @@ const {randomUUID} = require('node:crypto');
 const {driveRun, mcpClient} = require('./run-transport-experiment');
 const {usageQueue,finalStatus} = require('./lib/evaluation-usage');
 const {orderDefinitions} = require('../packages/world/src/maintenance-order');
+const survey = require('../packages/control/src/survey-agent');
 
-async function referenceAdapter({call, run}, options = {}) {
+async function referenceAdapter({call, run, candidate}, options = {}) {
   if (run.phase === 'paused') run = await call('resume_run', {
     run_id: run.run_id, control_epoch: run.control_epoch, request_id: randomUUID(),
   });
   if (run.phase === 'reconciling') throw Error('Resolve the pending command before resuming this trial.');
+  if (run.protocol === survey.protocol) {
+    await survey.driveSurvey(call, run, candidate?.settings?.policy);
+    return {input_tokens:0, output_tokens:0, cost_usd:0};
+  }
   const contention = run.scene_id === 'industrial-park-contention-v1';
   const selectTasks = contention ? tasks => {
     const delivery = tasks.find(task => task.id === 'deliver' && task.candidates.length);
@@ -22,6 +27,7 @@ async function referenceAdapter({call, run}, options = {}) {
   await driveRun(call, run, selectTasks, equipment, options);
   return {input_tokens: 0, output_tokens: 0, cost_usd: 0};
 }
+referenceAdapter.supportedProtocols = [survey.protocol];
 
 async function runWorker({call, candidateId, adapter, batchId, reference = false, log = console.log, usageDir}) {
   if (batchId!==undefined && !batchId.trim()) throw Error('Empty batch ID');
@@ -53,7 +59,12 @@ async function runWorker({call, candidateId, adapter, batchId, reference = false
     if (batchId && !assigned) throw Error('Batch is not assigned to this candidate.');
     const trial = running || pending;
     if (!trial) return {executed:count,infrastructure_errors:failures};
-    let run = await call('start_evaluation_trial', {trial_id: trial.id});
+    if (trial.protocol && !adapter.supportedProtocols?.includes(trial.protocol)) {
+      throw Error('Adapter must declare supportedProtocols including ' + trial.protocol + ' before starting a trial.');
+    }
+    if (trial.protocol === survey.protocol && adapter === referenceAdapter &&
+        !survey.policies.includes(candidate.settings?.policy ?? 'adaptive')) throw Error('Unsupported survey policy.');
+    let run = await call('start_evaluation_trial', {trial_id: trial.id,...(trial.protocol ? {protocol:trial.protocol} : {})});
     while (['starting', 'stopping'].includes(run.status)) {
       await delay(500); run = await call('get_run', {run_id: run.run_id});
     }

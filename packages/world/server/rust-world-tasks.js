@@ -4,7 +4,7 @@ const {WorldTasks}=require('../native/physics/target/release/box_physics.node');
 const runtimeFields=new Set(['status','assignee','assignmentId','startedAssignmentId','phase']);
 const guarded = guard('worldTasksFailure');
 function create(world){
- const native=new WorldTasks(JSON.stringify({tick:world.tick,worldSize:world.worldSize,tasks:world.tasks,agents:world.agents.map(a=>({id:a.id,role:a.role,capabilities:a.capabilities}))}));
+ const native=new WorldTasks(JSON.stringify({tick:world.tick,worldSize:world.worldSize,taskFlow:world.taskFlow,taskFlowState:world.taskFlowState,tasks:world.tasks,agents:world.agents.map(a=>({id:a.id,role:a.role,capabilities:a.capabilities}))}));
  function view(task){
   const taskId=task.id;
   const projection=Object.fromEntries(Object.entries(task).filter(([key])=>!runtimeFields.has(key)).map(([key,value])=>[key,freeze(value)]));
@@ -32,6 +32,8 @@ function create(world){
    e.refresh();r.refresh();a.refresh();return result;
   })},
   append(task){guarded(()=>{native.append(JSON.stringify(task));const saved=JSON.parse(native.snapshot()).at(-1);views=Object.freeze([...views,view(saved)])})},
+  flowState(){return guarded(()=>JSON.parse(native.flowState()))},
+  advanceFlow(tick,agents){return guarded(()=>native.advanceFlow(tick,JSON.stringify(agents.map(a=>({id:a.id,x:a.x,y:a.y,battery:a.battery,disabled:!!a.disabled,idle:a.status==='idle'})))))},
   snapshot(){return guarded(()=>JSON.parse(native.snapshot()))},
   free(){native.free();closed=true;views=Object.freeze([])}
  },'tasks',native,refreshCache);
