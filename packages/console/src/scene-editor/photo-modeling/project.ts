@@ -5,6 +5,7 @@ import { assetBytes, localScenes } from '../storage';
 import { exportModel } from './geometry';
 import {
   editRevision,
+  firstVisibleId,
   getPart,
   issue,
   readRecipe,
@@ -34,7 +35,7 @@ export function editDraft(entity: any, recipe: Recipe): Draft {
     model,
     target: entity.id,
     revision: editRevision(entity),
-    selection: 'body',
+    selection: firstVisibleId(model),
     placement: {
       x: entity.position[0],
       z: entity.position[2],

@@ -12,7 +12,15 @@ import {
   type Photo,
   type Rect,
 } from './analysis';
-import { initialPlacement, issue, templates, type Draft, type Recipe, type Template } from './model';
+import {
+  firstVisibleId,
+  initialPlacement,
+  issue,
+  templates,
+  type Draft,
+  type Recipe,
+  type Template,
+} from './model';
 import { suggest } from './instructions';
 import {
   checkTarget,
@@ -84,6 +92,8 @@ export function PhotoModeling({ doc, launch, close, apply }: Props) {
     [local, setLocal] = useState(true);
   const [matched, setMatched] = useState<Detection[]>([]);
   const [category, choose] = useState<Template>('cabinet');
+  const [mode, setMode] = useState<'auto' | 'assembly'>('auto');
+  const [subject, setSubject] = useState('');
   const [error, problem] = useState('');
   const [busy, setBusy] = useState(''),
     operation = useRef<AbortController | null>(null);
@@ -174,6 +184,7 @@ export function PhotoModeling({ doc, launch, close, apply }: Props) {
         return;
       }
       setPhoto(loaded);
+      setSubject('');
       setRect(full);
       setMasks([]);
       setMasking(false);
@@ -181,7 +192,11 @@ export function PhotoModeling({ doc, launch, close, apply }: Props) {
     });
   }
   function begin(model: Recipe, step: Progress['step']) {
-    setDraft({ model, selection: 'body', placement: initialPlacement(doc.world.worldSize, launch.at) });
+    setDraft({
+      model,
+      selection: firstVisibleId(model),
+      placement: initialPlacement(doc.world.worldSize, launch.at),
+    });
     setDirty(true);
     push({ past: [], future: [] });
     type('');
@@ -194,7 +209,18 @@ export function PhotoModeling({ doc, launch, close, apply }: Props) {
       const area = selection(photo!.image, rect, masks);
       const result = useAI
         ? {
-            model: fromVision(await ask({ action: 'analyze', image: area.toDataURL('image/jpeg', 0.9) }, signal)),
+            model: fromVision(
+              await ask(
+                {
+                  action: 'analyze',
+                  mode,
+                  subject: subject.trim(),
+                  image: area.toDataURL('image/jpeg', 0.9),
+                },
+                signal
+              ),
+              mode
+            ),
             matched: [],
           }
         : fitPhoto(category, area);
@@ -207,6 +233,7 @@ export function PhotoModeling({ doc, launch, close, apply }: Props) {
   }
   function update(model: Recipe, selection = draft!.selection) {
     if (!draft || pending || loading) return;
+    if (draft.selection !== selection) type('');
     push({ past: [...history.past.slice(-39), draft.model], future: [] });
     setDraft({ ...draft, model, selection });
     setDirty(true);
@@ -224,11 +251,9 @@ export function PhotoModeling({ doc, launch, close, apply }: Props) {
         ? { past: past.slice(0, -1), future: [...future, draft.model] }
         : { past: [...past, draft.model], future: future.slice(0, -1) }
     );
-    setDraft({
-      ...draft,
-      model,
-      selection: model.parts.some((p) => p.id === draft.selection) ? draft.selection : 'body',
-    });
+    const selection = model.parts.some((p) => p.id === draft.selection) ? draft.selection : firstVisibleId(model);
+    if (draft.selection !== selection) type('');
+    setDraft({ ...draft, model, selection });
     confirm(false);
     problem('');
     setDirty(true);
@@ -367,7 +392,7 @@ export function PhotoModeling({ doc, launch, close, apply }: Props) {
           ? draft
             ? '重新分析会替换当前部件及修改，可先返回识别结果。'
             : remote
-              ? '只发送选区图片，已遮盖的内容不可见。'
+              ? '发送遮盖后的选区、建模方式和填写的主体名称。'
               : '本机处理，照片不会上传。'
           : stage === 'identify'
             ? '可在下一步校正单个部件。'
@@ -475,6 +500,8 @@ export function PhotoModeling({ doc, launch, close, apply }: Props) {
             start={(m) => {
               setImage(undefined);
               setPhoto(undefined);
+              setLocal(true);
+              setRemote(false);
               begin(m, 'edit');
             }}
           />
@@ -535,16 +562,51 @@ export function PhotoModeling({ doc, launch, close, apply }: Props) {
                     <select
                       aria-label="处理方式"
                       value={remote ? 'ai' : 'local'}
-                      onChange={(e) => setRemote(e.target.value === 'ai')}
+                      onChange={(e) => {
+                        problem('');
+                        setRemote(e.target.value === 'ai');
+                      }}
                     >
                       <option value="local">本机 · 颜色和比例匹配</option>
                       {provider.label && <option value="ai">AI · {provider.label}</option>}
                     </select>
                   </label>
                   {remote ? (
-                    <p className="pm-warn">
-                      将发送至 {provider.label}，请先遮盖敏感信息。后续部件指令也可切换至本机。
-                    </p>
+                    <>
+                      <label>
+                        建模方式
+                        <select
+                          aria-label="建模方式"
+                          value={mode}
+                          onChange={(e) => {
+                            problem('');
+                            setMode(e.target.value === 'assembly' ? 'assembly' : 'auto');
+                          }}
+                        >
+                          <option value="auto">自动识别</option>
+                          <option value="assembly">通用物体 · 拆分可编辑部件</option>
+                        </select>
+                      </label>
+                      <label>
+                        主体名称（选填）
+                        <input
+                          aria-label="主体名称"
+                          placeholder="如左侧的叉车"
+                          maxLength={80}
+                          value={subject}
+                          onChange={(e) => {
+                            setSubject(e.target.value);
+                            problem('');
+                          }}
+                        />
+                      </label>
+                      <p>
+                        {mode === 'auto'
+                          ? '优先匹配箱柜、集装箱或罐体，其他物体自动拆分成可编辑部件。'
+                          : '用几何体拼出一个物体。可分别调整每个部件的形状、尺寸、位置和角度。'}
+                      </p>
+                      <p className="pm-warn">将发送选区和主体名称至 {provider.label}，请先遮盖敏感信息。</p>
+                    </>
                   ) : (
                     <>
                       <label>
@@ -562,11 +624,13 @@ export function PhotoModeling({ doc, launch, close, apply }: Props) {
                         </select>
                       </label>
                       <p>
-                        {provider.label ? '可切换到 AI 自动识别可见部件。' : provider.reason}{' '}
+                        {provider.label ? '椅子、货架等物体可切换到 AI 自动拆分部件。' : provider.reason}{' '}
                         本机模式按选区宽高比估算正面尺寸。
-                        {category === 'cabinet'
-                          ? '正面拍摄便于匹配控制面板、把手和散热栅。'
-                          : '部件结构由所选模板提供。'}
+                        {category === 'assembly'
+                          ? '从一个长方体开始，手动添加和调整部件。'
+                          : category === 'cabinet'
+                            ? '正面拍摄便于匹配控制面板、把手和散热栅。'
+                            : '部件结构由所选模板提供。'}
                       </p>
                     </>
                   )}

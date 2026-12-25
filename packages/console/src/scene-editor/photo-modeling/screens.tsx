@@ -3,6 +3,7 @@ import {
   ArrowCounterClockwise,
   ArrowClockwise,
   Check,
+  Copy,
   Eye,
   EyeSlash,
   Plus,
@@ -18,6 +19,7 @@ import {
   mergePlates,
   tracePlate,
   countLimit,
+  firstVisibleId,
   frontRect,
   getPart,
   isExtra,
@@ -34,6 +36,7 @@ import {
   type Part,
   type Recipe,
 } from './model';
+import { addSolid, axial, directions, isSolid, MAX_SOLIDS, shapes, withSolids, type Solid } from './assembly';
 import { applyChange, changes, describe } from './instructions';
 import { Crop, Dimensions, ImageFrame, MapView, Numeric, Viewer } from './widgets';
 import { footprint, outside } from './project';
@@ -73,20 +76,29 @@ function Name({ value, change, label }: { value: string; change: (s: string) => 
 }
 function PartList({ draft, select, update, problem }: Content) {
   const { model, selection } = draft;
+  const assembly = model.template === 'assembly';
+  const visible = model.parts.filter((v) => v.visible).length;
   return (
     <div className="pm-list">
       {model.parts.map((p, i) => (
         <div key={p.id} data-selected={selection === p.id} data-removed={!p.visible}>
           <button aria-pressed={selection === p.id} onClick={() => select(p.id)}>
             <b>{String(i + 1).padStart(2, '0')}</b>
-            <span>{p.name}</span>
+            <span title={p.name}>{p.name}</span>
             {p.count && <small>× {p.count}</small>}
           </button>
           {p.id !== 'body' && (
             <button
               aria-label={(p.visible ? '忽略' : '恢复') + p.name}
               title={p.visible ? '暂不生成这个部件' : '恢复部件'}
-              onClick={() => update(patchPart(model, p.id, { visible: !p.visible }), p.id)}
+              disabled={assembly && p.visible && visible === 1}
+              onClick={() => {
+                try {
+                  update(patchPart(model, p.id, { visible: !p.visible }), p.id);
+                } catch (e) {
+                  problem((e as Error).message);
+                }
+              }}
             >
               {p.visible ? <Eye /> : <EyeSlash />}
             </button>
@@ -96,9 +108,10 @@ function PartList({ draft, select, update, problem }: Content) {
       {model.template !== 'tank' && (
         <button
           className="pm-add"
+          disabled={assembly && model.parts.length >= MAX_SOLIDS}
           onClick={() => {
             try {
-              const next = addPlate(model);
+              const next = assembly ? addSolid(model) : addPlate(model);
               update(next, next.parts[next.parts.length - 1].id);
             } catch (e) {
               problem((e as Error).message);
@@ -106,7 +119,7 @@ function PartList({ draft, select, update, problem }: Content) {
           }}
         >
           <Plus />
-          添加面板
+          {assembly ? (model.parts.length >= MAX_SOLIDS ? '已达部件上限' : '添加部件') : '添加面板'}
         </button>
       )}
     </div>
@@ -206,7 +219,7 @@ export function Identify(
           ) : (
             <>
               <button onClick={replace}>更换照片</button>
-              {image && model.template !== 'tank' && (
+              {image && model.template !== 'tank' && model.template !== 'assembly' && (
                 <button
                   onClick={() => {
                     setMoving(false);
@@ -232,14 +245,18 @@ export function Identify(
           <button onClick={template}>换模板</button>
         </div>
         <p className={local ? 'pm-warn' : 'pm-good'}>
-          {local
-            ? !image
-              ? '本机草稿 · 已恢复上次保存的部件参数。'
-              : '本机匹配 · 按选区估算宽高比和主色。' +
-                (matched.length
-                  ? '检测到' + matched.map((d) => d.label).join('、') + '，其余部件来自模板。'
-                  : '部件来自模板，请核对尺寸和位置。')
-            : 'AI 建议 · 请逐项核对可见部件和尺寸。'}
+          {model.template === 'assembly'
+            ? local
+              ? '本机建模 · 可从基础形状开始，逐个补充部件。'
+              : 'AI 拆分 · 已用几何体近似还原主体。深度和遮挡处为估算，请对照照片核对。'
+            : local
+              ? !image
+                ? '本机草稿 · 已恢复上次保存的部件参数。'
+                : '本机匹配 · 按选区估算宽高比和主色。' +
+                  (matched.length
+                    ? '检测到' + matched.map((d) => d.label).join('、') + '，其余部件来自模板。'
+                    : '部件来自模板，请核对尺寸和位置。')
+              : 'AI 建议 · 请逐项核对可见部件和尺寸。'}
         </p>
         {local && image && unmatched.length > 0 && (
           <button onClick={toggleUnmatched} title={unmatched.map((part) => part.name).join('、')}>
@@ -266,7 +283,12 @@ export function Identify(
             采用模板长边 {makeModel('container').size[0]} m
           </button>
         )}
-        <p>输入已知尺寸后锁定该轴。照片无法确定的背面按模板简化。</p>
+        <p>
+          输入已知尺寸后锁定该轴。
+          {model.template === 'assembly'
+            ? '可点击「实测」解锁，允许部件改变整体尺寸。'
+            : '照片无法确定的背面按模板简化。'}
+        </p>
         <h3>核对部件 · {model.parts.filter((v) => v.visible).length} 组</h3>
         <PartList {...props} />
         <Name
@@ -301,7 +323,86 @@ export function Identify(
             </select>
           </label>
         )}
-        <p>点击眼睛图标忽略误识别的部件，或恢复模板中的缺失部件。</p>
+        <p>点击眼睛图标可忽略或恢复部件。</p>
+      </div>
+    </div>
+  );
+}
+
+function SolidControls({
+  p,
+  values,
+  edit,
+}: {
+  p: Solid;
+  values: ReturnType<typeof describe>;
+  edit: (patch: unknown) => void;
+}) {
+  return (
+    <div className="pm-solid">
+      <div className={axial(p.shape) ? 'pm-fields' : ''}>
+        <label>
+          形状
+          <select aria-label="部件形状" value={p.shape} onChange={(e) => edit({ shape: e.target.value })}>
+            {Object.entries(shapes).map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {axial(p.shape) && (
+          <label>
+            朝向
+            <select aria-label="部件朝向" value={p.axis} onChange={(e) => edit({ axis: e.target.value })}>
+              {Object.entries(directions).map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
+      <div className="pm-dims">
+        {(['width', 'height', 'depth'] as const).map((key, i) => (
+          <Numeric
+            key={key}
+            label={['部件宽度', '部件高度', '部件深度'][i]}
+            unit="mm"
+            value={values[key]!}
+            min={0.1}
+            max={100000}
+            onChange={(v) => edit({ [key]: v })}
+          />
+        ))}
+      </div>
+      <div className="pm-dims">
+        {(['x', 'y', 'z'] as const).map((key, i) => (
+          <Numeric
+            key={key}
+            label={['中心 X', '中心 Y', '中心 Z'][i]}
+            unit="mm"
+            value={values[key]!}
+            min={-100000}
+            max={100000}
+            onChange={(v) => edit({ [key]: v })}
+          />
+        ))}
+      </div>
+      <p>以初始底面中心为原点，X 向右、Y 向上、Z 向前。</p>
+      <div className="pm-dims">
+        {(['rx', 'ry', 'rz'] as const).map((key, i) => (
+          <Numeric
+            key={key}
+            label={['绕 X 轴', '绕 Y 轴', '绕 Z 轴'][i]}
+            unit="°"
+            value={values[key]!}
+            min={-360}
+            max={360}
+            onChange={(v) => edit({ [key]: v })}
+          />
+        ))}
       </div>
     </div>
   );
@@ -311,7 +412,11 @@ function Inspector({ draft: { model, selection }, update, problem }: Content) {
   const p = getPart(model, selection),
     values = describe(model, p.id);
   function patch(data: Partial<Part>) {
-    update(patchPart(model, p.id, data));
+    try {
+      update(patchPart(model, p.id, data));
+    } catch (e) {
+      problem((e as Error).message);
+    }
   }
   function edit(data: unknown) {
     try {
@@ -331,6 +436,7 @@ function Inspector({ draft: { model, selection }, update, problem }: Content) {
         <button onClick={() => patch({ visible: true })}>恢复此部件</button>
       ) : (
         <>
+          {isSolid(p) && <SolidControls p={p} values={values} edit={edit} />}
           {p.count !== undefined && (
             <Numeric
               value={p.count}
@@ -424,6 +530,41 @@ function Inspector({ draft: { model, selection }, update, problem }: Content) {
           )}
         </>
       )}
+      {isSolid(p) && (
+        <div className="pm-row">
+          <button
+            disabled={model.parts.length >= MAX_SOLIDS}
+            onClick={() => {
+              try {
+                const next = addSolid(model, p);
+                update(next, next.parts[next.parts.length - 1].id);
+              } catch (e) {
+                problem((e as Error).message);
+              }
+            }}
+          >
+            <Copy />
+            复制部件
+          </button>
+          <button
+            disabled={!model.parts.some((item) => item !== p && item.visible)}
+            onClick={() => {
+              try {
+                const next = withSolids(
+                  model,
+                  model.parts.filter((item) => item !== p)
+                );
+                update(next, firstVisibleId(next));
+              } catch (e) {
+                problem((e as Error).message);
+              }
+            }}
+          >
+            <Trash />
+            删除部件
+          </button>
+        </div>
+      )}
       {isExtra(p.id) && (
         <button onClick={() => update({ ...model, parts: model.parts.filter((q) => q.id !== p.id) }, 'body')}>
           <Trash />
@@ -455,9 +596,9 @@ function Review({
 }) {
   const p = getPart(next, id),
     error = issue(next);
-  const a = frontRect(getPart(before, id), before.size),
-    b = frontRect(p, next.size);
-  const delta = rounded((b.top - a.top) * 1000);
+  const delta = p.pitch
+    ? rounded((frontRect(p, next.size).top - frontRect(getPart(before, id), before.size).top) * 1000)
+    : 0;
   const limit = error && p.id === 'vents' ? maxVents(next) : 0;
   const space = error && p.id === 'vents' ? ventClearance(next) : undefined;
   const resized = next.size.some((v, i) => before.size[i] !== v);
@@ -465,7 +606,9 @@ function Review({
     <>
       <h2>确认本次修改</h2>
       <p>
-        {resized ? '修改整体尺寸，附属部件沿对应轴同步缩放。' : '只修改「' + p.name + '」，其余部件保持原样。'}
+        {resized && !isSolid(p)
+          ? '修改整体尺寸，附属部件沿对应轴同步缩放。'
+          : '只修改「' + p.name + '」，其余部件保持原样。'}
       </p>
       <div className="pm-diff">
         {Object.entries(changes(before, next, id)).map(([k, v]) => (
@@ -475,6 +618,9 @@ function Review({
           </div>
         ))}
       </div>
+      {resized && isSolid(p) && (
+        <p>调整后整体宽、高、深为 {next.size.map((v) => Number(v.toFixed(4))).join(' × ')} m。</p>
+      )}
       {p.pitch && (
         <p>
           中心间距 {rounded(p.pitch * 1000)} mm · 上沿
@@ -638,7 +784,13 @@ export function Edit(
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.nativeEvent.isComposing) submit();
               }}
-              placeholder={p.pitch ? '改成 12 条，保持间距，向上增加' : '例如，改成蓝色金属'}
+              placeholder={
+                isSolid(p)
+                  ? '例如，向前移动 20 毫米'
+                  : p.pitch
+                    ? '改成 12 条，保持间距，向上增加'
+                    : '例如，改成蓝色金属'
+              }
             />
             {pending ? (
               <button aria-pressed={original} onClick={() => setOriginal(!original)}>

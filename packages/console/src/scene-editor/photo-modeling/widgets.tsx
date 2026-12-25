@@ -176,6 +176,16 @@ export function Illustration({ kind }: { kind: Template }) {
             <path key={x} d={'M' + x + ' ' + (173 - x * 0.52) + 'v72'} stroke="#b2c9d8" strokeWidth="3" />
           ))}
         </>
+      ) : kind === 'assembly' ? (
+        <>
+          <path fill="#7d74bd" d="M34 71l42 18v65l-42-18z" />
+          <path fill="#524983" d="M76 89l41-18v65l-41 18z" />
+          <path fill="#b8adff" d="M34 71l42-18 41 18-41 18z" />
+          <path fill="#2f9689" d="M130 57v73a37 14 0 0 0 74 0V57Z" />
+          <ellipse cx="167" cy="57" rx="37" ry="14" fill="#91edd5" />
+          <circle cx="124" cy="124" r="34" fill="#e58942" />
+          <ellipse cx="112" cy="109" rx="13" ry="10" fill="#ffc679" />
+        </>
       ) : (
         <>
           <ellipse cx="120" cy="137" rx="62" ry="20" fill="#8299ab" />
@@ -196,7 +206,11 @@ export function TemplatePicker({ start, back }: { start: (model: Recipe) => void
     <>
       <div className="pm-modal-body">
         <h2>从参数模板开始</h2>
-        <p>选择接近的外形，尺寸和部件可以继续修改。</p>
+        <p>
+          {model.template === 'assembly'
+            ? '从一个长方体开始，可添加、复制或调整不同形状的部件。'
+            : '选择接近的外形，尺寸和部件可以继续修改。'}
+        </p>
         <div className="pm-options">
           {(Object.keys(templates) as Template[]).map((t) => (
             <button key={t} aria-pressed={model.template === t} onClick={() => set(makeModel(t))}>
@@ -234,7 +248,7 @@ export function Start({ choose, manual, error }: { choose: () => void; manual: (
         <div>
           <h3>怎样拍更容易识别？</h3>
           <Illustration kind="cabinet" />
-          {['让主体正面朝向镜头', '拍全轮廓，避开遮挡与反光', '准备一个实测尺寸用于校准'].map((s) => (
+          {['每次只选一个物体', '拍全轮廓，避开遮挡与反光', '准备一个实测尺寸用于校准'].map((s) => (
             <p className="pm-tip" key={s}>
               <Check />
               {s}
@@ -520,7 +534,7 @@ export function MapView({
             y={-model.size[2] / 2}
             width={model.size[0]}
             height={model.size[2]}
-            fill={model.parts[0].color}
+            fill={model.parts.find((p) => p.visible)!.color}
             stroke="#fff"
             strokeWidth={scale}
           />

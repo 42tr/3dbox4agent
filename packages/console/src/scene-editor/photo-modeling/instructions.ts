@@ -4,6 +4,7 @@ import {
   getPart,
   materials,
   patchPart,
+  readRecipe,
   resize,
   rounded,
   validColor,
@@ -12,10 +13,17 @@ import {
   type Size,
 } from './model';
 import { ask } from './analysis';
+import { assemblyScale, directions, isAxis, isShape, isSolid, shapes, type Axis, type Shape } from './assembly';
 
+const distances = { width: 0, height: 1, depth: 2, x: 0, y: 1, z: 2 } as const;
+type Distance = keyof typeof distances;
+const isDistance = (key: string): key is Distance => Object.prototype.hasOwnProperty.call(distances, key);
 type Change = Partial<
-  Pick<Part, 'color' | 'material' | 'count' | 'pitch' | 'width' | 'height' | 'x' | 'y' | 'anchor'>
-> & { depth?: number };
+  Pick<
+    Part,
+    'color' | 'material' | 'count' | 'pitch' | 'anchor' | 'shape' | 'axis' | 'rx' | 'ry' | 'rz' | Distance
+  >
+>;
 export const fields: Record<keyof Change, string> = {
   color: '颜色',
   material: '材质',
@@ -26,6 +34,12 @@ export const fields: Record<keyof Change, string> = {
   depth: '深度',
   x: '水平位置',
   y: '垂直位置',
+  z: '前后位置',
+  rx: '绕 X 轴',
+  ry: '绕 Y 轴',
+  rz: '绕 Z 轴',
+  shape: '形状',
+  axis: '朝向',
   anchor: '固定边',
 };
 const colors: Record<string, string> = {
@@ -43,6 +57,8 @@ const colors: Record<string, string> = {
 };
 export function editable(part: Part): (keyof Change)[] {
   const keys: (keyof Change)[] = ['color', 'material'];
+  if (isSolid(part))
+    return [...keys, 'shape', 'axis', 'width', 'height', 'depth', 'x', 'y', 'z', 'rx', 'ry', 'rz'];
   if (part.id === 'body') keys.push('width', 'height', 'depth');
   if (part.count) keys.push('count');
   if (part.pitch) keys.push('pitch', 'anchor');
@@ -53,6 +69,14 @@ export function editable(part: Part): (keyof Change)[] {
 // Model responses never replace an entire recipe or set scene properties.
 export function describe(model: Recipe, id: string) {
   const part = getPart(model, id);
+  if (isSolid(part)) {
+    const { color, material, shape, axis, rx, ry, rz } = part;
+    const values: Change = { color, material, shape, axis, rx, ry, rz };
+    const scale = assemblyScale(model);
+    for (const key of Object.keys(distances) as Distance[])
+      values[key] = rounded(part[key] * scale[distances[key]] * 1000);
+    return values;
+  }
   const [w, h] = model.size;
   const values: Change = {};
   for (const k of editable(part)) {
@@ -74,10 +98,19 @@ export function applyChange(model: Recipe, id: string, input: unknown): Recipe {
   const patch: Change = {};
   const size: Size = [...model.size];
   const allowed = editable(p);
+  const scale = isSolid(p) ? assemblyScale(model) : null;
   for (const [key, v] of Object.entries(input)) {
     const k = key as keyof Change;
     if (!allowed.includes(k)) throw Error('本次修改超出所选部件的可编辑范围。');
     if (k === 'color' && validColor(v)) patch.color = v;
+    else if (k === 'shape' && isShape(v)) patch.shape = v;
+    else if (k === 'axis' && isAxis(v)) patch.axis = v;
+    else if (scale && isDistance(k) && typeof v === 'number' && Number.isFinite(v)) {
+      const position = k === 'x' || k === 'y' || k === 'z';
+      if (v < (position ? -100000 : 0.1) || v > 100000) throw Error('请检查部件位置或尺寸，尺寸至少为 0.1 毫米。');
+      patch[k] = v / (1000 * scale[distances[k]]);
+    } else if ((k === 'rx' || k === 'ry' || k === 'rz') && typeof v === 'number' && Math.abs(v) <= 360)
+      patch[k] = v;
     else if (k === 'anchor' && (v === 'bottom' || v === 'top')) patch.anchor = v;
     else if (k === 'material' && typeof v === 'string' && Object.prototype.hasOwnProperty.call(materials, v))
       patch.material = v as Part['material'];
@@ -102,6 +135,7 @@ export function applyChange(model: Recipe, id: string, input: unknown): Recipe {
     patch.y = rounded(p.y + (p.anchor === 'bottom' ? delta : -delta));
   }
   const next = patchPart(p.id === 'body' ? resize(model, size) : model, id, patch);
+  if (isSolid(p)) readRecipe(next);
   if (p.id === 'body')
     next.sources = next.sources.map((s, i) => (size[i] === model.size[i] ? s : '估算')) as Recipe['sources'];
   if (!Object.keys(changes(model, next, id)).length) throw Error('没有参数变化，请换一种描述。');
@@ -113,6 +147,9 @@ export function changes(before: Recipe, after: Recipe, id: string) {
   const result: Record<string, [string, string]> = {};
   for (const key of editable(getPart(before, id))) {
     const pretty = (value: unknown) => {
+      if (key === 'shape') return shapes[value as Shape];
+      if (key === 'axis') return directions[value as Axis];
+      if (key === 'rx' || key === 'ry' || key === 'rz') return value + '°';
       if (key === 'material') return materials[value as Part['material']];
       if (key === 'anchor') return value === 'bottom' ? '底边' : '顶边';
       return typeof value === 'number'
@@ -131,7 +168,7 @@ function quantities(text: string) {
     .normalize('NFKC')
     .replace(/两/g, '二')
     .replace(
-      /([零一二三四五六七八九十百千]+)(?:点([零一二三四五六七八九]+))?(?=\s*(?:毫米|厘米|公分|米|mm|cm|m|个|条|根|排|片|圈))/gi,
+      /([零一二三四五六七八九十百千]+)(?:点([零一二三四五六七八九]+))?(?=\s*(?:毫米|厘米|公分|米|mm|cm|m|个|条|根|排|片|圈|度|°))/gi,
       (_, whole: string, fraction?: string) => {
         let total = 0,
           part = 0;
@@ -153,6 +190,18 @@ function localEdit(text: string, model: Recipe, id: string): Change {
   text = quantities(text).replace(/(\d+(?:\.\d+)?)\s*(厘米|毫米|公分|米|cm|mm|m)\s*(高|宽|深)/gi, '$3$1$2');
   const delta: Change = {};
   const current = describe(model, id);
+  if (current.shape) {
+    const shape = (Object.keys(shapes) as Shape[]).find(
+      (k) => text.includes('改成' + shapes[k]) || text.includes('改为' + shapes[k])
+    );
+    if (shape) delta.shape = shape;
+    for (const match of text.matchAll(
+      /绕\s*([xyz])\s*轴?\s*(旋转|转动|设为|改为)\s*([+-]?\d+(?:\.\d+)?)\s*(?:度|°)/gi
+    )) {
+      const key = ('r' + match[1].toLowerCase()) as 'rx' | 'ry' | 'rz';
+      delta[key] = (/转/.test(match[2]) ? current[key]! : 0) + Number(match[3]);
+    }
+  }
   const count = text.match(/(增加|减少|加|减|改成|改为|变成|设为)?\s*(\d+)\s*(?:个|条|根|排|片|圈)/);
   if (count) {
     const countValue = Number(count[2]);
@@ -173,7 +222,7 @@ function localEdit(text: string, model: Recipe, id: string): Change {
   for (const [value, name] of Object.entries(materials))
     if (text.includes(name)) delta.material = value as Part['material'];
   for (const match of text.matchAll(
-    /(间距|宽度?|高度?|深度?|向左|向右|向上|向下|左移|右移|上移|下移)[^\d，。,.+-]{0,5}(\d+(?:\.\d+)?)\s*(毫米|厘米|公分|米|mm|cm|m)/gi
+    /(间距|宽度?|高度?|深度?|向[左右上下前后]|[左右上下前后]移)[^\d，。,.+-]{0,5}(\d+(?:\.\d+)?)\s*(毫米|厘米|公分|米|mm|cm|m)/gi
   )) {
     const [, axis, raw, unit] = match;
     const n = Number(raw) * (/^(米|m)$/i.test(unit) ? 1000 : /^(厘米|公分|cm)$/i.test(unit) ? 10 : 1);
@@ -182,6 +231,7 @@ function localEdit(text: string, model: Recipe, id: string): Change {
     else if (axis.startsWith('高')) delta.height = n;
     else if (axis.startsWith('深')) delta.depth = n;
     else if (/[左右]/.test(axis)) delta.x = (current.x ?? 0) + (axis.includes('左') ? -n : n);
+    else if (/[前后]/.test(axis)) delta.z = (current.z ?? 0) + (axis.includes('后') ? -n : n);
     else delta.y = (current.y ?? 0) + (axis.includes('下') ? -n : n);
   }
   if (!Object.keys(delta).length)

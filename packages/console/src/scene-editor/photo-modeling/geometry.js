@@ -5,6 +5,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { disposeGLTF } from '../asset-visual.mjs';
 import { issue, isExtra } from './model';
+import { axial, isSolid } from './assembly';
+import { primitive, solidRotation } from './solid-geometry';
 import Core from '../../../../scene-core/src/index.js';
 
 // Keep the same local coordinates for picking, preview, and export: Y up,
@@ -34,6 +36,16 @@ export function buildObject(recipe, compact = false) {
     group.name = p.name;
     group.userData.partId = p.id;
     root.add(group);
+    if (isSolid(p)) {
+      const key = axial(p.shape) ? p.shape + p.axis : p.shape;
+      if (!geometries.has(key)) geometries.set(key, primitive(p.shape, p.axis));
+      const mesh = new T.Mesh(geometries.get(key), surface(p.color, p.material));
+      mesh.position.set(p.x, p.y, p.z);
+      mesh.scale.set(p.width, p.height, p.depth);
+      mesh.rotation.copy(solidRotation(p));
+      group.add(mesh);
+      continue;
+    }
     function shape(type, x, y, z, sx, sy, sz, color = p.color, material = p.material) {
       if (!geometries.has(type)) {
         const mesh =

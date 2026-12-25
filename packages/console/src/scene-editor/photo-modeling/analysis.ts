@@ -1,9 +1,12 @@
 import { imageSize } from '../../../../scene-core/src/glb.js';
+import { isAxis, isShape, MAX_SOLIDS, solid } from './assembly';
 import {
   getPart,
   issue,
   isTemplate,
   makeModel,
+  materials,
+  readRecipe,
   countLimit,
   resize,
   rounded,
@@ -222,7 +225,7 @@ export function fitPhoto(template: Template, image: HTMLCanvasElement) {
             .padStart(2, '0')
         )
         .join('');
-    for (const p of m.parts) if (['body', 'door', 'ribs', 'doors'].includes(p.id)) p.color = hex;
+    for (const p of m.parts) if (['body', 'door', 'ribs', 'doors', 'piece-1'].includes(p.id)) p.color = hex;
   }
   if (template === 'cabinet') {
     // Fitted details take priority over unobserved template defaults. Restore
@@ -317,26 +320,72 @@ export async function ask(body: unknown, signal: AbortSignal) {
     );
   return res.json();
 }
-export function fromVision(input: any): Recipe {
+function vector(value: unknown, min: number, max: number): value is Size {
+  return (
+    Array.isArray(value) && value.length === 3 && value.every((n) => Number.isFinite(n) && n >= min && n <= max)
+  );
+}
+function validPin(value: unknown): value is [number, number] {
+  return Array.isArray(value) && value.length === 2 && value.every((n) => Number.isFinite(n) && n >= 0 && n <= 1);
+}
+// Project only known primitive parameters. Never accept IDs, meshes, paths or
+// extra fields from the provider as part of the editable scene definition.
+function visionSolid(item: any, index: number, [w, h, d]: Size) {
+  if (
+    !isShape(item?.shape) ||
+    !vector(item.center, 0, 1) ||
+    !vector(item.size, 0.00001, 1) ||
+    (item.rotation !== undefined && !vector(item.rotation, -360, 360)) ||
+    (item.axis !== undefined && !isAxis(item.axis))
+  )
+    throw Error('第 ' + index + ' 个部件的形状、位置或尺寸无效，请重新分析。');
+  const [x, y, z] = item.center;
+  const name = validName(item.name) ? item.name.trim() : '部件 ' + index;
+  const p = solid(
+    index,
+    name,
+    item.shape,
+    [(x - 0.5) * w, y * h, (z - 0.5) * d],
+    [item.size[0] * w, item.size[1] * h, item.size[2] * d]
+  );
+  p.axis = item.axis ?? 'y';
+  if (item.rotation) [p.rx, p.ry, p.rz] = item.rotation;
+  p.pin = validPin(item.pin) ? item.pin : [x, 1 - y];
+  if (validColor(item.color)) p.color = item.color;
+  if (typeof item.material === 'string' && Object.prototype.hasOwnProperty.call(materials, item.material))
+    p.material = item.material;
+  return p;
+}
+export function fromVision(input: any, mode: 'auto' | 'assembly' = 'auto'): Recipe {
   if (!input || !isTemplate(input.template))
-    throw Error('无法匹配箱柜、集装箱或圆柱罐体，请更换角度或手动选模板。');
-  if (!validSize(input.size) || !Array.isArray(input.parts) || input.parts.length > 12)
+    throw Error(
+      input?.reason === 'multiple'
+        ? '选区里有多个物体，请框选其中一个，或填写主体名称后重试。'
+        : '没有识别出完整物体，请调整选区、填写主体名称，或切到本机模式手动添加部件。'
+    );
+  if (mode === 'assembly' && input.template !== 'assembly')
+    throw Error('未返回独立部件，请填写主体名称后重新分析。');
+  if (
+    !validSize(input.size) ||
+    !Array.isArray(input.parts) ||
+    !input.parts.length ||
+    input.parts.length > (input.template === 'assembly' ? MAX_SOLIDS : 12)
+  )
     throw Error('识别结果缺少有效尺寸或部件，请重试或使用本机模板。');
   const m = resize(makeModel(input.template), input.size as Size);
   m.sources = ['估算', '估算', '估算'];
   if (validName(input.name)) m.name = input.name.trim();
+  if (m.template === 'assembly') {
+    m.parts = input.parts.map((item: unknown, i: number) => visionSolid(item, i + 1, m.size));
+    return readRecipe(m);
+  }
   const seen = new Set<string>();
   for (const item of input.parts) {
     const p = getPart(m, item?.id);
     if (!p || seen.has(p.id)) throw Error('服务返回了重复或未知的部件，请重新分析。');
     seen.add(p.id);
     if (validColor(item.color)) p.color = item.color;
-    if (
-      Array.isArray(item.pin) &&
-      item.pin.length === 2 &&
-      item.pin.every((n: unknown) => typeof n === 'number' && n >= 0 && n <= 1)
-    )
-      p.pin = item.pin;
+    if (validPin(item.pin)) p.pin = item.pin;
     if (p.count && Number.isInteger(item.count) && item.count >= 1 && item.count <= countLimit(p.id))
       p.count = item.count;
     if (

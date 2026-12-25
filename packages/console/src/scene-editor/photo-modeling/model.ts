@@ -1,5 +1,7 @@
+import { isAxis, isShape, MAX_SOLIDS, solid, withSolids, type SolidFields } from './assembly';
+
 /** Stored in the GLB's scene extras. Never persist the input image or prompts. */
-export const templates = { cabinet: '箱柜', container: '集装箱', tank: '圆柱罐体' } as const;
+export const templates = { cabinet: '箱柜', container: '集装箱', tank: '圆柱罐体', assembly: '通用物体' } as const;
 export type Template = keyof typeof templates;
 export const materials = { paint: '烤漆', metal: '金属', matte: '哑光', rubber: '橡胶' } as const;
 export type Material = keyof typeof materials;
@@ -12,7 +14,7 @@ export type Part = {
   color: string;
   material: Material;
   visible: boolean;
-  // Pin is in normalized image coordinates. Front geometry uses a bottom-left origin.
+  // Pins use image fractions. Template fronts use bottom-left fractions, solids use metres.
   pin: [number, number];
   x: number;
   y: number;
@@ -21,9 +23,9 @@ export type Part = {
   count?: number;
   pitch?: number;
   anchor?: 'bottom' | 'top';
-};
+} & Partial<SolidFields>;
 export type Recipe = {
-  version: 1;
+  version: 1 | 2;
   template: Template;
   name: string;
   size: Size;
@@ -42,6 +44,7 @@ export const validName = (v: unknown, limit = 64): v is string =>
 export const isExtra = (id: string) => /^plate-([1-9]|1[0-2])$/.test(id);
 export const adjustable = (p: Part) => ['panel', 'handle', 'vents'].includes(p.id) || isExtra(p.id);
 export const getPart = (model: Recipe, id: string) => model.parts.find((p) => p.id === id)!;
+export const firstVisibleId = (model: Recipe) => model.parts.find((p) => p.visible)!.id;
 export function part(
   id: string,
   name: string,
@@ -65,6 +68,11 @@ export function makeModel(template: Template): Recipe {
     parts: [],
   };
   switch (template) {
+    case 'assembly':
+      model.version = 2;
+      model.size = [1, 1, 0.5];
+      model.parts = [solid(1, '主体', 'box', [0, 0.5, 0], model.size)];
+      break;
     case 'cabinet':
       model.name = '配电柜';
       model.parts = [
@@ -118,7 +126,6 @@ export function validSize(v: unknown): v is Size {
 function checkPart(p: Part, base: Part) {
   if (
     !p ||
-    p.id !== base.id ||
     !validName(p.name) ||
     !validColor(p.color) ||
     typeof p.visible !== 'boolean' ||
@@ -127,6 +134,24 @@ function checkPart(p: Part, base: Part) {
     !Array.isArray(p.pin) ||
     p.pin.length !== 2 ||
     p.pin.some((v) => !bounded(v, 0, 1)) ||
+    Object.keys(p).some((k) => !Object.prototype.hasOwnProperty.call(base, k))
+  )
+    throw Error('部件参数无效，请重新检查。');
+  if (base.shape) {
+    if (
+      typeof p.id !== 'string' ||
+      !/^piece-([1-9]|[12]\d|3[0-2])$/.test(p.id) ||
+      !isShape(p.shape) ||
+      !isAxis(p.axis) ||
+      ![p.x, p.y, p.z].every((v) => bounded(v, -1000, 1000)) ||
+      ![p.width, p.height, p.depth].every((v) => bounded(v, 1e-6, 1000)) ||
+      ![p.rx, p.ry, p.rz].every((v) => bounded(v, -360, 360))
+    )
+      throw Error('通用部件的形状、位置、尺寸或角度无效。');
+    return;
+  }
+  if (
+    p.id !== base.id ||
     !bounded(p.x, 0, 1) ||
     !bounded(p.y, 0, 1) ||
     !bounded(p.width, 0.001, 1) ||
@@ -136,8 +161,7 @@ function checkPart(p: Part, base: Part) {
       : !Number.isInteger(p.count) || !bounded(p.count, 1, countLimit(base.id))) ||
     (base.id === 'vents'
       ? !bounded(p.pitch, 0.001, 10) || !['bottom', 'top'].includes(p.anchor!)
-      : p.pitch !== undefined || p.anchor !== undefined) ||
-    Object.keys(p).some((k) => !Object.prototype.hasOwnProperty.call(base, k))
+      : p.pitch !== undefined || p.anchor !== undefined)
   )
     throw Error('部件参数无效，请重新检查。');
 }
@@ -146,7 +170,7 @@ export function readRecipe(raw: unknown): Recipe {
   const v = raw as Recipe;
   if (
     !v ||
-    v.version !== 1 ||
+    v.version !== (v.template === 'assembly' ? 2 : 1) ||
     !isTemplate(v.template) ||
     !validName(v.name, 100) ||
     !validSize(v.size) ||
@@ -154,24 +178,26 @@ export function readRecipe(raw: unknown): Recipe {
     v.sources.length !== 3 ||
     v.sources.some((s) => !['实测', '估算', '默认', '场景'].includes(s)) ||
     !Array.isArray(v.parts) ||
-    v.parts.length > 18 ||
+    v.parts.length > (v.template === 'assembly' ? MAX_SOLIDS : 18) ||
     Object.keys(v).some((k) => !['version', 'template', 'name', 'size', 'sources', 'parts'].includes(k))
   )
     throw Error('模型定义无效或版本不受支持。');
   const base = makeModel(v.template);
   if (v.parts.length < base.parts.length) throw Error('模型缺少部件。');
   v.parts.forEach((p, i) => {
-    const expected = base.parts[i];
+    const expected = base.parts[v.template === 'assembly' ? 0 : i];
     if (!expected && (v.template === 'tank' || !p || typeof p.id !== 'string' || !isExtra(p.id)))
       throw Error('未知部件。');
     checkPart(p, expected ?? part(p.id, '附加面板', '#567abc', 0.5, 0.5, 0.1, 0.1));
   });
-  if (!v.parts[0].visible || new Set(v.parts.map((p) => p.id)).size !== v.parts.length)
+  const visible = v.template === 'assembly' ? v.parts.some((p) => p.visible) : v.parts[0].visible;
+  if (!visible || new Set(v.parts.map((p) => p.id)).size !== v.parts.length)
     throw Error('模型部件重复或主体不可见。');
   return v;
 }
 export function patchPart(model: Recipe, id: string, patch: Partial<Part>): Recipe {
-  return { ...model, parts: model.parts.map((p) => (p.id === id ? { ...p, ...patch } : p)) };
+  const parts = model.parts.map((p) => (p.id === id ? { ...p, ...patch } : p));
+  return model.template === 'assembly' ? withSolids(model, parts) : { ...model, parts };
 }
 export function resize(model: Recipe, size: Size): Recipe {
   const ratio = size[1] / model.size[1];
@@ -206,6 +232,7 @@ export function issue(model: Recipe): string {
   } catch (e) {
     return (e as Error).message;
   }
+  if (model.template === 'assembly') return '';
   const [w, h] = model.size;
   const active = model.parts.filter((p) => p.visible && adjustable(p));
   for (const p of active) {
@@ -249,6 +276,7 @@ export function ventClearance(model: Recipe) {
   return { missing: Math.ceil(missing), pitch: issue(adjusted) ? undefined : pitch };
 }
 export function addPlate(model: Recipe, pin?: [number, number]): Recipe {
+  if (model.template === 'assembly') throw Error('请在通用物体中添加独立部件。');
   if (model.template === 'tank') throw Error('圆柱罐体暂不支持平面附件。');
   const number = Array.from({ length: 12 }, (_, i) => i + 1).find((i) => !getPart(model, 'plate-' + i));
   if (!number) throw Error('每个模型最多允许 12 个附加面板。');

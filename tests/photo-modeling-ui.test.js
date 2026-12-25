@@ -313,6 +313,144 @@ async function test() {
     await press('返回场景编辑器');
     await press('放弃更改');
     assert.equal(calls.length, 4);
+    // Retry an ambiguous crop as a single object without losing the redactions.
+    const replyWith = (answer) => {
+      nextReply = (res) => {
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }] }));
+      };
+    };
+    const chairPhoto = Buffer.from(
+      await page.evaluate(() => {
+        const c = document.createElement('canvas');
+        c.width = 540;
+        c.height = 720;
+        const g = c.getContext('2d');
+        g.fillStyle = '#eaecef';
+        g.fillRect(0, 0, 540, 720);
+        g.fillStyle = '#68402c';
+        for (const x of [100, 402]) g.fillRect(x, 55, 38, 590);
+        g.fillStyle = '#328187';
+        g.fillRect(100, 55, 340, 156);
+        g.fillStyle = '#bb7942';
+        g.fillRect(80, 315, 380, 49);
+        return c.toDataURL().split(',')[1];
+      }),
+      'base64'
+    );
+    await button('照片建模', editor).click();
+    await dialog.locator('input[data-photo]').setInputFiles({ ...upload, buffer: chairPhoto });
+    await field('处理方式').selectOption('ai');
+    await press('遮盖信息');
+    await drag(0.04, 0.89, 0.21, 0.96);
+    await press('完成遮盖');
+    replyWith({ template: 'unknown', reason: 'multiple' });
+    await press('分析选区');
+    await dialog.getByRole('status').filter({ hasText: '框选其中一个' }).waitFor();
+    assert.deepEqual(JSON.parse(calls[4].content[0].text), { mode: 'auto', subject: '' });
+    await field('建模方式').selectOption('assembly');
+    await field('主体名称').fill('  靠窗的椅子  ');
+    assert.equal(await dialog.locator('footer .pm-error').count(), 0);
+    await button('撤销遮盖', dialog).waitFor();
+    await shot('assembly-crop');
+    replyWith({
+      template: 'assembly',
+      name: '木椅',
+      size: [0.5, 1, 0.5],
+      parts: [
+        {
+          name: '座板',
+          shape: 'rounded',
+          size: [1, 0.08, 1],
+          center: [0.5, 0.5, 0.5],
+          color: '#bb7942',
+          pin: [0.53, 0.47],
+        },
+        {
+          name: '靠背',
+          shape: 'box',
+          size: [0.9, 0.46, 0.08],
+          center: [0.5, 0.77, 0.04],
+          color: '#328187',
+          pin: [0.54, 0.17],
+        },
+        ...['左前腿', '右前腿', '左后腿', '右后腿'].map((name, i) => ({
+          name,
+          shape: 'box',
+          size: [0.1, 0.46, 0.1],
+          center: [i % 2 ? 0.9 : 0.1, 0.23, i < 2 ? 0.9 : 0.1],
+          pin: [i % 2 ? 0.8 : 0.2, i < 2 ? 0.82 : 0.6],
+          color: '#68402c',
+        })),
+      ],
+    });
+    await press('分析选区');
+    await button('生成可编辑模型', dialog).waitFor();
+    assert.deepEqual(JSON.parse(calls[5].content[0].text), { mode: 'assembly', subject: '靠窗的椅子' });
+    assert.equal(calls[5].content[1].image_url.url, calls[4].content[1].image_url.url);
+    assert.equal(await dialog.locator('.pm-pin').count(), 6);
+    await press('标注 左前腿');
+    await shot('assembly-identify');
+    await press('生成可编辑模型');
+    assert.equal(await field('中心 X').inputValue(), '-200');
+    await field('部件形状').selectOption('cylinder');
+    await field('部件朝向').selectOption('y');
+    for (const [label, value] of [
+      ['部件深度', '45'],
+      ['中心 Z', '180'],
+      ['绕 Z 轴', '-5'],
+    ]) {
+      await field(label).fill(value);
+      await field(label).press('Enter');
+      assert.equal(await field(label).inputValue(), value);
+    }
+    await shot('assembly-edit');
+    await field('修改指令').fill('向前移动 20 毫米');
+    await press('复制部件');
+    assert.equal(await field('部件名称').inputValue(), '左前腿 副本');
+    assert.equal(await field('修改指令').inputValue(), '');
+    await press('删除部件');
+    await press('撤销部件修改');
+    assert.equal(await dialog.locator('.pm-list>div').count(), 7);
+    await press('重做部件修改');
+    await press('添加部件');
+    await press('撤销部件修改');
+    assert.equal(await dialog.locator('.pm-list>div').count(), 6);
+    await press('忽略靠背');
+    await press('恢复靠背');
+    await dialog.locator('.pm-list button').filter({ hasText: '左前腿' }).click();
+    await field('修改指令').fill('向前移动 10 毫米，绕 Z 轴转到 0 度');
+    replyWith({ id: 'piece-3', changes: { z: 190, rz: 0 } });
+    await press('预览修改');
+    await button('接受修改', dialog).waitFor();
+    const current = JSON.parse(calls[6].content).part;
+    assert.equal(current.id, 'piece-3');
+    assert.equal(current.values.z, 180);
+    assert.equal(current.values.rz, -5);
+    assert.equal(current.values.shape, 'cylinder');
+    assert.ok(!calls[6].content.includes('base64') && !calls[6].content.includes('右前腿'));
+    await press('接受修改');
+    assert.equal(await field('中心 Z').inputValue(), '190');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await shot('assembly-mobile');
+    assert.ok(await dialog.locator('.pm-params').evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await press('放入场景');
+    await press('应用到草稿');
+    await dialog.waitFor({ state: 'hidden' });
+    await button('编辑部件', editor).waitFor();
+    const chairDownload = page.waitForEvent('download');
+    await button('导出模型 GLB', editor).click();
+    const chairBytes = fs.readFileSync(await (await chairDownload).path());
+    const chairGLB = readGLB(chairBytes).json;
+    const savedChair = chairGLB.scenes[0].extras.threeboxPhoto;
+    assert.equal(savedChair.version, 2);
+    assert.equal(savedChair.parts.length, 6);
+    assert.equal(savedChair.parts[2].shape, 'cylinder');
+    assert.ok(Math.abs(savedChair.parts[2].z - 0.19) < 1e-6);
+    assert.equal(savedChair.parts[3].shape, 'box');
+    assert.equal(chairGLB.nodes.filter((n) => n.extras?.partId).length, 6);
+    assert.doesNotMatch(JSON.stringify(chairGLB), /private.png|靠窗的椅子|base64/);
     await page.setViewportSize({ width: 390, height: 844 });
     await editor.locator('.se-file-toggle').click();
     await shot('mobile-menu');
@@ -456,11 +594,41 @@ async function test() {
       } else await shot(name === '货运集装箱' ? 'sample-container' : 'sample-tank');
       await tap('返回场景编辑器');
     }
-    assert.equal(calls.length, 4, 'local mode did not call the provider');
+    await other.locator('input[data-import=asset]').setInputFiles({
+      name: '椅子副本.glb',
+      mimeType: 'model/gltf-binary',
+      buffer: chairBytes,
+    });
+    await button('椅子副本', other).waitFor();
+    await button('编辑部件', other).click();
+    await popup.locator('.pm-list button').filter({ hasText: '左前腿' }).click();
+    assert.equal(await popup.getByLabel('部件深度').inputValue(), '45');
+    assert.equal(await popup.getByLabel('部件形状').inputValue(), 'cylinder');
+    await prompt.fill('向后移动 5 毫米，绕 Y 轴旋转 15 度');
+    await tap('预览修改');
+    await tap('接受修改');
+    assert.equal(await popup.getByLabel('中心 Z').inputValue(), '185');
+    assert.equal(await popup.getByLabel('绕 Y 轴').inputValue(), '15');
+    await tap('返回场景编辑器');
+    await tap('放弃更改');
+    await button('照片建模', other).click();
+    await tap('从参数模板开始');
+    await tap('通用物体');
+    await tap('开始编辑');
+    assert.equal(await popup.getByLabel('部件形状').inputValue(), 'box');
+    assert.ok(await button('忽略主体', popup).isDisabled());
+    assert.ok(await button('删除部件', popup).isDisabled());
+    await tap('添加部件');
+    await popup.getByLabel('部件形状').selectOption('ring');
+    await popup.getByLabel('部件朝向').selectOption('x');
+    assert.equal(await popup.locator('.pm-list>div').count(), 2);
+    await tap('返回场景编辑器');
+    await tap('放弃更改');
+    assert.equal(calls.length, 7, 'local mode did not call the provider');
     await isolated.close();
     assert.deepEqual(errors, []);
     console.log(
-      'Photo modeling passed: provider isolation, cancellation, retry, crop and redaction, part edits, GLB, World trial, re-edit, history, server save, mobile, offline bundle restore, copy isolation and image drop'
+      'Photo modeling passed: provider isolation, cancellation, retry, crop and redaction, editable assemblies, part edits, offline GLB round trip, World trial, re-edit, history, server save, mobile, offline bundle restore, copy isolation and image drop'
     );
   } catch (e) {
     if (page && !page.isClosed()) {

@@ -49,6 +49,12 @@
 .pm .pm-modal-body{padding:30px}
 .pm .pm-options,.pm .pm-dims,.pm .pm-fields{display:grid;gap:10px;grid-template-columns:repeat(3,minmax(0,1fr))}
 .pm .pm-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+.pm .pm-options{grid-template-columns:repeat(4,minmax(0,1fr))}
+.pm .pm-solid{display:grid;gap:14px}
+.pm .pm-solid .pm-dims{gap:6px}
+.scene-editor .pm .pm-solid input{padding-inline:6px 26px}
+.pm .pm-solid .pm-number small{right:5px;font-size:11px}
+.pm .pm-solid p{line-height:1.55}
 .pm .pm-options button{display:flex;flex-direction:column;padding:18px;background:#162334;font-size:16px}
 .pm .pm-illustration{width:100%;height:auto;max-height:194px;display:block}
 .pm .pm-field .pm-number{display:block;position:relative;margin-top:5px}
@@ -154,6 +160,8 @@
  .pm .pm-number small{right:4px}
 }
 @media(max-width:900px){
+ .pm .pm-options{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .pm .pm-options svg{max-height:110px}
  .scene-editor dialog.pm{--gap:10px}
  .pm .pm-edit,.pm .pm-place,.pm .pm-identify{display:flex;flex-direction:column;gap:8px;padding:0 10px 10px}
  .pm .pm-main{order:0;flex:1.5;gap:6px}
