@@ -12,6 +12,132 @@ const button=(root,name)=>root.getByRole('button',{name,exact:true});
 const click=(root,name)=>button(root,name).click();
 const field=(root,name)=>root.getByLabel(name,{exact:true});
 
+async function exerciseGuide(page,editor,worldUrl,launches){
+ const overview=editor.getByRole('dialog',{name:'搭建教程',exact:true});
+ const lesson=editor.getByRole('region',{name:'通用场景搭建教程',exact:true});
+ const open=()=>click(editor,'搭建教程');
+ const pick=async name=>{await click(lesson,'能力总览');await click(overview,name)};
+ const count=()=>editor.locator('.se-tree-row').count();
+ const groups={
+  创建与导入:['基础形状','照片建模','导入 Blender GLB','对象模板'],
+  编辑与布局:['位置与外观','网格与吸附','组合与连续放置','预览与导出'],
+  仿真与评测:['仿真对象','任务编排','试运行与回放','Agent 试题'],
+ };
+ await open();
+ assert.match(await overview.innerText(),/12 项搭建能力/);
+ for(const [name,titles] of Object.entries(groups)){
+  const section=overview.getByRole('group',{name,exact:true});
+  assert.equal(await section.getByRole('button').count(),titles.length);
+  for(const title of titles){
+   const option=button(section,title);
+   assert(await option.isVisible(),title);
+   assert((await option.innerText()).replace(title,'').trim(),'missing explanation for '+title);
+  }
+ }
+ // No tab switching or scrolling to discover the tools on these screens.
+ for(const [width,height] of [[320,568],[320,640],[390,844],[680,412],[764,600],[1280,720]]){
+  await page.setViewportSize({width,height});
+  assert(await overview.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.scrollHeight<=el.clientHeight+1),width+'×'+height);
+ }
+ await page.keyboard.press('Escape');
+ await overview.waitFor({state:'hidden'});
+ await page.waitForFunction(()=>document.activeElement?.textContent==='搭建教程');
+ await click(editor,'收起资源栏');
+ await open();
+ await click(overview,'对象模板');
+ await editor.getByRole('region',{name:'对象模板库'}).waitFor();
+ assert.equal(await editor.getByRole('tab',{name:'模板'}).getAttribute('aria-selected'),'true');
+ await pick('照片建模');
+ await click(page.getByRole('dialog',{name:'照片建模'}),'返回场景编辑器');
+ await pick('导入 Blender GLB');
+ const selectFile=async label=>{
+  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),click(lesson,label)]);
+  return chooser;
+ };
+ const model=await selectFile('导入单个模型');
+ assert.equal(await model.element().getAttribute('data-import'),'asset');
+ await model.setFiles([]);
+ const scene=await selectFile('导入整场景 GLB');
+ assert.equal(await scene.element().getAttribute('data-import'),'scene');
+ await scene.setFiles({name:'parts.glb',mimeType:'model/gltf-binary',buffer:Buffer.from(require('./fixtures/scene-builder-glb').sceneFixture({}).bytes)});
+ await click(editor.getByRole('region',{name:'整场景导入预览'}),'取消导入');
+ await pick('任务编排');
+ await click(page.getByRole('dialog',{name:'任务编排'}),'返回场景');
+ await pick('Agent 试题');
+ await click(page.getByRole('dialog',{name:'Agent 试题'}),'返回场景');
+ await pick('试运行与回放');
+ await button(lesson,'添加移动设备').waitFor();
+ assert.equal(await count(),0);
+ assert(await button(editor,'撤销').isDisabled(),'browsing topics must not change the draft');
+ assert.deepEqual(launches,[]);
+
+ await page.setViewportSize({width:390,height:844});
+ await pick('仿真对象');
+ const summary=editor.locator('.se-simulation-tools summary');
+ await button(editor,'移动设备').waitFor();
+ assert(await summary.evaluate(el=>{
+  const b=el.getBoundingClientRect();
+  return el.contains(document.elementFromPoint(b.left+20,b.top+b.height/2));
+ }),'the simulation section must be clear of the sticky tabs');
+ await pick('基础形状');
+ await click(editor,'球体');
+ await page.setViewportSize({width:1280,height:720});
+ await click(editor,'收起属性栏');
+ await pick('位置与外观');
+ await field(editor,'自定义颜色').waitFor();
+ await click(editor,'砖红');
+ await click(lesson,'能力总览');
+ await page.keyboard.press('Delete');
+ await page.keyboard.press('Control+z');
+ await page.keyboard.press('Escape');
+ await button(lesson,'能力总览').waitFor();
+ assert.equal(await count(),1,'keyboard shortcuts cannot reach objects behind the guide');
+ assert.equal(await button(editor,'砖红').getAttribute('aria-pressed'),'true');
+ assert(await button(editor,'重做').isDisabled());
+ await pick('组合与连续放置');
+ await button(lesson,'再添加一个长方体').waitFor();
+ await page.waitForFunction(()=>document.activeElement?.classList.contains('se-object-name'));
+ await click(lesson,'开始连续放置');
+ await button(editor,'退出放置').waitFor();
+ await click(lesson,'结束连续放置');
+ assert.equal(await button(editor,'退出放置').count(),0);
+ await click(lesson,'开始连续放置');
+ await pick('网格与吸附');
+ assert.equal(await button(editor,'退出放置').count(),0,'changing tools must exit continuous placement');
+ await click(lesson,'调整吸附间距');
+ await page.waitForFunction(()=>document.activeElement?.closest('label')?.firstChild?.textContent==='平移吸附间距');
+ await click(editor,'长方体');
+ await pick('组合与连续放置');
+ await click(lesson,'开启多选');
+ await click(editor,'球体 1');
+ await click(lesson,'组合选中对象');
+ await button(editor,'解散对象组').waitFor();
+ await pick('预览与导出');
+ await click(lesson,'进入静态预览');
+ await click(editor,'退出预览');
+ const [download]=await Promise.all([page.waitForEvent('download'),click(lesson,'导出 .3dbox')]);
+ const {document:doc}=await importBundle(fs.readFileSync(await download.path()));
+ assert.equal(doc.entities.length,3);
+ assert.equal(doc.tasks.length,0);
+ assert.deepEqual(launches,[]);
+
+ // This fixture connects Console directly to World, without a control gateway.
+ await page.route('**/control/world/health',async route=>route.fulfill({response:await page.request.get(worldUrl+'/health')}));
+ await page.setViewportSize({width:390,height:844});
+ await pick('试运行与回放');
+ await click(lesson,'添加移动设备');
+ assert(await button(lesson,'添加巡检作业').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
+ await click(lesson,'添加巡检作业');
+ assert(await button(lesson,'开始试运行').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
+ assert.deepEqual(launches,[],'a complete setup should still wait for the user');
+ await click(lesson,'开始试运行');
+ await click(editor,'返回编辑');
+ assert.equal(launches.length,1);
+ assert(launches[0].endsWith('/control/sessions'));
+ await click(lesson,'退出教程');
+ await button(editor,'搭建教程').waitFor();
+}
+
 (async()=>{
  const world=createServer({catalogPath:':memory:'}),worldUrl=await listen(world);
  const server=createConsoleServer({worldUrl,controlUrl:worldUrl}),base=await listen(server);
@@ -67,6 +193,12 @@ const field=(root,name)=>root.getByLabel(name,{exact:true});
   await step('放置对象');
   await click(editor,'圆柱体');
   await step('调整外形');
+  await click(lesson,'能力总览');
+  await click(lesson,'对象模板');
+  await click(lesson,'能力总览');
+  await click(lesson,'继续入门练习');
+  await step('调整外形');
+  assert.equal(await count(),1);
   await field(editor,'高').fill('9');
   await step('复用对象');
   await click(editor,'撤销');
@@ -244,7 +376,11 @@ const field=(root,name)=>root.getByLabel(name,{exact:true});
   await click(imported,'添加首项任务');
   assert(await button(imported,'试运行').isEnabled());
   assert.deepEqual(launches,[]);
+  const practice=await browser.newPage({viewport:{width:1280,height:720},acceptDownloads:true});
+  await exerciseGuide(practice,await openEditor(practice),worldUrl,launches);
+  await practice.close();
   assert.deepEqual(errors,[]);
+  console.log('Tutorial overview: all 12 topics, tool navigation, mobile layouts and explicit launch passed');
   console.log('Free building: blank project, live tutorial, manual edits, undo/redo, grouping, repeated placement, static preview, mobile, draft preservation, offline model round trip and optional simulation passed');
  }finally{await browser?.close();await close(server);await close(world)}
 })().catch(e=>{console.error(e);process.exitCode=1});
