@@ -133,6 +133,20 @@ export function GateInspector({doc,entity,commit,select,disabled}:{doc:any;entit
   <Numeric label="通行中心高度 / m" min={0} max={t.ceiling} value={Number(height.toFixed(4))}
    onChange={v=>commit(d=>Core.transformEntity(d,id,{position:[entity.position[0],entity.position[1]+v-height,entity.position[2]]}))}/>
   <GateFields gate={gate} index={i} change={values=>commit(d=>Object.assign(d.droneTraining.gates[i],values))}/>
+  <details>
+   <summary>{gate.suspensionHeight!==undefined?'吊点高度 · '+gate.suspensionHeight+' m':'悬吊设置'}</summary>
+   <label className="se-check"><input type="checkbox" checked={gate.suspensionHeight!==undefined}
+    onChange={event=>commit(d=>{
+     const row=d.droneTraining.gates[i];
+     if(event.target.checked)row.suspensionHeight=Number((t.ceiling-.3).toFixed(2));
+     else delete row.suspensionHeight;
+    })}/>安装吊杆和顶托</label>
+   {gate.suspensionHeight!==undefined&&<>
+    <Numeric label="吊点高度 / m" min={0} max={t.ceiling-.09} step={.01} value={gate.suspensionHeight}
+     onChange={v=>commit(d=>{d.droneTraining.gates[i].suspensionHeight=v})}/>
+    <p className="se-hint">吊点高度从地面算起。吊杆与顶托会参与当前路线的碰撞检测。</p>
+   </>}
+  </details>
   <div className="se-inline">
    <button onClick={()=>commit(d=>Route.flipGate(d,id))}>翻转穿越方向</button>
    <button disabled={t.gates.length>=64} onClick={copy}>复制到下一位</button>

@@ -1,7 +1,7 @@
 'use strict';
 
 // Coordinates: east, up, south; metres. One geometry is used for motion and rays.
-const {polygonBars,polygonSides}=require('../../../scene-core/src/training-gates');
+const {polygonBars,polygonSides,frameExtent}=require('../../../scene-core/src/training-gates');
 const add=(a,b)=>a.map((x,i)=>x+b[i]);
 const sub=(a,b)=>a.map((x,i)=>x-b[i]);
 const mul=(a,s)=>a.map(x=>x*s);
@@ -47,10 +47,15 @@ function withBounds(shape){
  return {...shape,min:sub(center,extent),max:add(center,extent)};
 }
 function gateSupports(g){
- const top=g.center[1]+g.inner[1]+g.band,ceiling=14.7,axes=basis(g.normal),width=g.shape==='circle'?.055:.05;
+ // Older hall courses use a fixed 14.7 m mount. Editable scenes specify
+ // each mount independently, so a moved hoop keeps hanging from the roof.
+ const legacy=g.suspensionHeight===undefined;
+ const top=legacy?g.center[1]+g.inner[1]+g.band:g.center[1]+frameExtent(g)[1];
+ const ceiling=legacy?14.7:g.suspensionHeight,axes=basis(g.normal),width=g.shape==='circle'?.055:.05;
+ if(!legacy&&ceiling<=top)return [];
  return [
   {id:g.id+'-suspension',center:[g.center[0],(top+ceiling)/2,g.center[2]],half:[width/2,(ceiling-top)/2,width/2],axes,layer:'gate-support'},
-  {id:g.id+'-bracket',center:[g.center[0],14.74,g.center[2]],half:[g.shape==='circle'?.5:.425,g.shape==='circle'?.045:.0425,.07],axes,layer:'gate-support'}
+  {id:g.id+'-bracket',center:[g.center[0],legacy?14.74:ceiling+.04,g.center[2]],half:[g.shape==='circle'?.5:.425,g.shape==='circle'?.045:.0425,.07],axes,layer:'gate-support'}
  ];
 }
 function compileGeometry(course){
@@ -61,7 +66,7 @@ function compileGeometry(course){
   shapes.push(withBounds({id:[['net-left','net-right'],['floor','roof-limit'],['net-back','front-limit']][axis][side],type:'box',center,half,axes:[[1,0,0],[0,1,0],[0,0,1]],layer:'boundary'}));
  }
  for(const g of course.gates){
-  if(course.gateSupports==='procedural-v1')shapes.push(...gateSupports(g).map(b=>withBounds({...b,type:'box'})));
+  if(course.gateSupports==='procedural-v1'||g.suspensionHeight!==undefined)shapes.push(...gateSupports(g).map(b=>withBounds({...b,type:'box'})));
   const axes=basis(g.normal),[u,v]=axes;
   if(g.shape==='circle'){
    const r=g.inner[0]+g.band/2;

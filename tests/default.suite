@@ -1,7 +1,7 @@
 node --test tests/drone-history.test.js
 node --test tests/drone-course.test.mjs
 node tests/drone-course-server.test.js
-node --test tests/drone-training.test.js
+node --test tests/drone-training.test.js tests/drone-hall.test.js
 node tests/drone-training-server.test.js
 node --test tests/drone-extensions.test.js tests/drone-isolation.test.js tests/drone-input.test.js tests/drone-maintenance.test.js
 PYTHONPATH=sdk/python python3 tests/drone_px4_test.py

@@ -13,11 +13,23 @@ const ENGINE: &str = env!("TRAINING_DIGEST");
 fn compatible(hash: &str, config: &serde_json::Value) -> bool {
     if matches!(
         hash,
-        ENGINE | "01dc714f749e256ba76cd0363f594be984d50f1541acbc69a4f0dd3a42e3caf0"
+        ENGINE | "bec0cf593213030022ef04bd570152b720bb1406ee78c120d650fde72c49403b"
     ) {
         return true;
     }
-    if crate::common::array(&config["gates"])
+    let gates = crate::common::array(&config["gates"]);
+    if gates.iter().any(|g| g.get("suspensionHeight").is_some()) {
+        return false;
+    }
+    // Prior reference and deployment engines did not support per-gate mounts.
+    if matches!(
+        hash,
+        "01dc714f749e256ba76cd0363f594be984d50f1541acbc69a4f0dd3a42e3caf0"
+            | "e2d1255c7d7a2eae17762f61878edd192cb7ef70d656c2ba0b7c8c837b297425"
+    ) {
+        return true;
+    }
+    if gates
         .iter()
         .any(|g| g["shape"] != "square" && g["shape"] != "circle")
     {

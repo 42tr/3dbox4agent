@@ -31,6 +31,9 @@ import {SceneTrainingSettings,GateInspector} from './training-settings';
 import Route from './training-route';
 import {TrainingLibrary} from '../training-library';
 import {SceneTutorial} from './scene-tutorial';
+import {HallTutorial,type HallEntry} from './hall-tutorial';
+import Hall from './hall-project';
+import {hallBytes} from './hall-view';
 import type {GuideTools} from './scene-guide';
 import {FlightTutorial,suggestedRing,type FlightLesson} from './flight-tutorial';
 import {publishRoute,ShareCode} from '../training-sharing';
@@ -82,6 +85,8 @@ export function SceneEditor({initialTraining,onClose,sourceScene,onApply,onShowR
  previewState.current={training,cutaway,showCollision,compare,showHeight};
  const autoFrame=useRef('');
  const [sceneLesson,setSceneLesson]=useState<'intro'|'building'|null>(null);
+ const [hallKit,setHallKit]=useState<Awaited<ReturnType<typeof Hall.prepareKit>>|null>(null);
+ const hallProgress=useMemo(()=>hallKit?Hall.progress(doc,hallKit):null,[doc,hallKit]);
  const guideTrigger=useRef<HTMLButtonElement>(null);
  const [flightLesson,setFlightLesson]=useState<FlightLesson|null>(null);
  const suggestion=useRef<HTMLButtonElement>(null);
@@ -217,7 +222,11 @@ export function SceneEditor({initialTraining,onClose,sourceScene,onApply,onShowR
    if(flightLesson?.courseId===docRef.current.droneTraining.courseId||role==='start'||role==='finish'||docRef.current.droneTraining.gates.length>=64)setPlacing('');
   }
  }
- const displayedIssues=panel==='training'?trainingIssues:issues;
+ const hasSimulation=agentCount>0||doc.tasks.length>0||!!doc.world.taskFlow;
+ // Suspended obstacles are valid in a 3D flight scene. Only show the ground
+ // simulator's placement rule when the project also uses that simulator.
+ const displayedIssues=training?trainingIssues:doc.droneTraining&&!hasSimulation
+  ?issues.filter((issue:any)=>issue.code!=='floating_obstacle'):issues;
  function taskInfo(t:any){
   const controls=doc.world.taskFlow?.links.filter((l:any)=>l.to===t.id).length??0;
   const state=trial?taskStatus({id:t.id,type:'task',data:t,name:t.name},trial.world):null;
@@ -234,7 +243,6 @@ export function SceneEditor({initialTraining,onClose,sourceScene,onApply,onShowR
    setReleaseId(release.id);setServerAvailable(true);
    return release.id;
  }
- const hasSimulation=agentCount>0||doc.tasks.length>0||!!doc.world.taskFlow;
  const needsSetup=!agentCount||!doc.tasks.length;
  const blocking=needsSetup||issues.some((i:any)=>i.severity==='error');
  const runHint=needsSetup?'试运行需要至少一台移动设备和一项任务':blocking?'请先处理场景检查中的阻断项':undefined;
@@ -248,7 +256,7 @@ export function SceneEditor({initialTraining,onClose,sourceScene,onApply,onShowR
  }
  function openDocument(next:Document,revision?:number,nextPanel:string|null='objects'){
   Core.validateDocument(next);
-  setFlightLesson(null);setSceneLesson(null);setPlacing('');setStampId('');if(nextPanel)setPanel(nextPanel);
+  setFlightLesson(null);setSceneLesson(null);setHallKit(null);setPlacing('');setStampId('');if(nextPanel)setPanel(nextPanel);
   changeDocument(copy(next));setSeed(next.runtimeDefaults?.seed??42);setServerRevision(revision);
   setSelected([]);setTaskId(null);setCollapsed([]);setQuery('');setKindFilter('');setCompare([]);setMultiSelect(false);
   history.current={past:[],future:[]};setHistoryVersion(n=>n+1);setReleaseId('');setNotice('已打开 '+next.name);
@@ -319,6 +327,44 @@ export function SceneEditor({initialTraining,onClose,sourceScene,onApply,onShowR
   setSceneLesson(null);setStampId('');
   requestAnimationFrame(()=>guideTrigger.current?.focus({preventScroll:true}));
  }
+ function downloadHall(){
+  download(Hall.fileName,hallBytes(),'model/gltf-binary');
+ }
+ const beginHall:HallEntry['begin']=async({file,resume})=>{
+  let failure:string|undefined;
+  await perform(async signal=>{
+   try{
+    if(file&&file.size>50*1024*1024)throw Error('GLB 文件最大 50 MiB');
+    const bytes=file?new Uint8Array(await file.arrayBuffer()):hallBytes();
+    const source=resume?Hall.findSource(docRef.current):undefined;
+    if(resume&&!source)throw Error('当前工程的场馆来源已更改，请重新打开教程。');
+    const kit=await Hall.prepareKit(bytes,source);
+    signal.throwIfAborted();
+    if(!resume)await saveBeforeSwitch(signal);
+    await localScenes.putAsset(kit.asset.digest,bytes,kit.asset.name,kit.asset.metadata);
+    signal.throwIfAborted();
+    if(!resume)openDocument(Hall.newScene());
+    setSceneLesson(null);setFlightLesson(null);setHallKit(kit);
+    setLibraryOpen(false);setMode('translate');setMultiSelect(false);
+    setShowCollision(false);setCutaway(true);setCheckOpen(false);select(null);
+    setNotice(resume?'已恢复训练场搭建进度。':'场馆模型已就绪，原工程可在「本地」中打开。');
+   }catch(e:any){failure=e.message}
+  });
+  return failure;
+ };
+ function focusHall(step:number){
+  if(step>=5)viewport.current?.overview();
+  else if(step>0)viewport.current?.hallView(['','site','roof','rings','frames'][step]);
+  else viewport.current?.reset();
+ }
+ const hallStep=hallProgress?.step;
+ useEffect(()=>{
+  if(hallStep===undefined)return;
+  setPanel(hallStep>=5?'training':'objects');
+  setPlacing('');select(null);
+  const frame=requestAnimationFrame(()=>focusHall(hallStep));
+  return ()=>cancelAnimationFrame(frame);
+ },[hallStep,hallKit]);
  function showLibrary(area:'shapes'|'templates'|'simulation'|'tree'){
   panels.reveal('left');
   if(root.current?.querySelector<HTMLElement>('.se-library-toggle')?.offsetHeight)setLibraryOpen(true);
@@ -846,14 +892,14 @@ export function SceneEditor({initialTraining,onClose,sourceScene,onApply,onShowR
       <button type="button" className="se-object-name"  onClick={event=>select(e.id,multiSelect||event.ctrlKey||event.metaKey)} onDoubleClick={()=>viewport.current?.focus(e.id)}><Cube size={14}/><span>{e.name||'未命名对象'}</span></button><button type="button" aria-label={(e.hidden?'显示':'隐藏')+e.name} disabled={editLocked} onClick={()=>commit(d=>{const target=d.entities.find((v:any)=>v.id===e.id);target.hidden=!target.hidden})}>{e.hidden?<EyeSlash size={13}/>:<Eye size={13}/>}</button><button type="button" aria-label={(e.locked?'解锁':'锁定')+e.name} disabled={editLocked} onClick={()=>commit(d=>{const target=d.entities.find((v:any)=>v.id===e.id);target.locked=!target.locked})}>{e.locked?<Lock size={13}/>:<LockOpen size={13}/>}</button></div>)}</section></>:<section><h2>{panel==='local'?'此浏览器中的工程':'服务器共享场景'}</h2><button type="button" className="se-primary" disabled={editLocked} onClick={()=>newScene(true)}><Plus size={14}/>新建空白场景</button><button type="button" disabled={editLocked} onClick={()=>newScene(false)}>新建巡检场景</button><button type="button" disabled={editLocked} onClick={newTransport}>新建运输中断试题</button><button type="button" disabled={busy||locked} onClick={()=>newProject(()=>Core.fromScene(sourceScene(),engine(),42,staticOnly))}>复制工作台当前场景</button><button type="button" disabled={busy||locked} onClick={copyProject}>当前工程另存副本</button>{(panel==='local'?localList:serverList).map(row=><button type="button" className="se-document" key={row.id} disabled={busy||locked} onClick={()=>openStored(row.id)}><b>{row.document?.name??row.name}</b><small>{row.updatedAt??row.updated_at}</small></button>)}{panel==='server'&&!serverAvailable&&<p className="se-hint">登录并启动 Scene 服务后可使用服务器保存。本地搭建不需要连接服务。</p>}</section>}
    </aside>
    <div className="se-workspace" role="main"><div className="se-view-tools">{panels.toggle("left")}
-    {!training&&!sceneLesson&&!locked&&<button type="button" ref={guideTrigger} className="se-tutorial-entry" aria-haspopup="dialog" disabled={editLocked} onClick={()=>setSceneLesson('intro')}><BookOpen size={15} weight="duotone"/>搭建教程</button>}
-    {training&&!flightLesson&&!locked&&onTrain&&<button type="button" className="se-tutorial-entry" disabled={editLocked} onClick={()=>{setSceneLesson(null);setFlightLesson({})}}>穿环教程</button>}
+    {!training&&!sceneLesson&&!hallKit&&!locked&&<button type="button" ref={guideTrigger} className="se-tutorial-entry" aria-haspopup="dialog" disabled={editLocked} onClick={()=>setSceneLesson('intro')}><BookOpen size={15} weight="duotone"/>搭建教程</button>}
+    {training&&!flightLesson&&!hallKit&&!locked&&onTrain&&<button type="button" className="se-tutorial-entry" disabled={editLocked} onClick={()=>{setSceneLesson(null);setFlightLesson({})}}>穿环教程</button>}
     {[[ 'translate','移动',ArrowsOutCardinal],['rotate','旋转',Rotate],['scale','缩放',ArrowsOut]].map(([key,label,Icon]:any)=><button type="button" key={key} disabled={editLocked} aria-pressed={mode===key} onClick={()=>{setPlacing('');setStampId('');setMode(key)}}><Icon size={15}/>{label}</button>)}<label className="se-check"><input type="checkbox" checked={snap} onChange={e=>setSnap(e.target.checked)}/>吸附</label><button type="button" onClick={()=>viewport.current?.top()}><Crosshair size={15}/>俯视</button><button type="button" aria-pressed={multiSelect} onClick={()=>setMultiSelect(!multiSelect)}>多选</button>{training&&doc.droneTraining&&<button onClick={()=>viewport.current?.overview()}>路线总览</button>}
     {training&&<>
      <label className="se-check"><input type="checkbox" checked={showCollision} onChange={e=>setShowCollision(e.target.checked)}/>碰撞范围</label>
      {doc.entities.some((e:any)=>e.config?.trainingRoof)&&<label className="se-check" title="只隐藏外观，保留碰撞"><input type="checkbox" checked={cutaway} onChange={e=>setCutaway(e.target.checked)}/>剖开屋顶</label>}
     </>}<span>{doc.world.worldSize} × {doc.world.worldSize} m</span>{panels.toggle("right")}</div>
-    {training&&!locked&&!flightLesson&&<div data-empty={!route} className="se-steps" aria-label="训练搭建步骤">
+    {training&&!locked&&!flightLesson&&!hallKit&&<div data-empty={!route} className="se-steps" aria-label="训练搭建步骤">
      {!route?<><span>保留场景对象，添加起点、圆环和终点</span><button className="se-primary" disabled={editLocked} onClick={initializeRoute}>初始化训练路线</button></>:<>
       <span>✓ 创建训练场</span>
       <button onClick={()=>{panels.reveal('left');setLibraryOpen(true);setPanel('training');requestAnimationFrame(()=>root.current?.querySelector('.se-route-palette')?.scrollIntoView({block:'nearest'}))}}>{route.gates.length?'✓':'2'} 布置器材</button>
@@ -863,6 +909,7 @@ export function SceneEditor({initialTraining,onClose,sourceScene,onApply,onShowR
      </>}
     </div>}
     {sceneLesson&&<SceneTutorial key={doc.id+sceneLesson} doc={doc} hierarchy={hierarchy} selected={selected[0]} intro={sceneLesson==='intro'}
+     hall={{resume:!!Hall.findSource(doc),download:downloadHall,begin:beginHall}}
      hidden={locked||training} disabled={editLocked} start={startSceneLesson} blank={()=>newScene(true,true)}
      exit={exitSceneLesson} {...tutorialTools()} add={()=>addShape('box')}
      addJob={addTask} createExam={()=>openExam('scene')}
@@ -870,6 +917,15 @@ export function SceneEditor({initialTraining,onClose,sourceScene,onApply,onShowR
       setStampId('');select(id);
       commit(d=>Core.transformEntity(d,id,{size:hierarchy.byId.get(id).size.map((v:number)=>v*1.2)}));
      }} duplicate={id=>{setStampId('');copyObjects([id])}}/>}
+    {hallKit&&hallProgress&&!locked&&<HallTutorial step={hallProgress.step} disabled={editLocked}
+     download={downloadHall} exit={()=>{setHallKit(null);setPlacing('');exitSceneLesson()}}
+     next={()=>commit(d=>Hall.advance(d,hallKit))}
+     refocus={()=>{setPanel(hallProgress.step>=5?'training':'objects');focusHall(hallProgress.step)}}
+     routes={hallProgress.routes.filter(Boolean)} currentRoute={route?.courseId}
+     switchRoute={id=>{setPanel('training');openTraining(doc.id,id)}}
+     fly={training&&canFly&&onTrain?launchTraining:undefined}
+     exportProject={training&&canFly?exportTraining:undefined}
+     error={training&&route&&!canFly?flyHint:undefined}/>}
     {training&&flightLesson&&!locked&&<FlightTutorial lesson={flightLesson} doc={doc} training={training} disabled={editLocked}
      error={trainingIssues.find((i:any)=>i.severity==='error')?.message}
      start={()=>newTraining(true)} exit={()=>{setFlightLesson(null);setPlacing('')}}

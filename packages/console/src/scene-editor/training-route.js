@@ -94,6 +94,14 @@ function reorder(d,from,to){
  if(![from,to].every(i=>Number.isInteger(i)&&i>=0&&i<gates.length))return;
  gates.splice(to,0,...gates.splice(from,1));
 }
+// The waypoint controller first clears the current frame and then returns
+// to the front of the next one. A centre-to-centre line along a row would
+// instead run through both rims. Share that bend with the route overlay.
+function rowTurn(prev,next,navigation){
+ if(!prev||!next||G.dot(prev.normal,next.normal)<.999999||
+    Math.abs(G.dot(G.sub(next.center,prev.center),prev.normal))>1e-5)return null;
+ return [G.mul(prev.normal,1.5),G.mul(next.normal,navigation?-1.5:-2)];
+}
 function inspectRoute(d){
  if(d.droneTraining?.gates.length===0)return [{severity:'error',message:'请添加至少一个圆环或方框。'}];
  if(!d.droneTraining)return [{severity:'warning',message:'请先初始化训练路线，再配置起点、器材和终点。'}];
@@ -101,11 +109,26 @@ function inspectRoute(d){
  try{course=compileDraft(activeDraft(d))}
  catch(e){return [{severity:'error',message:e.message,entityId:e.entityId}]}
  const issues=[],{gates,finish,boxes,drone}=course;
+ let geometry;
  const points=[[course.spawn[0],course.takeoffHeight,course.spawn[2]],...gates.map(g=>g.center),finish.center];
  for(let i=1;i<points.length;i++){
   const a=points[i-1],b=points[i],direction=G.sub(b,a),prev=gates[i-2],next=gates[i-1];
   const label=(prev?'第 '+(i-1)+' 环':'起飞点')+' → '+(next?'第 '+i+' 环':'终点');
   const warn=(message,entityId)=>issues.push({severity:'warning',message:label+' · '+message,entityId,segment:i});
+  const turn=rowTurn(prev,next,course.navigation);
+  if(turn){
+   geometry??=G.compileGeometry(course);
+   const path=[a,G.add(a,turn[0]),G.add(b,turn[1]),b];
+   for(let j=1;j<path.length;j++){
+    const hit=G.sweep(path[j-1],path[j],drone.radius,geometry);
+    if(!hit)continue;
+    const target=boxes.find(v=>v.id===hit.id)??gates.find(v=>v.id===hit.id);
+    warn('转弯通道受阻，请调整位置',target?.sourceEntityId??next.sourceEntityId);
+    issues[issues.length-1].contact=G.lerp(path[j-1],path[j],hit.t);
+    break;
+   }
+   continue;
+  }
   const obstacle=boxes.find(box=>G.boxHit(a,b,box,drone.radius)!==null);
   if(obstacle){
    warn('直线经过障碍，请绕行或调整位置',obstacle.sourceEntityId);
@@ -117,4 +140,4 @@ function inspectRoute(d){
  }
  return issues;
 }
-module.exports={initialize,blankScene,placement,place,flipGate,copyGate,deleteGate,reorder,inspectRoute};
+module.exports={anchor,initialize,blankScene,placement,place,flipGate,copyGate,deleteGate,reorder,rowTurn,inspectRoute};

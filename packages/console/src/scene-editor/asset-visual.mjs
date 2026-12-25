@@ -26,9 +26,20 @@ export function instantiateGLTF(gltf,entity){
  frame.traverse(object=>{object.userData.sharedSceneAsset=true;if(object.geometry)object.geometry.userData.sharedSceneAsset=true;if(object.isMesh){object.castShadow=true;object.receiveShadow=true}});
  return frame;
 }
-export function createAssetLibrary(readBytes){
+export function createAssetLibrary(readBytes,prepare){
  const assets=new Map(),retired=new WeakSet();let closed=false;
  function retire(gltf){if(!retired.has(gltf)){retired.add(gltf);disposeGLTF(gltf)}}
- function get(hash){if(!assets.has(hash))assets.set(hash,Promise.resolve(readBytes(hash)).then(bytes=>new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),'')).then(gltf=>{if(closed){retire(gltf);throw Error('资产视图已关闭')}return gltf}));return assets.get(hash)}
+ function get(hash){
+  if(!assets.has(hash))assets.set(hash,Promise.resolve(readBytes(hash))
+   .then(bytes=>new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),''))
+   .then(gltf=>{
+    try{
+     if(closed)throw Error('资产视图已关闭');
+     prepare?.(hash,gltf.scene);
+     return gltf;
+    }catch(error){retire(gltf);throw error}
+   }));
+  return assets.get(hash);
+ }
  return {async instantiate(entity){return instantiateGLTF(await get(entity.assetId),entity)},retain(hashes){for(const [hash,promise]of assets)if(!hashes.has(hash)){assets.delete(hash);promise.then(retire).catch(()=>{})}},dispose(){closed=true;for(const promise of assets.values())promise.then(retire).catch(()=>{});assets.clear()}};
 }
