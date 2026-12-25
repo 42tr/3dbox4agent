@@ -67,6 +67,7 @@
 .scene-editor {background:#161b23;color:#e3e8f4}
 .scene-editor :is(.se-header,.se-library,.se-properties,.se-validation,.se-steps) {background:#1c222d;border-color:#373f50}
 .scene-editor .se-header {min-height:56px}
+.scene-editor .se-header>button {white-space:nowrap}
 .scene-editor .se-view-tools {background:#222936;border-color:#394152;gap:4px;padding:7px 9px}
 .scene-editor :is(.se-view-tools,.se-header-actions) button:not(.se-primary,.se-tutorial-entry,[aria-pressed=true]) {background:transparent;border-color:transparent}
 .scene-editor :is(.se-view-tools,.se-header-actions) button:not(:disabled):hover {background:#364056}
@@ -103,9 +104,11 @@
  .scene-editor .se-project-actions[data-open=true] {display:grid;position:absolute;z-index:7;top:100%;left:0;padding:6px;background:#222a38;border:1px solid #46516a;border-radius:7px;box-shadow:0 12px 24px #0004}
  .scene-editor .se-project-actions button {justify-content:flex-start}
 }
-@media(max-width:1000px) and (min-width:761px){
+@media(max-width:1240px) and (min-width:761px){
  .scene-editor .se-header-actions {gap:2px}
  .scene-editor .se-header-actions button {padding-inline:5px;font-size:12px}
+}
+@media(max-width:1000px) and (min-width:761px){
  .scene-editor .se-save-state:not([data-error=true]) {display:none}
  .scene-editor .se-palette button {font-size:12px;padding:4px}
 }
@@ -152,7 +155,13 @@
 .scene-editor .se-stamp {margin-bottom:14px;width:100%}
 .scene-editor .se-setup {display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-left:auto}
 .scene-editor .se-setup button {padding:3px 7px;font-size:12px;min-height:27px}
-.scene-editor .se-scene-lesson strong {overflow-wrap:anywhere}
+.scene-editor .se-scene-lesson strong {overflow-wrap:anywhere;flex-wrap:wrap;gap:4px 9px}
+.scene-editor .se-scene-lesson:focus {outline:none}
+.scene-editor .se-scene-lesson .se-browse {
+ min-height:26px;padding:2px 7px;color:#a6efe2;gap:4px;
+ border-color:#487675;background:#1a474b;font-size:12px;font-weight:500
+}
+.scene-editor .se-scene-lesson .se-browse:hover:not(:disabled){background:#265859}
 .scene-editor .se-scene-lesson p {overflow-wrap:anywhere}
 .scene-editor .se-scene-lesson strong>span {flex:none}
 .se-placement{position:absolute;top:12px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:6px 8px 6px 12px;background:#12252eed;border:1px solid #6dbfb9;border-radius:8px;color:#a2ffef;font-size:12px}
@@ -173,10 +182,11 @@
 .se-preview-tools :is(span,button) {flex:none}
 .se-preview-tools span {color:#a9d9d2;font-size:12px}
 .se-preview-tools button:first-of-type {margin-left:auto}
-@container(max-width:590px){
+@container(max-width:640px){
  .scene-editor .se-scene-lesson {flex-wrap:wrap;gap:6px}
  .scene-editor .se-scene-lesson>div {flex:1 0 calc(100% - 50px)}
- .scene-editor .se-scene-lesson button:not([aria-label]) {order:1}
+ .scene-editor .se-scene-lesson>button:not([aria-label]) {order:1}
+ .scene-editor .se-scene-lesson>button[aria-label] {align-self:flex-start}
  .scene-editor .se-setup {margin-left:0}
 }
 @media(max-width:760px){

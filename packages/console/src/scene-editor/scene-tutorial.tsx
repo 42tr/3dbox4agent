@@ -1,5 +1,6 @@
-import React, {useLayoutEffect, useState} from 'react';
-import {X} from '@phosphor-icons/react';
+import React, {useLayoutEffect, useRef, useState} from 'react';
+import {SquaresFour,X} from '@phosphor-icons/react';
+import {SceneGuide,type GuideTopic,type GuideTools} from './scene-guide';
 import type Core from '../../../scene-core/src/index.js';
 
 type Entity = {id:string; parentId?:string; name:string; position:number[]; size:number[]; rotation:number};
@@ -16,6 +17,8 @@ type Props = {
   add:()=>void;
   addJob:()=>void;
   createExam:()=>void;
+  tools:GuideTools;
+  openTool:(id:keyof GuideTools)=>void;
   enlarge:(id:string)=>void;
   duplicate:(id:string)=>void;
 };
@@ -30,8 +33,12 @@ function changed(original:Entity | undefined, current:Entity) {
 
 // Store only the initial poses for this lesson. The document remains the
 // source of truth, including when the user undoes or redoes an operation.
-export function SceneTutorial({doc,hierarchy,selected,intro,hidden,disabled,start,blank,exit,add,addJob,createExam,enlarge,duplicate}:Props) {
+export function SceneTutorial({doc,hierarchy,selected,intro,hidden,disabled,start,blank,exit,add,addJob,createExam,tools,openTool,enlarge,duplicate}:Props) {
   const entities:Entity[] = doc.entities;
+  const [overview,setOverview]=useState(intro);
+  const [topic,setTopic]=useState<GuideTopic>();
+  const strip=useRef<HTMLElement>(null);
+  const hasContent=entities.length>0||doc.tasks.length>0;
   const [existing] = useState(()=>new Set(entities.map(e=>e.id)));
   const [origins,setOrigins] = useState(()=>new Map<string,Entity>());
   useLayoutEffect(()=>{
@@ -42,27 +49,54 @@ export function SceneTutorial({doc,hierarchy,selected,intro,hidden,disabled,star
     for (const e of added) next.set(e.id,e);
     setOrigins(next);
   },[entities,existing,intro,origins]);
+  useLayoutEffect(()=>{
+    if(!overview&&!hidden)strip.current?.focus({preventScroll:true});
+  },[overview,topic,hidden]);
   if (hidden) return null;
+  if (overview) return <SceneGuide practicing={!intro} active={topic} canCreate={hasContent}
+    disabled={disabled} dismiss={()=>{if(intro&&!topic)exit();else setOverview(false)}}
+    start={()=>{setTopic(undefined);setOverview(false);start()}}
+    blank={()=>{setOverview(false);setTopic(undefined);blank()}}
+    choose={item=>{setOverview(false);setTopic(item);openTool(item.id)}}/>;
+
+  const browse=<button type="button" className="se-browse" disabled={disabled} onClick={()=>setOverview(true)}>
+    <SquaresFour size={16} weight="duotone"/>能力总览
+  </button>;
+  const close=<button type="button" aria-label="退出教程" title="退出教程并保留工程" disabled={disabled} onClick={exit}><X size={16}/></button>;
+
+  if(topic){
+    const {hint,actions}=tools[topic.id];
+    return <section ref={strip} tabIndex={-1} className="se-lesson se-scene-lesson" aria-label="通用场景搭建教程">
+      <div aria-live="polite">
+        <strong>{browse}{topic.title}</strong>
+        <p>{hint}</p>
+      </div>
+      {actions.map(({label,run,disabled:unavailable},index)=><button key={label} type="button"
+        disabled={disabled||unavailable} className={index===0?'se-primary':''} onClick={()=>run()}>{label}</button>)}
+      {close}
+    </section>;
+  }
 
   function step(n:number,title:string,hint:string,label?:string,action?:()=>void) {
-    return <section className="se-lesson se-scene-lesson" aria-label="通用场景搭建教程">
+    return <section ref={strip} tabIndex={-1} className="se-lesson se-scene-lesson" aria-label="通用场景搭建教程">
       <div aria-live="polite" aria-atomic="true">
-        <strong><span>{n ? n+' / '+steps.length : '搭建教程'}</span>{title}</strong>
+        <strong>{browse}{n>0&&<span>{n} / {steps.length}</span>}{title}</strong>
         <p>{hint}</p>
         {n>0&&<ol className="se-lesson-track" aria-label="搭建进度">
           {steps.map((item,i)=><li key={item} aria-current={i+1===n?'step':undefined} data-done={i+1<n}>{item}</li>)}
         </ol>}
       </div>
-      {intro&&(entities.length>0||doc.tasks.length>0)&&<button disabled={disabled} onClick={blank}>从空白开始</button>}
+      {intro&&hasContent&&<button disabled={disabled} onClick={blank}>从空白开始</button>}
       {n===4&&<>
         <button disabled={disabled||doc.tasks.length>=100} onClick={()=>{exit();addJob()}}>添加作业</button>
         <button disabled={disabled} onClick={()=>{exit();createExam()}}>创建试题</button>
       </>}
       {label&&<button className="se-primary" disabled={disabled} onClick={action}>{label}</button>}
-      {action!==exit&&<button aria-label="退出教程" title="退出教程并保留工程" disabled={disabled} onClick={exit}><X size={16}/></button>}
+      {action!==exit&&close}
     </section>;
   }
-  if (intro) return step(0,'自由搭建场景','在当前工程里练习放置、调整和复制对象。布局由你决定，随时退出都能保留修改。','开始搭建',start);
+  // While an empty project is being created, leave the old editor usable if saving fails.
+  if (intro) return step(0,'自由搭建场景','新建前会先保存原工程。也可以直接在当前工程中练习。','开始搭建',start);
 
   // Importing a model hierarchy or placing a template counts as one assembly.
   const added = entities.filter(e=>!existing.has(e.id));

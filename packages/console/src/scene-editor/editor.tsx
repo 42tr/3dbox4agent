@@ -3,7 +3,7 @@ import {TaskFlowEditor} from './task-flow-editor';
 import {EvaluationStudio} from '../evaluation/studio';
 import {Robot} from '@phosphor-icons/react';
 import {behaviorHint,behaviors,connect,deleteBlock,makeTask,status as taskStatus} from './task-flow-model';
-import {CameraPlus,CaretDoubleDown,CaretDoubleUp,FlowArrow} from '@phosphor-icons/react';
+import {BookOpen,CameraPlus,CaretDoubleDown,CaretDoubleUp,FlowArrow} from '@phosphor-icons/react';
 import {PhotoModeling,type Launch} from './photo-modeling/PhotoModeling';
 import {definition,editDraft} from './photo-modeling/project';
 import type {Recipe} from './photo-modeling/model';
@@ -31,6 +31,7 @@ import {SceneTrainingSettings,GateInspector} from './training-settings';
 import Route from './training-route';
 import {TrainingLibrary} from '../training-library';
 import {SceneTutorial} from './scene-tutorial';
+import type {GuideTools} from './scene-guide';
 import {FlightTutorial,suggestedRing,type FlightLesson} from './flight-tutorial';
 import {publishRoute,ShareCode} from '../training-sharing';
 import type {FlightDraft,CourseReference} from '../drone-course-types';
@@ -81,6 +82,7 @@ export function SceneEditor({initialTraining,onClose,sourceScene,onApply,onShowR
  previewState.current={training,cutaway,showCollision,compare,showHeight};
  const autoFrame=useRef('');
  const [sceneLesson,setSceneLesson]=useState<'intro'|'building'|null>(null);
+ const guideTrigger=useRef<HTMLButtonElement>(null);
  const [flightLesson,setFlightLesson]=useState<FlightLesson|null>(null);
  const suggestion=useRef<HTMLButtonElement>(null);
  const suggestedPoint=useMemo(()=>training&&!placing?suggestedRing(doc,flightLesson):undefined,[doc,flightLesson,training,placing]);
@@ -310,8 +312,36 @@ export function SceneEditor({initialTraining,onClose,sourceScene,onApply,onShowR
  function startSceneLesson(){
   setFlightLesson(null);setPanel('objects');setSceneLesson('building');
   panels.reveal('left');panels.reveal('right');
-  setQuery('');setKindFilter('');setMultiSelect(false);setMode('translate');
-  select(null);
+  setQuery('');setKindFilter('');setMultiSelect(false);setStampId('');
+  if(sceneLesson!=='building'){setMode('translate');select(null)}
+ }
+ function exitSceneLesson(){
+  setSceneLesson(null);setStampId('');
+  requestAnimationFrame(()=>guideTrigger.current?.focus({preventScroll:true}));
+ }
+ function showLibrary(area:'shapes'|'templates'|'simulation'|'tree'){
+  panels.reveal('left');
+  if(root.current?.querySelector<HTMLElement>('.se-library-toggle')?.offsetHeight)setLibraryOpen(true);
+  setPanel(area==='templates'?'templates':'objects');
+  requestAnimationFrame(()=>{
+   const library=root.current?.querySelector<HTMLElement>('.se-library');
+   if(!library)return;
+   const details=library.querySelector<HTMLDetailsElement>('.se-simulation-tools');
+   if(area==='simulation'&&details)details.open=true;
+   const selector={shapes:'.se-palette [role=group]',templates:selectedEntity?'.se-templates fieldset':'.se-template-scope',
+     simulation:'.se-simulation-tools',tree:'.se-tree-tools'}[area];
+   const anchor=library.querySelector<HTMLElement>(selector);
+   // Keep the first selectable object below the sticky tabs, without opening the mobile keyboard.
+   const object=area==='tree'?library.querySelector<HTMLElement>('.se-object-name'):null;
+   library.scrollTop=0;
+   if(anchor&&(object??anchor).getBoundingClientRect().bottom>library.getBoundingClientRect().bottom){
+    const tabs=library.querySelector('.se-tabs')!;
+    library.scrollTop=anchor.getBoundingClientRect().top-tabs.getBoundingClientRect().bottom-6;
+   }
+   if(root.current)root.current.scrollTop=0;
+   const target=area==='tree'?object:anchor?.querySelector<HTMLElement>('summary,button:enabled,input:enabled');
+   target?.focus({preventScroll:true});
+  });
  }
  function viewCenter(){
   const rect=canvas.current?.getBoundingClientRect();
@@ -570,12 +600,12 @@ export function SceneEditor({initialTraining,onClose,sourceScene,onApply,onShowR
    setNotice('世界服务正在试运行固定场景版本，运行位置不会写回编辑草稿。');
   }catch(e:any){throw Error('世界服务试运行不可用：'+e.message+'。仍可编辑和预览场景。')}
  })}
- function revealProperties(code?:string){
+ function revealProperties(code?:string,preferredField?:string){
   panels.reveal();
   requestAnimationFrame(()=>{
    const properties=root.current?.querySelector<HTMLElement>('.se-properties');
    if(!properties)return;
-   const field=code==='missing_role'||code==='role_config_mismatch'?'类型标识':code==='floating_obstacle'?'高度':code==='missing_task_target'||code==='moving_task_target'?'作业目标':'';
+   const field=preferredField??(code==='missing_role'||code==='role_config_mismatch'?'类型标识':code==='floating_obstacle'?'高度':code==='missing_task_target'||code==='moving_task_target'?'作业目标':'');
    const label=field&&Array.from(properties.querySelectorAll('label')).find(el=>el.firstChild?.textContent===field);
    const control=(label||properties).querySelector<HTMLElement>('input:enabled,select:enabled');
    control?.closest('details')?.setAttribute('open','');
@@ -612,6 +642,14 @@ export function SceneEditor({initialTraining,onClose,sourceScene,onApply,onShowR
  const currentSelected=selectedEntity;
  const basicAsset=selected.length===1&&currentSelected?.assetId&&isBasicShape(doc.assets[currentSelected.assetId]?.shape)?doc.assets[currentSelected.assetId]:null;
  const stamp=stampId?hierarchy.byId.get(stampId):undefined;
+ const canStamp=currentSelected&&selected.length===1&&!hierarchy.isHidden(currentSelected.id)&&
+  !hierarchy.isLocked(currentSelected.id)&&!hierarchy.descendants(currentSelected.id).some((id:string)=>hierarchy.isLocked(id));
+ function toggleStamp(){
+  if(!canStamp||editLocked)return;
+  setPanel('objects');setMultiSelect(false);setStampId(stamp?'':currentSelected.id);
+ }
+ const previewUnavailable=editLocked||!!graphicsError&&!viewport.current;
+ function enterPreview(){setStampId('');setPreview(true)}
  function leavePreview(){
   setPreview(false);
   requestAnimationFrame(()=>previewTrigger.current?.focus({preventScroll:true}));
@@ -662,6 +700,84 @@ export function SceneEditor({initialTraining,onClose,sourceScene,onApply,onShowR
    setNotice('已应用「'+entity.name+'」，可在对象属性中编辑部件。');
    requestAnimationFrame(()=>{viewport.current?.frameAsset(entity);root.current?.focus({preventScroll:true})});
  }
+ // Tutorial shortcuts share the editor's normal commands and validation.
+ // Selecting a topic reveals a tool. Edits and simulation still require an explicit action.
+ function tutorialTools(){
+  const shapes=()=>showLibrary('shapes'),objects=()=>showLibrary('tree');
+  const templates=()=>showLibrary('templates'),simulation=()=>showLibrary('simulation');
+  const photo=()=>beginPhoto(),exam=()=>openExam('scene');
+  const addBox={label:'添加长方体',run:()=>addShape('box')};
+  const addDevice={label:'添加移动设备',run:()=>fixIssue({code:'need_agent'})};
+  const chooseObject=doc.entities.length?{label:'选择场景对象',run:objects}:addBox;
+  const showSelection=()=>{setPanel('objects');revealProperties()};
+  const gridSettings=()=>{select(null);setPanel('objects');setSnap(true);revealProperties(undefined,'平移吸附间距')};
+  // Keep the next step in view on small screens when setting up a trial.
+  const needSetup=!agentCount?{label:'添加移动设备',run:()=>addEntity('agent')}:!doc.tasks.length?{label:'添加巡检作业',run:addTask}:null;
+  const placeCopies={label:stamp?'结束连续放置':'开始连续放置',run:toggleStamp,disabled:!canStamp};
+  const multi={label:multiSelect?'结束多选':'开启多选',run:()=>{setPanel('objects');setMultiSelect(!multiSelect)}};
+  const tools:GuideTools={
+   shapes:{
+    open:shapes,hint:'点选基础形状，或拖到画布指定位置。选中后可以在对象属性里调整尺寸和颜色。',
+    actions:[addBox,{label:'查看全部形状',run:shapes}],
+   },
+   photo:{
+    open:photo,hint:'选择照片或参数模板，调整箱柜、集装箱或圆柱罐体的部件，确认后放入场景。',
+    actions:[{label:'打开照片建模',run:photo}],
+   },
+   import:{
+    open:()=>setPanel('objects'),
+    hint:'单个模型会作为一个装饰对象放入场景。整场景保留 GLB 的对象层级，可先预览再应用。',
+    actions:[{label:'导入单个模型',run:()=>fileInput.current?.click()},{label:'导入整场景 GLB',run:()=>chooseSceneFile()}],
+   },
+   templates:{
+    open:templates,hint:'选中对象或对象组，在「模板」里保存。打开其他工程后，可从模板库拖到画布上复用。',
+    actions:panel==='templates'?[chooseObject]:[{label:'打开模板库',run:templates}],
+   },
+   transform:{
+    open:currentSelected?showSelection:doc.entities.length?objects:shapes,
+    hint:'选中对象后，拖动三维轴移动、旋转或缩放。也可以在属性中输入准确数值，基础形状还能自定义颜色。',
+    actions:[currentSelected?{label:'查看对象属性',run:showSelection}:chooseObject],
+   },
+   grid:{
+    hint:'切到俯视便于对齐。勾选「吸附」，在场景设置里调整平移间距，或开关地面网格。',
+    actions:[{label:snap?'调整吸附间距':'开启并设置吸附',run:gridSettings},{label:'切到俯视',run:()=>viewport.current?.top()}],
+   },
+   group:{
+    open:doc.entities.length?objects:shapes,
+    hint:stamp?'在画布上逐次点击，每次放置一个独立副本。按 Esc 或点「结束连续放置」停止。':
+     '多选同一父级的对象就能组合。选中单个对象或组，开启连续放置后在画布上逐次点击即可摆放副本。',
+    actions:stamp?[placeCopies]:!doc.entities.length?[addBox]:selected.length>1?
+     [{label:'组合选中对象',run:groupSelected},{label:'取消选择',run:()=>select(null)}]:
+     [doc.entities.length===1?{...addBox,label:'再添加一个长方体'}:multi,currentSelected?placeCopies:chooseObject],
+   },
+   preview:{
+    hint:'静态预览会隐藏编辑工具，不需要设备和任务。导出 .3dbox 工程可带走所有模型，在另一台设备上继续编辑。',
+    actions:[{label:'进入静态预览',run:enterPreview,disabled:previewUnavailable},{label:'导出 .3dbox',run:exportProject,disabled:exportDisabled}],
+   },
+   simulation:{
+    open:simulation,hint:'从「仿真对象」添加设备、障碍、传感器和资源点。选中设备，在属性中配置能力和速度。',
+    actions:[addDevice,{label:'查看仿真对象',run:simulation}],
+   },
+   flow:{
+    open:openFlow,hint:'把作业和等待、分支、合流节点连起来，设置触发条件，再用单步调试检查先后顺序。',
+    actions:[{label:'打开任务编排',run:openFlow}],
+   },
+   trial:{
+    hint:needSetup?'试运行需要移动设备和作业。先补齐缺少的内容，再运行任务。':blocking?'先解决场景检查中的阻断项，再开始试运行。':'在独立会话中运行任务。可以暂停、导出回放，再返回编辑，原场景布局保留。',
+    actions:[needSetup??(blocking?{label:'查看场景检查',run:()=>root.current?.querySelector('.se-validation')?.scrollIntoView({block:'nearest'})}
+      :{label:'开始试运行',run:()=>startTrial()})],
+   },
+   exam:{
+    open:exam,hint:'设置 Agent 能控制的设备、任务目标和验收条件。校题后可发布私有试题，比较不同版本的决策。',
+    actions:[{label:'打开 Agent 试题',run:exam}],
+   },
+  };
+  function openTool(id:keyof GuideTools){
+   if(id!=='group'){setMultiSelect(false);setStampId('')}
+   tools[id].open?.();
+  }
+  return {tools,openTool};
+ }
  const verified=baseline&&baseline.doc===doc&&baseline.passed;
  return <div className="scene-editor" data-preview={preview} inert={covered} ref={root} tabIndex={-1} role="region" aria-label="场景搭建" onKeyDown={e=>{if(e.key==='Tab'){const fields=Array.from(root.current?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled):not([type=hidden]),select:not(:disabled),textarea:not(:disabled),a[href]')??[]).filter(el=>el.getClientRects().length>0);const first=fields[0],last=fields[fields.length-1];if(first&&last&&(e.shiftKey&&document.activeElement===first||!e.shiftKey&&document.activeElement===last||document.activeElement===root.current)){e.preventDefault();(e.shiftKey?last:first).focus()}return}if(preview){if(e.key==='Escape')leavePreview();return}if(e.key==='Escape'&&(placing||stampId)){setPlacing('');setStampId('');return}if((e.target as HTMLElement).closest('input,textarea,select'))return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo()}else if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();if(!trial)remove()}else if(e.key==='Escape'){setSelected([]);setTaskId(null)}}}>
   <style>{css}</style>
@@ -701,7 +817,7 @@ export function SceneEditor({initialTraining,onClose,sourceScene,onApply,onShowR
     </div>{training&&!locked?<><button title={flyHint||"登录后验证当前路线"} disabled={!canFly||editLocked||checking} onClick={()=>void checkBaseline()}>{checking?'验证中…':'验证航线'}</button><button className="se-primary" title={flyHint||"使用当前路线试飞"} disabled={!canFly||editLocked||!onTrain} onClick={launchTraining}><Play size={16}/>试飞</button></>:<>
      {!training&&!sceneImport&&!preview&&<button type="button" className="se-flow-entry" disabled={busy} onClick={openFlow}><FlowArrow size={17}/>任务编排</button>}
      {!training&&!sceneImport&&!preview&&<button type="button" className="se-flow-entry" disabled={busy} onClick={()=>openExam('scene')}><Robot size={17}/>Agent 试题</button>}
-     {!locked&&<button type="button" className={needsSetup?'se-primary':''} ref={previewTrigger} disabled={editLocked||!!graphicsError&&!viewport.current} onClick={()=>{setStampId('');setPreview(true)}}><Eye size={16}/>预览场景</button>}
+     {!locked&&<button type="button" className={needsSetup?'se-primary':''} ref={previewTrigger} disabled={previewUnavailable} onClick={enterPreview}><Eye size={16}/>预览场景</button>}
      {onApply&&<button type="button" className="se-apply" aria-describedby="se-apply-note" title={runHint} disabled={busy||blocking||locked} onClick={()=>perform(async()=>onApply(await Core.createRelease(docRef.current,engine(),staticOnly)))}>应用场景到工作台</button>}<button type="button" className={needsSetup?'se-trial-disabled':'se-primary'} title={runHint} disabled={busy||blocking||locked} onClick={()=>startTrial()}><Play size={16}/>试运行</button></>}</div></header>
   <input type="file" hidden multiple data-import="asset" ref={fileInput} accept=".glb,.3dbox,.3dobject,.3dtraining,.json,.yaml,.yml" onChange={e=>{void importFiles(e.target.files);e.target.value=''}}/>
   <input hidden type="file" data-import="scene" ref={sceneFileInput} accept=".glb" onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void beginSceneImport(file,sourceTarget.current)}}/>
@@ -730,7 +846,7 @@ export function SceneEditor({initialTraining,onClose,sourceScene,onApply,onShowR
       <button type="button" className="se-object-name"  onClick={event=>select(e.id,multiSelect||event.ctrlKey||event.metaKey)} onDoubleClick={()=>viewport.current?.focus(e.id)}><Cube size={14}/><span>{e.name||'未命名对象'}</span></button><button type="button" aria-label={(e.hidden?'显示':'隐藏')+e.name} disabled={editLocked} onClick={()=>commit(d=>{const target=d.entities.find((v:any)=>v.id===e.id);target.hidden=!target.hidden})}>{e.hidden?<EyeSlash size={13}/>:<Eye size={13}/>}</button><button type="button" aria-label={(e.locked?'解锁':'锁定')+e.name} disabled={editLocked} onClick={()=>commit(d=>{const target=d.entities.find((v:any)=>v.id===e.id);target.locked=!target.locked})}>{e.locked?<Lock size={13}/>:<LockOpen size={13}/>}</button></div>)}</section></>:<section><h2>{panel==='local'?'此浏览器中的工程':'服务器共享场景'}</h2><button type="button" className="se-primary" disabled={editLocked} onClick={()=>newScene(true)}><Plus size={14}/>新建空白场景</button><button type="button" disabled={editLocked} onClick={()=>newScene(false)}>新建巡检场景</button><button type="button" disabled={editLocked} onClick={newTransport}>新建运输中断试题</button><button type="button" disabled={busy||locked} onClick={()=>newProject(()=>Core.fromScene(sourceScene(),engine(),42,staticOnly))}>复制工作台当前场景</button><button type="button" disabled={busy||locked} onClick={copyProject}>当前工程另存副本</button>{(panel==='local'?localList:serverList).map(row=><button type="button" className="se-document" key={row.id} disabled={busy||locked} onClick={()=>openStored(row.id)}><b>{row.document?.name??row.name}</b><small>{row.updatedAt??row.updated_at}</small></button>)}{panel==='server'&&!serverAvailable&&<p className="se-hint">登录并启动 Scene 服务后可使用服务器保存。本地搭建不需要连接服务。</p>}</section>}
    </aside>
    <div className="se-workspace" role="main"><div className="se-view-tools">{panels.toggle("left")}
-    {!training&&!sceneLesson&&!locked&&<button type="button" className="se-tutorial-entry" disabled={editLocked} onClick={()=>setSceneLesson('intro')}>搭建教程</button>}
+    {!training&&!sceneLesson&&!locked&&<button type="button" ref={guideTrigger} className="se-tutorial-entry" aria-haspopup="dialog" disabled={editLocked} onClick={()=>setSceneLesson('intro')}><BookOpen size={15} weight="duotone"/>搭建教程</button>}
     {training&&!flightLesson&&!locked&&onTrain&&<button type="button" className="se-tutorial-entry" disabled={editLocked} onClick={()=>{setSceneLesson(null);setFlightLesson({})}}>穿环教程</button>}
     {[[ 'translate','移动',ArrowsOutCardinal],['rotate','旋转',Rotate],['scale','缩放',ArrowsOut]].map(([key,label,Icon]:any)=><button type="button" key={key} disabled={editLocked} aria-pressed={mode===key} onClick={()=>{setPlacing('');setStampId('');setMode(key)}}><Icon size={15}/>{label}</button>)}<label className="se-check"><input type="checkbox" checked={snap} onChange={e=>setSnap(e.target.checked)}/>吸附</label><button type="button" onClick={()=>viewport.current?.top()}><Crosshair size={15}/>俯视</button><button type="button" aria-pressed={multiSelect} onClick={()=>setMultiSelect(!multiSelect)}>多选</button>{training&&doc.droneTraining&&<button onClick={()=>viewport.current?.overview()}>路线总览</button>}
     {training&&<>
@@ -746,9 +862,9 @@ export function SceneEditor({initialTraining,onClose,sourceScene,onApply,onShowR
       <button disabled={!canFly||editLocked||!onTrain} title={flyHint||'打开试飞'} onClick={launchTraining}>{flown===doc?'✓':'5'} 试飞</button>
      </>}
     </div>}
-    {sceneLesson&&<SceneTutorial key={sceneLesson} doc={doc} hierarchy={hierarchy} selected={selected[0]} intro={sceneLesson==='intro'}
+    {sceneLesson&&<SceneTutorial key={doc.id+sceneLesson} doc={doc} hierarchy={hierarchy} selected={selected[0]} intro={sceneLesson==='intro'}
      hidden={locked||training} disabled={editLocked} start={startSceneLesson} blank={()=>newScene(true,true)}
-     exit={()=>{setSceneLesson(null);setStampId('')}} add={()=>addShape('box')}
+     exit={exitSceneLesson} {...tutorialTools()} add={()=>addShape('box')}
      addJob={addTask} createExam={()=>openExam('scene')}
      enlarge={id=>{
       setStampId('');select(id);
@@ -821,8 +937,8 @@ export function SceneEditor({initialTraining,onClose,sourceScene,onApply,onShowR
     {currentSelected?<fieldset disabled={editLocked||hierarchy.isLocked(currentSelected.id)}>
     {panel==='objects'&&selected.length===1&&currentSelected.kind==='group'&&!currentSelected.assetId&&!currentSelected.importSource&&hierarchy.descendants(currentSelected.id).length>0&&
      <button type="button" className="se-stamp" onClick={ungroupSelected}>解散对象组</button>}<label>名称<input value={currentSelected.name} maxLength={100} onChange={e=>patchEntity(v=>{v.name=e.target.value})}/></label>{basicAsset&&<ShapeColors color={basicAsset.color} change={recolor}/>}
-    {panel==='objects'&&selected.length===1&&<button type="button" className="se-stamp" aria-pressed={!!stamp} disabled={hierarchy.isHidden(currentSelected.id)||hierarchy.descendants(currentSelected.id).some((id:string)=>hierarchy.isLocked(id))}
-     onClick={()=>setStampId(stamp?'':currentSelected.id)}><Copy size={15}/>{stamp?'停止连续放置':'连续放置'}</button>}
+    {panel==='objects'&&selected.length===1&&<button type="button" className="se-stamp" aria-pressed={!!stamp} disabled={!canStamp}
+     onClick={toggleStamp}><Copy size={15}/>{stamp?'停止连续放置':'连续放置'}</button>}
     <label>仿真类型<select aria-label="仿真类型" value={currentSelected.kind} onChange={e=>patchEntity(v=>{v.kind=e.target.value;if(v.kind==='agent'&&!v.config.role)v.config={role:'rover',label:'巡检车',capabilities:['survey'],speed:1.2,mobility:'ground'}})}>{Object.entries(labels).map(([kind,label])=><option value={kind} key={kind}>{label}</option>)}</select></label><label className="se-parent-label">父级对象<select aria-label="父级对象" value={currentSelected.parentId??''} onChange={e=>patchEntity(v=>{if(e.target.value)v.parentId=e.target.value;else delete v.parentId})}><option value="">无父级</option>{doc.entities.filter((e:any)=>e.id!==currentSelected.id&&!hierarchy.descendants(currentSelected.id).includes(e.id)).map((e:any)=><option key={e.id} value={e.id}>{e.name}</option>)}</select></label>{hierarchy.descendants(currentSelected.id).length>0&&<p className="se-group-hint">有 {hierarchy.descendants(currentSelected.id).length} 个子对象。移动、旋转与等比缩放会作用于整组。</p>}<button type="button" className="se-template-shortcut" onClick={()=>setPanel('templates')}>保存为对象模板</button><details open><summary>位置（米）</summary><div className="se-fields">{['东向 X','高度','南向 Z'].map((label,i)=><NumberField key={label} label={label} value={currentSelected.position[i]} onChange={n=>patchEntity(v=>{v.position[i]=n;v.randomSpawn=false})}/>)}</div></details><details open><summary>尺寸（米）</summary><div className="se-fields">{['宽','高','深'].map((label,i)=><NumberField key={label} label={label} min={.1} disabled={hierarchy.descendants(currentSelected.id).length>0} value={currentSelected.size[i]} onChange={n=>patchEntity(v=>{v.size[i]=n})}/>)}</div>{hierarchy.descendants(currentSelected.id).length>0&&<NumberField label="整体缩放倍数" value={1} min={.01} step={.1} onChange={n=>{if(n>0)patchEntity(v=>{v.size=v.size.map((size:number)=>size*n)})}}/>}</details><details open><summary>旋转</summary><NumberField label="朝向（度）" value={currentSelected.rotation*180/Math.PI} min={-360} max={360} step={15} onChange={n=>patchEntity(v=>{v.rotation=n*Math.PI/180;v.randomSpawn=false})}/></details><div className="se-inline"><button type="button" onClick={()=>commit(d=>{for(const id of selected)if(!Core.ancestors(d,id).some((e:any)=>selected.includes(e.id))){const entity=d.entities.find((e:any)=>e.id===id);Core.transformEntity(d,id,{position:[entity.position[0],0,entity.position[2]]})}})}>贴地</button><button type="button" onClick={()=>viewport.current?.focus(currentSelected.id)}>定位对象</button></div>
     <details open={training||hasSimulation||!!currentModel||!['decoration','group'].includes(currentSelected.kind)}><summary>模型与仿真属性</summary>
     {currentSelected.assetId&&<label>模型资产<select aria-label="模型资产" value={currentSelected.assetId} onChange={e=>patchEntity(v=>{v.assetId=e.target.value;delete v.visual})}>{Object.entries(doc.assets).map(([hash,a]:any)=><option value={hash} key={hash}>{a.name}</option>)}</select></label>}
