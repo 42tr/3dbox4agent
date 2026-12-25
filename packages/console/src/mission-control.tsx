@@ -1,6 +1,8 @@
 import {LiveGeometryPanel} from './live-geometry-panel';
 import {createGeometryController,type GeometryContext} from './live-geometry';
 import {SceneEditor} from './scene-editor/editor';
+import type {TaskScene} from './scene-editor/task-scenes';
+import {useTaskSceneMenu} from './task-scene-menu';
 import {DroneTrainingPanel} from './drone-training-panel';
 import {writeTrainingPointer,trainingWasOpen as restoreTrainingPanel} from './drone-history-client';
 import {RunnerPanel,RunnerReplayLink} from './runner-panel';
@@ -325,12 +327,13 @@ function ExecutionCard({item,dispatchLabel,onSelect}:{item:TaskAttempt;dispatchL
 }
 function App(){
  const [sceneEditorOpen,setSceneEditorOpen]=useState(restoreTrainingPanel);
+ const [editTaskScene,setEditTaskScene]=useState<TaskScene>();
  const [trainingOpen,setTrainingOpen]=useState(restoreTrainingPanel);
  const [trainingLaunchDraft,setTrainingLaunchDraft]=useState<any>(null);
  const sceneEditorTrigger=useRef<HTMLButtonElement>(null);
  const sceneEditorWasOpen=useRef(false);
  useLayoutEffect(()=>{if(sceneEditorWasOpen.current&&!sceneEditorOpen)sceneEditorTrigger.current?.focus({preventScroll:true});sceneEditorWasOpen.current=sceneEditorOpen},[sceneEditorOpen]);
- const closeSceneEditor=()=>{setSceneEditorOpen(false)};
+ const closeSceneEditor=()=>{setSceneEditorOpen(false);setEditTaskScene(undefined)};
  const [runnerEvidence,setRunnerEvidence]=useState(runnerReplayHash);
  const [linkedRun,setLinkedRun]=useState(readRunLink);
  const [linkedEvent,setLinkedEvent]=useState(readRunEvent);
@@ -394,6 +397,12 @@ function App(){
    navigateTools();
   }
  };
+ const sceneMenu=useTaskSceneMenu(toolsOpen,s.settings,{
+  stage:(key,release)=>actions.applySceneRelease(release,key),
+  reset:key=>actions.editWorldSetting(key,'scenario',DEFAULT_SCENE_ID),
+  edit:row=>{closeTools();setEditTaskScene(row);setSceneEditorOpen(true)},
+  train:(draft,returnTo)=>{closeTools();setTrainingLaunchDraft({draft,returnTo});setTrainingOpen(true)},
+ });
  useLayoutEffect(()=>{
   const navigate=()=>{
    navigateTools();
@@ -632,7 +641,7 @@ function App(){
    else setResponse('支持开始、暂停、重置，或输入设备 ID。');
   }
  };
- const connectControl=s.connectAvailable&&!s.remoteSession&&<button type="button" className={'mc-pill'+(worldSettingsOpen?'':' violet')}
+ const connectControl=s.connectAvailable&&!s.remoteSession&&!sceneMenu.flight&&!sceneMenu.pending&&<button type="button" className={'mc-pill'+(worldSettingsOpen?'':' violet')}
   title={s.connectLabel==='连接世界服务'?'在世界服务中应用下次运行配置':undefined}
   disabled={s.connectDisabled} onClick={()=>requestRunChange('connect')}>{s.connectLabel||'连接世界服务'}</button>;
  const speedControl=<select id="mission-speed" value={String(s.speed||1)} disabled={s.speedDisabled||s.observer}
@@ -640,9 +649,17 @@ function App(){
   <option value="1">1×</option><option value="2">2×</option><option value="5">5×</option>
  </select>;
  return <div className={'mission-control'+(!toolsOpen&&serviceFeedback?' has-service-feedback':'')}>
-  {sceneEditorOpen&&<SceneEditor initialTraining={trainingOpen} covered={trainingOpen}
+  {sceneEditorOpen&&<SceneEditor initialTraining={trainingOpen||editTaskScene?.kind==='training'} covered={trainingOpen}
+   initialTaskScene={editTaskScene}
+   onTaskScene={s.observer||s.settings?.focused||s.settings?.imported?undefined:info=>{
+    closeSceneEditor();sceneMenu.request({info});openTools('场景与世界设置');
+   }}
    nextSceneName={s.settings?.values.scenario==='_custom'?s.settings.customLabel:settingsOptions.scenario.find(([id])=>id===s.settings?.values.scenario)?.[1]} onTrain={(draft,reference,onFly)=>{setTrainingLaunchDraft({draft,reference,onFly});setTrainingOpen(true)}} onClose={closeSceneEditor} onShowRuns={()=>{closeSceneEditor();openTools('Runner 实验')}} sourceScene={()=>actions.sceneTemplate?.()??(window as any).SandboxEngine.getScene()} onApply={release=>{const result=actions.applySceneRelease?.(release);if(!result?.ok)throw Error(result?.reason||'工作台尚未准备好');closeSceneEditor();if(s.remoteSession)openTools('场景与世界设置')}}/>}
-  {trainingOpen&&<DroneTrainingPanel onFly={trainingLaunchDraft?.onFly} initialDraft={trainingLaunchDraft?.draft} initialReference={trainingLaunchDraft?.reference} returnLabel={sceneEditorOpen?'返回场景搭建':undefined} onClose={()=>{setTrainingOpen(false);setTrainingLaunchDraft(null)}}/>}
+  {trainingOpen&&<DroneTrainingPanel onFly={trainingLaunchDraft?.onFly} initialDraft={trainingLaunchDraft?.draft} initialReference={trainingLaunchDraft?.reference} returnLabel={sceneEditorOpen?'返回场景搭建':trainingLaunchDraft?.returnTo?'返回任务场景':undefined}
+   onClose={()=>{
+    setTrainingOpen(false);setTrainingLaunchDraft(null);
+    if(trainingLaunchDraft?.returnTo){sceneMenu.request(trainingLaunchDraft.returnTo);openTools('场景与世界设置')}
+   }}/>}
   <div className="mc-workbench" style={{display:'contents'}} inert={sceneEditorOpen||trainingOpen?true:undefined} aria-hidden={sceneEditorOpen||trainingOpen?true:undefined}>
   <header className="mc-header">
    <h1 className="mc-brand"><Planet size={26} aria-hidden="true"/><span>3DBOX</span></h1>
@@ -935,7 +952,7 @@ function App(){
      {!focused&&<button type="button" className="mc-fault-control" disabled={s.faultDisabled??true} onClick={()=>act('fault')}>注入设备退出</button>}
     </div>}
     <div className="mc-tools-body">
-     <WorldSettingControls key={'settings-'+(s.settings?.key||'unavailable')} context={s.settings} standalone={worldSettingsOpen}
+     <WorldSettingControls key={'settings-'+(s.settings?.key||'unavailable')} context={s.settings} standalone={worldSettingsOpen} menu={sceneMenu}
       previewScene={worldSettingsOpen?actions.previewScene:undefined}
       runtimeControls={worldSettingsOpen&&<div className="mc-settings-runtime">
        <label htmlFor="mission-speed">运行速度</label>{speedControl}

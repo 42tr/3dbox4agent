@@ -1,5 +1,6 @@
 import React, {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {CaretRight} from '@phosphor-icons/react';
+import {FlightSceneFields,SavedSceneActions,type TaskSceneMenu} from './task-scene-menu';
 import {
   defaultWorldSettings, settingsBlock, settingsMessage, settingsOptions, validateSettings,
   type SettingField, type SettingSelect, type SettingsContext, type SettingsResult,
@@ -14,6 +15,7 @@ type SceneLayout = {
 };
 type Props = {
   context?: SettingsContext;
+  menu: TaskSceneMenu;
   standalone: boolean;
   runtimeControls?: React.ReactNode;
   previewScene?: (id:string) => SceneLayout | undefined;
@@ -60,9 +62,10 @@ function ScenarioPreview({scene}:{scene:SceneLayout}) {
   </section>;
 }
 
-export function WorldSettingControls({context,standalone,runtimeControls,previewScene,edit,submit,global,live}:Props) {
-  const scenario = context?.focused ? undefined : context?.values.scenario;
-  const preview = React.useMemo(() => scenario && previewScene?.(scenario),[scenario,previewScene,context?.customLabel]);
+export function WorldSettingControls({context,menu,standalone,runtimeControls,previewScene,edit,submit,global,live}:Props) {
+  const flight = menu.flight;
+  const scenario = context?.focused || flight ? undefined : context?.values.scenario;
+  const preview = React.useMemo(() => scenario && previewScene?.(scenario),[scenario,previewScene,context?.customLabel,context?.taskSceneId]);
   const [pending,setPending] = useState<Operation | null>(null);
   const [feedback,setFeedback] = useState<{message:string; error?:boolean}>();
   const alive = useRef(true);
@@ -89,22 +92,31 @@ export function WorldSettingControls({context,standalone,runtimeControls,preview
 
   const {key,current,values} = context;
   const block = settingsBlock(context,'edit');
-  const disabled = !!block || pending !== null;
+  const disabled = !!block || pending !== null || menu.pending;
   const invalid = validateSettings(context);
   const dispatchBlock = settingsBlock(context,'dispatch');
   const restartBlock = settingsBlock(context,'restart');
   const seedError = invalid === 'invalid_seed' && !block;
   const advancedOverrides = advancedFields.filter(field => values[field] !== defaultWorldSettings[field]).length;
-  const validation = invalid && !block ? settingsMessage(invalid) : '';
-  const status = feedback?.message || context.notice || (context.busy ? '正在处理世界操作…' : '');
+  const validation = menu.error || menu.route?.error || (!flight&&invalid&&!block ? settingsMessage(invalid) : '');
+  const status = menu.pending ? '正在读取任务场景…' : feedback?.message || (!flight&&context.notice) || (context.busy ? '正在处理世界操作…' : '');
 
   function change(field:SettingField,value:string) {
+    if (field==='scenario') {
+      const item = menu.rows.find(row=>row.id===value);
+      if (item) {setFeedback(undefined);void menu.choose(item);return}
+    }
     const result = edit(key,field,value);
+    if (result.ok&&field==='scenario') menu.clear();
     setFeedback(result.ok ? undefined : {message:settingsMessage(result.reason),error:true});
   }
 
   async function send(operation:Operation) {
-    if (disabled) return;
+    if (disabled || menu.removing) return;
+    if (flight) {
+      if (operation==='restart'&&!restartBlock&&!validation) menu.start();
+      return;
+    }
     if (operation === 'restart' ? restartBlock || invalid : dispatchBlock || !dispatchChanged) return;
     const restoreFocus = operation==='dispatch'&&document.activeElement===dispatchButton.current;
     setPending(operation);
@@ -155,22 +167,27 @@ export function WorldSettingControls({context,standalone,runtimeControls,preview
         </section>
 
         <div className="mc-settings-next">
-          <h3 id="world-next-title" tabIndex={-1}>下次连接配置</h3>
-          <p className="mc-settings-note">以下修改只影响下次连接或重新开始，不会即时改变当前服务世界；回放配置仅用于解释已有记录。</p>
+          <h3 id="world-next-title" tabIndex={-1}>{flight?'无人机训练配置':'下次连接配置'}</h3>
+          <p className="mc-settings-note">{flight?'选择保存的训练路线，进入后可手动飞行或观看基准飞行。':'这些设置在下次连接或重新开始时生效。自建场景可在场景编辑器中通过「文件 → 保存为任务场景」加入列表。'}</p>
           {block && block !== 'busy' && <p className="mc-settings-notice">
             {settingsMessage(block)}
             {block === 'agent_view' && <button type="button" className="mc-pill" onClick={global}>返回全局视图</button>}
           </p>}
           <fieldset className="mc-settings-grid mc-settings-basic" disabled={disabled} aria-labelledby="world-next-title">
             <label>任务场景
-              <select name="scenario" value={values.scenario} onChange={event => change('scenario',event.target.value)}>
+              <select name="scenario" value={menu.value} onChange={event => change('scenario',event.target.value)}>
+                {!!menu.rows.length&&<optgroup label="我的任务场景">
+                  {menu.rows.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}
+                </optgroup>}
                 {groupedScenarios.map(({name,options}) => <optgroup key={name} label={name}>
                   {options.map(([value,label]) => <option key={value} value={value}>{label}</option>)}
                 </optgroup>)}
                 {otherScenarios.map(([value,label]) => <option key={value} value={value}>{label}</option>)}
-                {context.customLabel && <option value="_custom">{context.customLabel}</option>}
+                {context.customLabel && (!context.taskSceneId || (values.scenario==='_custom'&&!menu.selected)) &&
+                  <option value="_custom">{context.customLabel}</option>}
               </select>
             </label>
+            {flight?<FlightSceneFields menu={menu}/>:<>
             <label>随机种子
               <input name="seed" type="number" min="0" max="4294967295" step="1" value={values.seed}
                 aria-invalid={seedError || undefined}
@@ -180,8 +197,10 @@ export function WorldSettingControls({context,standalone,runtimeControls,preview
             {preview && <ScenarioPreview key={scenario} scene={preview}/>}
             {field('executionMode','执行方式')}
             {field('dispatchMode','指挥方式')}
+            </>}
+            <SavedSceneActions menu={menu}/>
           </fieldset>
-          <details className="mc-settings-advanced">
+          {!flight&&<details className="mc-settings-advanced">
             <summary>
               <CaretRight size={14} aria-hidden="true"/>
               <span>高级设置</span>
@@ -208,14 +227,14 @@ export function WorldSettingControls({context,standalone,runtimeControls,preview
                 指令延迟 12 步，有效期 40 步。状态每 10 步上报，有效期 60 步。丢包率沿用场景配置。
               </p>}
             </fieldset>
-          </details>
+          </details>}
         </div>
       </div>
 
       <footer className="mc-settings-apply">
         <p id="world-settings-validation" className="mc-settings-status is-error" role="status">{validation}</p>
         <p className={'mc-settings-status' + (feedback?.error ? ' is-error' : '')} role="status">{status}</p>
-        {dispatchChanged && !block && <div className="mc-settings-dispatch">
+        {!flight && dispatchChanged && !block && <div className="mc-settings-dispatch">
           <p id="world-dispatch-note">{dispatchBlock ? settingsMessage(dispatchBlock) : '取消在途指令，已分配任务继续执行。'}</p>
           {dispatchBlock === 'history_view'
             ? <button type="button" className="mc-pill" onClick={live}>返回实时视图</button>
@@ -223,10 +242,10 @@ export function WorldSettingControls({context,standalone,runtimeControls,preview
               aria-describedby="world-dispatch-note" onClick={() => void send('dispatch')}>仅切换当前指挥方式</button>}
         </div>}
         <div className="mc-settings-restart">
-          <p id="world-restart-note">在世界服务创建新的暂停会话，准备成功后才替换当前会话。保留过程请先导出回放。</p>
+          <p id="world-restart-note">{flight?'训练在独立会话中进行，当前世界保持原状。':'在世界服务创建新的暂停会话，准备成功后才替换当前会话。保留过程请先导出回放。'}</p>
           {restartBlock && <p role="note">{settingsMessage(restartBlock)}</p>}
-          <button className="mc-pill violet" type="submit" disabled={disabled || !!restartBlock || !!invalid} aria-describedby="world-restart-note">
-            {pending === 'restart' ? '正在重新开始…' : '应用并重新开始'}
+          <button className="mc-pill violet" type="submit" disabled={disabled || !!restartBlock || menu.removing || (flight ? !menu.route?.draft || !!menu.error : !!invalid)} aria-describedby="world-restart-note">
+            {flight?'进入训练':pending === 'restart' ? '正在重新开始…' : '应用并重新开始'}
           </button>
         </div>
       </footer>

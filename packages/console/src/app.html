@@ -142,7 +142,7 @@ async function joinObserver(input,signal,runId,sceneRuntime){
   clearInterval(timer);stopReplayPlayback();clearTimeout(pollTimer);stopStream();resetJournal();clearScheduleAudit();replayLoadEpoch++;remoteObserver=true;observerRunId=runId;observerEnded=false;remoteFailure=false;statusRevision=-1;remoteId=access.sessionId;remoteToken=access.observerToken;useRecordingContext(context);forkOrigin=source.forkedFrom||null;
   importedArchive=null;importedReport=null;importedTrace=null;importedAuctionTrace=null;$('auctiontracecard').hidden=true;$('policytracecard').hidden=true;
   liveSceneRelease=null;park?.setPresentation(authored);activeSceneRuntime=sceneRuntime??null;
-  currentScene=scene;customScene=scene;currentCustom=true;state=latest;frames=[];viewIndex=0;revision=-1;graphKey=null;graphSelected=null;
+  currentScene=scene;draftSceneRelease=null;customScene=scene;currentCustom=true;state=latest;frames=[];viewIndex=0;revision=-1;graphKey=null;graphSelected=null;
   customSceneLabel='观察场景：'+scene.name;worldConfig.scenario='_custom';
   for(const id of ['linkProfile','radioVisibility','bandwidthProfile','routePolicy','riskPolicy'])worldConfig[id]='default';
   worldConfig.seed=String(state.seed);worldConfig.policy=state.policy;worldConfig.executionMode=state.executionMode||'auto';worldConfig.dispatchMode=state.dispatchMode;
@@ -268,8 +268,9 @@ function validSessionCredential(id,credential){
 function rememberServerSession(){
  viewDisconnected=false;
  // Imported replay presentation must never become the live session's resume metadata.
- const live=parkedLive||{currentScene,currentCustom};
- savedServerSession={id:remoteId,credential:remoteToken,sceneId:live.currentScene.id,...(live.currentCustom?{scene:live.currentScene}:{})};
+ const live=parkedLive||{currentScene,currentCustom,sceneRelease:liveSceneRelease};
+ savedServerSession={id:remoteId,credential:remoteToken,sceneId:live.currentScene.id,...(live.currentCustom?{scene:live.currentScene}:{}),
+  ...(live.sceneRelease?.taskSceneId===live.currentScene.id?{taskSceneId:live.currentScene.id}:{})};
 }
 function retireSession(id,credential){
  if(id&&id!==remoteId&&!closingSessions.has(id))closingSessions.set(id,{credential,paused:false});
@@ -344,7 +345,17 @@ async function resumeServerSession(){
   ]);
   if(token!==epoch)return;
   const scene=session.scene?E.normalizeScene(session.scene):E.getScene(session.sceneId);
+  let savedRelease=null;
+  if(session.scene&&session.taskSceneId===scene.id){
+   try{
+    const release=await window.SandboxSceneReleases.loadTaskRelease(scene.id);
+    savedRelease={...release,taskSceneId:scene.id};
+   }catch{worldSettingsNotice='本机任务场景或模型已不可用，已恢复服务器上的运行配置。'}
+   if(token!==epoch)return;
+  }
   token=attachServerSession(session,history,SandboxRecordingContext.fromSession(metadata),scene);
+  draftSceneRelease=savedRelease;
+  if(savedRelease){liveSceneRelease=savedRelease;park?.setPresentation(savedRelease);rememberServerSession()}
   if(currentCustom){customScene=currentScene;customSceneLabel='自定义：'+currentScene.name;}
   Object.assign(worldConfig,window.SandboxWorldSettings.defaultWorldSettings,{
    scenario:currentCustom?'_custom':scene.id,seed:String(state.seed),policy:state.policy,
@@ -416,7 +427,7 @@ async function connectRemote(config=draftRunConfig(),leaveReplay=false){
   if(token!==epoch)return false;
   token=attachServerSession(session,history,recording,scene);
   if(config.scene&&draftSceneRelease?.world.id===config.scene.id&&worldConfig.scenario==='_custom'){
-   liveSceneRelease=draftSceneRelease;park?.setPresentation(liveSceneRelease);
+   liveSceneRelease=draftSceneRelease;park?.setPresentation(liveSceneRelease);rememberServerSession();
   }
   retireSession(previous.id,previous.credential);
   pendingWorldCreation=null;
@@ -632,7 +643,7 @@ $('exportScenePackage').onclick=()=>{try{const scene=E.normalizeScene(selectedSc
 $('exportSelectedYaml').onclick=()=>{try{const scene=E.normalizeScene(selectedScene()),yaml=SandboxSceneFormat.stringifyScene(scene),url=URL.createObjectURL(new Blob([yaml],{type:'text/yaml;charset=utf-8'})),link=document.createElement('a');link.href=url;link.download=scene.id+'.yaml';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);$('scenestatus').textContent='已导出所选配置：'+scene.name+'；文件不含运行状态。'}catch(error){$('scenestatus').textContent='导出失败：'+error.message}};
 $('yamlSceneDownload').onclick=()=>{const url=URL.createObjectURL(new Blob([yamlSceneExample],{type:'text/yaml;charset=utf-8'})),link=document.createElement('a');link.href=url;link.download='laxity-example.yaml';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 $('mobilityexample').onclick=()=>{const scene=E.getScene();scene.id='custom-air-scout-v1';scene.name='自定义飞行巡检设备';Object.assign(scene.agents[0],{role:'scout',label:'飞行巡检器',mobility:'air',sensorRange:35,communicationRange:45,communicationBytesPerTick:4,moveEnergyPerUnit:.07,workEnergyPerTick:.1});for(const t of scene.tasks)if(t.role==='drone')t.role='scout';downloadJson('custom-air-scout.json',scene)};
-$('scenefile').onchange=async event=>{const file=event.target.files[0];event.target.value='';if(!file)return;try{if(file.size>60000)throw Error('场景文件超过 60 KB');const scene=E.normalizeScene(SandboxSceneFormat.parseScene(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()),file.name));if(new TextEncoder().encode(JSON.stringify(scene)).length>60000)throw Error('场景内容超过 60 KB');customScene=scene;customSceneLabel='自定义：'+scene.name;worldConfig.scenario='_custom';$('scenestatus').textContent='已载入 '+scene.name+'；重新开始后生效。';showSceneDiagnostics(scene);render()}catch(error){$('scenestatus').textContent='场景无效：'+(error instanceof SyntaxError?'不是有效 JSON 或 YAML':error.message)}};
+$('scenefile').onchange=async event=>{const file=event.target.files[0];event.target.value='';if(!file)return;try{if(file.size>60000)throw Error('场景文件超过 60 KB');const scene=E.normalizeScene(SandboxSceneFormat.parseScene(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()),file.name));if(new TextEncoder().encode(JSON.stringify(scene)).length>60000)throw Error('场景内容超过 60 KB');draftSceneRelease=null;customScene=scene;customSceneLabel='自定义：'+scene.name;worldConfig.scenario='_custom';$('scenestatus').textContent='已载入 '+scene.name+'；重新开始后生效。';showSceneDiagnostics(scene);render()}catch(error){$('scenestatus').textContent='场景无效：'+(error instanceof SyntaxError?'不是有效 JSON 或 YAML':error.message)}};
 $('importReplay').onclick=()=>{if(!busy&&!remoteObserver)$('replayFile').click()};
 function traceText(value){const text=JSON.stringify(value,null,2);return text.length>24000?text.slice(0,24000)+'\n…（显示已截断）':text}
 function loadAuctionTrace(input){importedAuctionTrace=null;$('auctiontracecard').hidden=true;if(!Object.hasOwn(input,'auctionTrace'))return true;try{const trace=SandboxAuctionTrace.build(input);if(!trace.rounds.length)return true;importedAuctionTrace=trace;const select=$('auctiontraceround');select.replaceChildren();for(const [i,round] of trace.rounds.entries()){const option=document.createElement('option');option.value=round.open.auctionId;option.textContent=`第 ${i+1} 轮 · ${round.open.taskId} · T+${round.open.observedTick}`;select.append(option)}$('auctiontracecard').hidden=false;showAuctionTrace();return true}catch(error){return false}}
@@ -958,7 +969,7 @@ function worldDisturbanceContext(){const {key,observer,imported,focused,latest,f
 const submitWorldDisturbance=window.SandboxWorldDisturbances.createDisturbanceController({read:worldDisturbanceContext,setBusy(value){busy=value;render()},async send(command){requireServiceWrite();const id=remoteId,credential=remoteToken;await request('/sessions/'+id+'/'+command.route,'POST',command.input,credential);return {ok:true}},async refresh(){if(remoteId)await syncRemote(remoteId,epoch);else render()},onError(error){if([401,403].includes(error.status))stopRemoteAccess('管理员权限已失效，请重新连接','session_closed');else showError(error)}});
 function worldGeometryContext(){const context=manualAssignmentContext(),s=frames[viewIndex]||state,visible=!context.focused;return {...context,revision:remoteId?revision:frames.length-1,geometryRevision:s.geometryEdits?.revision??0,tick:s.tick,size:s.worldSize??100,supported:!!remoteId&&geometrySettingsAvailable,profile:!s.heightfield&&!s.surfaceDomain&&!s.construction&&!['industrial-park-v2','industrial-park-contention-v1'].includes(s.sceneId),obstacles:visible?s.obstacles:[],agents:visible?s.agents.map(a=>({id:a.id,x:a.x,y:a.y})):[],edits:visible?s.geometryEdits?.edits??[]:[]}}
 const submitWorldGeometry=window.SandboxLiveGeometry.createGeometryController({read:worldGeometryContext,setBusy(value){busy=value;render()},async send(mode,input){requireServiceWrite();const response=await request('/sessions/'+remoteId+'/'+(mode==='preview'?'scene-geometry-preview':'scene-geometry'),'POST',input,remoteToken);return mode==='preview'?response:{ok:true,...response.receipt}},async refresh(){if(remoteId)await syncRemote(remoteId,epoch);else render()}});
-function worldSettingsContext(){const context=manualAssignmentContext(),s=frames[viewIndex]||state;return {key:context.key,values:{...worldConfig,seed:String(worldConfig.seed)},customLabel:customSceneLabel,observer:remoteObserver,busy:busy||catalogBusy||journalBusy||planControlsBusy(),focused:context.focused,latest:context.latest,imported:!!importedArchive,failed:context.failed,done:!!s?.done,server:serverSettingsAvailable,rays:raySettingsAvailable,current:frames.length?{name:currentScene?.name||s.sceneId,seed:s.seed,policy:s.policy,executionMode:s.executionMode||'auto',dispatchMode:s.dispatchMode,physicsMode:s.physicsMode||'kinematic',tick:s.tick}:null,notice:worldSettingsNotice,networkSummary:context.focused?'':networkDispatchSummary}};
+function worldSettingsContext(){const context=manualAssignmentContext(),s=frames[viewIndex]||state;return {key:context.key,values:{...worldConfig,seed:String(worldConfig.seed)},customLabel:customSceneLabel,taskSceneId:draftSceneRelease?.taskSceneId,observer:remoteObserver,busy:busy||catalogBusy||journalBusy||planControlsBusy(),focused:context.focused,latest:context.latest,imported:!!importedArchive,failed:context.failed,done:!!s?.done,server:serverSettingsAvailable,rays:raySettingsAvailable,current:frames.length?{name:currentScene?.name||s.sceneId,seed:s.seed,policy:s.policy,executionMode:s.executionMode||'auto',dispatchMode:s.dispatchMode,physicsMode:s.physicsMode||'kinematic',tick:s.tick}:null,notice:worldSettingsNotice,networkSummary:context.focused?'':networkDispatchSummary}};
 const settingsController=window.SandboxWorldSettings.createWorldSettingsController({read:worldSettingsContext,change(field,value){worldConfig[field]=value;worldSettingsNotice='';render()},async restart(){const config=draftRunConfig();if(!await connectRemote(config))return {ok:false};worldSettingsNotice='新的运行已就绪。';render();return {ok:true}},dispatch:switchDispatch});
 function taskCoordinationContext(ignorePlanPending=false){const context=manualAssignmentContext(),s=frames[viewIndex]||state;return window.SandboxTaskCoordination.coordinatorView(E,s,{key:context.key,observer:context.observer,imported:context.imported,focused:context.focused,latest:context.latest,busy:ignorePlanPending?busy||catalogBusy||journalBusy:context.busy,running,revision:remoteId?revision:frames.length-1,decisionPreconditions:planGuardsAvailable,failed:context.failed,done:!!s.done,remote:!!remoteId,connection:remoteId?{origin:location.origin,sessionId:remoteId}:undefined})}
 const coordinatorEnvironment=read=>({read,setBusy(value){busy=value;render()},async send(command){requireServiceWrite();return {ok:true,...await request('/sessions/'+remoteId+'/coordinator/'+command.route,'POST',command.input,remoteToken)};},async refresh(){if(remoteId)await syncRemote(remoteId,epoch);else render()},onError(error){if([401,403].includes(error.status))stopRemoteAccess('管理员权限已失效，请重新连接','session_closed');else showError(error)}});
@@ -982,12 +993,16 @@ const nodeRegistryController=window.SandboxTaskCoordination.createNodeRegistryCo
 window.SandboxMissionUI?.setActions({
  sceneTemplate(){return E.normalizeScene(currentScene||selectedScene())},
  previewScene(id){return id==='_custom'?customScene:E.getScene(id)},
- applySceneRelease(release){
+ applySceneRelease(release,settingsKey){
+  if(settingsKey!==undefined){
+   const ctx=worldSettingsContext();
+   if(settingsKey!==ctx.key||ctx.busy||ctx.focused)return {ok:false,reason:'运行已切换或正在操作中，请重新选择任务场景。'};
+  }
   if(busy||remoteObserver||importedArchive)return {ok:false,reason:'请在可编辑的工作台中应用场景。'};
   const scene=E.normalizeScene(release.world);
-  draftSceneRelease=release;
+  draftSceneRelease=settingsKey===undefined?release:{...release,taskSceneId:scene.id};
   if(!remoteId)park?.setPresentation(release);
-  customScene=scene;customSceneLabel='自定义：'+scene.name;worldConfig.scenario='_custom';for(const key of ['linkProfile','radioVisibility','bandwidthProfile','routePolicy','riskPolicy'])worldConfig[key]='default';worldSettingsNotice='场景已保存到下次连接配置；当前世界未改变。';render();return {ok:true};
+  customScene=scene;customSceneLabel='自定义：'+scene.name;worldConfig.scenario='_custom';for(const key of ['linkProfile','radioVisibility','bandwidthProfile','routePolicy','riskPolicy'])worldConfig[key]='default';worldSettingsNotice=settingsKey===undefined?'场景已保存到下次连接配置；当前世界未改变。':'已选择「'+scene.name+'」，应用后生效。';render();return {ok:true};
  },
  openRunnerObserver:(access,options={})=>joinObserver(access,options.signal,options.runId,options.sceneRuntime),
  locateDevice(id){park?.locateDevice(id)},

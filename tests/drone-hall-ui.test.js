@@ -97,6 +97,11 @@ async function exercise(context,base){
  await gates(3);
  await click(lesson,'创建全场路线');
  await gates(13);
+ await click(lesson,'保存为任务场景');
+ const taskScene=editor.getByRole('dialog',{name:'保存为任务场景'});
+ await taskScene.getByText(/无人机训练.*4 条路线/).waitFor();
+ await click(taskScene,'保存任务场景');
+ await click(editor.getByRole('dialog',{name:'已保存任务场景'}),'继续搭建');
  assert.equal(sessions.length,0);
  assert.equal(await flight.count(),0);
  const buffer=await download(lesson,'下载训练工程','.3dtraining');

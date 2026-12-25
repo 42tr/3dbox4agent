@@ -100,9 +100,10 @@ type LessonProps={
   switchRoute:(id:string)=>void;
   fly?:()=>void;
   exportProject?:()=>void;
+  saveTaskScene:()=>void;
   error?:string;
 };
-export function HallTutorial({step,disabled,next,exit,download,refocus,switchRoute,routes,currentRoute,fly,exportProject,error}:LessonProps){
+export function HallTutorial({step,disabled,next,exit,download,refocus,switchRoute,routes,currentRoute,fly,exportProject,saveTaskScene,error}:LessonProps){
   const current=stages[step];
   return <section className="se-lesson se-hall-lesson" aria-label="无人机训练场搭建教程">
     <style>{css}</style>
@@ -111,7 +112,7 @@ export function HallTutorial({step,disabled,next,exit,download,refocus,switchRou
         <span>{current?(step+1)+' / '+stages.length:<Check size={16} weight="bold"/>}</span>
         {current?.title??'室内训练场已搭好'}
       </strong>
-      <p>{error??current?.hint??'四条路线已就绪，可切换试飞或导出完整工程。'}</p>
+      <p>{error??current?.hint??'四条路线已就绪。保存为任务场景后，可在工作台的「运行设置」中切换。'}</p>
       <ol className="se-lesson-track" aria-label="训练场搭建进度">
         {stages.map((part,i)=><li key={part.name} data-done={step>i} aria-current={step===i?'step':undefined}>{part.name}</li>)}
       </ol>
@@ -124,6 +125,7 @@ export function HallTutorial({step,disabled,next,exit,download,refocus,switchRou
           {!routes.some(t=>t.courseId===currentRoute)&&<option value={currentRoute??''} disabled>选择训练路线</option>}
           {routes.map(t=><option key={t.courseId} value={t.courseId}>{t.routeName}</option>)}
         </select>
+        <button type="button" disabled={disabled} onClick={saveTaskScene}>保存为任务场景</button>
         {exportProject&&<button type="button" disabled={disabled} onClick={exportProject}><Cube size={15}/>下载训练工程</button>}
         {fly&&<button type="button" disabled={disabled} onClick={fly}><Play size={15}/>试飞当前路线</button>}
         <button className="se-primary" type="button" disabled={disabled} onClick={exit}>完成教程</button>

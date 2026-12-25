@@ -9,7 +9,7 @@ export type SettingField=keyof WorldSettings;
 export const defaultWorldSettings:WorldSettings={scenario:DEFAULT_SCENE_ID,seed:'42',linkProfile:'default',radioVisibility:'default',bandwidthProfile:'default',routePolicy:'default',riskPolicy:'default',policy:'nearest',executionMode:'auto',dispatchMode:'rule',physicsMode:'kinematic',sensorMode:'geometry'};
 const parsedSeed=(value:unknown):number|null=>{const raw=String(value),n=Number(raw);return /^\d+$/.test(raw)&&Number.isSafeInteger(n)&&n<=4294967295?n:null};
 export function previewSettingsSeed(value:unknown,previous:unknown=42):number{return parsedSeed(value)??parsedSeed(previous)??42}
-export type SettingsContext={key:string;values:WorldSettings;customLabel:string|null;notice?:string;networkSummary?:string;observer:boolean;busy:boolean;focused:boolean;latest:boolean;imported:boolean;failed:boolean;done:boolean;server:boolean;rays:boolean;current:{name:string;seed:number;policy:string;executionMode:string;dispatchMode:string;physicsMode:string;tick:number}|null};
+export type SettingsContext={key:string;values:WorldSettings;customLabel:string|null;taskSceneId?:string;notice?:string;networkSummary?:string;observer:boolean;busy:boolean;focused:boolean;latest:boolean;imported:boolean;failed:boolean;done:boolean;server:boolean;rays:boolean;current:{name:string;seed:number;policy:string;executionMode:string;dispatchMode:string;physicsMode:string;tick:number}|null};
 export type SettingsResult={ok:boolean;reason?:string};
 const own=(o:object,k:string)=>Object.prototype.hasOwnProperty.call(o,k);
 export function settingAllowed(c:SettingsContext,field:unknown,value:unknown):field is SettingField{
