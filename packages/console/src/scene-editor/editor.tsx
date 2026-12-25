@@ -1,5 +1,7 @@
 import React,{useState,useRef,useEffect,useMemo} from 'react';
 import {TaskFlowEditor} from './task-flow-editor';
+import {TaskSceneDialog} from './task-scene-dialog';
+import type {TaskScene,TaskSceneInfo} from './task-scenes';
 import {EvaluationStudio} from '../evaluation/studio';
 import {Robot} from '@phosphor-icons/react';
 import {behaviorHint,behaviors,connect,deleteBlock,makeTask,status as taskStatus} from './task-flow-model';
@@ -54,8 +56,17 @@ const staticOnly={staticOnly:true};
 function download(name:string,data:BlobPart,mime:string){const url=URL.createObjectURL(new Blob([data],{type:mime})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 function NumberField({label,value,onChange,min,max,step=.1,disabled=false}:{label:string;value:number;onChange:(n:number)=>void;min?:number;max?:number;step?:number;disabled?:boolean}){return <label>{label}<input type="number" value={Number.isFinite(value)?Math.round(value*1000)/1000:''} min={min} max={max} step={step} disabled={disabled} onChange={e=>{if(e.target.value!==''&&Number.isFinite(e.target.valueAsNumber))onChange(e.target.valueAsNumber)}}/></label>}
 
-export function SceneEditor({initialTraining,onClose,sourceScene,onApply,onShowRuns,onTrain,nextSceneName,covered=false}:{initialTraining?:boolean;nextSceneName?:string|null;covered?:boolean;onClose:()=>void;sourceScene:()=>any;onApply?:(release:any)=>void;onShowRuns?:()=>void;onTrain?:(draft?:FlightDraft,reference?:CourseReference,onFly?:()=>void)=>void}){
- const [doc,setDoc]=useState<Document>(()=>Core.createDocument(uid('scene'),'未命名场景',true));
+export function SceneEditor({initialTraining,initialTaskScene,onTaskScene,onClose,sourceScene,onApply,onShowRuns,onTrain,nextSceneName,covered=false}:{initialTraining?:boolean;initialTaskScene?:TaskScene;onTaskScene?:(info:TaskSceneInfo)=>void;nextSceneName?:string|null;covered?:boolean;onClose:()=>void;sourceScene:()=>any;onApply?:(release:any)=>void;onShowRuns?:()=>void;onTrain?:(draft?:FlightDraft,reference?:CourseReference,onFly?:()=>void)=>void}){
+ const [doc,setDoc]=useState<Document>(()=>initialTaskScene?Routes.fork(initialTaskScene.document):Core.createDocument(uid('scene'),'未命名场景',true));
+ const [saveSceneOpen,setSaveSceneOpen]=useState(false);
+ function showTaskSceneDialog(){setStampId('');setPlacing('');setSaveSceneOpen(true)}
+ function selectSaved(info:TaskSceneInfo){
+  setSaveSceneOpen(false);
+  void perform(async signal=>{
+   await saveBeforeSwitch(signal);
+   onTaskScene?.(info);
+  });
+ }
  const docRef=useRef(doc);docRef.current=doc;
  const [selected,setSelected]=useState<string[]>([]),selectedRef=useRef(selected);selectedRef.current=selected;
  const [projectOpen,setProjectOpen]=useState(false),[libraryOpen,setLibraryOpen]=useState(!!initialTraining);
@@ -97,7 +108,7 @@ export function SceneEditor({initialTraining,onClose,sourceScene,onApply,onShowR
  const [historyVersion,setHistoryVersion]=useState(0),history=useRef<{past:Document[];future:Document[]}>({past:[],future:[]});
  const [mode,setMode]=useState('translate'),[snap,setSnap]=useState(true),[graphicsError,setGraphicsError]=useState('');
  const [snapStep,setSnapStep]=useState(1),[grid,setGrid]=useState(true);
- const [trial,setTrial]=useState<any>(null),[playing,setPlaying]=useState(false),[seed,setSeed]=useState(42),[releaseId,setReleaseId]=useState('');
+ const [trial,setTrial]=useState<any>(null),[playing,setPlaying]=useState(false),[seed,setSeed]=useState<number>(doc.runtimeDefaults?.seed??42),[releaseId,setReleaseId]=useState('');
  const trialRef=useRef(trial),trialClient=useRef(new WorldTrialClient()),pendingStep=useRef<Promise<void>|null>(null);
  function updateTrial(next:any){trialRef.current=next;setTrial(next)}
  const [sceneImport,setSceneImport]=useState<any>(null),sceneImportRef=useRef(sceneImport);sceneImportRef.current=sceneImport;
@@ -503,7 +514,7 @@ export function SceneEditor({initialTraining,onClose,sourceScene,onApply,onShowR
   localScenes.list().then(rows=>{
    if(!alive)return;
    setLocalList(rows);
-   if(history.current.past.length||sceneImportRef.current||operation.current||trialRef.current||!rows.length)return;
+   if(initialTaskScene||history.current.past.length||sceneImportRef.current||operation.current||trialRef.current||!rows.length)return;
    openDocument(rows[0].document,rows[0].serverRevision,null);
    setSaved('已恢复本地草稿');
   }).catch(e=>{setSaved('保存失败：'+e.message+'，请导出草稿');setPersistenceError(true)});
@@ -827,6 +838,7 @@ export function SceneEditor({initialTraining,onClose,sourceScene,onApply,onShowR
  const verified=baseline&&baseline.doc===doc&&baseline.passed;
  return <div className="scene-editor" data-preview={preview} inert={covered} ref={root} tabIndex={-1} role="region" aria-label="场景搭建" onKeyDown={e=>{if(e.key==='Tab'){const fields=Array.from(root.current?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled):not([type=hidden]),select:not(:disabled),textarea:not(:disabled),a[href]')??[]).filter(el=>el.getClientRects().length>0);const first=fields[0],last=fields[fields.length-1];if(first&&last&&(e.shiftKey&&document.activeElement===first||!e.shiftKey&&document.activeElement===last||document.activeElement===root.current)){e.preventDefault();(e.shiftKey?last:first).focus()}return}if(preview){if(e.key==='Escape')leavePreview();return}if(e.key==='Escape'&&(placing||stampId)){setPlacing('');setStampId('');return}if((e.target as HTMLElement).closest('input,textarea,select'))return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo()}else if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();if(!trial)remove()}else if(e.key==='Escape'){setSelected([]);setTaskId(null)}}}>
   <style>{css}</style>
+  {saveSceneOpen&&<TaskSceneDialog doc={doc} training={training} close={()=>setSaveSceneOpen(false)} open={onTaskScene?selectSaved:undefined}/>}
   {exam&&<EvaluationStudio doc={doc} selected={selected[0]} viaFlow={exam==='flow'} save={saveExamSource}
     addDevice={editLocked?undefined:()=>{setExam(null);addEntity('agent')}}
     back={()=>{setExam(null);if(exam==='flow')openFlow()}} flow={()=>{setExam(null);openFlow()}}
@@ -846,12 +858,14 @@ export function SceneEditor({initialTraining,onClose,sourceScene,onApply,onShowR
      <button type="button" disabled={busy||locked} onClick={()=>fileInput.current?.click()}><UploadSimple size={16}/>导入文件</button>
      <button type="button" title={photoHint} disabled={editLocked} onClick={()=>beginPhoto()}><CameraPlus size={16}/>照片建模</button>
      <button type="button" disabled={editLocked} onClick={()=>chooseSceneFile()}><UploadSimple size={16}/>导入整场景</button>
+     <button type="button" disabled={editLocked} onClick={showTaskSceneDialog}>保存为任务场景</button>
      <button className="se-quick-save" disabled={busy||locked} onClick={saveProject}>保存工程到服务器</button>
      <button className="se-quick-export" title={exportHint} disabled={exportDisabled} onClick={training?exportTraining:exportProject}>{exportLabel}</button>
      <button className="se-quick-export" disabled={busy} onClick={exportDraft}>导出草稿配置（不含模型）</button>
     </div></div>
     <div className="se-desktop-actions">
      <ActionMenu label="保存" primary={<button aria-label="保存工程到服务器" title="将工程和模型保存到服务器，需要登录" disabled={busy||locked} onClick={saveProject}><FloppyDisk size={16}/>保存</button>}>
+      <button type="button" disabled={editLocked} onClick={showTaskSceneDialog}>保存为任务场景</button>
       <button disabled={busy||locked} onClick={saveProject}>保存完整工程到服务器</button>
       <button disabled={editLocked} onClick={copyProject}>在本机另存副本</button>
       {training&&<button disabled={editLocked||!canFly||published?.doc===doc} onClick={publish}>保存当前路线为课程版本</button>}
@@ -923,6 +937,7 @@ export function SceneEditor({initialTraining,onClose,sourceScene,onApply,onShowR
      refocus={()=>{setPanel(hallProgress.step>=5?'training':'objects');focusHall(hallProgress.step)}}
      routes={hallProgress.routes.filter(Boolean)} currentRoute={route?.courseId}
      switchRoute={id=>{setPanel('training');openTraining(doc.id,id)}}
+     saveTaskScene={showTaskSceneDialog}
      fly={training&&canFly&&onTrain?launchTraining:undefined}
      exportProject={training&&canFly?exportTraining:undefined}
      error={training&&route&&!canFly?flyHint:undefined}/>}
@@ -1027,6 +1042,7 @@ export function SceneEditor({initialTraining,onClose,sourceScene,onApply,onShowR
     </fieldset>}
    </section>}
    {training?<section><h2>保存与分享</h2>
+    <button type="button" disabled={editLocked} onClick={showTaskSceneDialog}>设为任务场景</button>
     {route&&<>
      <p className="se-hint">登录后保存当前路线与场景模型。试飞使用刚保存的版本，修改后切回草稿。</p>
      <button type="button" disabled={editLocked||!canFly||published?.doc===doc} onClick={publish}>保存课程版本</button>
@@ -1039,6 +1055,7 @@ export function SceneEditor({initialTraining,onClose,sourceScene,onApply,onShowR
     {hasSimulation&&<section><div className="se-section-head"><h2>任务 <span>{doc.tasks.length}</span></h2><button type="button" disabled={editLocked} aria-label="添加任务" onClick={addTask}><Plus size={16}/></button></div>{doc.tasks.map((t:any)=><button type="button" className={'se-task'+(taskId===t.id?' selected':'')} key={t.id} onClick={()=>{setSelected([]);setTaskId(t.id)}}><b>{t.name}</b><small>{taskInfo(t)}</small></button>)}{!doc.tasks.length&&<p className="se-hint">需要仿真时，添加任务并设置设备能力和作业目标。</p>}</section>}
     <section>
      <h2>{hasSimulation?'保存与版本':'场景文件'}</h2>
+     <button type="button" disabled={editLocked} onClick={showTaskSceneDialog}>设为任务场景</button>
      {hasSimulation
       ?<button type="button" title={runHint} disabled={busy||blocking||locked} onClick={releaseServer}>发布可运行版本</button>
       :<button type="button" disabled={exportDisabled} onClick={exportProject}><DownloadSimple size={15}/>下载完整工程（.3dbox）</button>}

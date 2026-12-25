@@ -3,7 +3,7 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{chromium}=require('playwright');
 const dir=path.resolve(process.argv[2]||'.3dbox/asset-packs/blender-complete-scenes'),base=process.argv[3]||'http://127.0.0.1:18787';
 async function savedDocument(page){return page.evaluate(()=>new Promise((resolve,reject)=>{
- const open=indexedDB.open('3dbox-scene-builder',2);open.onerror=()=>reject(open.error);open.onsuccess=()=>{
+ const open=indexedDB.open('3dbox-scene-builder');open.onerror=()=>reject(open.error);open.onsuccess=()=>{
   const db=open.result,request=db.transaction('documents','readonly').objectStore('documents').getAll();
   request.onerror=()=>{db.close();reject(request.error)};request.onsuccess=()=>{db.close();resolve(request.result.sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))[0]?.document)};
  };

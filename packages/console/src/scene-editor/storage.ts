@@ -1,7 +1,31 @@
 import Core from '../../../scene-core/src/index.js';
 import Templates from '../../../scene-core/src/templates.js';
 let opening:Promise<IDBDatabase>|undefined;
-function database(){return opening??=(new Promise<IDBDatabase>((resolve,reject)=>{const request=indexedDB.open('3dbox-scene-builder',2);let blocked=false;request.onupgradeneeded=()=>{for(const [name,keyPath]of [['documents','id'],['assets','digest'],['templates','id']])if(!request.result.objectStoreNames.contains(name))request.result.createObjectStore(name,{keyPath})};request.onblocked=()=>{blocked=true;opening=undefined;reject(Error('请关闭其他旧版场景编辑标签页，再重试本地存储'))};request.onsuccess=()=>{const db=request.result;if(blocked){db.close();return}db.onversionchange=()=>{db.close();opening=undefined};resolve(db)};request.onerror=()=>{opening=undefined;reject(Error('无法打开本地场景存储，请检查浏览器存储权限'))}}))}
+export function database(){
+ return opening??=new Promise<IDBDatabase>((resolve,reject)=>{
+  const request=indexedDB.open('3dbox-scene-builder',3);
+  let blocked=false;
+  request.onupgradeneeded=()=>{
+   const db=request.result;
+   for(const [name,keyPath] of [['documents','id'],['assets','digest'],['templates','id']]){
+    if(!db.objectStoreNames.contains(name))db.createObjectStore(name,{keyPath});
+   }
+   if(!db.objectStoreNames.contains('taskScenes')){
+    const scenes=db.createObjectStore('taskScenes',{keyPath:'name'});
+    scenes.createIndex('id','id',{unique:true});
+    scenes.createIndex('catalog',['updatedAt','kind','id']);
+   }
+  };
+  request.onblocked=()=>{blocked=true;opening=undefined;reject(Error('请关闭其他旧版场景编辑标签页，再重试本地存储'))};
+  request.onsuccess=()=>{
+   const db=request.result;
+   if(blocked){db.close();return}
+   db.onversionchange=()=>{db.close();opening=undefined};
+   resolve(db);
+  };
+  request.onerror=()=>{opening=undefined;reject(Error('无法打开本地场景存储，请检查浏览器存储权限'))};
+ });
+}
 async function operation(store:string,mode:IDBTransactionMode,run:(s:IDBObjectStore)=>IDBRequest):Promise<any>{const db=await database();return new Promise((resolve,reject)=>{const transaction=db.transaction(store,mode),request=run(transaction.objectStore(store));let result:any;request.onsuccess=()=>{result=request.result};transaction.oncomplete=()=>resolve(result);transaction.onerror=()=>reject(transaction.error||Error('浏览器存储失败'));transaction.onabort=()=>reject(transaction.error||Error('浏览器存储空间不足'))})}
 export const localScenes={
  save(document:any,serverRevision?:number){return operation('documents','readwrite',s=>s.put({id:document.id,document,serverRevision,updatedAt:new Date().toISOString()}))},

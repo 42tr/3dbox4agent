@@ -211,3 +211,23 @@
 .se-simulation-tools summary {cursor:pointer;line-height:24px;color:#d9e3ed}
 .se-simulation-tools summary small {font-size:11px;margin-left:4px}
 .se-simulation-tools [role=group] {margin-top:5px}
+
+/* Save an independent, named selection for the workbench. */
+dialog.se-task-scene-dialog {
+  width:min(432px,calc(100vw - 24px)); max-height:calc(100dvh - 24px);
+  box-sizing:border-box; margin:auto; padding:20px; border:1px solid #495773;
+  border-radius:12px; color:#e7edf6; background:#202b3a; box-shadow:0 24px 70px #080b1670;
+}
+.se-task-scene-dialog::backdrop {background:#0a101cb8}
+.se-task-scene-dialog header,.se-task-scene-dialog footer {display:flex;align-items:center;gap:10px}
+.se-task-scene-dialog header {margin-bottom:18px}
+.se-task-scene-dialog h2 {margin:0;font-size:17px;line-height:1.45;font-weight:600}
+.se-task-scene-dialog header button {margin-left:auto;background:none;border-color:transparent;padding:5px}
+.se-task-scene-dialog label {display:grid;gap:6px;margin:0 0 14px;font-size:13px;color:#dfe6f3}
+.se-task-scene-dialog :is(input,select) {min-width:0;width:100%;padding:9px 10px;font-size:15px}
+.se-task-scene-dialog .se-task-scene-stat {padding:10px 12px;color:#d5ccff;background:#383958;border-radius:7px;overflow-wrap:anywhere}
+.se-task-scene-dialog p {margin:12px 0 0;font-size:13px;line-height:1.65;color:#c2cddd;overflow-wrap:anywhere}
+.se-task-scene-dialog .se-scene-warning {color:#ffcf89}
+.se-task-scene-dialog [role=alert] {color:#ffbaa9}
+.se-task-scene-dialog footer {margin-top:20px;justify-content:flex-end;flex-wrap:wrap}
+.se-task-scene-dialog footer button {min-height:36px;font-size:13px;padding-inline:14px}

@@ -25,6 +25,7 @@ const contracts = [
 const errors = [];
 const scripts = browser ? [
   'tests/scene-release-run.test.js',
+  'tests/task-scenes-ui.test.js',
   'tests/drone-hall-ui.test.js',
   'tests/photo-modeling-ui.test.js',
   'tests/integration/transport-browser.test.cjs',

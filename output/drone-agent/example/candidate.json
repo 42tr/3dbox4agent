@@ -1,0 +1,973 @@
+{
+  "format": "3dbox-drone-evaluation-v1",
+  "plan": {
+    "courseCount": 4,
+    "seeds": [
+      1
+    ],
+    "repeats": 1
+  },
+  "courseDetails": {
+    "14689a025734e00abd13b68e7f41cb905b2ce81ae611efd11789db91a22e3f48": {
+      "id": "custom-5ed6d7b0-f571-4b57-b974-6cdfca0c2091",
+      "version": 1,
+      "name": "室内无人机训练场 · 室内三环入门",
+      "hall": {
+        "min": [
+          0,
+          0,
+          0
+        ],
+        "max": [
+          100,
+          15,
+          100
+        ]
+      },
+      "gates": [
+        {
+          "id": "gate-d0fc4af58a79247d901f0693",
+          "entityId": "gate-d0fc4af58a79247d901f0693",
+          "sourceEntityId": "imp-1a816f0bdb4873ef025922b1d9e0f67e6e9a90be",
+          "name": "悬吊圆环 01",
+          "shape": "circle",
+          "center": [
+            55.10000014305115,
+            6.899999828338624,
+            59.5
+          ],
+          "normal": [
+            0,
+            0,
+            -1
+          ],
+          "inner": [
+            1.27,
+            1.27
+          ],
+          "band": 0.12,
+          "thickness": 0.12,
+          "suspensionHeight": 14.7
+        },
+        {
+          "id": "gate-6aa34b1cdfacad8308062f86",
+          "entityId": "gate-6aa34b1cdfacad8308062f86",
+          "sourceEntityId": "imp-c9f26475bfa492f9ada95557a928eab61d2bfe3c",
+          "name": "悬吊圆环 02",
+          "shape": "circle",
+          "center": [
+            54.800000071525574,
+            6.099999923706054,
+            53
+          ],
+          "normal": [
+            0,
+            0,
+            -1
+          ],
+          "inner": [
+            1.17,
+            1.17
+          ],
+          "band": 0.12,
+          "thickness": 0.12,
+          "suspensionHeight": 14.7
+        },
+        {
+          "id": "gate-55fb62f08550a0af449a3a53",
+          "entityId": "gate-55fb62f08550a0af449a3a53",
+          "sourceEntityId": "imp-208b51a1b790d730603cfad0881199a907e72668",
+          "name": "悬吊圆环 03",
+          "shape": "circle",
+          "center": [
+            54.60000002384186,
+            6.999999828338623,
+            47
+          ],
+          "normal": [
+            0,
+            0,
+            -1
+          ],
+          "inner": [
+            1.12,
+            1.12
+          ],
+          "band": 0.12,
+          "thickness": 0.12,
+          "suspensionHeight": 14.7
+        }
+      ],
+      "sequence": [
+        "gate-d0fc4af58a79247d901f0693",
+        "gate-6aa34b1cdfacad8308062f86",
+        "gate-55fb62f08550a0af449a3a53"
+      ],
+      "spawn": [
+        50,
+        0.38,
+        75
+      ],
+      "timeLimitSeconds": 180,
+      "countdownSeconds": 3,
+      "takeoffHeight": 2.5
+    },
+    "8a33058fcbaa48db5a0516ddd37f9d8fd82c5ec93748664d98919d98689c57ee": {
+      "id": "custom-fe4aebf3-236f-494a-8bc9-03b16ac8a699",
+      "version": 1,
+      "name": "室内无人机训练场 · 室内五环进阶",
+      "hall": {
+        "min": [
+          0,
+          0,
+          0
+        ],
+        "max": [
+          100,
+          15,
+          100
+        ]
+      },
+      "gates": [
+        {
+          "id": "gate-d0fc4af58a79247d901f0693",
+          "entityId": "gate-d0fc4af58a79247d901f0693",
+          "sourceEntityId": "imp-1a816f0bdb4873ef025922b1d9e0f67e6e9a90be",
+          "name": "悬吊圆环 01",
+          "shape": "circle",
+          "center": [
+            55.10000014305115,
+            6.899999828338624,
+            59.5
+          ],
+          "normal": [
+            0,
+            0,
+            -1
+          ],
+          "inner": [
+            1.27,
+            1.27
+          ],
+          "band": 0.12,
+          "thickness": 0.12,
+          "suspensionHeight": 14.7
+        },
+        {
+          "id": "gate-6aa34b1cdfacad8308062f86",
+          "entityId": "gate-6aa34b1cdfacad8308062f86",
+          "sourceEntityId": "imp-c9f26475bfa492f9ada95557a928eab61d2bfe3c",
+          "name": "悬吊圆环 02",
+          "shape": "circle",
+          "center": [
+            54.800000071525574,
+            6.099999923706054,
+            53
+          ],
+          "normal": [
+            0,
+            0,
+            -1
+          ],
+          "inner": [
+            1.17,
+            1.17
+          ],
+          "band": 0.12,
+          "thickness": 0.12,
+          "suspensionHeight": 14.7
+        },
+        {
+          "id": "gate-55fb62f08550a0af449a3a53",
+          "entityId": "gate-55fb62f08550a0af449a3a53",
+          "sourceEntityId": "imp-208b51a1b790d730603cfad0881199a907e72668",
+          "name": "悬吊圆环 03",
+          "shape": "circle",
+          "center": [
+            54.60000002384186,
+            6.999999828338623,
+            47
+          ],
+          "normal": [
+            0,
+            0,
+            -1
+          ],
+          "inner": [
+            1.12,
+            1.12
+          ],
+          "band": 0.12,
+          "thickness": 0.12,
+          "suspensionHeight": 14.7
+        },
+        {
+          "id": "gate-2db283743d4d1295bea19850",
+          "entityId": "gate-2db283743d4d1295bea19850",
+          "sourceEntityId": "imp-4cec0f3161540bde54593a110f5289cdc5233043",
+          "name": "悬吊圆环 04",
+          "shape": "circle",
+          "center": [
+            54.299999952316284,
+            7.1999999618530275,
+            41
+          ],
+          "normal": [
+            0,
+            0,
+            -1
+          ],
+          "inner": [
+            1.1,
+            1.1
+          ],
+          "band": 0.12,
+          "thickness": 0.12,
+          "suspensionHeight": 14.7
+        },
+        {
+          "id": "gate-ea628a38deb4a1928670a4f2",
+          "entityId": "gate-ea628a38deb4a1928670a4f2",
+          "sourceEntityId": "imp-48a868ca4c573aab72e3e47bd2a0575880b8fdcd",
+          "name": "悬吊圆环 05",
+          "shape": "circle",
+          "center": [
+            53.99999988079071,
+            7.699999933242798,
+            35
+          ],
+          "normal": [
+            0,
+            0,
+            -1
+          ],
+          "inner": [
+            1.04,
+            1.04
+          ],
+          "band": 0.12,
+          "thickness": 0.12,
+          "suspensionHeight": 14.7
+        }
+      ],
+      "sequence": [
+        "gate-d0fc4af58a79247d901f0693",
+        "gate-6aa34b1cdfacad8308062f86",
+        "gate-55fb62f08550a0af449a3a53",
+        "gate-2db283743d4d1295bea19850",
+        "gate-ea628a38deb4a1928670a4f2"
+      ],
+      "spawn": [
+        50,
+        0.38,
+        75
+      ],
+      "timeLimitSeconds": 180,
+      "countdownSeconds": 3,
+      "takeoffHeight": 2.5
+    },
+    "b3e765d29ebceaebbcfb264d0680145cf36c49d2462583b110535cee1c3d27fb": {
+      "id": "custom-57918f6d-0a19-465c-90e5-073ca3dec56f",
+      "version": 1,
+      "name": "室内无人机训练场 · 八方框往返",
+      "hall": {
+        "min": [
+          0,
+          0,
+          0
+        ],
+        "max": [
+          100,
+          15,
+          100
+        ]
+      },
+      "gates": [
+        {
+          "id": "gate-946842180d81dae5a439c69d",
+          "entityId": "gate-946842180d81dae5a439c69d",
+          "sourceEntityId": "imp-5896fa3523c26fa36980c3e03b02f79cbf90c638",
+          "name": "悬吊方框 01",
+          "shape": "square",
+          "center": [
+            37,
+            7.000000143051148,
+            27
+          ],
+          "normal": [
+            0,
+            0,
+            -1
+          ],
+          "inner": [
+            1.13,
+            1.13
+          ],
+          "band": 0.12,
+          "thickness": 0.12,
+          "suspensionHeight": 14.7
+        },
+        {
+          "id": "gate-be42a25314b5976aa5a1adef",
+          "entityId": "gate-be42a25314b5976aa5a1adef",
+          "sourceEntityId": "imp-8488449968daa1743436c1713679ef21bce1b68b",
+          "name": "悬吊方框 02",
+          "shape": "square",
+          "center": [
+            42.99999976158142,
+            7.000000143051148,
+            27
+          ],
+          "normal": [
+            0,
+            0,
+            -1
+          ],
+          "inner": [
+            1.13,
+            1.13
+          ],
+          "band": 0.12,
+          "thickness": 0.12,
+          "suspensionHeight": 14.7
+        },
+        {
+          "id": "gate-4d510097a95040b08abbc4a9",
+          "entityId": "gate-4d510097a95040b08abbc4a9",
+          "sourceEntityId": "imp-f2e9fdc2973a378fb49c90952027e345d9639698",
+          "name": "悬吊方框 03",
+          "shape": "square",
+          "center": [
+            50,
+            7.000000143051148,
+            27
+          ],
+          "normal": [
+            0,
+            0,
+            -1
+          ],
+          "inner": [
+            1.13,
+            1.13
+          ],
+          "band": 0.12,
+          "thickness": 0.12,
+          "suspensionHeight": 14.7
+        },
+        {
+          "id": "gate-0c31548f7236cbf04999342d",
+          "entityId": "gate-0c31548f7236cbf04999342d",
+          "sourceEntityId": "imp-2921ed59624ced5c332b93c15bc9e602a3d1166e",
+          "name": "悬吊方框 04",
+          "shape": "square",
+          "center": [
+            57.00000023841858,
+            7.000000143051148,
+            27
+          ],
+          "normal": [
+            0,
+            0,
+            -1
+          ],
+          "inner": [
+            1.13,
+            1.13
+          ],
+          "band": 0.12,
+          "thickness": 0.12,
+          "suspensionHeight": 14.7
+        },
+        {
+          "id": "gate-dbebb940683bf48e3c60f7d1",
+          "entityId": "gate-dbebb940683bf48e3c60f7d1",
+          "sourceEntityId": "imp-611e4c6b1c34d1d2dd1abec9eb6bd85d99f2fd51",
+          "name": "悬吊方框 05",
+          "shape": "square",
+          "center": [
+            63,
+            7.000000143051148,
+            27
+          ],
+          "normal": [
+            0,
+            0,
+            -1
+          ],
+          "inner": [
+            1.13,
+            1.13
+          ],
+          "band": 0.12,
+          "thickness": 0.12,
+          "suspensionHeight": 14.7
+        },
+        {
+          "id": "gate-5d8e1004f7abed43c8df4cf6",
+          "entityId": "gate-5d8e1004f7abed43c8df4cf6",
+          "sourceEntityId": "imp-f09fc059e0c9f4ea246cdf1a36161d7930980c0f",
+          "name": "悬吊方框 06",
+          "shape": "square",
+          "center": [
+            42.99999976158142,
+            7.200000047683716,
+            23
+          ],
+          "normal": [
+            0,
+            0,
+            -1
+          ],
+          "inner": [
+            1.13,
+            1.13
+          ],
+          "band": 0.12,
+          "thickness": 0.12,
+          "suspensionHeight": 14.7
+        },
+        {
+          "id": "gate-ea82715c395ce1f3fd26060a",
+          "entityId": "gate-ea82715c395ce1f3fd26060a",
+          "sourceEntityId": "imp-dffe5aec11f9ab5aa61ae1703510377638707a70",
+          "name": "悬吊方框 07",
+          "shape": "square",
+          "center": [
+            50,
+            7.200000047683716,
+            23
+          ],
+          "normal": [
+            0,
+            0,
+            -1
+          ],
+          "inner": [
+            1.13,
+            1.13
+          ],
+          "band": 0.12,
+          "thickness": 0.12,
+          "suspensionHeight": 14.7
+        },
+        {
+          "id": "gate-e603a967ac7f25fba27c53ed",
+          "entityId": "gate-e603a967ac7f25fba27c53ed",
+          "sourceEntityId": "imp-8fa4d084e563dba94ed2ea619638e6abd966a785",
+          "name": "悬吊方框 08",
+          "shape": "square",
+          "center": [
+            57.00000023841858,
+            7.200000047683716,
+            23
+          ],
+          "normal": [
+            0,
+            0,
+            -1
+          ],
+          "inner": [
+            1.13,
+            1.13
+          ],
+          "band": 0.12,
+          "thickness": 0.12,
+          "suspensionHeight": 14.7
+        }
+      ],
+      "sequence": [
+        "gate-946842180d81dae5a439c69d",
+        "gate-be42a25314b5976aa5a1adef",
+        "gate-4d510097a95040b08abbc4a9",
+        "gate-0c31548f7236cbf04999342d",
+        "gate-dbebb940683bf48e3c60f7d1",
+        "gate-5d8e1004f7abed43c8df4cf6",
+        "gate-ea82715c395ce1f3fd26060a",
+        "gate-e603a967ac7f25fba27c53ed"
+      ],
+      "spawn": [
+        50,
+        0.38,
+        75
+      ],
+      "timeLimitSeconds": 180,
+      "countdownSeconds": 3,
+      "takeoffHeight": 2.5
+    },
+    "f3a494f791bb9c88ea1204cf38f75fafcc3d6f4a00686553b2af63a54549d71d": {
+      "id": "custom-5e2b067e-8570-468c-8661-f1c0a2c34c78",
+      "version": 1,
+      "name": "室内无人机训练场 · 十三器材全程",
+      "hall": {
+        "min": [
+          0,
+          0,
+          0
+        ],
+        "max": [
+          100,
+          15,
+          100
+        ]
+      },
+      "gates": [
+        {
+          "id": "gate-d0fc4af58a79247d901f0693",
+          "entityId": "gate-d0fc4af58a79247d901f0693",
+          "sourceEntityId": "imp-1a816f0bdb4873ef025922b1d9e0f67e6e9a90be",
+          "name": "悬吊圆环 01",
+          "shape": "circle",
+          "center": [
+            55.10000014305115,
+            6.899999828338624,
+            59.5
+          ],
+          "normal": [
+            0,
+            0,
+            -1
+          ],
+          "inner": [
+            1.27,
+            1.27
+          ],
+          "band": 0.12,
+          "thickness": 0.12,
+          "suspensionHeight": 14.7
+        },
+        {
+          "id": "gate-6aa34b1cdfacad8308062f86",
+          "entityId": "gate-6aa34b1cdfacad8308062f86",
+          "sourceEntityId": "imp-c9f26475bfa492f9ada95557a928eab61d2bfe3c",
+          "name": "悬吊圆环 02",
+          "shape": "circle",
+          "center": [
+            54.800000071525574,
+            6.099999923706054,
+            53
+          ],
+          "normal": [
+            0,
+            0,
+            -1
+          ],
+          "inner": [
+            1.17,
+            1.17
+          ],
+          "band": 0.12,
+          "thickness": 0.12,
+          "suspensionHeight": 14.7
+        },
+        {
+          "id": "gate-55fb62f08550a0af449a3a53",
+          "entityId": "gate-55fb62f08550a0af449a3a53",
+          "sourceEntityId": "imp-208b51a1b790d730603cfad0881199a907e72668",
+          "name": "悬吊圆环 03",
+          "shape": "circle",
+          "center": [
+            54.60000002384186,
+            6.999999828338623,
+            47
+          ],
+          "normal": [
+            0,
+            0,
+            -1
+          ],
+          "inner": [
+            1.12,
+            1.12
+          ],
+          "band": 0.12,
+          "thickness": 0.12,
+          "suspensionHeight": 14.7
+        },
+        {
+          "id": "gate-2db283743d4d1295bea19850",
+          "entityId": "gate-2db283743d4d1295bea19850",
+          "sourceEntityId": "imp-4cec0f3161540bde54593a110f5289cdc5233043",
+          "name": "悬吊圆环 04",
+          "shape": "circle",
+          "center": [
+            54.299999952316284,
+            7.1999999618530275,
+            41
+          ],
+          "normal": [
+            0,
+            0,
+            -1
+          ],
+          "inner": [
+            1.1,
+            1.1
+          ],
+          "band": 0.12,
+          "thickness": 0.12,
+          "suspensionHeight": 14.7
+        },
+        {
+          "id": "gate-ea628a38deb4a1928670a4f2",
+          "entityId": "gate-ea628a38deb4a1928670a4f2",
+          "sourceEntityId": "imp-48a868ca4c573aab72e3e47bd2a0575880b8fdcd",
+          "name": "悬吊圆环 05",
+          "shape": "circle",
+          "center": [
+            53.99999988079071,
+            7.699999933242798,
+            35
+          ],
+          "normal": [
+            0,
+            0,
+            -1
+          ],
+          "inner": [
+            1.04,
+            1.04
+          ],
+          "band": 0.12,
+          "thickness": 0.12,
+          "suspensionHeight": 14.7
+        },
+        {
+          "id": "gate-946842180d81dae5a439c69d",
+          "entityId": "gate-946842180d81dae5a439c69d",
+          "sourceEntityId": "imp-5896fa3523c26fa36980c3e03b02f79cbf90c638",
+          "name": "悬吊方框 01",
+          "shape": "square",
+          "center": [
+            37,
+            7.000000143051148,
+            27
+          ],
+          "normal": [
+            0,
+            0,
+            -1
+          ],
+          "inner": [
+            1.13,
+            1.13
+          ],
+          "band": 0.12,
+          "thickness": 0.12,
+          "suspensionHeight": 14.7
+        },
+        {
+          "id": "gate-be42a25314b5976aa5a1adef",
+          "entityId": "gate-be42a25314b5976aa5a1adef",
+          "sourceEntityId": "imp-8488449968daa1743436c1713679ef21bce1b68b",
+          "name": "悬吊方框 02",
+          "shape": "square",
+          "center": [
+            42.99999976158142,
+            7.000000143051148,
+            27
+          ],
+          "normal": [
+            0,
+            0,
+            -1
+          ],
+          "inner": [
+            1.13,
+            1.13
+          ],
+          "band": 0.12,
+          "thickness": 0.12,
+          "suspensionHeight": 14.7
+        },
+        {
+          "id": "gate-4d510097a95040b08abbc4a9",
+          "entityId": "gate-4d510097a95040b08abbc4a9",
+          "sourceEntityId": "imp-f2e9fdc2973a378fb49c90952027e345d9639698",
+          "name": "悬吊方框 03",
+          "shape": "square",
+          "center": [
+            50,
+            7.000000143051148,
+            27
+          ],
+          "normal": [
+            0,
+            0,
+            -1
+          ],
+          "inner": [
+            1.13,
+            1.13
+          ],
+          "band": 0.12,
+          "thickness": 0.12,
+          "suspensionHeight": 14.7
+        },
+        {
+          "id": "gate-0c31548f7236cbf04999342d",
+          "entityId": "gate-0c31548f7236cbf04999342d",
+          "sourceEntityId": "imp-2921ed59624ced5c332b93c15bc9e602a3d1166e",
+          "name": "悬吊方框 04",
+          "shape": "square",
+          "center": [
+            57.00000023841858,
+            7.000000143051148,
+            27
+          ],
+          "normal": [
+            0,
+            0,
+            -1
+          ],
+          "inner": [
+            1.13,
+            1.13
+          ],
+          "band": 0.12,
+          "thickness": 0.12,
+          "suspensionHeight": 14.7
+        },
+        {
+          "id": "gate-dbebb940683bf48e3c60f7d1",
+          "entityId": "gate-dbebb940683bf48e3c60f7d1",
+          "sourceEntityId": "imp-611e4c6b1c34d1d2dd1abec9eb6bd85d99f2fd51",
+          "name": "悬吊方框 05",
+          "shape": "square",
+          "center": [
+            63,
+            7.000000143051148,
+            27
+          ],
+          "normal": [
+            0,
+            0,
+            -1
+          ],
+          "inner": [
+            1.13,
+            1.13
+          ],
+          "band": 0.12,
+          "thickness": 0.12,
+          "suspensionHeight": 14.7
+        },
+        {
+          "id": "gate-5d8e1004f7abed43c8df4cf6",
+          "entityId": "gate-5d8e1004f7abed43c8df4cf6",
+          "sourceEntityId": "imp-f09fc059e0c9f4ea246cdf1a36161d7930980c0f",
+          "name": "悬吊方框 06",
+          "shape": "square",
+          "center": [
+            42.99999976158142,
+            7.200000047683716,
+            23
+          ],
+          "normal": [
+            0,
+            0,
+            -1
+          ],
+          "inner": [
+            1.13,
+            1.13
+          ],
+          "band": 0.12,
+          "thickness": 0.12,
+          "suspensionHeight": 14.7
+        },
+        {
+          "id": "gate-ea82715c395ce1f3fd26060a",
+          "entityId": "gate-ea82715c395ce1f3fd26060a",
+          "sourceEntityId": "imp-dffe5aec11f9ab5aa61ae1703510377638707a70",
+          "name": "悬吊方框 07",
+          "shape": "square",
+          "center": [
+            50,
+            7.200000047683716,
+            23
+          ],
+          "normal": [
+            0,
+            0,
+            -1
+          ],
+          "inner": [
+            1.13,
+            1.13
+          ],
+          "band": 0.12,
+          "thickness": 0.12,
+          "suspensionHeight": 14.7
+        },
+        {
+          "id": "gate-e603a967ac7f25fba27c53ed",
+          "entityId": "gate-e603a967ac7f25fba27c53ed",
+          "sourceEntityId": "imp-8fa4d084e563dba94ed2ea619638e6abd966a785",
+          "name": "悬吊方框 08",
+          "shape": "square",
+          "center": [
+            57.00000023841858,
+            7.200000047683716,
+            23
+          ],
+          "normal": [
+            0,
+            0,
+            -1
+          ],
+          "inner": [
+            1.13,
+            1.13
+          ],
+          "band": 0.12,
+          "thickness": 0.12,
+          "suspensionHeight": 14.7
+        }
+      ],
+      "sequence": [
+        "gate-d0fc4af58a79247d901f0693",
+        "gate-6aa34b1cdfacad8308062f86",
+        "gate-55fb62f08550a0af449a3a53",
+        "gate-2db283743d4d1295bea19850",
+        "gate-ea628a38deb4a1928670a4f2",
+        "gate-946842180d81dae5a439c69d",
+        "gate-be42a25314b5976aa5a1adef",
+        "gate-4d510097a95040b08abbc4a9",
+        "gate-0c31548f7236cbf04999342d",
+        "gate-dbebb940683bf48e3c60f7d1",
+        "gate-5d8e1004f7abed43c8df4cf6",
+        "gate-ea82715c395ce1f3fd26060a",
+        "gate-e603a967ac7f25fba27c53ed"
+      ],
+      "spawn": [
+        50,
+        0.38,
+        75
+      ],
+      "timeLimitSeconds": 180,
+      "countdownSeconds": 3,
+      "takeoffHeight": 2.5
+    }
+  },
+  "budget": {
+    "stepTicks": 4,
+    "maxTicks": 5000,
+    "observations": false
+  },
+  "policy": "custom-agent",
+  "createdAt": "2026-12-25T05:10:13.849Z",
+  "results": [
+    {
+      "courseIndex": 0,
+      "drone": {
+        "radius": 0.25,
+        "maxSpeed": 4,
+        "maxAcceleration": 6,
+        "maxYawRate": 1.8
+      },
+      "dynamicsProfile": null,
+      "courseHash": "14689a025734e00abd13b68e7f41cb905b2ce81ae611efd11789db91a22e3f48",
+      "engineHash": "4378474de09cabe587d0a1f024ce6d6bd030e8dc8bac3d3821d6c17b9597b15a",
+      "physics": "kinematic-3d-v1",
+      "courseName": "室内无人机训练场 · 室内三环入门",
+      "seed": 1,
+      "repeat": 0,
+      "completed": true,
+      "outcome": "completed",
+      "seconds": 18.35,
+      "collisions": 0,
+      "misses": 0,
+      "wrongDirection": 0,
+      "routeRmseMetres": 0.03237447151606741,
+      "observationCost": null
+    },
+    {
+      "courseIndex": 1,
+      "drone": {
+        "radius": 0.25,
+        "maxSpeed": 4,
+        "maxAcceleration": 6,
+        "maxYawRate": 1.8
+      },
+      "dynamicsProfile": null,
+      "courseHash": "8a33058fcbaa48db5a0516ddd37f9d8fd82c5ec93748664d98919d98689c57ee",
+      "engineHash": "4378474de09cabe587d0a1f024ce6d6bd030e8dc8bac3d3821d6c17b9597b15a",
+      "physics": "kinematic-3d-v1",
+      "courseName": "室内无人机训练场 · 室内五环进阶",
+      "seed": 1,
+      "repeat": 0,
+      "completed": true,
+      "outcome": "completed",
+      "seconds": 26.75,
+      "collisions": 0,
+      "misses": 0,
+      "wrongDirection": 0,
+      "routeRmseMetres": 0.02808428481713153,
+      "observationCost": null
+    },
+    {
+      "courseIndex": 2,
+      "drone": {
+        "radius": 0.25,
+        "maxSpeed": 4,
+        "maxAcceleration": 6,
+        "maxYawRate": 1.8
+      },
+      "dynamicsProfile": null,
+      "courseHash": "b3e765d29ebceaebbcfb264d0680145cf36c49d2462583b110535cee1c3d27fb",
+      "engineHash": "4378474de09cabe587d0a1f024ce6d6bd030e8dc8bac3d3821d6c17b9597b15a",
+      "physics": "kinematic-3d-v1",
+      "courseName": "室内无人机训练场 · 八方框往返",
+      "seed": 1,
+      "repeat": 0,
+      "completed": true,
+      "outcome": "completed",
+      "seconds": 68.25,
+      "collisions": 0,
+      "misses": 0,
+      "wrongDirection": 0,
+      "routeRmseMetres": 0.09034664679573207,
+      "observationCost": null
+    },
+    {
+      "courseIndex": 3,
+      "drone": {
+        "radius": 0.25,
+        "maxSpeed": 4,
+        "maxAcceleration": 6,
+        "maxYawRate": 1.8
+      },
+      "dynamicsProfile": null,
+      "courseHash": "f3a494f791bb9c88ea1204cf38f75fafcc3d6f4a00686553b2af63a54549d71d",
+      "engineHash": "4378474de09cabe587d0a1f024ce6d6bd030e8dc8bac3d3821d6c17b9597b15a",
+      "physics": "kinematic-3d-v1",
+      "courseName": "室内无人机训练场 · 十三器材全程",
+      "seed": 1,
+      "repeat": 0,
+      "completed": true,
+      "outcome": "completed",
+      "seconds": 82.45,
+      "collisions": 0,
+      "misses": 0,
+      "wrongDirection": 0,
+      "routeRmseMetres": 0.09232416091383097,
+      "observationCost": null
+    }
+  ],
+  "summary": {
+    "attempts": 4,
+    "completed": 4,
+    "completionRate": 1,
+    "meanCompletedSeconds": 48.95,
+    "meanCollisions": 0,
+    "meanMisses": 0,
+    "meanRouteRmseMetres": 0.060782391010690495,
+    "observationRays": 0,
+    "observationBytes": 0
+  },
+  "adapter": {
+    "mode": "http-telemetry",
+    "calls": 979
+  }
+}
