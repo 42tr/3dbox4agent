@@ -1,10 +1,11 @@
-import React,{useLayoutEffect,useRef} from 'react';
+import React,{useLayoutEffect,useRef,useState} from 'react';
 import {
   ArrowRight,ArrowsOutCardinal,BookOpen,CameraPlus,CaretRight,Cube,Eye,FileArrowUp,
-  FlowArrow,GridFour,Intersect,PlayCircle,Robot,Stack,Truck,X,
+  DownloadSimple,FlowArrow,GridFour,Intersect,PlayCircle,Plus,Robot,Stack,Truck,X,
 } from '@phosphor-icons/react';
 import {basicShapes} from './basic-shapes';
-import {GuideIllustration} from './guide-illustration';
+import {GuideIllustration,HallIllustration} from './guide-illustration';
+import {HallIntro,type HallEntry} from './hall-tutorial';
 import css from './scene-guide.css';
 
 const groups=[
@@ -37,6 +38,7 @@ export type GuideTools=Record<GuideTopic['id'],{
 }>;
 
 type GuideProps={
+  hall:HallEntry;
   practicing:boolean;
   canCreate:boolean;
   active?:GuideTopic;
@@ -47,16 +49,26 @@ type GuideProps={
   disabled:boolean;
 };
 
-export function SceneGuide({practicing,canCreate,active,start,blank,choose,dismiss,disabled}:GuideProps){
+export function SceneGuide({practicing,canCreate,active,start,blank,choose,dismiss,disabled,hall}:GuideProps){
   const dialog=useRef<HTMLDialogElement>(null);
+  const hallTrigger=useRef<HTMLButtonElement>(null);
+  const [inHall,setInHall]=useState(false);
+  const back=()=>{
+    setInHall(false);
+    requestAnimationFrame(()=>hallTrigger.current?.focus({preventScroll:true}));
+  };
   useLayoutEffect(()=>{
     const el=dialog.current!;
     el.showModal();
     return ()=>el.close();
   },[]);
+  useLayoutEffect(()=>{
+    dialog.current!.scrollTop=0;
+    if(inHall)dialog.current?.querySelector<HTMLElement>('.se-hall-back')?.focus({preventScroll:true});
+  },[inHall]);
   return <dialog className="se-guide" ref={dialog} aria-labelledby="se-guide-title"
     onKeyDown={e=>e.stopPropagation()}
-    onCancel={e=>{e.preventDefault();if(!disabled)dismiss()}}
+    onCancel={e=>{e.preventDefault();if(!disabled)inHall?back():dismiss()}}
     onClick={e=>{
       if(e.target!==e.currentTarget||disabled)return;
       const r=e.currentTarget.getBoundingClientRect();
@@ -67,21 +79,39 @@ export function SceneGuide({practicing,canCreate,active,start,blank,choose,dismi
       <div className="se-guide-heading">
         <BookOpen size={22} weight="duotone"/>
         <h2 id="se-guide-title">搭建教程</h2>
-        <p>{topicCount} 项搭建能力<span>，点选任一项在当前工程中练习</span></p>
+        {inHall?<p><span>完整案例 · </span>无人机训练场</p>:<p>{topicCount} 项搭建能力<span>，点选任一项在当前工程中练习</span></p>}
         <button type="button" aria-label={practicing||active?'返回练习':'退出教程'} disabled={disabled} onClick={dismiss}><X size={18}/></button>
       </div>
+      {inHall?<HallIntro entry={hall} disabled={disabled} back={back}/>:<>
+      <div className="se-guide-examples">
       <div className="se-guide-intro">
         <GuideIllustration/>
         <div>
           <h3>从一个形状开始</h3>
-          <p><span>放置对象</span><ArrowRight/><span>调整外形</span><ArrowRight/><span>复制摆放</span><ArrowRight/><span>自由搭建</span></p>
+          <p><span>放置对象</span><ArrowRight/><span>调整外形</span><ArrowRight/><span>复制摆放</span></p>
           <div className="se-guide-actions">
             <button type="button" className="se-primary" disabled={disabled} onClick={start}>
               {practicing?'继续入门练习':'开始搭建'}<ArrowRight size={16} weight="bold"/>
             </button>
-            {canCreate&&<button type="button" disabled={disabled} onClick={blank} title="先保存当前工程，再新建空白场景">从空白开始</button>}
+            {canCreate&&<button type="button" disabled={disabled} onClick={blank} aria-label="从空白开始" title="先保存当前工程，再新建空白场景" className="se-guide-alt"><Plus size={16}/><span>从空白开始</span></button>}
           </div>
         </div>
+      </div>
+      <div className="se-guide-intro se-hall-example">
+        <HallIllustration/>
+        <div>
+          <h3>无人机训练场</h3>
+          <p>5 个圆环 · 8 个方框<span> · 4 条路线</span></p>
+          <div className="se-guide-actions">
+            <button ref={hallTrigger} type="button" className="se-primary" disabled={disabled} onClick={()=>setInHall(true)}>
+              搭建训练场<ArrowRight size={16} weight="bold"/>
+            </button>
+            <button type="button" className="se-guide-alt" aria-label="下载训练场模型" title="下载场馆模型 GLB" disabled={disabled} onClick={hall.download}>
+              <DownloadSimple size={16}/><span>下载模型</span>
+            </button>
+          </div>
+        </div>
+      </div>
       </div>
       <div className="se-guide-groups">
         {groups.map(({name,topics})=><div className="se-guide-group" key={name} role="group" aria-label={name}>
@@ -98,6 +128,7 @@ export function SceneGuide({practicing,canCreate,active,start,blank,choose,dismi
           })}
         </div>)}
       </div>
+      </>}
     </section>
   </dialog>;
 }

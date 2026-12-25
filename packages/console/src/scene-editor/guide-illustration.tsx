@@ -58,3 +58,45 @@ export function GuideIllustration(){
     </g>
   </svg>;
 }
+
+const concrete=['#829cb4','#405876','#324867'];
+const steel=['#d0e4f0','#809eb9','#5a7999'];
+const panels=['#adc7e1','#4b6a91','#496987'];
+
+// Cutaway view of the indoor hall beside the outdoor building exercise.
+export function HallIllustration(){
+  const bay=(z:number)=> <>
+    {block(0,z,1.4,1.4,52,steel)}
+    {block(47,z,1.4,1.4,52,steel)}
+    {block(-.3,z,49,1.4,3,steel,52)}
+  </>;
+  return <svg className="se-guide-art se-hall-art" aria-hidden="true" viewBox="-42 -38 368 202" fill="none">
+    {block(-3,-3,54,82,7,['#334765','#182e4b','#1d395a'],-9)}
+    {block(-3,-3,54,82,3,concrete,-3)}
+    {block(0,0,48,1,52,panels)}
+    {block(0,0,1,76,52,panels)}
+    <g stroke="#bdd9ec" strokeWidth=".9">
+      {Array.from({length:8},(_,i)=><path key={i} d={'M'+point(0,i*10,0)+'L'+point(0,i*10,52)}/>)}
+      {[0,1,2].map(i=><path key={i} d={'M'+point(0,0,12+i*14)+'L'+point(0,76,12+i*14)}/>)}
+    </g>
+    {block(7,4,34,72,.4,['#557594','#46637a','#446181'])}
+    {[8,39].map(x=><path key={x} d={'M'+point(x,10,1)+'L'+point(x,76,1)} stroke="#eac18a" strokeWidth="1.5"/>)}
+    {Array.from({length:6},(_,i)=><path key={i} d={'M'+point(24,21+i*9,1)+'l-11 4'} stroke="#d1e6f6" strokeWidth="2.2"/>)}
+    {bay(0)}{bay(13)}{bay(26)}
+    {block(-1,0,50,28,2,steel,55)}
+    {Array.from({length:11},(_,i)=><path key={i} d={'M'+point(1+i*4.5,0,57)+'L'+point(1+i*4.5,28,57)} stroke="#7898b4" strokeWidth="2"/>)}
+    {[0,1,2].map(i=><g key={i} transform={'translate('+point(12+i*12,23,23)+') skewY(19)'}>
+      <path d="M0 -24v15" stroke="#476075" strokeWidth="2"/>
+      <rect x="-8" y="-8" width="16" height="17" stroke="#b9ed75" strokeWidth="3"/>
+    </g>)}
+    {[34,51,68].map((z,i)=><g key={z} transform={'translate('+point(27,z,26-i*2)+') skewY(19)'}>
+      <path d="M-5 -26v16M5 -26v16" stroke="#35526e" strokeWidth="1.7"/>
+      <ellipse cx="1.7" cy="1" rx="10" ry="12" stroke="#39796b" strokeWidth="5.5"/>
+      <ellipse rx="10" ry="12" stroke="#b9f26f" strokeWidth="4.4"/>
+    </g>)}
+    {bay(76)}
+    {block(46.9,0,1.5,77,2,steel,52)}
+    {block(-.2,0,1.5,77,2,steel,52)}
+    {block(47,51,1.4,1.4,52,steel)}
+  </svg>;
+}

@@ -476,10 +476,18 @@ fn scene_draft(d: &Value, version: u64) -> Api<Value> {
                 (*len <= 80).then_some(c)
             })
             .collect();
-        let gate = json!({"id":id,"entityId":id,"sourceEntityId":e["id"],"name":label,"shape":row["shape"],
+        let mut gate = json!({"id":id,"entityId":id,"sourceEntityId":e["id"],"name":label,"shape":row["shape"],
             "center":[ox+x*cos+z*sin,oy+y,oz-x*sin+z*cos],"normal":[-sin,0,-cos],"inner":[w/2.,h/2.],"band":0.12,"thickness":0.12});
         let g: Gate = from(&gate)?;
         let extent = g.extent();
+        if let Some(height) = row.get("suspensionHeight") {
+            if !range(height, g.center[1] + extent[1] + 0.01, bounds[1] - 0.09) {
+                return Err(invalid(&format!(
+                    "{label}：吊点须高于边框并在限高下方预留 0.09 m"
+                )));
+            }
+            gate["suspensionHeight"] = height.clone();
+        }
         if (0..3).any(|i| g.center[i] - extent[i] <= 0. || g.center[i] + extent[i] >= bounds[i]) {
             return Err(invalid(&format!("{label}：边框须位于训练边界内")));
         }

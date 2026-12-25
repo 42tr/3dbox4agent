@@ -39,7 +39,13 @@ function compileSceneDraft(draft,version,validateCourse){
   const e=get(row.entityId);
   if(!Frames.validShape(row.shape)||!Array.isArray(row.clearance)||row.clearance.length!==2||row.clearance.some(x=>!num(x,.8,6))||row.shape!=='square'&&row.clearance[0]!==row.clearance[1]||Math.min(...row.clearance)<=2*(radius+.1))fail(e.name+'：开口须为 0.8–6 m，且比机体直径至少大 0.2 m',e.id);
   const id='gate-'+hash(e.id).slice(0,24);
-  return {id,entityId:id,sourceEntityId:e.id,name:e.name.slice(0,80),shape:row.shape,...gatePose(e,row),inner:row.clearance.map(x=>x/2),band:.12,thickness:.12};
+  const gate={id,entityId:id,sourceEntityId:e.id,name:e.name.slice(0,80),shape:row.shape,...gatePose(e,row),inner:row.clearance.map(x=>x/2),band:.12,thickness:.12};
+  if(row.suspensionHeight!==undefined){
+   const top=gate.center[1]+Frames.frameExtent(gate)[1];
+   if(!num(row.suspensionHeight,top+.01,t.ceiling-.09))fail(e.name+'：吊点须高于边框并在限高下方预留 0.09 m',e.id);
+   gate.suspensionHeight=row.suspensionHeight;
+  }
+  return gate;
  });
  // Anchors use editor world poses. Parent edits already propagate to descendants.
  // The rectangular proxy encloses the node, including baked tilt/shear in its visual matrix.

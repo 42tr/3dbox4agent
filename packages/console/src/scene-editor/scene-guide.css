@@ -21,11 +21,12 @@
 .scene-editor .se-guide-heading h2 {margin:0;font-size:18px;font-weight:650}
 .se-guide-heading p {color:#abbcd0;font-size:13px;border-left:1px solid #425268;margin:0 0 0 6px;padding-left:16px;line-height:1.2}
 .scene-editor .se-guide-heading button {margin-left:auto;padding:7px;background:transparent;border-color:transparent;color:#b9c9db}
+.se-guide-examples {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .se-guide-intro {
   display:flex;
   position:relative;
   align-items:center;
-  padding:18px 24px;
+  padding:16px 18px;
   min-height:162px;
   border:1px solid #386467;
   border-radius:11px;
@@ -33,14 +34,21 @@
   overflow:hidden;
 }
 .se-guide-intro>div {position:relative}
-.se-guide-art {position:absolute;inset:0 0 0 auto;height:100%;width:48%;mask-image:linear-gradient(90deg,transparent,#000 11%,#000 94%,transparent)}
-.scene-editor .se-guide-intro h3 {color:#f0fcfd;font-weight:650;line-height:1.35;font-size:22px;margin:0}
-.se-guide-intro p {font-size:13px;line-height:1.5;margin:8px 0 16px;color:#c0dddf;gap:8px}
+.se-guide-art {position:absolute;inset:0 -3% 0 auto;height:100%;width:55%;mask-image:linear-gradient(90deg,transparent,#000 11%,#000 94%,transparent)}
+.scene-editor .se-guide-intro h3 {color:#f0fcfd;font-weight:650;line-height:1.35;font-size:20px;margin:0}
+.se-guide-intro p {font-size:13px;line-height:1.5;margin:6px 0 17px;color:#c0dddf;gap:5px;white-space:nowrap}
 .se-guide-intro p svg {color:#68a5ae}
 .se-guide-actions {gap:10px}
-.scene-editor .se-guide-actions button {min-height:36px;padding-inline:15px;gap:10px;font-size:13px;border-radius:6px;background:transparent;border-color:#527379;color:#dcf2f0}
+.scene-editor .se-guide-actions button {min-height:36px;padding-inline:11px;gap:6px;font-size:13px;border-radius:6px;background:transparent;border-color:#527379;color:#dcf2f0;white-space:nowrap}
 .scene-editor .se-guide-actions .se-primary {background:#92e5d0;border-color:transparent;color:#0c3333}
 .scene-editor .se-guide-actions .se-primary:hover:not(:disabled) {background:#a8f3df}
+.se-hall-example {background:linear-gradient(116deg,#273554,#243750 64%,#304365);border-color:#455b80}
+.se-hall-example p {color:#ccdbef;gap:4px}
+.se-hall-example .se-guide-art {width:47%;right:1%}
+.scene-editor .se-hall-example .se-primary {background:#bfc3ff;color:#202753}
+.scene-editor .se-hall-example .se-primary:hover:not(:disabled) {background:#dadcff}
+.scene-editor .se-hall-example .se-guide-alt {border-color:#536d97;color:#e5ecff}
+.scene-editor .se-guide-alt:hover:not(:disabled) {background:#ffffff13}
 .se-guide-groups {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px;margin-top:24px}
 .se-guide-group {--accent:#8fdec9;--tint:#213c40}
 .se-guide-group:nth-child(2) {--accent:#c1b7ff;--tint:#34344f}
@@ -81,8 +89,14 @@
  .scene-editor .se-guide-tool {gap:8px;padding-inline:3px;grid-template-columns:auto minmax(0,1fr)}
  .se-guide-tool>svg {display:none}
  .se-guide-icon {width:32px;height:34px}
- .se-guide-intro {padding-left:18px}
- .se-guide-intro p {gap:5px}
+ .se-guide-examples {gap:12px}
+ .se-guide-intro {padding-inline:14px}
+ .se-guide-intro p {gap:4px;font-size:12px}
+ .se-guide-intro p svg:last-of-type,.se-guide-intro p span:last-child {display:none}
+ .se-guide-art {top:-8px;width:50%}
+ .se-hall-example .se-guide-art {width:46%}
+ .scene-editor .se-guide-alt {padding-inline:9px}
+ .scene-editor .se-guide-alt span {display:none}
 }
 @media(max-width:719px) and (min-height:501px),(max-width:639px) {
  .scene-editor .se-guide {width:min(540px,calc(100vw - 16px));max-height:calc(100dvh - 16px);border-radius:12px}
@@ -91,9 +105,10 @@
  .scene-editor .se-guide-heading h2 {font-size:16px}
  .se-guide-heading p {font-size:12px;margin-left:3px;padding-left:10px}
  .se-guide-heading span {display:none}
- .se-guide-intro {min-height:110px;padding:13px 12px}
- .se-guide-art {height:90%;width:43%;right:-1%}
- .scene-editor .se-guide-intro h3 {font-size:17px}
+ .se-guide-examples {gap:6px}
+ .se-guide-intro {min-height:110px;padding:11px 9px}
+ .se-guide-intro .se-guide-art {top:0;height:60%;width:40%;right:0}
+ .scene-editor .se-guide-intro h3 {font-size:15px}
  .se-guide-intro p {font-size:11px;gap:4px;margin:5px 0 10px}
  .se-guide-intro p svg {width:10px}
  .se-guide-actions {gap:6px}
@@ -118,14 +133,18 @@
  .se-guide-tool small {margin:0;grid-column:1/-1;font-size:11px}
 }
 @media(max-width:500px) {
- .se-guide-art {top:-3px;height:82%;width:40%}
- .se-guide-intro p {max-width:180px;line-height:1.5}
- .se-guide-intro p svg:last-of-type {display:none}
- .se-guide-intro p span:last-child {display:none}
+ .se-guide-intro .se-guide-art {width:33%;right:-1%;top:2px;height:52%}
+ .scene-editor .se-guide-intro h3 {font-size:14px}
+ .se-guide-actions .se-primary svg {display:none}
+ .scene-editor .se-guide-actions button {padding-inline:7px}
 }
 @media(max-width:374px) {
  .scene-editor .se-guide-body {padding-inline:9px}
- .se-guide-art {width:35%;top:-4px;height:72%}
+ .scene-editor .se-guide-intro h3 {font-size:13px}
+ .se-guide-intro {padding-inline:7px}
+ .se-guide-intro .se-guide-art {display:none}
+ .se-guide-actions {gap:4px}
+ .scene-editor .se-guide-actions button {padding-inline:5px}
  .scene-editor .se-guide-tool {padding-inline:6px;gap:4px}
  .se-guide-tool b {font-size:12px}
 }
@@ -140,7 +159,7 @@
  .se-guide-intro {min-height:68px;padding-block:5px}
  .se-guide-intro p {display:none}
  .scene-editor .se-guide-intro h3 {font-size:14px;margin-bottom:4px}
- .se-guide-art {width:26%;height:90%;top:2px}
+ .se-guide-intro .se-guide-art {display:none}
  .scene-editor .se-guide-tool {min-height:50px;padding-block:4px}
 }
 @media(max-height:635px) and (min-width:720px),(max-height:500px) and (min-width:640px) {
@@ -156,10 +175,10 @@
  .se-guide-heading {min-height:39px}
  .scene-editor .se-guide-heading h2 {font-size:15px}
  .se-guide-intro {min-height:60px;padding:8px 12px}
- .se-guide-intro>div {display:flex;align-items:center;gap:16px}
- .scene-editor .se-guide-intro h3 {font-size:16px}
+ .se-guide-intro>div {display:flex;width:100%;justify-content:space-between;align-items:center;gap:6px}
+ .scene-editor .se-guide-intro h3 {font-size:15px}
  .se-guide-intro p {display:none}
- .se-guide-art {width:22%}
+ .se-guide-intro .se-guide-art,.se-guide-alt span {display:none}
  .se-guide-actions {gap:6px}
  .scene-editor .se-guide-actions button {min-height:32px;font-size:12px;padding-inline:9px}
  .se-guide-groups {margin-top:10px;gap:10px}

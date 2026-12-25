@@ -3,6 +3,7 @@ import {Line2} from 'three/addons/lines/Line2.js';
 import {LineGeometry} from 'three/addons/lines/LineGeometry.js';
 import {LineMaterial} from 'three/addons/lines/LineMaterial.js';
 import {gatePose} from '../../../world/src/drone-training/scene-course';
+import {rowTurn} from './training-route';
 
 export function stroke(root,points,color,width=2,dashed=true){
  const geometry=new LineGeometry().setPositions(points.flatMap(p=>p.toArray()));
@@ -50,9 +51,16 @@ export function compareRoutes(root,doc,ids,origin){
   if(!ids.includes(t.courseId))continue;
   const start=byId.get(t.startEntityId),finish=byId.get(t.finishEntityId);
   if(!start||!finish||t.gates.some(g=>!byId.has(g.entityId)))continue;
-  const points=[[start.position[0],t.takeoffHeight,start.position[2]],
-   ...t.gates.map(g=>gatePose(byId.get(g.entityId),g).center),
-   [finish.position[0],finish.position[1]+finish.size[1]/2,finish.position[2]]];
+  const points=[[start.position[0],t.takeoffHeight,start.position[2]]];
+  let prev;
+  for(const row of t.gates){
+   const gate=gatePose(byId.get(row.entityId),row);
+   const turn=rowTurn(prev,gate,t.navigation);
+   if(turn)points.push(prev.center.map((x,j)=>x+turn[0][j]),gate.center.map((x,j)=>x+turn[1][j]));
+   points.push(gate.center);
+   prev=gate;
+  }
+  points.push([finish.position[0],finish.position[1]+finish.size[1]/2,finish.position[2]]);
   const color=new THREE.Color('hsl('+((i*137+270)%360)+',88%,76%)');
   const line=stroke(root,points.map(([x,y,z])=>new THREE.Vector3(x-origin,y,z-origin)),color,4,false);
   line.material.opacity=.68;line.renderOrder=6;

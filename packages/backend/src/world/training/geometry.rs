@@ -89,6 +89,8 @@ pub struct Gate {
     pub inner: [f64; 2],
     pub band: f64,
     pub thickness: f64,
+    #[serde(rename = "suspensionHeight")]
+    pub suspension_height: Option<f64>,
 }
 impl Gate {
     fn sides(&self) -> usize {
@@ -392,14 +394,19 @@ impl Geometry {
             let [u, v, w] = axes;
             let [x, y, z] = gate.center.0;
             let circle = gate.shape == "circle";
-            if supports {
-                let top = y + gate.inner[1] + gate.band;
+            if supports || gate.suspension_height.is_some() {
+                // Preserve the original procedural hall's arithmetic exactly
+                // when replaying a course without a per-frame ceiling mount.
+                let (mount, top, bracket) = match gate.suspension_height {
+                    Some(height) => (height, y + gate.extent()[1], height + 0.04),
+                    None => (14.7, y + gate.inner[1] + gate.band, 14.74),
+                };
                 let width = if circle { 0.055 } else { 0.05 };
                 shapes.push(Shape::block(
                     &format!("{}-suspension", gate.id),
                     "gate-support",
-                    V([x, (top + 14.7) / 2., z]),
-                    V([width / 2., (14.7 - top) / 2., width / 2.]),
+                    V([x, (top + mount) / 2., z]),
+                    V([width / 2., (mount - top) / 2., width / 2.]),
                     axes,
                 ));
                 let half = if circle {
@@ -410,7 +417,7 @@ impl Geometry {
                 shapes.push(Shape::block(
                     &format!("{}-bracket", gate.id),
                     "gate-support",
-                    V([x, 14.74, z]),
+                    V([x, bracket, z]),
                     half,
                     axes,
                 ));
@@ -485,6 +492,32 @@ impl Geometry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn scene_mount_only_blocks_the_space_between_its_frame_and_bracket() {
+        let bounds = Bounds {
+            min: V([0.; 3]),
+            max: V([100., 15., 100.]),
+        };
+        let mut gate: Gate = serde_json::from_value(serde_json::json!({
+            "id":"ring","name":"吊环","shape":"circle","inner":[1.27,1.27],
+            "center":[55.,7.,59.5],"normal":[0.,0.,-1.],"band":0.12,"thickness":0.12,
+            "suspensionHeight":12.
+        }))
+        .unwrap();
+        let probe = |gate: &Gate, height| {
+            let geometry = Geometry::new(&[], bounds, std::slice::from_ref(gate), false);
+            geometry
+                .sweep(V([54., height, 59.5]), V([56., height, 59.5]), 0.05)
+                .map(|hit| hit.id.to_owned())
+        };
+        assert_eq!(probe(&gate, 7.), None);
+        assert_eq!(probe(&gate, 11.).as_deref(), Some("ring-suspension"));
+        assert_eq!(probe(&gate, 12.04).as_deref(), Some("ring-bracket"));
+        assert_eq!(probe(&gate, 12.5), None);
+        gate.suspension_height = None;
+        assert_eq!(probe(&gate, 11.), None);
+    }
+
     #[test]
     fn hierarchy_preserves_first_collision_and_equal_time_order() {
         use serde_json::Value;

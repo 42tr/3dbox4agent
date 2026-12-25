@@ -19,9 +19,10 @@ node scripts/verify-drone-training-hall.cjs .3dbox/asset-packs/drone-training-ha
 
 ## 使用
 
-- **Blender 编辑 / 参考视角**：打开 `drone-training-hall.blend`，场景相机为 `CAM_Reference`，使用水平镜头加垂直移轴保留竖线。按小键盘 0 查看参考构图，F12 渲染。
-- **项目内查看（推荐）**：场景搭建 → 本地 → 新建空白场景 → 导入整场景 → 选择 `drone-training-hall-cutaway.glb` → 应用到草稿。开顶版适合当前编辑器的俯视/环绕视角。
-- **导入完整封顶版**：用同样入口选择 `drone-training-hall.glb`。屋面与屋架分成独立节点，可以在对象树中隐藏以查看室内。
+- 想跟着教程还原场馆和四条路线，打开 **场景编辑器 → 搭建教程 → 搭建训练场**。可以直接使用内置模型，或预览并下载[完整场馆模型](../packages/console/assets/drone-training/hall.glb)。参见[六步搭建说明](drone-training.md#搭建完整的室内无人机训练场)。
+- 想从成品开始编辑，下载[完整训练工程](../output/indoor-drone-hall.3dtraining)，通过 **场景编辑器 → 文件 → 导入文件** 打开。
+- 只需要场馆部件时，先点 **文件 → 新建空白场景**，再点 **文件 → 导入整场景**，选择教程下载的 `drone-training-hall.glb` 并应用到草稿。可以在对象树中隐藏屋面与屋架查看室内。自行生成的开顶版 `drone-training-hall-cutaway.glb` 也能通过这个入口导入。
+- 在 Blender 中打开脚本生成的 `drone-training-hall.blend`，按小键盘 0 查看参考构图，按 F12 渲染。场景相机 `CAM_Reference` 使用水平镜头与垂直移轴保留竖线。
 
 Blender 使用 +Z 向上，GLB 导出后为 +Y 向上，1 单位为 1 米。导入 100 米工程时默认居中偏移为 `[50, 0, 50]`。保留对象自定义属性 `threebox.entityId`，即可在原来源中更新模型。
 
@@ -29,6 +30,6 @@ Blender 使用 +Z 向上，GLB 导出后为 +Y 向上，1 单位为 1 米。导�
 
 本文件描述建筑与训练器材资产。所有常规导入节点仍默认作为装饰，避免将中空器材编译成实心矩形障碍；导入任意 GLB 不会自动获得训练语义。
 
-本页介绍旧版场馆模型。新建路线请进入 **场景编辑器 → 训练 → 穿环教程**。已有场馆工程仍可导入，旧记录可从 **场景编辑器 → 训练 → 试飞记录** 打开。详见[场景试飞与路线搭建](drone-training.md)。
+搭建教程使用原始封顶模型和配套的器材净空数据。要从空场逐个放置圆环，请进入 **场景编辑器 → 训练 → 穿环教程**。已有场馆工程仍可导入，旧记录可从 **场景编辑器 → 训练 → 试飞记录** 打开。详见[场景试飞与路线搭建](drone-training.md)。
 
 GLB 只使用基础 PBR、静态自发光和一张内嵌地坪贴图，没有外部图片、骨骼、动画或 Draco 依赖。Console 使用自身相机与照明，不自动复现 Blender 的移轴相机及面光源；参考渲染以 `.blend` 为准。

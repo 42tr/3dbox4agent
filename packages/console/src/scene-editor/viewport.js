@@ -4,10 +4,10 @@ import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {TransformControls} from 'three/addons/controls/TransformControls.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {createAssetLibrary} from './asset-visual.mjs';
 import core from '../../../scene-core/src/index.js';
 import {buildGateObject} from '../drone-equipment.mjs';
 import {createTrainingOverlay} from './training-overlay';
+import {createTrainingAssetLibrary,frameHall} from './hall-view';
 import {placement} from './training-route';
 import heading from '../vehicle-heading.js';
 import {assetBytes} from './storage';
@@ -44,7 +44,7 @@ export function createEditorViewport(canvas,onSelect,onTransform,onError){
  let grid=new THREE.GridHelper(100,20,0x89a6ac,0x52696e);grid.position.y=.02;scene.add(grid);
  const control=new TransformControls(camera,canvas);const controlHelper=control.getHelper();scene.add(controlHelper);control.setTranslationSnap(1);control.setRotationSnap(Math.PI/12);control.setScaleSnap(.1);control.setSize(.8);
  const selectionBounds=new THREE.Box3(),selection=new THREE.Box3Helper(selectionBounds,0xb7b0ff);selection.visible=false;scene.add(selection);
- const objects=new Map(),library=createAssetLibrary(assetBytes);const proxyRoot=new THREE.Group(),taskRoot=new THREE.Group();scene.add(proxyRoot,taskRoot);
+ const objects=new Map(),library=createTrainingAssetLibrary(assetBytes);const proxyRoot=new THREE.Group(),taskRoot=new THREE.Group();scene.add(proxyRoot,taskRoot);
  let doc=null,hierarchy=null,editEnabled=true,selected=null,center=50,disposed=false,frame,dragging=false,run=false,trainingPreview=false,cutaway=false,pointerStart=null;
  const overlay=createTrainingOverlay(scene,camera,canvas,objects,disposeTree);
  let placing=null,placeCallback=null,snapping=true,snapStep=1,previewPose=null;
@@ -204,12 +204,42 @@ export function createEditorViewport(canvas,onSelect,onTransform,onError){
    if(world){const driver=hierarchy.drivingAgent(e.id);if(driver){const runtimeId=mapping[driver.id]?.runtimeIds[0]??driver.id,a=world.agents.find(a=>a.id===runtimeId);if(a){const previous=objects.get(driver.id),yaw=heading.yaw(a,world.tick===previous?.tick+1?previous.previous:null,world.tick===0?(a.initialHeading??driver.rotation):(previous?.yaw??a.initialHeading??driver.rotation)),delta=yaw-driver.rotation,dx=e.position[0]-driver.position[0],dz=e.position[2]-driver.position[2],c=Math.cos(delta),s=Math.sin(delta),air=a.mobility==='air'||a.mobility===undefined&&a.role==='drone',altitude=air?(a.flightZ??16):((window.SandboxElevation?.height(world.heightfield,a.x,a.y))??0);root.position.set(a.x+dx*c+dz*s-center,altitude+e.position[1],a.y-dx*s+dz*c-center);root.rotation.y=e.rotation+delta;if(e.id===driver.id){item.yaw=yaw;item.tick=world.tick;item.previous={id:a.id,x:a.x,y:a.y}}}}}
 
   }
-  for(const e of doc.entities){const item=objects.get(e.id);if(item.trainingVisual){item.root.remove(item.trainingVisual);disposeTree(item.trainingVisual);item.trainingVisual=null}if(!trainingPreview||!doc.droneTraining)continue;const t=doc.droneTraining,row=t.gates.find(g=>g.entityId===e.id);let visual;if(row&&row.clearance.every(v=>Number.isFinite(v)&&v>0)){visual=buildGateObject({id:e.id,center:[row.centerOffset?.[0]||0,e.size[1]/2+(row.centerOffset?.[1]||0),row.centerOffset?.[2]||0],normal:[0,0,-1],shape:row.shape,inner:row.clearance.map(v=>v/2),band:.12,thickness:.12},false).object}else if(t.finishEntityId===e.id&&t.finishRadius>0){visual=finishBeacon(t.finishRadius);visual.position.y=e.size[1]/2}else if(t.startEntityId===e.id){visual=new THREE.Mesh(new THREE.CylinderGeometry(.6,.6,.04,24),new THREE.MeshStandardMaterial({color:0x37fa9c}));visual.position.y=.05}if(visual){item.root.add(visual);item.trainingVisual=visual}}
+  for(const e of doc.entities){
+   const item=objects.get(e.id);
+   if(item.trainingVisual){
+    item.root.remove(item.trainingVisual);disposeTree(item.trainingVisual);item.trainingVisual=null;
+   }
+   if(!trainingPreview||!doc.droneTraining)continue;
+   const t=doc.droneTraining,row=t.gates.find(g=>g.entityId===e.id);
+   let visual;
+   if(row&&row.clearance.every(v=>Number.isFinite(v)&&v>0)){
+    const [x,y,z]=row.centerOffset??[0,0,0];
+    // The editor attaches equipment to the entity, in local space. Both the
+    // aperture and the world-height ceiling mount must use that same basis.
+    const suspended=row.suspensionHeight!==undefined;
+    visual=buildGateObject({
+     id:e.id,center:[x,e.size[1]/2+y,z],normal:[0,0,-1],shape:row.shape,
+     inner:row.clearance.map(v=>v/2),band:.12,thickness:.12,
+     suspensionHeight:suspended?row.suspensionHeight-e.position[1]:undefined,
+    },suspended).object;
+   }else if(t.finishEntityId===e.id&&t.finishRadius>0){
+    visual=finishBeacon(t.finishRadius);visual.position.y=e.size[1]/2;
+   }else if(t.startEntityId===e.id){
+    visual=new THREE.Mesh(new THREE.CylinderGeometry(.6,.6,.04,24),new THREE.MeshStandardMaterial({color:0x37fa9c}));visual.position.y=.05;
+   }
+   if(visual){item.root.add(visual);item.trainingVisual=visual}
+  }
   for(const child of [...proxyRoot.children]){proxyRoot.remove(child);disposeTree(child)}for(const e of doc.entities.filter(e=>e.kind==='obstacle'&&!hierarchy.isHidden(e.id))){if(trainingPreview&&doc.droneTraining?.gates.some(g=>g.entityId===e.id||hierarchy.ancestors(e.id).some(parent=>parent.id===g.entityId)))continue;const b=trainingPreview?{w:e.size[0],height:e.size[1],h:e.size[2]}:core.bounds(e),mesh=new THREE.Mesh(new THREE.BoxGeometry(b.w,b.height,b.h),new THREE.MeshBasicMaterial({color:0xffcd85,wireframe:true,transparent:true,opacity:.55}));if(trainingPreview){mesh.position.set(e.position[0]-center,e.position[1]+e.size[1]/2,e.position[2]-center);mesh.rotation.y=e.rotation}else mesh.position.set(b.x+b.w/2-center,b.height/2+.02,b.y+b.h/2-center);proxyRoot.add(mesh)}proxyRoot.visible=!run&&(!trainingPreview||!!options.showCollision);
   for(const child of [...taskRoot.children]){taskRoot.remove(child);disposeTree(child)}for(const t of doc.tasks){const target=t.targetEntityId?doc.entities.find(e=>e.id===t.targetEntityId)?.position:null,p=target?[target[0],target[2]]:t.target;if(!p)continue;const ring=new THREE.Mesh(new THREE.TorusGeometry(2,.12,6,24),new THREE.MeshBasicMaterial({color:0xf1c47d}));ring.rotation.x=Math.PI/2;ring.position.set(p[0]-center,.2,p[1]-center);taskRoot.add(ring)}
   overlay.update(trainingPreview?doc:null,id,issues,options);taskRoot.visible=!trainingPreview&&!options.preview;
   if(options.preview)proxyRoot.visible=false;
   library.retain(new Set(doc.entities.filter(e=>e.assetId).map(e=>e.assetId)));select(id);
+ }
+ let fittedView;
+ function fitView(frame){
+  frame();
+  fittedView={frame,position:camera.position.clone(),target:orbit.target.clone()};
+  invalidate();
  }
  const observer=new ResizeObserver(()=>{
   const {width,height}=canvas.getBoundingClientRect();
@@ -218,6 +248,10 @@ export function createEditorViewport(canvas,onSelect,onTransform,onError){
   camera.aspect=width/height;
   camera.updateProjectionMatrix();
   if(previewPose)frameScene();
+  // Preserve a chosen overview on rotation or panel resize. Never pull the
+  // camera back after the user has orbited, zoomed or picked a new target.
+  else if(fittedView&&camera.position.distanceToSquared(fittedView.position)<1e-8&&orbit.target.distanceToSquared(fittedView.target)<1e-8)fitView(fittedView.frame);
+  else fittedView=null;
   invalidate();
  });
  observer.observe(canvas);
@@ -260,7 +294,8 @@ export function createEditorViewport(canvas,onSelect,onTransform,onError){
  control.addEventListener('change',invalidate);
  canvas.addEventListener('webglcontextrestored',invalidate);
  invalidate();
- return {reset(){if(previewPose&&doc.entities.length){frameScene(true);return}orbit.target.set(0,0,0);camera.position.set(90,110,95).multiplyScalar(center/50/Math.min(1,camera.aspect));orbit.update()},update,select,trainingPoint,preview,overview(){overlay.overview(orbit)},
+ return {reset(){if(previewPose&&doc.entities.length){frameScene(true);return}orbit.target.set(0,0,0);camera.position.set(90,110,95).multiplyScalar(center/50/Math.min(1,camera.aspect));orbit.update()},update,select,trainingPoint,preview,overview(){fitView(()=>overlay.overview(orbit))},
+  hallView(view){fitView(()=>frameHall(camera,orbit,view))},
   // The first click should leave room to place a few adjacent pieces.
   // Keep the viewing angle and never override a deliberate drop position.
   frameFirstShape([x,y,z],size){

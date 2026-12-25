@@ -1,6 +1,7 @@
 import React, {useLayoutEffect, useRef, useState} from 'react';
 import {SquaresFour,X} from '@phosphor-icons/react';
 import {SceneGuide,type GuideTopic,type GuideTools} from './scene-guide';
+import type {HallEntry} from './hall-tutorial';
 import type Core from '../../../scene-core/src/index.js';
 
 type Entity = {id:string; parentId?:string; name:string; position:number[]; size:number[]; rotation:number};
@@ -18,6 +19,7 @@ type Props = {
   addJob:()=>void;
   createExam:()=>void;
   tools:GuideTools;
+  hall:HallEntry;
   openTool:(id:keyof GuideTools)=>void;
   enlarge:(id:string)=>void;
   duplicate:(id:string)=>void;
@@ -33,7 +35,7 @@ function changed(original:Entity | undefined, current:Entity) {
 
 // Store only the initial poses for this lesson. The document remains the
 // source of truth, including when the user undoes or redoes an operation.
-export function SceneTutorial({doc,hierarchy,selected,intro,hidden,disabled,start,blank,exit,add,addJob,createExam,tools,openTool,enlarge,duplicate}:Props) {
+export function SceneTutorial({doc,hierarchy,selected,intro,hidden,disabled,start,blank,exit,add,addJob,createExam,tools,hall,openTool,enlarge,duplicate}:Props) {
   const entities:Entity[] = doc.entities;
   const [overview,setOverview]=useState(intro);
   const [topic,setTopic]=useState<GuideTopic>();
@@ -53,7 +55,7 @@ export function SceneTutorial({doc,hierarchy,selected,intro,hidden,disabled,star
     if(!overview&&!hidden)strip.current?.focus({preventScroll:true});
   },[overview,topic,hidden]);
   if (hidden) return null;
-  if (overview) return <SceneGuide practicing={!intro} active={topic} canCreate={hasContent}
+  if (overview) return <SceneGuide practicing={!intro} active={topic} canCreate={hasContent} hall={hall}
     disabled={disabled} dismiss={()=>{if(intro&&!topic)exit();else setOverview(false)}}
     start={()=>{setTopic(undefined);setOverview(false);start()}}
     blank={()=>{setOverview(false);setTopic(undefined);blank()}}

@@ -7,7 +7,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import hallUrl from '../assets/drone-training/hall.glb';
 import Core from '../../scene-core/src/index.js';
-import {createAssetLibrary} from './scene-editor/asset-visual.mjs';
+import {createTrainingAssetLibrary} from './scene-editor/hall-view';
 import {assetBytes} from './scene-editor/storage';
 import {sampleBaseline} from './drone-replay.mjs';
 import {simplifyHallNets} from './drone-hall-net.mjs';
@@ -34,7 +34,7 @@ export function createTrainingView(host,initialCourse,onReady,onError){
  // The furthest propeller point is inside the authoritative sphere.
  body.scale.setScalar(initialCourse.drone.radius/.245);scene.add(body);
  const envelope=new THREE.Mesh(new THREE.SphereGeometry(initialCourse.drone.radius,18,12),new THREE.MeshBasicMaterial({color:0xc5cdff,wireframe:true,transparent:true,opacity:.45}));body.add(envelope);envelope.scale.setScalar(.245/initialCourse.drone.radius);envelope.visible=false;
- const nextGroup=new THREE.Group(),equipment=new THREE.Group(),environment=new THREE.Group();scene.add(nextGroup,equipment,environment);const library=createAssetLibrary(assetBytes);let environmentKey='',environmentGeneration=0,environmentReady=false,hallModel=null,hallLoading=false,hallRoofs=[],sceneRoofs=[];
+ const nextGroup=new THREE.Group(),equipment=new THREE.Group(),environment=new THREE.Group();scene.add(nextGroup,equipment,environment);const library=createTrainingAssetLibrary(assetBytes);let environmentKey='',environmentGeneration=0,environmentReady=false,hallModel=null,hallLoading=false,hallRoofs=[],sceneRoofs=[];
  const pathMaterial=new THREE.LineBasicMaterial({color:0xa7b4ff,transparent:true,opacity:.65});
  // Mirror the ring so even a wrapped trail can be drawn as one line strip.
  const trailCapacity=6000,trailGeometry=new THREE.BufferGeometry();
@@ -142,7 +142,10 @@ export function createTrainingView(host,initialCourse,onReady,onError){
   if(next===course)return;
   course=next;
   while(equipment.children.length){const object=equipment.children[0];equipment.remove(object);disposeObject(object)}gateMaterials.clear();
-  for(const gate of course.gates){const visual=buildGateObject(gate,!course.sceneDocument);equipment.add(visual.object);gateMaterials.set(gate.id,[visual.material])}
+  for(const gate of course.gates){
+   const visual=buildGateObject(gate,!course.sceneDocument||gate.suspensionHeight!==undefined);
+   equipment.add(visual.object);gateMaterials.set(gate.id,[visual.material]);
+  }
   if(course.finish){const finish=finishBeacon(course.finish.radius);finish.position.set(...course.finish.center);equipment.add(finish)}
   const layout=fieldLayout(course.sceneDocument);
   scene.background=layout?new THREE.Color(0x93b5c5):null;

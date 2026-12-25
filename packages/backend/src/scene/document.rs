@@ -403,6 +403,7 @@ fn training(d: &Value, ids: &HashMap<&str, &Value>) -> Api<()> {
                     "circle" | "square" | "diamond" | "hexagon"
                 )
                 || !numeric(&gate["clearance"], 2)
+                || gate.get("suspensionHeight").is_some_and(|v| !v.is_number())
                 || gate.get("centerOffset").is_some_and(|v| {
                     !numeric(v, 3) || array(v).iter().any(|n| n.as_f64().unwrap().abs() > 1000.)
                 })
