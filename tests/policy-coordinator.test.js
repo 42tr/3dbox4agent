@@ -5,7 +5,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {createServer}=require('../server/world-server');
 (async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-policy-')),server=createServer();await new Promise(r=>server.listen(0,'127.0.0.1',r));const base=`http://127.0.0.1:${server.address().port}`;
- async function req(p,method='GET',data,token){const r=await fetch(base+p,{method,headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},body:data===undefined?undefined:JSON.stringify(data)});return [r.status,await r.json()]}
+ const req=require('./world-http').request(base,{alwaysJson:true});
  async function session(){const [,s]=await req('/sessions','POST',{dispatchMode:'external'}),root='/sessions/'+s.sessionId;const [,cred]=await req(root+'/coordinator/credentials','POST',{},s.adminToken);return {root,admin:s.adminToken,token:cred.coordinatorToken}}
  function run(s,policy,extra=[]){const child=spawn('python3',['sdk/python/policy_coordinator.py','--policy',policy,'--once',...extra],{env:{...process.env,BOX_URL:base,BOX_SESSION:s.root.split('/').at(-1),BOX_COORDINATOR_TOKEN:s.token,BOX_TOKEN:'sentinel-token'},stdio:['ignore','pipe','pipe']});let out='',err='';child.stdout.setEncoding('utf8');child.stderr.setEncoding('utf8');child.stdout.on('data',x=>out+=x);child.stderr.on('data',x=>err+=x);const done=new Promise((resolve,reject)=>{child.on('error',reject);child.on('close',code=>resolve({code,out,err}))});return {child,done}}
  try{

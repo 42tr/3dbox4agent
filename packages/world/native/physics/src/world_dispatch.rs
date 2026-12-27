@@ -3,6 +3,7 @@
 //! participants and commit assignment, decision/queue state and facts together.
 //! Legacy low-level interfaces remain available for mixed backend configurations.
 use crate::{
+    central_link::{Environment, Outcome, Transport},
     token,
     present,
     world_actions::WorldActions,
@@ -13,7 +14,7 @@ use crate::{
     world_peer::WorldPeer,
     world_reports::WorldReports,
     world_resources::WorldResources,
-    world_tasks::WorldTasks,
+    world_tasks::{Behavior, Task, WorldTasks},
 };
 use crate::ordered_map::OrderedMap;
 use crate::error::{Error, Result};
@@ -172,35 +173,6 @@ struct RulePacket {
     agent_id: String,
     observed_tick: u64,
 }
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Device {
-    id: String,
-    disabled: bool,
-}
-#[derive(Clone, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Outage {
-    agent_id: String,
-    started_tick: u64,
-    until_tick: u64,
-}
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Environment {
-    agents: Vec<Device>,
-    outages: Vec<Outage>,
-}
-#[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-enum Transport {
-    Waiting,
-    Delivered,
-    Expired,
-    Unavailable,
-    Interrupted,
-    Dropped,
-}
 impl Transport {
     fn reason(self) -> Option<Reason> {
         match self {
@@ -212,13 +184,30 @@ impl Transport {
         }
     }
 }
-#[derive(Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct Outcome {
-    id: u64,
-    state: Transport,
+pub(crate) struct DispatchEventContext<'a> {
+    binding: [u64; 9],
+    actors: Vec<(usize, crate::world_motion::Motion, crate::world_execution::Execution)>,
+    ready: Vec<&'a Task>,
+    resources: &'a WorldResources,
+    done: bool,
+    mode: &'static str,
+    environment: serde_json::Value,
 }
-struct DispatchEventContext{binding:[u64;9],actors:Vec<(usize,crate::world_motion::Motion,crate::world_execution::Execution)>,tasks:Vec<crate::world_tasks::Task>,ready:HashSet<String>,resource:serde_json::Value,done:bool,mode:&'static str,environment:serde_json::Value}
+impl DispatchEventContext<'_> {
+    fn order_tasks(&mut self) {
+        self.ready.sort_by_key(|task| {
+            let (priority, deadline) = task.dispatch_order();
+            (std::cmp::Reverse(priority), deadline)
+        });
+    }
+    fn available(&self, id: &str) -> Option<&Task> {
+        self.ready.iter().copied().find(|t| t.id == id && self.resources.assignment_blocker(t).is_none())
+    }
+    fn target(&self, task: &Task) -> [f64; 2] {
+        if task.behavior == Behavior::Deliver { self.resources.part_position().unwrap_or(task.target) }
+        else { task.target }
+    }
+}
 #[derive(Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 struct OwnedIntent{actor:Actor,request_id:String,task_id:String,agent_id:String,observed_tick:u64,coordinator_id:Option<String>}
@@ -240,18 +229,31 @@ pub struct WorldDispatch {
 }
 impl WorldDispatch {
     pub(crate) fn bind_coordinator_reads(&mut self,expected:f64,motion:&WorldMotion,environment:&WorldEnvironment,tasks:&WorldTasks,resources:&WorldResources,actions:&WorldActions,peer:&WorldPeer,reports:&WorldReports,control:&WorldControl,ledger:&WorldLedger)->Result<u64>{let ctx=self.event_context(expected,motion,environment,tasks,resources,actions,peer,reports,control,ledger)?;self.event_binding=Some(ctx.binding);Ok(self.checkpoint_id)}
-    pub(crate) fn coordinator_identity(&self,expected:f64,motion:&WorldMotion,environment:&WorldEnvironment,tasks:&WorldTasks,resources:&WorldResources,actions:&WorldActions,peer:&WorldPeer,reports:&WorldReports,control:&WorldControl,ledger:&WorldLedger)->Result<u64>{let ctx=self.event_context(expected,motion,environment,tasks,resources,actions,peer,reports,control,ledger)?;if self.event_binding!=Some(ctx.binding){return Err(invalid())}Ok(self.checkpoint_id)}
-    pub(crate) fn coordinator_tasks(&self,expected:f64,motion:&WorldMotion,environment:&WorldEnvironment,tasks:&WorldTasks,resources:&WorldResources,actions:&WorldActions,peer:&WorldPeer,reports:&WorldReports,control:&WorldControl,ledger:&WorldLedger,statuses:&[serde_json::Value])->Result<Vec<serde_json::Value>>{
-        let ctx=self.event_context(expected,motion,environment,tasks,resources,actions,peer,reports,control,ledger)?;if self.event_binding!=Some(ctx.binding){return Err(invalid())}let mut ready:Vec<_>=ctx.tasks.iter().filter(|t|ctx.ready.contains(&t.id)).collect();ready.sort_by(|a,b|{let(ap,ad)=a.dispatch_order();let(bp,bd)=b.dispatch_order();bp.cmp(&ap).then(ad.cmp(&bd))});let mut result=Vec::new();
-        for t in ready{if matches!(ctx.mode,"networked_external"|"networked_reported")&&self.state.dispatch_queue.iter().any(|p|p.actor==Some(Actor::External)&&p.task_id==t.id){continue}
-            let target=if t.behavior==crate::world_tasks::Behavior::Deliver&&!ctx.resource["state"]["part"]["position"].is_null(){ctx.resource["state"]["part"]["position"].clone()}else{serde_json::json!(t.target)};let v=serde_json::to_value(t).map_err(|_|invalid())?;let mut candidates=Vec::new();
-            if ctx.mode=="networked_reported"{for r in statuses{let id=r["id"].as_str().ok_or_else(invalid)?;if !self.candidate(&ctx,&t.id,id,environment,reports,true,true,expected as u64)?{continue}let spec=ctx.actors.iter().find(|(_,a,_)|a.id==id).ok_or_else(invalid)?;let captured=r["capturedTick"].as_u64().ok_or_else(invalid)?;candidates.push(serde_json::json!({"id":id,"x":r["x"],"y":r["y"],"battery":r["battery"],"reportedTick":captured,"receivedTick":r["receivedTick"],"age":expected as u64-captured,"speed":spec.2.speed}))}}
-            else{for(_,a,e)in &ctx.actors{if self.candidate(&ctx,&t.id,&a.id,environment,reports,false,matches!(ctx.mode,"networked"|"networked_external"),expected as u64)?{candidates.push(serde_json::json!({"id":a.id,"x":a.x,"y":a.y,"battery":a.battery,"speed":e.speed}))}}}
-            let mut row=serde_json::json!({"id":t.id,"capability":t.capability,"target":target,"name":v["name"],"behavior":v["behavior"],"duration":v["duration"],"priority":v.get("priority").cloned().unwrap_or(0.into()),"candidates":candidates});if let Some(deadline)=v.get("deadline"){row["deadline"]=deadline.clone()}result.push(row)
+    pub(crate) fn coordinator_read<'a>(&self,expected:f64,motion:&WorldMotion,environment:&WorldEnvironment,tasks:&'a WorldTasks,resources:&'a WorldResources,actions:&WorldActions,peer:&WorldPeer,reports:&WorldReports,control:&WorldControl,ledger:&WorldLedger)->Result<(u64,DispatchEventContext<'a>)>{let ctx=self.event_context(expected,motion,environment,tasks,resources,actions,peer,reports,control,ledger)?;if self.event_binding!=Some(ctx.binding){return Err(invalid())}Ok((self.checkpoint_id,ctx))}
+    pub(crate) fn coordinator_tasks(
+        &self,
+        mut ctx: DispatchEventContext<'_>,
+        now: u64,
+        environment: &WorldEnvironment,
+        reports: &WorldReports,
+        statuses: &[serde_json::Value],
+    ) -> Result<Vec<serde_json::Value>> {
+        ctx.order_tasks();
+        let mut result = Vec::new();
+        for t in &ctx.ready {if matches!(ctx.mode,"networked_external"|"networked_reported")&&self.state.dispatch_queue.iter().any(|p|p.actor==Some(Actor::External)&&p.task_id==t.id){continue}
+            let mut candidates=Vec::new();
+            if ctx.mode=="networked_reported"{for r in statuses{let id=r["id"].as_str().ok_or_else(invalid)?;if !self.candidate(&ctx,&t.id,id,environment,reports,true,true,now)?{continue}let spec=ctx.actors.iter().find(|(_,a,_)|a.id==id).ok_or_else(invalid)?;let captured=r["capturedTick"].as_u64().ok_or_else(invalid)?;candidates.push(serde_json::json!({"id":id,"x":r["x"],"y":r["y"],"battery":r["battery"],"reportedTick":captured,"receivedTick":r["receivedTick"],"age":now-captured,"speed":spec.2.speed}))}}
+            else{for(_,a,e)in &ctx.actors{if self.candidate(&ctx,&t.id,&a.id,environment,reports,false,matches!(ctx.mode,"networked"|"networked_external"),now)?{candidates.push(serde_json::json!({"id":a.id,"x":a.x,"y":a.y,"battery":a.battery,"speed":e.speed}))}}}
+            let mut row = serde_json::json!({
+                "id":t.id, "capability":t.capability, "target":ctx.target(t), "name":t.name,
+                "behavior":t.behavior, "duration":t.duration, "priority":t.priority.unwrap_or(0), "candidates":candidates
+            });
+            if let Some(deadline) = t.deadline { row["deadline"] = deadline.into(); }
+            result.push(row);
         }Ok(result)
     }
-    fn automatic_candidate(&self,ctx:&DispatchEventContext,task:&crate::world_tasks::Task,environment:&WorldEnvironment,policy:&str,networked:bool)->Result<Option<String>>{
-        let target=if task.behavior==crate::world_tasks::Behavior::Deliver&&!ctx.resource["state"]["part"]["position"].is_null(){serde_json::from_value(ctx.resource["state"]["part"]["position"].clone()).map_err(|_|invalid())?}else{task.target};
+    fn automatic_candidate(&self,ctx:&DispatchEventContext,task:&Task,environment:&WorldEnvironment,policy:&str,networked:bool)->Result<Option<String>>{
+        let target=ctx.target(task);
         let mut candidates=Vec::new();
         for (_,a,_) in &ctx.actors{
             if networked&&self.state.dispatch_queue.iter().any(|p|p.agent_id==a.id){continue}
@@ -267,19 +269,32 @@ impl WorldDispatch {
         });
         Ok(candidates.first().map(|a|a.id.clone()))
     }
-    fn event_context(&self,expected:f64,motion:&WorldMotion,environment:&WorldEnvironment,tasks:&WorldTasks,resources:&WorldResources,actions:&WorldActions,peer:&WorldPeer,reports:&WorldReports,control:&WorldControl,ledger:&WorldLedger)->Result<DispatchEventContext>{
-        let now=self.now(expected)?;let actors=motion.lifecycle_agents()?;let ids:Vec<_>=actors.iter().map(|(_,a,_)|a.id.clone()).collect();let(all,ready)=tasks.ending_tasks()?;let catalog:Vec<_>=all.iter().map(|t|t.id.clone()).collect();self.proposal_catalog(now,&catalog,&ids)?;let(t,_)=tasks.revocation_context("",&actors,&catalog)?;let(c,l,done,_)=control.proposal_context(now as u32,&ids,&catalog,ledger)?;control.peer_events_context(now,&ids,self.seed,ledger)?;
+    fn event_context<'a>(&self,expected:f64,motion:&WorldMotion,environment:&WorldEnvironment,tasks:&'a WorldTasks,resources:&'a WorldResources,actions:&WorldActions,peer:&WorldPeer,reports:&WorldReports,control:&WorldControl,ledger:&WorldLedger)->Result<DispatchEventContext<'a>>{
+        let now=self.now(expected)?;let actors=motion.lifecycle_agents()?;let ids:Vec<_>=actors.iter().map(|(_,a,_)|a.id.clone()).collect();let all=tasks.observation_tasks()?;let catalog:Vec<_>=all.iter().map(|t|t.id.clone()).collect();self.proposal_catalog(now,&catalog,&ids)?;let(t,_)=tasks.revocation_context("",&actors,&catalog)?;let(c,l,done,_)=control.proposal_context(now as u32,&ids,&catalog,ledger)?;control.peer_events_context(now,&ids,self.seed,ledger)?;
         let(_,_,_,m)=motion.activation_components(ids.first().ok_or_else(invalid)?)?;let e=environment.dispatch_context(now,&actors)?;let(a,_)=actions.ending_context(now as u32,&ids)?;
-        let roster:Vec<_>=actors.iter().map(|(_,a,e)|(a.id.clone(),e.role.clone(),e.capabilities.iter().any(|c|c=="inspect"))).collect();let(r,site)=resources.proposal_catalog(now,&all,&roster)?;let(_,resource)=resources.assignment_context(None,now as u32)?;let(p,link)=peer.dispatch_context(now,&ids,self.seed)?;if serde_json::to_value(&self.config).map_err(|_|invalid())?!=link["config"]{return Err(invalid())}let rp=reports.dispatch_context(now,&actors,site,self.seed,&link["reportsConfig"],ledger)?;
-        let binding=[m,e,t,r,a,p,rp,c,l];if self.event_binding.is_some_and(|b|b!=binding){return Err(invalid())}let devices:Vec<_>=actors.iter().map(|(_,a,e)|serde_json::json!({"id":a.id,"disabled":e.disabled})).collect();Ok(DispatchEventContext{binding,actors,tasks:all,ready:ready.into_iter().map(|t|t.id).collect(),resource,done,mode:control.dispatch_mode()?,environment:serde_json::json!({"agents":devices,"outages":link["outages"]})})
+        let roster=WorldMotion::roster(&actors);let(r,site)=resources.proposal_catalog(now,all,&roster)?;let(p,link)=peer.dispatch_context(now,&ids,self.seed)?;if serde_json::to_value(&self.config).map_err(|_|invalid())?!=link["config"]{return Err(invalid())}let rp=reports.dispatch_context(now,&actors,site,self.seed,&link["reportsConfig"],ledger)?;
+        let binding=[m,e,t,r,a,p,rp,c,l];if self.event_binding.is_some_and(|b|b!=binding){return Err(invalid())}let devices:Vec<_>=actors.iter().map(|(_,a,e)|serde_json::json!({"id":a.id,"disabled":e.disabled})).collect();Ok(DispatchEventContext{binding,actors,ready:tasks.ready_tasks(),resources,done,mode:control.dispatch_mode()?,environment:serde_json::json!({"agents":devices,"outages":link["outages"]})})
     }
     fn live_route(ctx:&DispatchEventContext,task_id:&str,agent_id:&str,environment:&WorldEnvironment)->Result<Option<Vec<[f64;2]>>>{
-        if !ctx.ready.contains(task_id){return Ok(None)}let t=ctx.tasks.iter().find(|t|t.id==task_id).ok_or_else(invalid)?;if WorldControl::ending_precondition(t,&ctx.resource).is_some(){return Ok(None)}let Some((_,a,e))=ctx.actors.iter().find(|(_,a,_)|a.id==agent_id)else{return Ok(None)};
-        if e.disabled||e.status!=crate::world_execution::Status::Idle||a.battery<=5.0||(!e.capabilities.contains(&t.capability)||t.behavior==crate::world_tasks::Behavior::Deploy&&e.deployable_relay!=Some(true)){return Ok(None)}
-        if t.behavior==crate::world_tasks::Behavior::Deliver{let value=ctx.resource["state"]["part"]["position"].clone();if value.is_null(){return Ok(None)}let from:[f64;2]=serde_json::from_value(value).map_err(|_|invalid())?;let first=environment.ending_route(agent_id,[a.x,a.y],from,false)?;if first.is_none()||environment.ending_route(agent_id,if environment.surface_domain()?.is_some(){*first.as_ref().and_then(|p|p.last()).ok_or_else(invalid)?}else{from},t.target,false)?.is_none(){return Ok(None)}return Ok(first)}environment.ending_route(agent_id,[a.x,a.y],t.target,false)
+        let Some(t)=ctx.available(task_id)else{return Ok(None)};
+        let Some((_,a,e))=ctx.actors.iter().find(|(_,a,_)|a.id==agent_id)else{return Ok(None)};
+        if e.disabled||e.status!=crate::world_execution::Status::Idle||a.battery<=5.0||(!e.capabilities.contains(&t.capability)||t.behavior==Behavior::Deploy&&e.deployable_relay!=Some(true)){return Ok(None)}
+        if t.behavior==Behavior::Deliver {
+            let Some(from)=ctx.resources.part_position() else {return Ok(None)};
+            let Some(first)=environment.ending_route(agent_id,[a.x,a.y],from,false)? else {return Ok(None)};
+            let end=if environment.surface_domain()?.is_some(){*first.last().ok_or_else(invalid)?}else{from};
+            if environment.ending_route(agent_id,end,t.target,false)?.is_none(){return Ok(None)}
+            return Ok(Some(first))
+        }
+        environment.ending_route(agent_id,[a.x,a.y],t.target,false)
     }
     fn candidate(&self,ctx:&DispatchEventContext,task_id:&str,agent_id:&str,environment:&WorldEnvironment,reports:&WorldReports,reported:bool,reserved:bool,now:u64)->Result<bool>{
-        if reserved&&self.state.dispatch_queue.iter().any(|p|p.agent_id==agent_id){return Ok(false)}if !ctx.ready.contains(task_id){return Ok(false)}let t=ctx.tasks.iter().find(|t|t.id==task_id).ok_or_else(invalid)?;if WorldControl::ending_precondition(t,&ctx.resource).is_some(){return Ok(false)}if reported{return reports.dispatch_candidate(agent_id,&t.capability,now)}Ok(Self::live_route(ctx,task_id,agent_id,environment)?.is_some())
+        if reserved&&self.state.dispatch_queue.iter().any(|p|p.agent_id==agent_id){return Ok(false)}
+        if reported {
+            let Some(t)=ctx.available(task_id)else{return Ok(false)};
+            return reports.dispatch_candidate(agent_id,&t.capability,now)
+        }
+        Ok(Self::live_route(ctx,task_id,agent_id,environment)?.is_some())
     }
     fn owned_assignment(task_id:&str,agent_id:&str,route:Option<Vec<[f64;2]>>,expected:f64,motion:&mut WorldMotion,environment:&WorldEnvironment,tasks:&mut WorldTasks,resources:&mut WorldResources,control:&mut WorldControl,ledger:&mut WorldLedger)->Result<bool>{
         let Some(route)=route else{return Ok(false)};let mut ticket=tasks.prepare_assignment(serde_json::json!({"taskId":task_id,"agentId":agent_id}).to_string(),expected,motion,environment,resources,control,ledger)?;
@@ -572,17 +587,16 @@ impl WorldDispatch {
     }
     #[napi]
     pub fn automatic_events(&mut self,expected:f64,motion:&mut WorldMotion,environment:&WorldEnvironment,tasks:&mut WorldTasks,resources:&mut WorldResources,actions:&WorldActions,peer:&WorldPeer,reports:&WorldReports,control:&mut WorldControl,ledger:&mut WorldLedger)->Result<String>{
-        let ctx=self.event_context(expected,motion,environment,tasks,resources,actions,peer,reports,control,ledger)?;
+        let mut ctx=self.event_context(expected,motion,environment,tasks,resources,actions,peer,reports,control,ledger)?;
         if ctx.done||!matches!(ctx.mode,"rule"|"networked"){return Err(invalid())}
         let networked=ctx.mode=="networked";let policy=control.dispatch_policy()?;
         // Capture ready branches once, then re-read live candidates after each
         // staged assignment/reservation. Stable sorting retains declaration ties
         // and the original rule request index even for branches with no candidate.
-        let mut ready:Vec<_>=ctx.tasks.iter().filter(|t|ctx.ready.contains(&t.id)).cloned().collect();
-        ready.sort_by(|a,b|{let(ap,ad)=a.dispatch_order();let(bp,bd)=b.dispatch_order();bp.cmp(&ap).then(ad.cmp(&bd))});
+        ctx.order_tasks();
         let mut next=self.clone();let mut next_motion=motion.clone();let mut next_tasks=tasks.clone();let mut next_resources=resources.clone();let mut next_control=control.clone();let mut next_ledger=ledger.clone();
         let mut assignments=0;let mut enqueued=0;let before=next.state.decisions.len();
-        for(index,task)in ready.iter().enumerate(){
+        for(index,task)in ctx.ready.iter().enumerate(){
             if networked&&next.state.dispatch_queue.iter().any(|p|p.task_id==task.id){continue}
             let live=next.event_context(expected,&next_motion,environment,&next_tasks,&next_resources,actions,peer,reports,&next_control,&next_ledger)?;
             let Some(agent_id)=next.automatic_candidate(&live,task,environment,policy,networked)?else{continue};
@@ -616,7 +630,7 @@ impl WorldDispatch {
     #[napi]
     pub fn enqueue_events(&mut self,input:String,expected:f64,motion:&WorldMotion,environment:&WorldEnvironment,tasks:&WorldTasks,resources:&WorldResources,actions:&WorldActions,peer:&WorldPeer,reports:&WorldReports,control:&mut WorldControl,ledger:&mut WorldLedger)->Result<String>{
         let ctx=self.event_context(expected,motion,environment,tasks,resources,actions,peer,reports,control,ledger)?;let i:RulePacket=decode(&input)?;if ctx.done||ctx.mode!="networked"||i.observed_tick!=expected as u64||!self.candidate(&ctx,&i.task_id,&i.agent_id,environment,reports,false,true,expected as u64)?{return Err(invalid())}
-        let mut next=self.clone();let mut next_control=control.clone();let mut next_ledger=ledger.clone();let result=next.enqueue(encode(&i)?,expected)?;let p=next.state.dispatch_queue.last().ok_or_else(invalid)?;let t=ctx.tasks.iter().find(|t|t.id==p.task_id).ok_or_else(invalid)?;let name=serde_json::to_value(t).map_err(|_|invalid())?["name"].as_str().ok_or_else(invalid)?.to_owned();next_control.task_event(&mut next_ledger,serde_json::json!({"message":format!("任务「{}」指令发往 {}",name,p.agent_id),"type":"info","kind":"dispatch_sent","dispatchId":p.id,"taskId":p.task_id,"agentId":p.agent_id}))?;next.event_binding=Some(ctx.binding);next_control.validate_commit(&next_ledger)?;*self=next;*control=next_control;*ledger=next_ledger;Ok(result)
+        let mut next=self.clone();let mut next_control=control.clone();let mut next_ledger=ledger.clone();let result=next.enqueue(encode(&i)?,expected)?;let p=next.state.dispatch_queue.last().ok_or_else(invalid)?;let t=ctx.available(&p.task_id).ok_or_else(invalid)?;next_control.task_event(&mut next_ledger,serde_json::json!({"message":format!("任务「{}」指令发往 {}",t.name,p.agent_id),"type":"info","kind":"dispatch_sent","dispatchId":p.id,"taskId":p.task_id,"agentId":p.agent_id}))?;next.event_binding=Some(ctx.binding);next_control.validate_commit(&next_ledger)?;*self=next;*control=next_control;*ledger=next_ledger;Ok(result)
     }
     #[napi]
     pub fn ready_events(&mut self,expected:f64,motion:&WorldMotion,environment:&WorldEnvironment,tasks:&WorldTasks,resources:&WorldResources,actions:&WorldActions,peer:&WorldPeer,reports:&WorldReports,control:&WorldControl,ledger:&WorldLedger)->Result<String>{
@@ -772,31 +786,14 @@ impl WorldDispatch {
     pub fn ready(&mut self, input: String, tick: f64) -> Result<String> {
         let now = self.now(tick)?;
         let e: Environment = decode(&input)?;
-        if now <= self.last_ready
-            || e.agents.len() != self.agents.len()
-            || e.agents.iter().zip(&self.agents).any(|(a, b)| a.id != *b)
-            || e.outages.len() > self.agents.len()
-            || e.outages
-                .iter()
-                .map(|o| &o.agent_id)
-                .collect::<HashSet<_>>()
-                .len()
-                != e.outages.len()
-            || e.outages.iter().any(|o| {
-                !self.agents.contains(&o.agent_id)
-                    || o.started_tick > now
-                    || o.until_tick < now
-                    || o.until_tick <= o.started_tick
-                    || o.until_tick > o.started_tick + 1000
-            })
-        {
+        if now <= self.last_ready || !e.valid(now, self.agents.iter().map(String::as_str)) {
             return Err(invalid());
         }
-        let packets:Vec<_>=self.state.dispatch_queue.iter().map(|p|serde_json::json!({"id":p.id,"dueTick":p.due_tick,"expiresTick":p.expires_tick,"unavailable":e.agents.iter().any(|a|a.id==p.agent_id&&a.disabled),"interrupted":e.outages.iter().any(|o|o.agent_id==p.agent_id&&now<=o.until_tick)})).collect();
-        let result = crate::central_link_tick(encode(
-            &serde_json::json!({"tick":now,"seed":self.seed,"lossRate":self.config.loss_rate,"offset":1000000,"packets":packets}),
-        )?)?;
-        let outcomes: Vec<Outcome> = decode(&result)?;
+        let channel = e.channel(now, self.seed, self.config.loss_rate, 1_000_000);
+        let outcomes: Vec<_> = self.state.dispatch_queue.iter().map(|p| Outcome {
+            id: p.id, state: channel.state(p.id, Some(&p.agent_id), p.due_tick, p.expires_tick)
+        }).collect();
+        let result = encode(&outcomes)?;
         self.tickets = outcomes.into_iter().map(|o| (o.id, o.state)).collect();
         self.last_ready = now;
         self.last_tick = now;

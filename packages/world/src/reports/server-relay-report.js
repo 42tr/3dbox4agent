@@ -1,7 +1,7 @@
 /* Recompute service relay comparison outcomes from the recorded message events. */
 (function(root){
 'use strict';
-const E=typeof module!=='undefined'?require('../world-core'):root.SandboxEngine,C=typeof module!=='undefined'?require('./relay-comparison'):root.SandboxRelayComparison;
+const C=typeof module!=='undefined'?require('./relay-comparison'):root.SandboxRelayComparison;
 function summarize(report){
  const c=report?.config,pairs=report?.pairs;
  if(report?.format!=='3dbox-server-relay-comparison-v1'||!c||!['rapier','kinematic'].includes(c.physicsMode)||c.dispatchMode!=='rule'||c.executionMode!=='auto'||!Number.isSafeInteger(c.maxTicks)||c.maxTicks<1||c.maxTicks>1000||!Array.isArray(pairs)||pairs.length!==c.count||!report.serverRuntime||typeof report.serverRuntime.instanceId!=='string'||!/^[a-f0-9-]{36}$/.test(report.serverRuntime.instanceId))throw Error('报告格式或配置无效');

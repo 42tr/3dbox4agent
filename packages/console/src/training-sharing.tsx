@@ -1,4 +1,4 @@
-import React,{useRef,useState} from 'react';
+import {useRef,useState} from 'react';
 import type {FlightDraft,CourseReference,CourseRecord} from './drone-course-types';
 import {trainingRequest,TrainingRequestError} from './drone-training-client';
 import {uploadAsset} from './scene-editor/storage';

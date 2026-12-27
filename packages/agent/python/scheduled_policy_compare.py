@@ -6,23 +6,19 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from statistics import mean, stdev
+from comparison import run_group, runtime, stats
 from box_agent import AgentClient
-from policy_compare import runtime
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 
 def digest(data): return hashlib.sha256(data).hexdigest()
-def stats(values): return {'n':len(values),'mean':mean(values) if values else None,'sd':stdev(values) if len(values)>1 else 0 if values else None}
 
 def summarize(pairs):
     groups=[]
     for side in ('baseline','candidate'):
-        runs=[p[side] for p in pairs]
-        complete=[r for r in runs if r['status']=='completed']
-        groups.append({'policy':side,'runs':len(runs),'completed':len(complete),'failed':sum(r['status']=='failed' for r in runs),
-                       'timedOut':sum(r['status']=='timeout' for r in runs),
+        runs, complete, counts = run_group(pairs, side)
+        groups.append({'policy': side, **counts,
                        'allInterventionsApplied':sum(all(x['status']=='applied' for x in r['scheduledInterventions']) for r in runs),
                        'completionTicks':stats([r['metrics']['ticks'] for r in complete]),
                        'energy':stats([r['metrics']['energyUsed'] for r in complete])})
@@ -58,7 +54,7 @@ def main():
     if not 0<=start<=0xffffffff or start+args.count-1>0xffffffff or args.archive_seed is not None and not start<=args.archive_seed<start+args.count:
         parser.error('invalid seed range')
     AgentClient('_','_','_',args.url)
-    server_runtime=runtime(args.url)
+    server_runtime=runtime(args.url, timeout=10)
     comparison_hash=digest(Path(__file__).read_bytes())
     policies={'baseline':args.baseline.resolve(),'candidate':args.candidate.resolve()}
     hashes={name:digest(file.read_bytes()) for name,file in policies.items()}
@@ -71,7 +67,7 @@ def main():
             pair={'seed':seed}
             for side,policy in policies.items():
                 print(f'seed {seed}: {side}',file=sys.stderr,flush=True)
-                if runtime(args.url)!=server_runtime or digest(policy.read_bytes())!=hashes[side]: raise RuntimeError('service or policy changed during comparison')
+                if runtime(args.url, timeout=10)!=server_runtime or digest(policy.read_bytes())!=hashes[side]: raise RuntimeError('service or policy changed during comparison')
                 command=[sys.executable,str(HERE/'multi_agent_demo.py'),'--url',args.url,'--schedule-plan',str(plan_path),
                          '--coordinator-policy',str(policy),'--policy-protocol',str(args.protocol),'--policy-timeout',str(args.policy_timeout),
                          '--max-policy-calls',str(args.max_policy_calls),'--max-policy-errors',str(args.max_policy_errors),'--timeout',str(args.timeout)]
@@ -87,7 +83,7 @@ def main():
                     if scene is not None and run['scene']!=scene: raise RuntimeError('scene changed during comparison')
                     source_hashes,scene=run['sourceSha256'],run['scene']
                 except (ValueError,KeyError,TypeError): raise RuntimeError('experiment process failed without a valid report') from None
-                if runtime(args.url)!=server_runtime or digest(policy.read_bytes())!=hashes[side]: raise RuntimeError('service or policy changed during comparison')
+                if runtime(args.url, timeout=10)!=server_runtime or digest(policy.read_bytes())!=hashes[side]: raise RuntimeError('service or policy changed during comparison')
                 pair[side]=run
             pairs.append(pair)
     if digest(Path(__file__).read_bytes())!=comparison_hash: raise RuntimeError('comparison script changed during experiment')

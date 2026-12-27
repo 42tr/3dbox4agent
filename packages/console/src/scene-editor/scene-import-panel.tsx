@@ -1,4 +1,4 @@
-import React,{useRef,useState} from 'react';
+import {useRef,useState} from 'react';
 import {UploadSimple,Check,X,Crosshair} from '@phosphor-icons/react';
 
 const kinds:Record<string,string>={group:'对象组',decoration:'装饰模型',obstacle:'障碍设施',agent:'移动设备',warehouse:'仓储资源点',site:'维修资源点',sensor:'固定传感器',risk:'风险区域',terrain:'地表区域',waypoint:'作业锚点'};

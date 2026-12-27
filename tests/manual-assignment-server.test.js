@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),vm=require('node:vm'),{transformSync}=require('esbuild'),{createServer}=require('../server/world-server'),Replay=require('../src/replay');
 const scope={module:{exports:{}},exports:{}};vm.runInNewContext(transformSync(fs.readFileSync('src/manual-assignment.ts','utf8'),{loader:'ts',format:'cjs',target:'es2020'}).code,scope);const M=scope.module.exports;
 (async()=>{
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-manual-ui-')),server=createServer({physicsBackend:'rust',taskBackend:'rust',communicationBackend:'rust',navigationBackend:'rust',journalDir:dir,replayJournal:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-manual-ui-')),{server,base}=await require('./world-http').startNativeServer(createServer,dir);
  async function req(route,method='GET',data,token){const response=await fetch(base+route,{method,headers:{...(token?{authorization:'Bearer '+token}:{}),...(data===undefined?{}:{'content-type':'application/json'})},...(data===undefined?{}:{body:JSON.stringify(data)})});const value=await response.json();if(!response.ok)throw Object.assign(Error(value.error),{status:response.status});return value}
  const created=[];
  try{

@@ -1,28 +1,51 @@
 //! Coordinator protocol view from actual bound stores. Inputs are identities and
 //! clock only; no host snapshot, candidate list, report proof or route is accepted.
-use super::*;
+use super::{observations::ObservationContext, *};
 use crate::{
-    world_actions::WorldActions, world_dispatch::WorldDispatch,
-    world_environment::WorldEnvironment, world_motion::WorldMotion, world_peer::WorldPeer,
-    world_perceptions::WorldPerceptions, world_reports::WorldReports,
-    world_requests::WorldRequests, world_resources::WorldResources, world_tasks::WorldTasks,
+    world_actions::WorldActions,
+    world_dispatch::{DispatchEventContext, WorldDispatch},
+    world_environment::WorldEnvironment,
+    world_motion::WorldMotion,
+    world_peer::WorldPeer,
+    world_perceptions::WorldPerceptions,
+    world_reports::WorldReports,
+    world_requests::WorldRequests,
+    world_resources::WorldResources,
+    world_tasks::WorldTasks,
 };
 use serde_json::json;
+
+pub(super) struct CoordinatorContext<'a> {
+    pub binding: [u64; 11],
+    observation: ObservationContext,
+    dispatch: DispatchEventContext<'a>,
+}
+
+impl ObservationContext {
+    fn with_coordinator(&self, dispatch: u64, requests: u64) -> [u64; 11] {
+        let mut binding = [0; 11];
+        binding[..9].copy_from_slice(&self.binding);
+        binding[9] = dispatch;
+        binding[10] = requests;
+        binding
+    }
+}
+
 impl WorldControl {
-    pub(super) fn coordinator_context(
+    pub(super) fn coordinator_context<'a>(
         &self,
         motion: &WorldMotion,
         environment: &WorldEnvironment,
-        tasks: &WorldTasks,
+        tasks: &'a WorldTasks,
         actions: &WorldActions,
-        resources: &WorldResources,
+        resources: &'a WorldResources,
         peer: &WorldPeer,
         reports: &WorldReports,
         perceptions: &WorldPerceptions,
         dispatch: &WorldDispatch,
         requests: &WorldRequests,
         ledger: &WorldLedger,
-    ) -> Result<[u64; 11]> {
+    ) -> Result<CoordinatorContext<'a>> {
         let base = self.observation_context(
             motion,
             environment,
@@ -34,12 +57,11 @@ impl WorldControl {
             perceptions,
             ledger,
         )?;
-        if self.observation_binding != Some(base) {
+        if self.observation_binding != Some(base.binding) {
             return Err(invalid());
         }
-        let now = self.linked(ledger)?;
-        let d = dispatch.coordinator_identity(
-            now as f64,
+        let (d, context) = dispatch.coordinator_read(
+            base.now as f64,
             motion,
             environment,
             tasks,
@@ -50,30 +72,17 @@ impl WorldControl {
             self,
             ledger,
         )?;
-        let actors = motion.lifecycle_agents()?;
-        let all = tasks.observation_tasks()?;
-        let catalog: Vec<_> = all.iter().map(|t| t.id.clone()).collect();
-        let roster: Vec<_> = actors
-            .iter()
-            .map(|(_, a, e)| {
-                (
-                    a.id.clone(),
-                    e.role.clone(),
-                    e.capabilities.iter().any(|c| c == "inspect"),
-                )
-            })
-            .collect();
         let r = requests.coordinator_catalog(
-            now,
-            &catalog,
-            &roster,
+            base.now,
+            &base.catalog,
+            &base.roster,
             [self.checkpoint_id, self.ledger_id],
         )?;
-        let mut binding = [0; 11];
-        binding[..9].copy_from_slice(&base);
-        binding[9] = d;
-        binding[10] = r;
-        Ok(binding)
+        Ok(CoordinatorContext {
+            binding: base.with_coordinator(d, r),
+            observation: base,
+            dispatch: context,
+        })
     }
 }
 #[cfg_attr(not(feature = "node"), allow(dead_code))]
@@ -105,14 +114,13 @@ impl WorldControl {
             perceptions,
             ledger,
         )?;
-        if self.observation_binding != Some(base) {
+        if self.observation_binding != Some(base.binding) {
             return Err(invalid());
         }
-        let now = self.linked(ledger)?;
         let mut next_dispatch = dispatch.clone();
         let mut next_requests = requests.clone();
-        next_dispatch.bind_coordinator_reads(
-            now as f64,
+        let d = next_dispatch.bind_coordinator_reads(
+            base.now as f64,
             motion,
             environment,
             tasks,
@@ -123,38 +131,13 @@ impl WorldControl {
             self,
             ledger,
         )?;
-        let actors = motion.lifecycle_agents()?;
-        let all = tasks.observation_tasks()?;
-        let catalog: Vec<_> = all.iter().map(|t| t.id.clone()).collect();
-        let roster: Vec<_> = actors
-            .iter()
-            .map(|(_, a, e)| {
-                (
-                    a.id.clone(),
-                    e.role.clone(),
-                    e.capabilities.iter().any(|c| c == "inspect"),
-                )
-            })
-            .collect();
-        next_requests.bind_coordinator_reads(
-            now,
-            &catalog,
-            &roster,
+        let r = next_requests.bind_coordinator_reads(
+            base.now,
+            &base.catalog,
+            &base.roster,
             [self.checkpoint_id, self.ledger_id],
         )?;
-        let binding = self.coordinator_context(
-            motion,
-            environment,
-            tasks,
-            actions,
-            resources,
-            peer,
-            reports,
-            perceptions,
-            &next_dispatch,
-            &next_requests,
-            ledger,
-        )?;
+        let binding = base.with_coordinator(d, r);
         if self.coordinator_binding.is_some_and(|old| old != binding) {
             return Err(invalid());
         }
@@ -216,7 +199,7 @@ impl WorldControl {
         requests: &WorldRequests,
         ledger: &WorldLedger,
     ) -> Result<Value> {
-        let binding = self.coordinator_context(
+        let context = self.coordinator_context(
             motion,
             environment,
             tasks,
@@ -229,32 +212,20 @@ impl WorldControl {
             requests,
             ledger,
         )?;
-        let now = self.linked(ledger)?;
-        if self.coordinator_binding != Some(binding) || expected != now as f64 {
+        let now = context.observation.now;
+        if self.coordinator_binding != Some(context.binding) || expected != now as f64 {
             return Err(invalid());
         }
-        let actors = motion.lifecycle_agents()?;
         let mut roles = Vec::new();
-        for (_, _, e) in &actors {
-            if e.capabilities.iter().any(|c| c == "inspect") && !roles.contains(&e.role) {
-                roles.push(e.role.clone())
+        for (_, role, inspect) in context.observation.roster {
+            if inspect && !roles.contains(&role) {
+                roles.push(role)
             }
         }
         let mut report = reports.coordinator_reports(now, &roles)?;
         let statuses = report["statusReports"].as_array().ok_or_else(invalid)?;
-        let ready = dispatch.coordinator_tasks(
-            expected,
-            motion,
-            environment,
-            tasks,
-            resources,
-            actions,
-            peer,
-            reports,
-            self,
-            ledger,
-            statuses,
-        )?;
+        let ready =
+            dispatch.coordinator_tasks(context.dispatch, now, environment, reports, statuses)?;
         let mode = self.dispatch_mode()?;
         let reported = mode == "networked_reported";
         let max_age = if reported {

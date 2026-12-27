@@ -28,7 +28,7 @@ impl Simulation {
     ) -> Result<Vec<Option<f64>>> {
         let temporary;
         let physics = if let Some(p) = self.physics.as_mut() {
-            p.sync_roadblocks(self.environment.physical_roadblocks()?)?;
+            p.update_roadblocks(self.environment.physical_roadblocks()?)?;
             p
         } else {
             temporary = PhysicsWorld::new(

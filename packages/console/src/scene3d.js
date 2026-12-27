@@ -118,7 +118,7 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
   const ambient=new THREE.HemisphereLight(0xd1e3fa,0x776957,2.05);scene.add(ambient);
   const sun=new THREE.DirectionalLight(0xfff2df,3.6);sun.position.set(-50,60,-40);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-110,right:110,top:110,bottom:-110,near:1,far:250});sun.shadow.bias=-.0004;sun.shadow.normalBias=.085;sun.shadow.radius=2;scene.add(sun);const lunarEnvironment=createLunarEnvironment(scene,renderer,refreshAssets);
   const mat=(color,options={})=>new THREE.MeshStandardMaterial({color,roughness:.82,...options});
-  const ground=mat(0xc7dbd1),road=mat(0x9db5aa),building=mat(0xf4f7f3),roof=mat(0xb1c9bf),dark=mat(0x587d70),windowMat=mat(0x86afa4),accent=mat(0x098b83),orange=mat(0xd8904d),violet=mat(0x7585ad),red=mat(0xcf6650);
+  const ground=mat(0xc7dbd1),road=mat(0x9db5aa),building=mat(0xf4f7f3),roof=mat(0xb1c9bf),dark=mat(0x587d70),windowMat=mat(0x86afa4),accent=mat(0x098b83),orange=mat(0xd8904d),red=mat(0xcf6650);
   const agentMetal=mat(0xc2c8c5,{roughness:.48,metalness:.18});
   const agentPanel=mat(0x263d46,{roughness:.5,metalness:.12});
   const agentGlass=mat(0x648d99,{roughness:.2,metalness:.28});

@@ -1,4 +1,4 @@
-import React,{useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {credentialBlock,credentialMessage,type CredentialResult} from './device-credentials';
 import type {DeviceContext} from './device-actions';
 type Props={context:DeviceContext;issue:(key:string,agentId:string,rescueSearch?:boolean)=>Promise<CredentialResult>;select:(agentId:string)=>void};

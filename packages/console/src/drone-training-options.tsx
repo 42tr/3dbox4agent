@@ -1,4 +1,4 @@
-import React,{useEffect,useState} from 'react';
+import {useEffect,useState} from 'react';
 import styles from './drone-training-options.css';
 import {applyDifficulty,defaultScoring,difficultyName,difficultyPresets} from '../../scene-core/src/training-options';
 import {sensorDefaults} from '../../scene-core/src/training-extensions';

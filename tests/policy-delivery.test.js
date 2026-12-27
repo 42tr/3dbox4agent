@@ -1,5 +1,5 @@
 'use strict';
-const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),E=require('../src/engine'),Report=require('../src/policy-report'),Replay=require('../src/replay');
+const assert=require('node:assert/strict'),reportUI=require('./report-ui-support'),E=require('../src/engine'),Report=require('../src/policy-report'),Replay=require('../src/replay');
 const scene=E.getScene();scene.id='delivery-comparison-test';scene.obstacles=[];scene.tasks=[{...scene.tasks.find(t=>t.id==='deliver'),dependsOn:[]}];
 const world=E.create(42,'nearest',scene,{dispatchMode:'external'}),frames=[E.snapshot(world)],agent=world.agents.find(a=>a.id==='vehicle-1');assert(E.assign(world,'deliver',agent.id).ok);while(!world.done&&world.tick<1000){E.step(world);frames.push(E.snapshot(world))}assert(world.done&&!world.failed);
 const normalized=E.normalizeScene(scene),run={format:'3dbox-multiprocess-v1',experiment:'asynchronous-policy-v1',status:'completed',config:{seed:42,sceneId:scene.id,speed:2,dispatchMode:'external',linkProfile:'default',policyProtocol:1,maxTicks:1000,scout:false},scene:normalized,policySha256:'a'.repeat(64),metrics:E.metrics(world),events:world.events,decisions:world.decisions,proposals:world.proposals,historyTruncated:false,archive:{format:'3dbox-prototype-v1',source:'server',config:{seed:42,policy:'nearest',sceneId:scene.id,scene:normalized},frames}};
@@ -9,4 +9,26 @@ const wrong=structuredClone(report);wrong.pairs[0].baseline.metrics.deliveryTrav
 const forged=structuredClone(report);forged.pairs[0].baseline.metrics.deliveryTravel.emptyDistance-=.01;assert(Report.summarize(forged));assert.throws(()=>Report.extractRun(forged,42,'baseline'),/回放与运行记录不一致/);
 const old=structuredClone(report);delete old.pairs[0].baseline.metrics.deliveryTravel;assert.equal(Report.summarize(old).delivery[0].measuredRuns,0);
 // Exercise the actual import handler with a custom scene using a minimal DOM.
-(async()=>{class Element{constructor(){this.children=[];this.hidden=true;this.textContent='';this.innerHTML=''}replaceChildren(...x){this.children=[...x]}append(...x){this.children.push(...x)}get options(){return this.children}click(){}}const elements=new Map(),$=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id)},document={createElement:()=>new Element()};const source=fs.readFileSync('src/app.html','utf8'),start=source.indexOf('let loadedPolicyComparison=null,'),end=source.indexOf("$('plannerreportfile').onchange",start);assert(start>=0&&end>start);vm.runInNewContext(source.slice(start,end),{$,document,policyValidationExample:null,SandboxPolicyReport:Report,SandboxReplay:Replay,formatStat:x=>String(x.mean),downloadJson:()=>{},loadReplay:()=>{}});const payload=structuredClone(report);payload.pairs[0].baseline.reason='<img src=x>';const data=JSON.stringify(payload);await $('policyreportfile').onchange({target:{files:[{size:Buffer.byteLength(data),text:async()=>data}],value:''}});assert($('policyreportstatus').textContent.includes(scene.name),$('policyreportstatus').textContent);assert.equal($('policyreportpairs').hidden,false);assert.equal($('policyreportpairrows').children.length,1);assert.equal($('policyreportpairrows').children[0].children[4].textContent,'计入');assert($('policyreportpairrows').children[0].children[2].textContent.includes('<img src=x>'));assert.equal($('policyreportselect').options.length,2);console.log('policy delivery and custom-scene report import passed')})().catch(e=>{console.error(e);process.exitCode=1});
+(async()=>{
+ const $=reportUI('let loadedPolicyComparison=null,', "$('plannerreportfile').onchange", {
+  policyValidationExample:null,SandboxPolicyReport:Report,SandboxReplay:Replay,downloadJson:()=>{}
+ });
+ const payload=structuredClone(report);payload.pairs[0].baseline.reason='<img src=x>';
+ const data=JSON.stringify(payload),change=$('policyreportfile').onchange;
+ let finish;
+ const slow=change({target:{files:[{size:1,text:()=>new Promise(resolve=>{finish=resolve})}]}});
+ const target={files:[{size:Buffer.byteLength(data),text:async()=>data}],value:'local'};
+ await change({target});
+ assert.equal(target.value,'');
+ finish('{');await slow; // A stale parse error must not clear the newer report.
+ assert($('policyreportstatus').textContent.includes(scene.name),$('policyreportstatus').textContent);
+ assert.equal($('policyreportpairs').hidden,false);
+ const rows=$('policyreportpairrows').children;
+ assert.equal(rows.length,1);
+ assert.equal(rows[0].children[4].textContent,'计入');
+ assert(rows[0].children[2].textContent.includes('<img src=x>'));
+ assert.equal($('policyreportselect').options.length,2);
+ await change({target:{files:[{size:50*1024*1024+1,text:async()=>data}]}});
+ assert.match($('policyreportstatus').textContent,/超过 50/);
+ assert.equal($('policyreportpairs').hidden,true);
+ console.log('policy delivery and custom-scene report import passed')})().catch(e=>{console.error(e);process.exitCode=1});

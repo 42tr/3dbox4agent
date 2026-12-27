@@ -1,4 +1,4 @@
-import React, {useLayoutEffect, useRef, useState} from 'react';
+import {useLayoutEffect, useRef, useState} from 'react';
 import {SquaresFour,X} from '@phosphor-icons/react';
 import {SceneGuide,type GuideTopic,type GuideTools} from './scene-guide';
 import type {HallEntry} from './hall-tutorial';

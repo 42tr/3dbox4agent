@@ -1,5 +1,4 @@
 import {formatTick} from './event-replay';
-import React from 'react';
 import {CaretRight, ClockCounterClockwise, Warning} from '@phosphor-icons/react';
 import type {ReplayRequest, ReplayView} from './event-replay';
 import {taskProgress,type TaskChainView} from './task-chain';

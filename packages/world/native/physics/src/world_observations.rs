@@ -7,6 +7,14 @@ use crate::{
     world_resources::WorldResources, world_tasks::WorldTasks,
 };
 use serde_json::json;
+
+pub(super) struct ObservationContext {
+    pub now: u64,
+    pub binding: [u64; 9],
+    pub catalog: Vec<String>,
+    pub roster: Vec<(String, String, bool)>,
+}
+
 impl WorldControl {
     pub(super) fn observation_context(
         &self,
@@ -19,7 +27,7 @@ impl WorldControl {
         reports: &WorldReports,
         perceptions: &WorldPerceptions,
         ledger: &WorldLedger,
-    ) -> Result<[u64; 9]> {
+    ) -> Result<ObservationContext> {
         self.validate_commit(ledger)?;
         let now = self.linked(ledger)?;
         let actors = motion.lifecycle_agents()?;
@@ -30,16 +38,7 @@ impl WorldControl {
         let e = environment.dispatch_context(now, &actors)?;
         let (t, _) = tasks.revocation_context("", &actors, &catalog)?;
         let (a, _) = actions.ending_context(now as u32, &ids)?;
-        let roster: Vec<_> = actors
-            .iter()
-            .map(|(_, a, e)| {
-                (
-                    a.id.clone(),
-                    e.role.clone(),
-                    e.capabilities.iter().any(|c| c == "inspect"),
-                )
-            })
-            .collect();
+        let roster = WorldMotion::roster(&actors);
         let (r, site) = resources.proposal_catalog(now, all, &roster)?;
         let (p, config) = peer.report_context(now, &ids, self.state.seed)?;
         let report = reports.dispatch_context(
@@ -54,7 +53,12 @@ impl WorldControl {
         let m = motion.environment_identity([e, r, t, a, c, l])?;
         tasks.environment_binding([m, e, r, a, c, l])?;
         actions.collision_identity([m, e, r, t, c, l])?;
-        Ok([m, e, t, a, r, p, report, perception, l])
+        Ok(ObservationContext {
+            now,
+            binding: [m, e, t, a, r, p, report, perception, l],
+            catalog,
+            roster,
+        })
     }
 }
 #[cfg_attr(not(feature = "node"), allow(dead_code))]
@@ -73,7 +77,7 @@ impl WorldControl {
         perceptions: &WorldPerceptions,
         ledger: &WorldLedger,
     ) -> Result<()> {
-        let binding = self.observation_context(
+        let ObservationContext { binding, .. } = self.observation_context(
             motion,
             environment,
             tasks,
@@ -140,7 +144,7 @@ impl WorldControl {
         perceptions: &WorldPerceptions,
         ledger: &WorldLedger,
     ) -> Result<Value> {
-        let binding = self.observation_context(
+        let ObservationContext { now, binding, .. } = self.observation_context(
             motion,
             environment,
             tasks,
@@ -151,7 +155,6 @@ impl WorldControl {
             perceptions,
             ledger,
         )?;
-        let now = self.linked(ledger)?;
         if self.observation_binding != Some(binding) || expected != now as f64 {
             return Err(invalid());
         }

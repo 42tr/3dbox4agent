@@ -1,4 +1,4 @@
-import React,{useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 export function DroneSensorPreview({enabled,load}:{enabled:boolean;load:()=>Promise<any>}){
  const [value,setValue]=useState<any>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),rgb=useRef<HTMLCanvasElement>(null),depth=useRef<HTMLCanvasElement>(null);
  useEffect(()=>{if(!value?.sensor)return;const s=value.sensor,[w,h]=s.resolution,bytes=(text:string)=>Uint8Array.from(atob(text),c=>c.charCodeAt(0)),color=bytes(s.rgb.data),distance=new DataView(bytes(s.depth.data).buffer);

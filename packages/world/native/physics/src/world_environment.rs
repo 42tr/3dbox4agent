@@ -1,5 +1,5 @@
 //! Owned map configuration and bounded, timed physical/terrain disturbances.
-use crate::{token};
+use crate::{token, world_perceptions::Block};
 use crate::error::{Error, Result};
 use napi_derive::napi;
 use serde::{Deserialize, Serialize};
@@ -93,15 +93,27 @@ impl WorldEnvironment {
     pub(crate) fn elevation(&self,x:f64,y:f64)->f64{self.state.heightfield.as_ref().map_or(0.0,|h|h.height(x,y))}
     fn obstacle_top(&self,x:f64,y:f64,w:f64,d:f64,height:f64)->f64{height+self.state.heightfield.as_ref().map_or(0.0,|h|h.bounds(crate::heightfield::Rect{x,y,w,h:d})[1])}
 
+    pub(crate) fn obstacle_boxes(&self) -> impl ExactSizeIterator<Item=Block> + '_ {
+        self.state.obstacles.iter().map(|b| Block { x:b.x, y:b.y, w:b.w, h:b.h, height:b.height })
+    }
+    pub(crate) fn roadblock_boxes(&self) -> impl ExactSizeIterator<Item=(&str, Block)> {
+        self.blocks().map(|b| (b.id.as_str(), Block { x:b.x, y:b.y, w:b.w, h:b.h, height:b.height }))
+    }
+    fn sight_boxes(&self) -> impl Iterator<Item=Block> + '_ {
+        self.obstacle_boxes().chain(self.roadblock_boxes().map(|(_, b)| b))
+    }
     pub(crate) fn air_task_approach_clear(&self,from:[f64;2],goal:[f64;2])->Result<bool>{
         self.check()?;if crate::world_perceptions::sensor_distance(from[0]-goal[0],from[1]-goal[1])>4.0{return Ok(false)}
-        let blocks=self.state.obstacles.iter().map(|b|crate::world_perceptions::Block{x:b.x,y:b.y,w:b.w,h:b.h,height:b.height}).chain(self.blocks().map(|b|crate::world_perceptions::Block{x:b.x,y:b.y,w:b.w,h:b.h,height:b.height}));
-        Ok(crate::world_perceptions::visible_heightfield([from[0],from[1],16.0],[goal[0],goal[1],16.0],blocks,self.state.heightfield.as_ref()))
+        Ok(crate::world_perceptions::visible_heightfield([from[0],from[1],16.0],[goal[0],goal[1],16.0],self.sight_boxes(),self.state.heightfield.as_ref()))
     }
-    pub(crate) fn perception_map(&self,now:u64,actors:&[(usize,crate::world_motion::Motion,crate::world_execution::Execution)])->Result<(f64,Vec<crate::world_perceptions::Block>,Vec<crate::world_perceptions::Block>)>{
-        self.dispatch_context(now,actors)?;let obstacles=self.state.obstacles.iter().map(|b|crate::world_perceptions::Block{x:b.x,y:b.y,w:b.w,h:b.h,height:b.height}).collect();let roads=self.blocks().map(|b|crate::world_perceptions::Block{x:b.x,y:b.y,w:b.w,h:b.h,height:b.height}).collect();Ok((self.state.sensor_range,obstacles,roads))
+    pub(crate) fn perception_map(&self,now:u64,actors:&[(usize,crate::world_motion::Motion,crate::world_execution::Execution)])->Result<(f64,Vec<Block>,Vec<Block>)>{
+        self.dispatch_context(now, actors)?;
+        Ok((self.state.sensor_range, self.obstacle_boxes().collect(), self.roadblock_boxes().map(|(_, b)| b).collect()))
     }
-    pub(crate) fn physical_roadblocks(&self)->Result<String>{self.check()?;encode(&self.blocks().collect::<Vec<_>>())}
+    pub(crate) fn physical_roadblocks(&self) -> Result<Vec<crate::Block>> {
+        self.check()?;
+        Ok(self.roadblock_boxes().map(|(id, b)| crate::Block::from_box(&b, Some(id.to_owned()))).collect())
+    }
     pub(crate) fn legacy_risk_events(&self,before:&[(String,[f64;2])],motion:&crate::world_motion::WorldMotion)->Result<Vec<serde_json::Value>>{
         self.check()?;let actors=motion.lifecycle_agents()?;if before.len()!=actors.len()||before.iter().zip(&actors).any(|((id,_),(_,a,_))|id!=&a.id){return Err(invalid())}let mut events=Vec::new();
         for((_,start),(_,a,e))in before.iter().zip(&actors){for z in &self.state.risk_zones{let inside=|p:[f64;2]|p[0]>=z.x&&p[0]<=z.x+z.w&&p[1]>=z.y&&p[1]<=z.y+z.h;if !inside(*start)&&inside([a.x,a.y]){events.push(serde_json::json!({"message":format!("{} 进入风险区域「{}」",e.name,z.name),"type":"warning","kind":"risk_zone_entered","agentId":a.id,"zoneId":z.id}))}}}Ok(events)
@@ -197,14 +209,11 @@ impl WorldEnvironment {
         self.check()?;let to=[target[0],target[1],1.0+self.elevation(target[0],target[1])];
         if crate::world_perceptions::sensor_distance(to[0]-from[0],to[1]-from[1])>range.unwrap_or(self.state.sensor_range){return Ok(false)}
         if let Some(p)=physics{return p.visible(from[0],from[1],from[2],to[0],to[1],to[2])}
-        use crate::world_perceptions::Block;
-        let blocks=self.state.obstacles.iter().map(|b|Block{x:b.x,y:b.y,w:b.w,h:b.h,height:b.height}).chain(self.blocks().map(|b|Block{x:b.x,y:b.y,w:b.w,h:b.h,height:b.height}));
-        Ok(crate::world_perceptions::visible_heightfield(from,to,blocks,self.state.heightfield.as_ref()))
+        Ok(crate::world_perceptions::visible_heightfield(from,to,self.sight_boxes(),self.state.heightfield.as_ref()))
     }
     pub(crate) fn peer_visible(&self,from:[f64;3],to:[f64;3])->Result<bool>{
-        self.check()?;use crate::world_perceptions::Block;
-        let blocks=self.state.obstacles.iter().map(|b|Block{x:b.x,y:b.y,w:b.w,h:b.h,height:b.height}).chain(self.blocks().map(|b|Block{x:b.x,y:b.y,w:b.w,h:b.h,height:b.height}));
-        Ok(crate::world_perceptions::visible_heightfield(from,to,blocks,self.state.heightfield.as_ref()))
+        self.check()?;
+        Ok(crate::world_perceptions::visible_heightfield(from,to,self.sight_boxes(),self.state.heightfield.as_ref()))
     }
     pub(crate) fn stationary_near_charger(&self,position:[f64;2])->Result<bool>{
         self.check()?;Ok(crate::world_perceptions::sensor_distance(position[0]-self.state.charging_station[0],position[1]-self.state.charging_station[1])<=3.0+1e-5)
@@ -225,7 +234,7 @@ impl WorldEnvironment {
     }
     fn check(&self) -> Result<()> {if self.closed {Err(Error::from_reason("world environment is closed"))}else{Ok(())}}
     fn effects(&self) -> impl Iterator<Item=&Effect> {self.state.terrain_effects.iter().flatten()}
-    fn blocks(&self) -> impl Iterator<Item=&Roadblock> {self.state.roadblocks.iter().flatten()}
+    fn blocks(&self) -> impl ExactSizeIterator<Item=&Roadblock> {self.state.roadblocks.as_deref().unwrap_or_default().iter()}
     fn due_at(&self,tick:u64) -> Due {
         Due {roadblocks:self.blocks().filter(|b|tick>b.until_tick).cloned().collect(),terrain:self.effects().filter(|e|tick>e.until_tick).cloned().collect()}
     }

@@ -1,4 +1,4 @@
-import React,{useState,useEffect,useLayoutEffect,useMemo,useRef} from 'react';
+import {useState,useEffect,useLayoutEffect,useMemo,useRef} from 'react';
 import {ArrowUp,ArrowDown,X,FloppyDisk,DownloadSimple,UploadSimple,Plus} from '@phosphor-icons/react';
 import hall from '../../world/src/drone-training/hall.json';
 import {compileDraft,draftFromCourse} from '../../world/src/drone-training/course';

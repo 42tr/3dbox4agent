@@ -1,4 +1,4 @@
-import React,{useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {randomUUID} from '../../../scene-core/src/browser-crypto.js';
 import {Play,ArrowClockwise} from '@phosphor-icons/react';
 import {sceneRequest} from './storage';

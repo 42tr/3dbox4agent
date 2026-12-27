@@ -1,5 +1,5 @@
-import React,{useEffect,useRef,useState} from 'react';
-import {ArrowRight,Check,Flask,LockSimple,Play,UploadSimple} from '@phosphor-icons/react';
+import {useEffect,useRef,useState} from 'react';
+import {ArrowRight,Flask,LockSimple,Play,UploadSimple} from '@phosphor-icons/react';
 import {randomUUID} from '../../../scene-core/src/browser-crypto.js';
 import Bundle from '../../../scene-core/src/bundle.js';
 import {assetBytes} from '../scene-editor/storage';

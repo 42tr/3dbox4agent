@@ -1,4 +1,5 @@
-import React,{useState,useRef,useEffect,useMemo} from 'react';
+import {useState,useRef,useEffect,useMemo} from 'react';
+import {useEditHistory} from '../edit-history';
 import {TaskFlowEditor} from './task-flow-editor';
 import {TaskSceneDialog} from './task-scene-dialog';
 import type {TaskScene,TaskSceneInfo} from './task-scenes';
@@ -105,7 +106,7 @@ export function SceneEditor({initialTraining,initialTaskScene,onTaskScene,onClos
  const [localList,setLocalList]=useState<any[]>([]),[serverList,setServerList]=useState<any[]>([]),[serverAvailable,setServerAvailable]=useState(false),[serverRevision,setServerRevision]=useState<number|undefined>();
  const [templateRows,setTemplateRows]=useState<any[]>([]),[templateScope,setTemplateScope]=useState('local'),[templateError,setTemplateError]=useState('');
  const templateListGeneration=useRef(0);
- const [historyVersion,setHistoryVersion]=useState(0),history=useRef<{past:Document[];future:Document[]}>({past:[],future:[]});
+ const history=useEditHistory<Document>(50);
  const [mode,setMode]=useState('translate'),[snap,setSnap]=useState(true),[graphicsError,setGraphicsError]=useState('');
  const [snapStep,setSnapStep]=useState(1),[grid,setGrid]=useState(true);
  const [trial,setTrial]=useState<any>(null),[playing,setPlaying]=useState(false),[seed,setSeed]=useState<number>(doc.runtimeDefaults?.seed??42),[releaseId,setReleaseId]=useState('');
@@ -257,23 +258,27 @@ export function SceneEditor({initialTraining,initialTaskScene,onTaskScene,onClos
  const needsSetup=!agentCount||!doc.tasks.length;
  const blocking=needsSetup||issues.some((i:any)=>i.severity==='error');
  const runHint=needsSetup?'试运行需要至少一台移动设备和一项任务':blocking?'请先处理场景检查中的阻断项':undefined;
- function changeDocument(next:Document){setPublished(null);setBaseline(null);setNotice('');savedGeneration.current++;setSaved('正在保存本地草稿…');docRef.current=next;setDoc(next)}
+ function changeDocument(next:Document){setReleaseId('');setPublished(null);setBaseline(null);setNotice('');savedGeneration.current++;setSaved('正在保存本地草稿…');docRef.current=next;setDoc(next)}
  function commit(update:(d:Document)=>void,allowImport=false){
   if(preview||trialRef.current||sceneImportRef.current&&!allowImport)return false;
   const previous=docRef.current,next=copy(previous);
   try{update(next);if(next.importSources||next.entities.some((e:any)=>e.kind==='group'||e.parentId||e.visual))next.format=Core.HIERARCHY_FORMAT}catch(e:any){setNotice(e.message);viewport.current?.update(previous,selectedRef.current[0],null,{},!sceneImportRef.current,previewState.current.training,previewState.current.training?Route.inspectRoute(previous):[],previewState.current);return false}
   if(JSON.stringify(next)===JSON.stringify(previous))return false;
-  history.current.past.push(previous);if(history.current.past.length>50)history.current.past.shift();history.current.future=[];changeDocument(next);setHistoryVersion(n=>n+1);setReleaseId('');return true;
+  history.record(previous);changeDocument(next);return true;
  }
  function openDocument(next:Document,revision?:number,nextPanel:string|null='objects'){
   Core.validateDocument(next);
   setFlightLesson(null);setSceneLesson(null);setHallKit(null);setPlacing('');setStampId('');if(nextPanel)setPanel(nextPanel);
   changeDocument(copy(next));setSeed(next.runtimeDefaults?.seed??42);setServerRevision(revision);
   setSelected([]);setTaskId(null);setCollapsed([]);setQuery('');setKindFilter('');setCompare([]);setMultiSelect(false);
-  history.current={past:[],future:[]};setHistoryVersion(n=>n+1);setReleaseId('');setNotice('已打开 '+next.name);
+  history.clear();setNotice('已打开 '+next.name);
  }
- function undo(){if(locked||busy)return;const previous=history.current.past.pop();if(previous){history.current.future.push(docRef.current);changeDocument(previous);setHistoryVersion(n=>n+1);setReleaseId('')}}
- function redo(){if(locked||busy)return;const next=history.current.future.pop();if(next){history.current.past.push(docRef.current);changeDocument(next);setHistoryVersion(n=>n+1);setReleaseId('')}}
+ function travel(redo:boolean){
+  if(editLocked)return;
+  const next=history.move(docRef.current,redo);
+  if(next)changeDocument(next);
+ }
+ const undo=()=>travel(false),redo=()=>travel(true);
  function select(id:string|null,append=false){setStampId('');setTaskId(null);setSelected(previous=>{if(!id)return [];if(!append)return [id];if(previous.includes(id))return previous.filter(key=>key!==id);const index=Core.buildHierarchyIndex(docRef.current);if(index.ancestors(id).some((e:any)=>previous.includes(e.id)))return previous;const children=new Set(index.descendants(id));return [...previous.filter(key=>!children.has(key)),id]})}
  function patchEntity(update:(e:any)=>void){if(selectedEntity)commit(d=>{const entity=d.entities.find((e:any)=>e.id===selectedEntity.id);if(!entity)return;const next=copy(entity);update(next);if(next.parentId!==entity.parentId){Object.assign(entity,{parentId:next.parentId});Core.buildHierarchyIndex(d).ancestors(entity.id)}const changed=['position','rotation','size'].some(key=>JSON.stringify(next[key])!==JSON.stringify(entity[key]));if(changed)Core.transformEntity(d,entity.id,{position:next.position,rotation:next.rotation,size:next.size});for(const [key,value]of Object.entries(next))if(!['position','rotation','size'].includes(key))entity[key]=value;for(const key of ['parentId','visual'])if(!(key in next))delete entity[key]})}
  // Save synchronously with respect to switching projects. The debounced
@@ -514,7 +519,7 @@ export function SceneEditor({initialTraining,initialTaskScene,onTaskScene,onClos
   localScenes.list().then(rows=>{
    if(!alive)return;
    setLocalList(rows);
-   if(initialTaskScene||history.current.past.length||sceneImportRef.current||operation.current||trialRef.current||!rows.length)return;
+   if(initialTaskScene||history.canUndo||sceneImportRef.current||operation.current||trialRef.current||!rows.length)return;
    openDocument(rows[0].document,rows[0].serverRevision,null);
    setSaved('已恢复本地草稿');
   }).catch(e=>{setSaved('保存失败：'+e.message+'，请导出草稿');setPersistenceError(true)});
@@ -845,13 +850,13 @@ export function SceneEditor({initialTraining,initialTaskScene,onTaskScene,onClos
     locate={id=>{setExam(null);select(id);viewport.current?.focus(id)}}/>}
   {flowOpen&&<TaskFlowEditor doc={doc} initialId={taskId} change={commit} saved={saved} notice={notice} busy={busy} issues={issues}
     evaluate={()=>openExam('flow')}
-    undo={undo} redo={redo} canUndo={!!history.current.past.length} canRedo={!!history.current.future.length}
+    undo={undo} redo={redo} canUndo={history.canUndo} canRedo={history.canRedo}
     addDevice={()=>addEntity('agent')} trial={trial} playing={playing} pause={setPlaying} start={startTrial}
     stop={()=>void perform(endTrial)} step={()=>{if(trial&&!playing&&!busy)advanceTrial(trial)}}
     locate={id=>{setFlowOpen(false);select(id);viewport.current?.focus(id)}}
     close={id=>{setFlowOpen(false);if(id){setSelected([]);setTaskId(id)}else if(taskId&&!task)setTaskId(null)}}/>}
   {modeling&&<PhotoModeling doc={doc} launch={modeling} close={()=>setModeling(null)} apply={applyPhoto}/>}
-  <header className="se-header"><button type="button" disabled={busy||!!sceneImport} title={sceneImport?'请先应用或取消导入预览':undefined} onClick={()=>perform(async()=>{try{await localScenes.save(docRef.current,serverRevision)}catch(e:any){setPersistenceError(true);setSaved('保存失败：'+e.message+'，请导出草稿或工程包');throw Error('草稿未保存，编辑器保持打开。请导出草稿或工程包后再处理存储问题。')}await endTrial();onClose()})}><ArrowLeft size={17}/>工作台</button><input aria-label="场景名称" className="se-title" value={doc.name} maxLength={100} disabled={editLocked} onChange={e=>commit(d=>{d.name=e.target.value})}/><span className="se-save-state" data-error={persistenceError} role="status">{saved}</span><div className="se-header-actions"><button type="button" title="撤销" aria-label="撤销" disabled={!history.current.past.length||editLocked} onClick={undo}><ArrowCounterClockwise size={17}/></button><button type="button" title="重做" aria-label="重做" disabled={!history.current.future.length||editLocked} onClick={redo}><ArrowClockwise size={17}/></button><div className="se-project" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setProjectOpen(false)}} onKeyDown={e=>{if(e.key==='Escape'&&projectOpen){e.stopPropagation();closeProject()}}}>
+  <header className="se-header"><button type="button" disabled={busy||!!sceneImport} title={sceneImport?'请先应用或取消导入预览':undefined} onClick={()=>perform(async()=>{try{await localScenes.save(docRef.current,serverRevision)}catch(e:any){setPersistenceError(true);setSaved('保存失败：'+e.message+'，请导出草稿或工程包');throw Error('草稿未保存，编辑器保持打开。请导出草稿或工程包后再处理存储问题。')}await endTrial();onClose()})}><ArrowLeft size={17}/>工作台</button><input aria-label="场景名称" className="se-title" value={doc.name} maxLength={100} disabled={editLocked} onChange={e=>commit(d=>{d.name=e.target.value})}/><span className="se-save-state" data-error={persistenceError} role="status">{saved}</span><div className="se-header-actions"><button type="button" title="撤销" aria-label="撤销" disabled={!history.canUndo||editLocked} onClick={undo}><ArrowCounterClockwise size={17}/></button><button type="button" title="重做" aria-label="重做" disabled={!history.canRedo||editLocked} onClick={redo}><ArrowClockwise size={17}/></button><div className="se-project" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setProjectOpen(false)}} onKeyDown={e=>{if(e.key==='Escape'&&projectOpen){e.stopPropagation();closeProject()}}}>
     <button ref={projectTrigger} type="button" className="se-file-toggle" aria-controls="se-project-actions" aria-expanded={projectOpen} onClick={()=>setProjectOpen(!projectOpen)}><span className="se-mobile-title">工程</span><span className="se-desktop-title">文件 ▾</span></button>
     <div id="se-project-actions" className="se-project-actions" data-open={projectOpen} onClick={()=>{if(projectOpen)closeProject()}}>
      <button type="button" disabled={editLocked} onClick={()=>newScene(true)}><Plus size={16}/>新建空白场景</button>

@@ -2,10 +2,9 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const C=require('../src/recording-context'),R=require('../src/replay'),{createServer}=require('../server/world-server');
 (async()=>{
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-recording-'));let server,base;
- async function start(options={}){server=createServer({journalDir:dir,replayJournal:true,catalogPath:path.join(dir,'catalog.sqlite3'),...options});await new Promise(r=>server.listen(0,'127.0.0.1',r));base=`http://127.0.0.1:${server.address().port}`}
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-recording-'));let server,request;
+ async function start(options={}){server=createServer({journalDir:dir,replayJournal:true,catalogPath:path.join(dir,'catalog.sqlite3'),...options});await new Promise(r=>server.listen(0,'127.0.0.1',r));request=require('./world-http').request('http://127.0.0.1:'+server.address().port,{alwaysJson:true})}
  async function stop(){if(server?.listening)await new Promise(r=>server.close(r))}
- async function request(route,method='GET',body,token){const r=await fetch(base+route,{method,headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},body:body===undefined?undefined:JSON.stringify(body)});return [r.status,await r.json()]}
  async function required(...args){const [status,value]=await request(...args);assert(status>=200&&status<300,JSON.stringify({route:args[0],status,error:value.error}));return value}
  try{
   for(const backend of process.env.BOX_BACKEND_BIN ? ['rust'] : ['js','rust']){

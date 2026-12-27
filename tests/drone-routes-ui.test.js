@@ -2,9 +2,8 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {chromium}=require('playwright'),{createServer}=require('../packages/world/server/world-server'),{createConsoleServer}=require('../packages/console/server/console-server'),{createSceneServer}=require('../packages/scene-service/src/server'),{hashPassword}=require('../packages/console/server/console-auth');
 const B=require('../packages/scene-core/src/training-bundle');
-const listen=s=>new Promise(r=>s.listen(0,'127.0.0.1',()=>r('http://127.0.0.1:'+s.address().port))),close=s=>new Promise(r=>{s.closeAllConnections?.();s.close(r)});
-async function until(check,label){const end=Date.now()+20000;while(Date.now()<end){if(await check())return;await new Promise(r=>setTimeout(r,80))}throw Error('Timed out: '+label)}
-async function capture(page,name){await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));await page.screenshot({path:'.impeccable/review/'+name+'.png'})}
+const {listen,close,capture,captureFailure,polling}=require('./fixtures/flight-ui');
+const until=polling(20000,80);
 (async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'drone-routes-ui-')),token='test-private',world=createServer({catalogPath:path.join(dir,'catalog.sqlite3'),trainingDataDir:path.join(dir,'training'),trainingOperatorToken:token}),worldUrl=await listen(world),scene=createSceneServer({dataDir:path.join(dir,'scenes'),token}),sceneUrl=await listen(scene),server=createConsoleServer({worldUrl,controlUrl:worldUrl,sceneUrl,sceneToken:token,auth:{username:'admin',passwordHash:await hashPassword('test-password'),operatorToken:token,dataDir:path.join(dir,'auth')}}),base=await listen(server);let browser,page;
  try{
@@ -132,6 +131,6 @@ async function capture(page,name){await page.evaluate(()=>new Promise(r=>request
   await other.close();
   assert.deepEqual(errors,[]);
   console.log('Multi-route projects, polygon gates, pinned sharing across browsers and local management passed');
- }catch(e){if(page)await page.screenshot({path:'.impeccable/review/drone-routes-failure.png'});throw e}
+ }catch(e){await captureFailure(page,'drone-routes');throw e}
  finally{if(browser)await browser.close();await close(server);await close(world);await close(scene);fs.rmSync(dir,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exitCode=1});

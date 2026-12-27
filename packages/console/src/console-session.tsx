@@ -1,4 +1,4 @@
-import React, {useEffect, useSyncExternalStore} from 'react';
+import {useEffect, useSyncExternalStore} from 'react';
 
 type Session = {loading:boolean;authenticated:boolean;configured:boolean;username?:string;error?:string};
 let session:Session = {loading:true,authenticated:false,configured:false};

@@ -8,6 +8,7 @@ import {Inspector} from './inspector';
 import {Publication} from './publish';
 import {BatchWorkspace} from './batches';
 import {saveFile} from './api';
+import {useEditHistory} from '../edit-history';
 import css from './studio.css';
 
 export function Shell({children,exit,busy=false,history}:{children:React.ReactNode;exit:()=>void;busy?:boolean;history?:(redo:boolean)=>void}){
@@ -62,7 +63,7 @@ export function EvaluationStudio({doc,save,back,locate,selected,flow,viaFlow,add
   const pending=initial.changes?.get(d.id);
   const [menu,showMenu]=useState(false);
   const file=useRef<HTMLInputElement>(null);
-  const history=useRef<{past:Draft[];future:Draft[]}>({past:[],future:[]});
+  const history=useEditHistory<Draft>(80);
   useEffect(()=>{
     if(initial.error)return;
     try{
@@ -81,20 +82,19 @@ export function EvaluationStudio({doc,save,back,locate,selected,flow,viaFlow,add
     const next=structuredClone(d);
     edit(next);
     if(JSON.stringify(d)===JSON.stringify(next))return;
-    history.current={past:[...history.current.past.slice(-79),d],future:[]};
+    history.record(d);
     replace(next);
   };
   function travel(redo:boolean){
     if(page!=='edit')return;
-    const h=history.current;
-    const prev=(redo?h.future:h.past).pop();if(!prev)return;
-    (redo?h.past:h.future).push(d);replace(prev);
+    const next=history.move(d,redo);
+    if(next)replace(next);
   }
   function select(p:Pin){
     setPage('edit');setPin(p);show('inspector');expand(false);showMenu(false);
   }
   function change(item:Draft,list:Draft[]){
-    history.current={past:[],future:[]};
+    history.clear();
     update(item);setEntries(list);setPin('overview');setNotice('');show('graph');showMenu(false);expand(false);
   }
   function add(item:Draft){change(item,[item,...entries])}
@@ -149,8 +149,8 @@ export function EvaluationStudio({doc,save,back,locate,selected,flow,viaFlow,add
         </select>
         <button aria-expanded={menu} onClick={()=>showMenu(!menu)}><FolderOpen size={16}/>草稿</button>
         <input ref={file} type="file" hidden accept=".json" aria-label="导入试题文件" onChange={e=>{void importDraft(e.target.files?.[0]);e.target.value=''}}/>
-        <button className="ev-icon" aria-label="撤销试题编辑" title="撤销" disabled={!history.current.past.length} onClick={()=>travel(false)}><ArrowCounterClockwise size={17}/></button>
-        <button className="ev-icon" aria-label="重做试题编辑" title="重做" disabled={!history.current.future.length} onClick={()=>travel(true)}><ArrowClockwise size={17}/></button>
+        <button className="ev-icon" aria-label="撤销试题编辑" title="撤销" disabled={!history.canUndo} onClick={()=>travel(false)}><ArrowCounterClockwise size={17}/></button>
+        <button className="ev-icon" aria-label="重做试题编辑" title="重做" disabled={!history.canRedo} onClick={()=>travel(true)}><ArrowClockwise size={17}/></button>
         <div className="ev-split"/>
         <button className="ev-quiet" onClick={()=>select('overview')}><NotePencil/>题面与设备</button>
         <button className="ev-quiet" onClick={()=>select('cases')}>用例与预算</button>

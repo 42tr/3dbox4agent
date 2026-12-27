@@ -1,12 +1,9 @@
 """Execute assigned tasks through a single scoped agent credential."""
-import argparse
-from contextlib import ExitStack
-import os
 import time
 import uuid
 
-from box_agent import AgentClient, SandboxError
-from box_agent.client import CONTROL_HTTP_ORIGIN
+from box_agent import SandboxError
+from box_agent.worker import worker, worker_parser
 
 
 PARK_EQUIPMENT_TASKS = {stage + suffix for stage in ('deliver', 'repair', 'verify')
@@ -40,12 +37,8 @@ def submit_equipment_step(client, task_id, request_id, lead_ticks):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--grpc-target', help='use a local gRPC adapter host:port for observations and actions')
-    parser.add_argument('--grpc-observe-stream', action='store_true', help='use scoped gRPC observation stream')
-    parser.add_argument('--observe-stream', action='store_true', help='use optional scoped WebSocket observations')
+    parser = worker_parser(__doc__)
     parser.add_argument('--equipment-commands', action='store_true', help='execute industrial park maintenance assignments through scoped HTTP equipment commands')
-    parser.add_argument('--poll', type=float, default=.1)
     parser.add_argument('--lead-ticks', type=int, default=10)
     parser.add_argument('--auto-rescue', action='store_true', help='approach locally observed faulted devices and perform configured mechanical resets')
     parser.add_argument('--rescue-search', action='store_true', help='with auto-rescue, search while idle using bounded own-sensor patrol moves')
@@ -60,39 +53,19 @@ def main():
         parser.error('--equipment-commands requires HTTP agent requests')
     if args.rescue_search and not args.auto_rescue:
         parser.error('--rescue-search requires --auto-rescue')
-    if args.grpc_observe_stream and (not args.grpc_target or args.observe_stream):
-        parser.error('--grpc-observe-stream requires --grpc-target and cannot be combined with --observe-stream')
     if not .01 <= args.poll <= 60 or not 1 <= args.lead_ticks <= 50 or not 1 <= args.charge_threshold < 80 or not 0 <= args.charge_reserve <= 50 or not 1 <= args.sample_report_attempts <= 10:
         parser.error('poll must be 0.01–60 seconds, lead-ticks 1–50, charge-threshold 1–79, and charge-reserve 0–50, and sample-report-attempts 1–10')
     if args.preempt_for_charge and not args.auto_charge:
         parser.error('--preempt-for-charge requires --auto-charge')
-    if args.grpc_target:
-        from box_agent.grpc_client import GrpcAgentClient
-        client = GrpcAgentClient(os.environ['BOX_SESSION'], os.environ['BOX_AGENT'], os.environ['BOX_TOKEN'], args.grpc_target)
-    else:
-        client = AgentClient(os.environ['BOX_SESSION'], os.environ['BOX_AGENT'], os.environ['BOX_TOKEN'], os.environ.get('BOX_URL',CONTROL_HTTP_ORIGIN), run_id=os.environ.get('BOX_CONTROL_RUN_ID'))
     from box_agent.rescue_policy import RescuePolicy
     rescue_policy = RescuePolicy(max(10,args.lead_ticks), search=args.rescue_search) if args.auto_rescue else None
     prefix = 'task-' + uuid.uuid4().hex
     sequence = 0
     last_attempt = None
     last_charge_attempt = None
-    with ExitStack() as stack:
-        if args.grpc_target:
-            stack.callback(client.close)
-        if args.grpc_observe_stream:
-            from box_agent.grpc_observation_reader import GrpcObservationReader
-            reader = stack.enter_context(GrpcObservationReader(client, os.environ['BOX_SESSION'], os.environ['BOX_TOKEN'], os.environ['BOX_AGENT'], args.grpc_target, args.poll, role='agent'))
-        elif args.observe_stream:
-            from box_agent.observation_reader import ObservationReader
-            reader = stack.enter_context(ObservationReader(client, os.environ['BOX_SESSION'], os.environ['BOX_TOKEN'], os.environ['BOX_AGENT'], os.environ.get('BOX_WORLD_URL', os.environ.get('BOX_URL', 'http://127.0.0.1:8787')), args.poll))
-        else:
-            reader = client
+    with worker(parser, args) as (client, observe):
         while True:
-            observation = reader.observe()
-            session_error = observation.get('sessionError') or observation.get('simulationError')
-            if session_error in ('world_step_failed', 'journal_write_failed'):
-                raise SandboxError(503, session_error)
+            observation = observe()
             if observation['done']:
                 print('实验结束', flush=True)
                 return

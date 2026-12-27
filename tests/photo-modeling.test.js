@@ -299,6 +299,9 @@ test('a measured axis stays locked through scaling and conversational changes', 
   m = calibrate(m, 2, 2.4, true);
   assert.deepEqual(m.size, [4.8, 3.6, 2.4]);
   assert.throws(() => applyChange(m, 'body', { height: 1000 }), /实测锁定/);
+  const repainted = applyChange(m, 'body', { height: 3600.00001, color: '#456789' });
+  assert.deepEqual(repainted.size, m.size);
+  assert.deepEqual(repainted.sources, m.sources);
   const next = await API.suggest(
     makeModel('cabinet'),
     'body',
@@ -387,6 +390,11 @@ test('clearance offers checked alternatives without moving the fixed edge or obs
   assert.equal(getPart(corrected, 'vents').y, getPart(original, 'vents').y);
   const down = applyChange(original, 'vents', { anchor: 'top', count: 12 });
   assert.equal(API.ventClearance(down).missing, 55);
+  for (const model of [next, down]) {
+    const limit = API.maxVents(model);
+    assert.equal(issue(API.patchPart(model, 'vents', { count: limit })), '');
+    assert.ok(issue(API.patchPart(model, 'vents', { count: limit + 1 })));
+  }
   const huge = applyChange(original, 'vents', { count: 64 });
   assert.equal(API.ventClearance(huge).pitch, undefined);
 });
@@ -450,6 +458,13 @@ test('bounds follow World AABBs and stale or locked scene instances cannot be ov
   assert.throws(() => readRecipe(tank), /未知部件/);
 });
 
+test('tracing a small panel works when no default panel fits on the placement grid', () => {
+  const model = API.tracePlate(makeModel('container'), { x: 0.09, y: 0.05, w: 0.84, h: 0.84 });
+  assert.throws(() => API.addPlate(model), /没有足够空间/);
+  const next = API.tracePlate(model, { x: 0.04, y: 0.4, w: 0.04, h: 0.1 });
+  assert.equal(issue(next), '');
+  assert.deepEqual(getPart(next, 'plate-2').pin, [0.06, 0.45]);
+});
 test('two traced attachments merge without changing built-in parts', () => {
   let model = API.tracePlate(makeModel('cabinet'), { x: 0.3, y: 0.45, w: 0.12, h: 0.08 });
   model = API.tracePlate(model, { x: 0.5, y: 0.45, w: 0.1, h: 0.08 });

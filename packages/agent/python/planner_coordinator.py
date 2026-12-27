@@ -1,13 +1,10 @@
 """Run a planning coordinator using only its scoped sandbox credential."""
-import argparse
-from contextlib import ExitStack
 import hashlib
-import os
 import time
 import uuid
 
-from box_agent import CoordinatorClient, SandboxError
-from box_agent.client import CONTROL_HTTP_ORIGIN
+from box_agent import SandboxError
+from box_agent.worker import worker, worker_parser
 from box_agent.planner import plan
 
 
@@ -28,42 +25,18 @@ def avoid_recent_transport_failure(observation):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--grpc-target', help='use a local gRPC adapter host:port for coordinator requests')
-    parser.add_argument('--grpc-observe-stream', action='store_true', help='use scoped gRPC observation stream')
-    parser.add_argument('--observe-stream', action='store_true', help='use scoped coordinator WebSocket observations')
-    parser.add_argument('--poll', type=float, default=0.1, help='seconds between idle or rejected observations')
+    parser = worker_parser(__doc__)
     parser.add_argument('--once', action='store_true', help='perform at most one decision')
     parser.add_argument('--shard-count', type=int, default=1, help='partition tasks deterministically across coordinators')
     parser.add_argument('--shard-index', type=int, default=0)
     args = parser.parse_args()
-    if args.grpc_observe_stream and (not args.grpc_target or args.observe_stream):
-        parser.error('--grpc-observe-stream requires --grpc-target and cannot be combined with --observe-stream')
     if not 0.01 <= args.poll <= 60 or not 1 <= args.shard_count <= 16 or not 0 <= args.shard_index < args.shard_count:
         parser.error('invalid poll or coordinator shard')
-    if args.grpc_target:
-        from box_agent.grpc_client import GrpcCoordinatorClient
-        client = GrpcCoordinatorClient(os.environ['BOX_SESSION'], os.environ['BOX_COORDINATOR_TOKEN'], args.grpc_target)
-    else:
-        client = CoordinatorClient(os.environ['BOX_SESSION'], os.environ['BOX_COORDINATOR_TOKEN'], os.environ.get('BOX_URL', CONTROL_HTTP_ORIGIN), run_id=os.environ.get('BOX_CONTROL_RUN_ID'))
     prefix = 'planner-' + uuid.uuid4().hex
     sequence = 0
-    with ExitStack() as stack:
-        if args.grpc_target:
-            stack.callback(client.close)
-        if args.grpc_observe_stream:
-            from box_agent.grpc_observation_reader import GrpcObservationReader
-            reader = stack.enter_context(GrpcObservationReader(client, os.environ['BOX_SESSION'], os.environ['BOX_COORDINATOR_TOKEN'], None, args.grpc_target, args.poll, role='coordinator'))
-        elif args.observe_stream:
-            from box_agent.observation_reader import ObservationReader
-            reader = stack.enter_context(ObservationReader(client, os.environ['BOX_SESSION'], os.environ['BOX_COORDINATOR_TOKEN'], None, os.environ.get('BOX_WORLD_URL', os.environ.get('BOX_URL', 'http://127.0.0.1:8787')), args.poll, role='coordinator'))
-        else:
-            reader = client
+    with worker(parser, args, coordinator=True) as (client, observe):
         while True:
-            observation = reader.observe()
-            session_error = observation.get('sessionError') or observation.get('simulationError')
-            if session_error in ('world_step_failed', 'journal_write_failed'):
-                raise SandboxError(503, session_error)
+            observation = observe()
             if observation['done']:
                 print('实验结束：' + ('失败' if observation['failed'] else '完成'), flush=True)
                 return 1 if observation['failed'] else 0

@@ -47,7 +47,7 @@ import {createDisturbanceController,projectDisturbances,type DisturbanceContext}
 import {createDeviceController,deviceBlock,type DeviceAvailability,type DeviceDraft,type DeviceResult,type DeviceTask,type DeviceContext} from './device-actions';
 import {createDeviceReportController,projectDeviceReports} from './device-reports';
 import {createDeviceCredentialController} from './device-credentials';
-import {assignmentBlock,assignmentTasks,assignmentAgents,assignmentSelection,assignmentMessage,createAssignmentController,type AssignmentContext,type AssignmentResult} from './manual-assignment';
+import {assignmentBlock,assignmentTasks,assignmentSelection,assignmentMessage,createAssignmentController,type AssignmentContext,type AssignmentResult} from './manual-assignment';
 import {DeviceCapabilities} from './device-capabilities';
 import {DeviceLidar} from './device-lidar';
 type ThermalState={temperatureC:number;peakC:number;protected:boolean;trips:number;protectionTicks:number;tick:number};

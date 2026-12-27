@@ -1,4 +1,4 @@
-import React,{useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {BatteryCharging,CaretRight,Robot,Scan} from '@phosphor-icons/react';
 import {DeviceReportControls} from './device-report-controls';
 import {DeviceProcessControls} from './device-process-controls';

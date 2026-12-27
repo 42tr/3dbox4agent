@@ -1,5 +1,6 @@
 //! Owned abstract asset and single-part lifecycle, fenced by task assignment.
 use crate::{present, token, world_point as point};
+use crate::world_tasks::{Behavior as Kind, Status as TaskStatus, Task as WorldTask};
 use crate::error::{Error, Result};
 use napi_derive::napi;
 use serde::{Deserialize, Serialize};
@@ -63,26 +64,6 @@ struct State {
     #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")] materials:Option<crate::materials::State>,
     asset: Asset,
     part: Part,
-}
-#[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-enum Kind {
-    Survey,
-    Build,
-    Deploy,
-    Sample,
-    Detect,
-    Confirm,
-    Deliver,
-    Repair,
-    Verify,
-}
-#[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-enum TaskStatus {
-    Pending,
-    Active,
-    Done,
 }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -179,30 +160,60 @@ impl WorldResources {
     }
     pub(crate) fn observed_materials(&self,agent:&str)->Result<Option<serde_json::Value>>{self.active()?;if !self.agents.contains_key(agent){return Err(invalid())}Ok(self.state.materials.as_ref().map(|m|m.own(agent)))}
     pub(crate) fn route_loaded(&self,actor:&str)->Result<bool>{self.active()?;if !self.agents.contains_key(actor){return Err(invalid())}Ok(self.state.part.location==Location::Carried&&self.state.part.carrier_id.as_deref()==Some(actor))}
-    pub(crate) fn proposal_catalog(&self,now:u64,tasks:&[crate::world_tasks::Task],agents:&[(String,String,bool)])->Result<(u64,[f64;2])>{
+    pub(crate) fn proposal_catalog(&self,now:u64,tasks:&[WorldTask],agents:&[(String,String,bool)])->Result<(u64,[f64;2])>{
         self.now(now as f64)?;
         if tasks.len()!=self.tasks.len()||agents.len()!=self.agents.len()||agents.iter().any(|(id,role,survey)|self.agents.get(id).is_none_or(|a|a.role!=*role||a.capabilities.iter().any(|c|c=="inspect")!=*survey)){return Err(invalid())}
-        for t in tasks{let definition=&self.tasks.get(&t.id).ok_or_else(invalid)?.definition;if serde_json::to_value(definition.behavior).map_err(|_|invalid())?!=serde_json::to_value(t.behavior).map_err(|_|invalid())?||definition.role!=t.role||definition.capability!=t.capability||definition.target!=t.target||definition.material_cost!=t.material_cost||definition.build_site!=t.build_site{return Err(invalid())}}
+        for task in tasks { self.registered(task)?; }
         Ok((self.checkpoint_id,self.state.part.site))
     }
-    pub(crate) fn assignment_context(&self,task:Option<&crate::world_tasks::Task>,now:u32)->Result<(u64,serde_json::Value)>{
-        self.now(now as f64)?;
-        if let Some(t)=task{let definition=&self.tasks.get(&t.id).ok_or_else(invalid)?.definition;
-            if serde_json::to_value(definition.behavior).map_err(|_|invalid())?!=serde_json::to_value(t.behavior).map_err(|_|invalid())?||definition.role!=t.role||definition.capability!=t.capability||definition.target!=t.target||definition.material_cost!=t.material_cost||definition.build_site!=t.build_site{return Err(invalid())}
+    fn registered(&self, task: &WorldTask) -> Result<&TaskState> {
+        let state = self.tasks.get(&task.id).ok_or_else(invalid)?;
+        let stored = &state.definition;
+        if stored.behavior != task.behavior || stored.role != task.role || stored.capability != task.capability
+            || stored.target != task.target || stored.material_cost != task.material_cost || stored.build_site != task.build_site {
+            return Err(invalid());
         }
-        Ok((self.checkpoint_id,serde_json::json!({"state":self.state,"registered":self.tasks,"agents":self.agents,"warehouse":self.warehouse,"lastTick":self.last_tick})))
+        Ok(state)
     }
-    pub(crate) fn reserve_assignment(&mut self,t:&crate::world_tasks::Task,a:&crate::world_motion::Motion,now:u32)->Result<()>{
+    pub(crate) fn assignment_identity(&self, task: Option<&WorldTask>, now: u32) -> Result<u64> {
+        self.now(now as f64)?;
+        if let Some(task) = task { self.registered(task)?; }
+        Ok(self.checkpoint_id)
+    }
+    // Only an assignment ticket needs the complete snapshot for its fingerprint.
+    pub(crate) fn assignment_snapshot(&self) -> serde_json::Value {
+        serde_json::json!({"state":self.state,"registered":self.tasks,"agents":self.agents,"warehouse":self.warehouse,"lastTick":self.last_tick})
+    }
+    pub(crate) fn part_position(&self) -> Option<[f64; 2]> { self.state.part.position }
+    pub(crate) fn part_on_ground(&self) -> bool { self.state.part.location == Location::Ground }
+    pub(crate) fn asset_fault(&self) -> bool { self.state.asset.condition == Condition::Fault }
+    fn part_blocker(&self, kind: Kind, required: Location) -> Option<&'static str> {
+        let part = &self.state.part;
+        match kind {
+            Kind::Deliver if !matches!(part.location, Location::Warehouse | Location::Ground) || part.reserved_by.is_some() => Some("part_unavailable"),
+            Kind::Repair if self.state.asset.diagnosis != Diagnosis::Confirmed => Some("anomaly_unconfirmed"),
+            Kind::Repair if part.reserved_by.is_some() || part.location != required => Some("part_unavailable"),
+            Kind::Verify if self.state.asset.condition != Condition::Repaired => Some("repair_required"),
+            _ => None,
+        }
+    }
+    pub(crate) fn assignment_blocker(&self, task: &WorldTask) -> Option<&'static str> {
+        let required = if task.installed() { Location::Consumed } else { Location::Site };
+        self.part_blocker(task.behavior, required).or_else(|| {
+            task.material_cost.as_ref().filter(|cost| self.state.materials.as_ref().is_none_or(|m| !m.available(cost)))
+                .map(|_| "materials_unavailable")
+        })
+    }
+    pub(crate) fn reserve_assignment(&mut self,t:&WorldTask,a:&crate::world_motion::Motion,now:u32)->Result<()>{
         self.command(serde_json::json!({"kind":"assign","taskId":t.id,"agentId":a.id,"assignmentId":t.assignment_id.ok_or_else(invalid)?}).to_string(),now as f64)?;Ok(())
     }
     pub(crate) fn activation_part(&self,agent:&str)->Result<(u64,Option<[f64;2]>)>{self.active()?;if !self.agents.contains_key(agent){return Err(invalid())}Ok((self.checkpoint_id,self.state.part.position))}
-    pub(crate) fn work_owner(&self,t:&crate::world_tasks::Task,a:&crate::world_motion::Motion,e:&crate::world_execution::Execution,now:u32)->Result<(u64,[f64;2])>{
-        use crate::world_tasks::{Behavior as B,Phase as P};
+    pub(crate) fn work_owner(&self,t:&WorldTask,a:&crate::world_motion::Motion,e:&crate::world_execution::Execution,now:u32)->Result<(u64,[f64;2])>{
+        use crate::world_tasks::Phase as P;
         self.now(now as f64)?;
-        let registered=self.tasks.get(&t.id).ok_or_else(invalid)?;let definition=&registered.definition;let run=registered.run.as_ref().ok_or_else(invalid)?;
-        let same_kind=matches!((definition.behavior,t.behavior),(Kind::Build,B::Build)|(Kind::Deploy,B::Deploy)|(Kind::Survey,B::Survey)|(Kind::Sample,B::Sample)|(Kind::Detect,B::Detect)|(Kind::Confirm,B::Confirm)|(Kind::Deliver,B::Deliver)|(Kind::Repair,B::Repair)|(Kind::Verify,B::Verify));
-        if !same_kind||definition.role!=t.role||definition.capability!=t.capability||definition.target!=t.target||definition.material_cost!=t.material_cost||definition.build_site!=t.build_site||run.agent!=a.id||Some(run.version)!=t.assignment_id.map(u64::from)||!self.eligible(definition,&a.id)||self.agents.get(&a.id).is_none_or(|known|known.role!=e.role||known.capabilities!=e.capabilities)||!e.capabilities.contains(&t.capability){return Err(invalid())}
-        let goal=if t.behavior==B::Deliver{match t.phase.flatten(){
+        let registered=self.registered(t)?;let definition=&registered.definition;let run=registered.run.as_ref().ok_or_else(invalid)?;
+        if run.agent!=a.id||Some(run.version)!=t.assignment_id.map(u64::from)||!self.eligible(definition,&a.id)||self.agents.get(&a.id).is_none_or(|known|known.role!=e.role||known.capabilities!=e.capabilities)||!e.capabilities.contains(&t.capability){return Err(invalid())}
+        let goal=if t.behavior==Kind::Deliver{match t.phase.flatten(){
             Some(P::ToPickup|P::Loading)=>{if run.stage!=Stage::Assigned||self.state.part.reserved_by.as_deref()!=Some(&t.id){return Err(invalid())}self.state.part.position.ok_or_else(invalid)?},
             Some(P::ToSite|P::Unloading) if t.unloaded()=>{
                 if run.stage!=Stage::Assigned||self.state.part.location!=Location::Ground||self.state.part.position!=Some(t.target)||self.state.part.reserved_by.as_deref()!=Some(&t.id){return Err(invalid())}
@@ -213,8 +224,8 @@ impl WorldResources {
         }}else{if run.stage!=Stage::Assigned{return Err(invalid())}t.target};
         Ok((self.checkpoint_id,goal))
     }
-    pub(crate) fn work_check(&self,t:&crate::world_tasks::Task,a:&crate::world_motion::Motion,e:&crate::world_execution::Execution,now:u32)->Result<u64>{let(id,goal)=self.work_owner(t,a,e,now)?;if !Self::reached([a.x,a.y],goal){return Err(invalid())}Ok(id)}
-    pub(crate) fn work_command(&mut self,kind:&str,t:&crate::world_tasks::Task,a:&crate::world_motion::Motion,now:u32)->Result<serde_json::Value>{
+    pub(crate) fn work_check(&self,t:&WorldTask,a:&crate::world_motion::Motion,e:&crate::world_execution::Execution,now:u32)->Result<u64>{let(id,goal)=self.work_owner(t,a,e,now)?;if !Self::reached([a.x,a.y],goal){return Err(invalid())}Ok(id)}
+    pub(crate) fn work_command(&mut self,kind:&str,t:&WorldTask,a:&crate::world_motion::Motion,now:u32)->Result<serde_json::Value>{
         let mut command=serde_json::json!({"kind":kind,"taskId":t.id,"agentId":a.id,"assignmentId":t.assignment_id.ok_or_else(invalid)?});
         if kind!="finish"{command["position"]=serde_json::json!([a.x,a.y]);}
         serde_json::from_str(&self.command(command.to_string(),now as f64)?).map_err(|_|invalid())
@@ -445,35 +456,19 @@ impl WorldResources {
             {
                 return Err(invalid());
             }
-            let p = &self.state.part;
-            match t.definition.behavior {
-                Kind::Deliver => {
-                    if p.reserved_by.is_some()
-                        || !matches!(p.location, Location::Warehouse | Location::Ground)
-                    {
-                        return Err(invalid());
-                    }
-                }
-                Kind::Repair => {
-                    if p.reserved_by.is_some()
-                        || p.location != Location::Site && !(cfg!(feature="native")&&p.location==Location::Consumed&&self.state.asset.condition==Condition::Fault)
-                        || self.state.asset.diagnosis != Diagnosis::Confirmed
-                    {
-                        return Err(invalid());
-                    }
-                }
-                Kind::Verify => {
-                    if self.state.asset.condition != Condition::Repaired {
-                        return Err(invalid());
-                    }
-                }
-                _ => {}
+            let installed = cfg!(feature="native") && self.state.part.location == Location::Consumed
+                && self.state.asset.condition == Condition::Fault;
+            let required = if installed { Location::Consumed } else { Location::Site };
+            if self.part_blocker(t.definition.behavior, required).is_some() {
+                return Err(invalid());
             }
-            let mut next_materials=self.state.materials.clone();if let Some(cost)=&t.definition.material_cost{next_materials.as_mut().ok_or_else(invalid)?.reserve(&c.task_id,&c.agent_id,c.assignment_id,cost)?;}
+            if let Some(cost) = &t.definition.material_cost {
+                self.state.materials.as_mut().ok_or_else(invalid)?
+                    .reserve(&c.task_id, &c.agent_id, c.assignment_id, cost)?;
+            }
             if matches!(t.definition.behavior, Kind::Deliver | Kind::Repair) {
                 self.state.part.reserved_by = Some(c.task_id.clone())
             }
-            self.state.materials=next_materials;
             let t = self.tasks.get_mut(&c.task_id).unwrap();
             t.version = c.assignment_id;
             t.run = Some(Run {
@@ -634,7 +629,7 @@ impl WorldResources {
 
 #[cfg(feature="native")]
 impl WorldResources {
-    pub(crate) fn apply_operation(&mut self,op:crate::world_tasks::operation::Operation,t:&crate::world_tasks::Task,a:&crate::world_motion::Motion,e:&crate::world_execution::Execution,now:u32)->Result<()> {
+    pub(crate) fn apply_operation(&mut self,op:crate::world_tasks::operation::Operation,t:&WorldTask,a:&crate::world_motion::Motion,e:&crate::world_execution::Execution,now:u32)->Result<()> {
         use crate::world_tasks::operation::Operation::*;
         self.work_check(t,a,e,now)?;
         let p=&mut self.state.part;

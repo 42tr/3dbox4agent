@@ -7,7 +7,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
  const journalDir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-observer-'));
  const server=createServer({journalDir,replayJournal:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const port=server.address().port,base=`http://127.0.0.1:${port}`,clients=[];
- async function req(route,method='GET',body,token){const r=await fetch(base+route,{method,headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},body:body===undefined?undefined:JSON.stringify(body)});return [r.status,await r.json()]}
+ const req=require('./world-http').request(base,{alwaysJson:true});
  async function ok(...args){const [status,v]=await req(...args);assert(status>=200&&status<300,JSON.stringify({route:args[0],status,error:v.error}));return v}
  async function open(token,sid,encoding='protobuf-v2',afterRevision=0){
   const socket=new WebSocket(`ws://127.0.0.1:${port}/stream`),queue=[],waiting=[];clients.push(socket);
@@ -40,7 +40,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
   const a=await open(admin,sid),b=await open(token,sid);assert.equal((await a.next()).role,'admin');assert.equal((await b.next()).role,'observer');
   let aWorld=structuredClone(initial.world),bWorld=structuredClone(initial.world),revision=0;
   for(const [action,data] of [['communication-outage',{agentId:'drone-2',duration:3}],['step',{count:1}],['step',{count:1}],['fault',{}],['step',{count:1}]]){
-   const result=await ok(root+'/'+action,'POST',data,admin),am=await a.next(),bm=await b.next();
+   await ok(root+'/'+action,'POST',data,admin);const am=await a.next(),bm=await b.next();
    assert.deepEqual(am,bm);assert(am.type==='frame'||am.type==='delta');
    if(am.type==='delta'){assert.equal(am.baseRevision,revision);aWorld=Delta.apply(aWorld,am.patch);bWorld=Delta.apply(bWorld,bm.patch)}else{aWorld=am.world;bWorld=bm.world}
    revision=am.revision;assert.deepEqual(aWorld,bWorld);const current=await ok(root,'GET',undefined,token);assert.deepEqual(current.world,bWorld);assert.equal(current.revision,revision);

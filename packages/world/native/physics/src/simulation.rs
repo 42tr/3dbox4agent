@@ -309,7 +309,7 @@ impl Simulation {
         if let Some(value) = com.get("reporting") {
             state["reporting"] = value.clone()
         }
-        let reports=WorldReports::new(json!({"tick":tick,"seed":seed,"agents":catalog,"config":pick(c,&["delay","ttl","lossRate","statusInterval","statusMaxAge"]),"site":w["part"]["site"],"state":state}).to_string())?;
+        let reports=WorldReports::new(json!({"tick":tick,"worldSize":size,"seed":seed,"agents":catalog,"config":pick(c,&["delay","ttl","lossRate","statusInterval","statusMaxAge"]),"site":w["part"]["site"],"state":state}).to_string())?;
         let mut state = pick(com, &["dispatchQueue", "dispatchAvoid", "nextDispatchId"]);
         state["decisions"] = w["decisions"].clone();
         let mut dispatch=WorldDispatch::new(json!({"tick":tick,"seed":seed,"agents":ids,"tasks":task_ids,"config":pick(c,&["delay","ttl","lossRate","decisionMaxAge"]),"state":state}).to_string())?;
@@ -359,43 +359,27 @@ impl Simulation {
             &mut requests,
             &ledger,
         )?;
-        macro_rules! bind_phase {
-            ($plain:ident,$rapier:ident) => {
-                if let Some(p) = &physics {
-                    control.$rapier(
-                        &motion,
-                        &environment,
-                        &tasks,
-                        &actions,
-                        &resources,
-                        &peer,
-                        &reports,
-                        &perceptions,
-                        &dispatch,
-                        &requests,
-                        &ledger,
-                        p,
-                    )?
-                } else {
-                    control.$plain(
-                        &motion,
-                        &environment,
-                        &tasks,
-                        &actions,
-                        &resources,
-                        &peer,
-                        &reports,
-                        &perceptions,
-                        &dispatch,
-                        &requests,
-                        &ledger,
-                    )?
-                }
-            };
+        for bind in [
+            WorldControl::bind_task_advance,
+            WorldControl::bind_action_advance,
+            WorldControl::bind_world_advance,
+        ] {
+            bind(
+                &mut control,
+                &motion,
+                &environment,
+                &tasks,
+                &actions,
+                &resources,
+                &peer,
+                &reports,
+                &perceptions,
+                &dispatch,
+                &requests,
+                &ledger,
+                physics.as_ref(),
+            )?;
         }
-        bind_phase!(bind_working_tasks, bind_working_tasks_rapier);
-        bind_phase!(bind_accepted_actions, bind_accepted_actions_rapier);
-        bind_phase!(bind_world_step, bind_world_step_rapier);
         Ok(Self {
             control,
             motion,
@@ -425,39 +409,21 @@ impl Simulation {
         if self.done() {
             return Ok(());
         }
-        let tick = self.tick() as f64;
-        if let Some(physics) = &mut self.physics {
-            self.control.advance_world_step_rapier(
-                tick,
-                &mut self.motion,
-                &mut self.environment,
-                &mut self.tasks,
-                &mut self.actions,
-                &mut self.resources,
-                &mut self.peer,
-                &mut self.reports,
-                &mut self.perceptions,
-                &mut self.dispatch,
-                &self.requests,
-                &mut self.ledger,
-                physics,
-            )
-        } else {
-            self.control.advance_world_step(
-                tick,
-                &mut self.motion,
-                &mut self.environment,
-                &mut self.tasks,
-                &mut self.actions,
-                &mut self.resources,
-                &mut self.peer,
-                &mut self.reports,
-                &mut self.perceptions,
-                &mut self.dispatch,
-                &self.requests,
-                &mut self.ledger,
-            )
-        }
+        self.control.world_advance(
+            self.tick() as f64,
+            &mut self.motion,
+            &mut self.environment,
+            &mut self.tasks,
+            &mut self.actions,
+            &mut self.resources,
+            &mut self.peer,
+            &mut self.reports,
+            &mut self.perceptions,
+            &mut self.dispatch,
+            &self.requests,
+            &mut self.ledger,
+            self.physics.as_mut(),
+        )
     }
     pub fn landed_away_from_charger(&self, id: &str) -> Result<bool> {
         let (_, a, e, _) = self.motion.activation_components(id)?;
@@ -550,7 +516,7 @@ impl Simulation {
     }
     fn refresh(&mut self) -> Result<()> {
         if let Some(physics) = self.physics.as_mut() {
-            physics.sync_roadblocks(self.environment.physical_roadblocks()?)?
+            physics.update_roadblocks(self.environment.physical_roadblocks()?)?
         }
         self.perceptions.refresh_owned(
             self.tick(),

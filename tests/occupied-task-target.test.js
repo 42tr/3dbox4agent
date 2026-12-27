@@ -8,6 +8,36 @@ const {comparableAgentObservation}=require('./native-task-frame-support');
 function equal(a,b){assert.deepEqual(E.snapshot(b),E.snapshot(a));for(const actor of a.agents)assert.deepEqual(comparableAgentObservation(b,actor.id),comparableAgentObservation(a,actor.id))}
 function workIntent(w,mode,index){const t=w.tasks[0],a=w.agents[0];if(t.status!=='active'||a.status!=='assigned'||w.actions.some(x=>x.agentId===a.id&&['pending','accepted'].includes(x.status)))return;const info=E.observe(w,a.id).assignedTasks[0];const type=mode==='agent'?'execute_task':info.withinReach?'work_task':'move',extra=type==='move'?{target:{x:info.waypoint[0],y:info.waypoint[1]}}:{taskId:t.id};const r=E.submitAction(w,a.id,{requestId:'intent-'+index,type,targetTick:w.tick+1,expiresTick:w.tick+100,...extra});assert(r.ok,JSON.stringify({mode,tick:w.tick,type,reason:r.reason}))}
 (async()=>{
+ // Another drone crosses the patrol goal on the first replan, then moves away.
+ {
+  const a=E.create(42,'nearest',E.getScene('industrial-park-parallel-v1'),{dispatchMode:'external'}),b=E.snapshot(a);
+  require('./native-task-frame-support').bind(b,null,{actionBatch:true,worldBatch:true});
+  try{
+   for(const w of [a,b])assert(E.submitAction(w,'drone-1',{type:'move',requestId:'patrol',target:{x:35,y:50},targetTick:10,expiresTick:50}).ok);
+   for(let n=0;n<50;n++){
+    for(const w of [a,b]){
+     if(n===14)assert(E.assign(w,'inspect','drone-2').ok);
+     if(n===17)assert(E.assign(w,'survey','drone-3').ok);
+     E.step(w);
+    }
+    assert.deepEqual(E.snapshot(b),E.snapshot(a));
+    if(a.tick===20)assert.equal(a.agents[0].blockedTicks,10);
+   }
+   assert.equal(a.actions[0].status,'completed');
+   assert.deepEqual(a.events.filter(e=>e.kind==='collision_replan'&&e.agentId==='drone-1').map(e=>e.tick),[30]);
+  }finally{E.disposeWorld(a);E.disposeWorld(b)}
+ }
+ // The goal is outside the two physical radii but inside the padded planning box.
+ {
+  const a=E.create(42,'nearest',scene('survey'));prepare(a,'survey','fault');
+  Object.assign(a.agents[1],{x:58.45,y:50.74});
+  const b=E.snapshot(a);
+  require('./native-task-frame-support').bind(b,null,{actionBatch:true,worldBatch:true});
+  try{
+   for(let n=0;n<90&&!a.done;n++){E.step(a);E.step(b);equal(a,b)}
+   assert(a.done&&!a.failed&&a.events.some(e=>e.kind==='collision_replan'));
+  }finally{E.disposeWorld(b)}
+ }
  // Even without a yielding vehicle, choose a free approach before the first move.
  {
   const a=E.create(42,'nearest',scene('repair'));prepare(a,'repair','idle');

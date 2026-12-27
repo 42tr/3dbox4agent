@@ -1,4 +1,4 @@
-import React,{useRef,useState,useEffect} from 'react';
+import {useRef,useState,useEffect} from 'react';
 import {BoundingBox} from '@phosphor-icons/react';
 import {geometryBlock,geometryMessage,validGeometryRequest,type GeometryContext,type GeometryRequest,type GeometryResult,type Obstacle} from './live-geometry';
 type Props={context?:GeometryContext;submit:(key:string,mode:'preview'|'apply',q:GeometryRequest)=>Promise<GeometryResult>;live:()=>void;global:()=>void;pause:()=>void};

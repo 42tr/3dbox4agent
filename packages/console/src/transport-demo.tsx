@@ -1,4 +1,4 @@
-import React,{useEffect,useState} from 'react';
+import {useEffect,useState} from 'react';
 import {consoleFetch} from './console-session';
 import {eventEvidence,reasonText} from '../../control/src/evaluation-report';
 

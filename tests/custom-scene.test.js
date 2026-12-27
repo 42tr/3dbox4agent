@@ -10,7 +10,7 @@ const {createServer}=require('../server/world-server');
  assert.equal({}.polluted,undefined);assert(Replay.escapeHtml(scene.tasks[0].name).includes('&lt;img'));
  const bad=structuredClone(scene);bad.agents[0].count=100;assert.throws(()=>E.normalizeScene(bad));
  const server=createServer();await new Promise(r=>server.listen(0,'127.0.0.1',r));const base=`http://127.0.0.1:${server.address().port}`;
- async function request(path,method='GET',data,token){const r=await fetch(base+path,{method,headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},body:data===undefined?undefined:JSON.stringify(data)});return [r.status,await r.json()]}
+ const request=require('./world-http').request(base,{alwaysJson:true});
  try{
   let [status,response]=await request('/sessions','POST',{seed:42,sceneId:'wrong',scene});assert.equal(status,400);
   [status,response]=await request('/sessions','POST',{seed:42,sceneId:scene.id,scene,physicsMode:'rapier'});assert.equal(status,201);

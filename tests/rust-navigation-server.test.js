@@ -2,11 +2,10 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const E=require('../src/engine'),Replay=require('../src/replay'),Rust=require('../server/rust-navigation'),{createServer}=require('../server/world-server');
 (async()=>{
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-native-navigation-'));let server,base;
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-native-navigation-'));let server,request;
  const options={physicsBackend:'rust',taskBackend:'rust',communicationBackend:'rust',navigationBackend:'rust',journalDir:dir,replayJournal:true};
- async function start(extra={}){server=createServer({...options,...extra});await new Promise(r=>server.listen(0,'127.0.0.1',r));base=`http://127.0.0.1:${server.address().port}`}
+ async function start(extra={}){server=createServer({...options,...extra});await new Promise(r=>server.listen(0,'127.0.0.1',r));request=require('./world-http').request('http://127.0.0.1:'+server.address().port,{alwaysJson:true})}
  async function stop(){if(server?.listening)await new Promise(r=>server.close(r))}
- async function request(route,method='GET',body,token){const r=await fetch(base+route,{method,headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},body:body===undefined?undefined:JSON.stringify(body)});return [r.status,await r.json()]}
  async function required(...args){const [status,value]=await request(...args);assert(status>=200&&status<300,JSON.stringify({route:args[0],status,value}));return value}
  function scene(target=[80,50]){const s=E.getScene();s.id='native-navigation';s.navigation='energy';s.resource={warehouse:[20,50],site:[80,50]};s.obstacles=[{id:'wall',x:40,y:20,w:20,h:50,height:5}];s.agents=[{role:'carrier',label:'巡检车',count:1,mobility:'ground',capabilities:['inspect'],speed:3}];s.tasks=[{id:'survey',name:'巡检',behavior:'survey',role:'carrier',capability:'inspect',target,duration:2,dependsOn:[]}];s.terrain=[{id:'rough',name:'地表',x:60,y:10,w:15,h:80,speedFactor:.5,energyFactor:2}];return s}
  let saved,checkpoint,sourceRoot;

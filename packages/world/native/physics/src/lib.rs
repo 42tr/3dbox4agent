@@ -30,6 +30,7 @@ mod task_flow;
 mod world_execution;
 mod world_actions;
 mod world_peer;
+mod central_link;
 mod world_reports;
 mod ordered_map;
 mod world_dispatch;
@@ -76,8 +77,14 @@ fn token(s: &str) -> bool { bounded_token(s, 64) }
 fn object_key(s: &str) -> bool {
     token(s) && !matches!(s, "__proto__" | "constructor" | "prototype")
 }
+fn in_world([x, y]: [f64; 2], size: f64) -> bool {
+    (0.0..=size).contains(&x) && (0.0..=size).contains(&y)
+}
+fn valid_route(points: &[[f64; 2]], size: f64) -> bool {
+    points.len() <= 4096 && points.iter().all(|p| in_world(*p, size))
+}
 fn world_point(p: &[f64; 2]) -> bool {
-    p.iter().all(|n| (0.0..=MAX_WORLD_SIZE).contains(n))
+    in_world(*p, MAX_WORLD_SIZE)
 }
 
 fn parse<T: for<'a> Deserialize<'a>>(value: &str) -> Result<T> {
@@ -87,10 +94,23 @@ fn valid_block(b: &Block) -> bool {
     [b.x,b.y,b.w,b.h,b.height].iter().all(|x|x.is_finite() && x.abs()<1.0e6)
         && b.w>0.0 && b.h>0.0 && b.height>0.0
 }
-fn block(b: &Block,terrain:Option<&heightfield::Heightfield>) -> Collider {
-    let [base,top]=terrain.map_or([0.0,0.0],|h|h.bounds(heightfield::Rect{x:b.x as f64,y:b.y as f64,w:b.w as f64,h:b.h as f64}));let top=top+b.height as f64;
-    ColliderBuilder::cuboid(b.w/2.0,((top-base)/2.0)as f32,b.h/2.0)
-        .translation(vector![b.x+b.w/2.0,((top+base)/2.0)as f32,b.y+b.h/2.0]).build()
+impl Block {
+    fn from_box(b: &world_perceptions::Block, id: Option<String>) -> Self {
+        Self { id, x:b.x as f32, y:b.y as f32, w:b.w as f32, h:b.h as f32, height:b.height as f32 }
+    }
+    // Construct and validate Rapier colliders using the same f32 coordinates.
+    fn geometry(&self, field: Option<&heightfield::Heightfield>) -> [f32; 6] {
+        let [base, top] = field.map_or([0.0, 0.0], |h| h.bounds(heightfield::Rect {
+            x:self.x as f64, y:self.y as f64, w:self.w as f64, h:self.h as f64,
+        }));
+        let top = top + self.height as f64;
+        [self.x + self.w / 2.0, ((top + base) / 2.0) as f32, self.y + self.h / 2.0,
+         self.w / 2.0, ((top - base) / 2.0) as f32, self.h / 2.0]
+    }
+}
+fn block(b: &Block, terrain: Option<&heightfield::Heightfield>) -> Collider {
+    let [x, y, z, w, h, d] = b.geometry(terrain);
+    ColliderBuilder::cuboid(w, h, d).translation(vector![x,y,z]).build()
 }
 
 #[napi]
@@ -295,13 +315,17 @@ impl PhysicsWorld {
 }
 impl PhysicsWorld {
     fn update_roadblocks(&mut self, blocks: Vec<Block>) -> Result<()> {
+        if self.closed { return Err(Error::from_reason("physics world is closed")); }
         // Validate before modifying colliders, so malformed input is atomic.
         let mut live = HashSet::new();
         for b in &blocks { if !valid_block(b) { return Err(Error::from_reason("invalid roadblock")); }
             let id=b.id.as_ref().ok_or_else(||Error::from_reason("roadblock id required"))?;
-            if !live.insert(id.clone()) { return Err(Error::from_reason("duplicate roadblock")); }
+            if !live.insert(id.as_str()) { return Err(Error::from_reason("duplicate roadblock")); }
         }
-        let removed: Vec<_> = self.roadblocks.keys().filter(|id|!live.contains(*id)).cloned().collect();
+        if live.len() == self.roadblocks.len() && self.roadblocks.keys().all(|id| live.contains(id.as_str())) {
+            return Ok(());
+        }
+        let removed: Vec<_> = self.roadblocks.keys().filter(|id| !live.contains(id.as_str())).cloned().collect();
         for id in removed {
             let handle=self.roadblocks.remove(&id).unwrap();
             self.colliders.remove(handle,&mut IslandManager::new(),&mut self.bodies,true);
@@ -602,13 +626,13 @@ pub fn message_queue_tick(input:String)->Result<String> {
         else {
             if let (Some(rate),Some(left))=(p.rate,remaining) {
                 let available=*budget.entry(p.source.clone()).or_insert(rate);let amount=available.min(left);let after=left-amount;budget.insert(p.source.clone(),available-amount);
-                if after>0 {remaining=Some(after);due=batch.tick+batch.delay+(after+rate-1)/rate-1;blocked=true;}
+                if after>0 {remaining=Some(after);due=batch.tick+batch.delay+after.div_ceil(rate)-1;blocked=true;}
                 else {remaining=None;due=batch.tick+batch.delay-1;transmitted=true;}
             }
             if !blocked && batch.tick>=due {
                 reason=if p.unavailable {Some("unavailable")} else if p.interrupted {Some("interrupted")} else if p.out_of_range {Some("out_of_range")} else if p.obstructed {Some("obstructed")} else if message_roll(batch.seed,(p.id.wrapping_add(hop.wrapping_mul(3_000_000))) as u32)<batch.loss_rate {Some("dropped")} else {None};
                 if reason.is_some(){state="failed";}
-                else if hop<p.via_length {hop+=1;due=batch.tick+batch.delay;if let Some(rate)=p.relay_rate {remaining=Some(p.size);due+=(p.size+rate-1)/rate-1;state="relayed";} }
+                else if hop<p.via_length {hop+=1;due=batch.tick+batch.delay;if let Some(rate)=p.relay_rate {remaining=Some(p.size);due+=p.size.div_ceil(rate)-1;state="relayed";} }
                 else {state="delivered";}
             }
         }
@@ -617,30 +641,9 @@ pub fn message_queue_tick(input:String)->Result<String> {
     serde_json::to_string(&results).map_err(|_|Error::from_reason("invalid message batch result"))
 }
 
-#[derive(Clone, Deserialize)]
-#[serde(rename_all="camelCase")]
-struct CentralPacket { id:u64, due_tick:u64, expires_tick:u64, unavailable:bool, interrupted:bool }
-#[derive(Clone, Deserialize)]
-#[serde(rename_all="camelCase")]
-struct CentralBatch { tick:u64, seed:u32, loss_rate:f64, offset:u64, packets:Vec<CentralPacket> }
-
-// Abstract central links share timing and loss rules but not peer-link range or bandwidth.
 #[napi]
-pub fn central_link_tick(input:String)->Result<String> {
-    let batch:CentralBatch=parse(&input)?;
-    if !batch.loss_rate.is_finite() || !(0.0..=1.0).contains(&batch.loss_rate) ||
-       !matches!(batch.offset,1_000_000|2_000_000|4_000_000|5_000_000|6_000_000) || batch.packets.len()>1000 {
-        return Err(Error::from_reason("invalid central link batch"));
-    }
-    let mut results=Vec::with_capacity(batch.packets.len());
-    for p in batch.packets {
-        let state=if batch.tick>p.expires_tick {"expired"} else if batch.tick<p.due_tick {"waiting"}
-            else if p.unavailable {"unavailable"} else if p.interrupted {"interrupted"}
-            else if message_roll(batch.seed,p.id.wrapping_add(batch.offset) as u32)<batch.loss_rate {"dropped"}
-            else {"delivered"};
-        results.push(serde_json::json!({"id":p.id,"state":state}));
-    }
-    serde_json::to_string(&results).map_err(|_|Error::from_reason("invalid central link result"))
+pub fn central_link_tick(input: String) -> Result<String> {
+    central_link::tick(&input)
 }
 
 #[derive(Clone, Deserialize)]
@@ -713,37 +716,26 @@ pub fn terrain_segment(input:String)->Result<String> {
     serde_json::to_string(&output).map_err(|_|Error::from_reason("invalid terrain segment result"))
 }
 
-#[derive(Clone, Deserialize)]
-#[serde(rename_all="camelCase")]
-struct MotionBudget { distance:f64, boundary:f64, remaining:f64, speed_factor:f64,
-    battery:f64, energy_rate:f64, energy_factor:f64, ux:f64, uy:f64 }
-
 // Limit a proposed route segment by distance, remaining time and available energy.
 #[napi]
 pub fn motion_budget(distance:f64,boundary:f64,remaining:f64,speed_factor:f64,battery:f64,energy_rate:f64,energy_factor:f64,ux:f64,uy:f64)->Result<Vec<f64>> {
-    let v=MotionBudget{distance,boundary,remaining,speed_factor,battery,energy_rate,energy_factor,ux,uy};
-    if ![v.distance,v.boundary,v.remaining,v.speed_factor,v.battery,v.energy_rate,v.energy_factor,v.ux,v.uy].iter().all(|n|n.is_finite()) ||
-        v.distance<=0.0 || v.boundary<=0.0 || v.remaining<0.0 || v.speed_factor<=0.0 || v.battery<0.0 || v.energy_rate<=0.0 || v.energy_factor<=0.0 {
+    if ![distance,boundary,remaining,speed_factor,battery,energy_rate,energy_factor,ux,uy].iter().all(|n|n.is_finite()) ||
+        distance<=0.0 || boundary<=0.0 || remaining<0.0 || speed_factor<=0.0 || battery<0.0 || energy_rate<=0.0 || energy_factor<=0.0 {
         return Err(Error::from_reason("invalid motion budget"));
     }
-    let desired=v.distance.min(v.boundary).min(v.remaining*v.speed_factor).min(v.battery/(v.energy_rate*v.energy_factor));
-    Ok(vec![desired,v.ux*desired,v.uy*desired])
+    let desired=distance.min(boundary).min(remaining*speed_factor).min(battery/(energy_rate*energy_factor));
+    Ok(vec![desired,ux*desired,uy*desired])
 }
-#[derive(Clone, Deserialize)]
-#[serde(rename_all="camelCase")]
-struct MotionAccounting { battery:f64, actual_distance:f64, energy_rate:f64, energy_factor:f64,
-    remaining:f64, desired_distance:f64, speed_factor:f64 }
 
 // The host supplies the actual bounded/Rapier displacement, not the requested one.
 #[napi]
 pub fn motion_accounting(battery:f64,actual_distance:f64,energy_rate:f64,energy_factor:f64,remaining:f64,desired_distance:f64,speed_factor:f64)->Result<Vec<f64>> {
-    let v=MotionAccounting{battery,actual_distance,energy_rate,energy_factor,remaining,desired_distance,speed_factor};
-    if ![v.battery,v.actual_distance,v.energy_rate,v.energy_factor,v.remaining,v.desired_distance,v.speed_factor].iter().all(|n|n.is_finite()) ||
-        v.battery<0.0 || v.actual_distance<0.0 || v.energy_rate<=0.0 || v.energy_factor<=0.0 || v.remaining<0.0 || v.desired_distance<0.0 || v.speed_factor<=0.0 {
+    if ![battery,actual_distance,energy_rate,energy_factor,remaining,desired_distance,speed_factor].iter().all(|n|n.is_finite()) ||
+        battery<0.0 || actual_distance<0.0 || energy_rate<=0.0 || energy_factor<=0.0 || remaining<0.0 || desired_distance<0.0 || speed_factor<=0.0 {
         return Err(Error::from_reason("invalid motion accounting"));
     }
-    let battery=(v.battery-v.actual_distance*v.energy_rate*v.energy_factor).max(0.0);
-    let remaining=v.remaining-v.desired_distance/v.speed_factor;
+    let battery=(battery-actual_distance*energy_rate*energy_factor).max(0.0);
+    let remaining=remaining-desired_distance/speed_factor;
     Ok(vec![battery,remaining])
 }
 
@@ -762,26 +754,18 @@ pub fn guard_movement(input:String)->Result<String> {
         v.risk_zones.iter().any(|z|![z.x,z.y,z.w,z.h].iter().all(|n|n.is_finite()) || z.w<=0.0 || z.h<=0.0) {
         return Err(Error::from_reason("invalid movement guard input"));
     }
-    let (ex,ey)=(v.x+v.dx,v.y+v.dy);
-    let outside=ex<0.0||ex>v.world_size||ey<0.0||ey>v.world_size;
-    let crossing=ex< -1e-7||ex>v.world_size+1e-7||ey< -1e-7||ey>v.world_size+1e-7;
-    let (x,y,dx,dy)=if outside {
-        let mut f=1.0_f64;
-        for (start,delta) in [(v.x,v.dx),(v.y,v.dy)] {if delta>0.0 {f=f.min((v.world_size-start)/delta)}else if delta<0.0 {f=f.min((0.0-start)/delta)}}
-        f=f.max(0.0).min(1.0);
-        let x=(v.x+v.dx*f).max(0.0).min(v.world_size);let y=(v.y+v.dy*f).max(0.0).min(v.world_size);
-        (x,y,x-v.x,y-v.y)
-    }else{(ex,ey,v.dx,v.dy)};
-    let mut risks=Vec::<usize>::new();
-    if dx!=0.0||dy!=0.0 {for (i,z) in v.risk_zones.iter().enumerate(){
-        if v.x>=z.x&&v.x<=z.x+z.w&&v.y>=z.y&&v.y<=z.y+z.h {continue}
-        let (mut lo,mut hi)=(0.0_f64,1.0_f64);
-        for (p,d,min,max) in [(v.x,dx,z.x,z.x+z.w),(v.y,dy,z.y,z.y+z.h)] {
-            if d==0.0 {if p<min||p>max {lo=1.0;hi=0.0;break}}
-            else {let a=(min-p)/d;let b=(max-p)/d;lo=lo.max(a.min(b));hi=hi.min(a.max(b));if lo>hi {break}}
+    let start = [v.x, v.y];
+    let clipped = world_route::clip(start, [v.dx, v.dy], v.world_size);
+    let outside = clipped.is_some();
+    let ([x, y], crossing) = clipped.unwrap_or(([v.x + v.dx, v.y + v.dy], false));
+    let (dx, dy) = if outside { (x - v.x, y - v.y) } else { (v.dx, v.dy) };
+    let mut risks = Vec::new();
+    for (i, z) in v.risk_zones.iter().enumerate() {
+        let rect = [z.x, z.y, z.w, z.h];
+        if !world_route::contains(start, rect) && world_route::intersects(start, [dx, dy], rect) {
+            risks.push(i);
         }
-        if lo<=hi {risks.push(i)}
-    }}
+    }
     serde_json::to_string(&serde_json::json!({"outside":outside,"crossing":crossing,"x":x,"y":y,"dx":dx,"dy":dy,"risks":risks}))
         .map_err(|_|Error::from_reason("invalid movement guard result"))
 }

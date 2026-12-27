@@ -39,11 +39,11 @@ pub(crate) struct Task {
     #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")] pub(crate) build_site:Option<String>,
     #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")] pub(crate) material_cost:Option<Vec<crate::materials::Item>>,
     pub(crate) id: String, pub(crate) behavior: Behavior, pub(crate) name: String, pub(crate) role: String, pub(crate) capability: String,
-    pub(crate) target: [f64; 2], duration: u32, pub(crate) depends_on: Vec<String>, pub(crate) status: Status, pub(crate) assignee: Option<String>,
+    pub(crate) target: [f64; 2], pub(crate) duration: u32, pub(crate) depends_on: Vec<String>, pub(crate) status: Status, pub(crate) assignee: Option<String>,
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
-    priority: Option<u32>,
+    pub(crate) priority: Option<u32>,
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
-    deadline: Option<u32>,
+    pub(crate) deadline: Option<u32>,
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     pub(crate) assignment_id: Option<u32>,
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
@@ -138,7 +138,7 @@ fn valid_task(t: &Task,size:f64) -> bool {
     t.material_cost.as_ref().is_none_or(|c|crate::materials::cost_valid(c)) && id(&t.id, 64) && !matches!(t.id.as_str(), "__proto__" | "constructor" | "prototype")
         && id(&t.role, 48) && id(&t.capability, 64)
         && !t.name.is_empty() && t.name.encode_utf16().count() <= 100
-        && t.target.iter().all(|n| n.is_finite() && (0.0..=size).contains(n))
+        && crate::in_world(t.target, size)
         && (1..=10000).contains(&t.duration) && t.depends_on.len() <= 100
         && t.depends_on.iter().all(|d| id(d, 64))
         && t.priority.is_none_or(|p| p <= 100) && t.deadline.is_none_or(|d| (1..=10_000_000).contains(&d))
@@ -178,7 +178,7 @@ impl WorldTasks {
         if self.event_binding.is_some_and(|b|b!=binding)||self.interruption_binding.is_some_and(|b|b!=binding)||self.work_binding.is_some_and(|b|b!=binding[..4])||self.assignment_binding.is_some_and(|b|b[..3]!=binding[..3]||b[3..]!=binding[4..]){return Err(invalid())}Ok(())
     }
     pub(crate) fn event_context(&self,now:u32,motion:&WorldMotion,environment:&WorldEnvironment,resources:&WorldResources,actions:&WorldActions,control:&WorldControl,ledger:&WorldLedger)->Result<([u64;6],bool)>{
-        let actors=motion.lifecycle_agents()?;let ids:Vec<_>=actors.iter().map(|(_,a,_)|a.id.clone()).collect();let catalog:Vec<_>=self.tasks.iter().map(|t|t.id.clone()).collect();self.revocation_context("",&actors,&catalog)?;let(c,l,recovery)=control.task_events_context(now,&ids,&catalog,ledger)?;let(_,_,_,m)=motion.activation_components(ids.first().ok_or_else(invalid)?)?;let(e,_)=environment.time_context(now as u64,&ids)?;let roster:Vec<_>=actors.iter().map(|(_,a,e)|(a.id.clone(),e.role.clone(),e.capabilities.iter().any(|c|c=="inspect"))).collect();let(r,_)=resources.proposal_catalog(now as u64,&self.tasks,&roster)?;let(a,_)=actions.ending_context(now,&ids)?;let binding=[m,e,r,a,c,l];if self.event_binding.is_some_and(|b|b!=binding)||self.interruption_binding.is_some_and(|b|b!=binding)||self.work_binding.is_some_and(|b|b!=binding[..4])||self.assignment_binding.is_some_and(|b|b[..3]!=binding[..3]||b[3..]!=binding[4..]){return Err(invalid())}Ok((binding,recovery))
+        let actors=motion.lifecycle_agents()?;let ids:Vec<_>=actors.iter().map(|(_,a,_)|a.id.clone()).collect();let catalog:Vec<_>=self.tasks.iter().map(|t|t.id.clone()).collect();self.revocation_context("",&actors,&catalog)?;let(c,l,recovery)=control.task_events_context(now,&ids,&catalog,ledger)?;let(_,_,_,m)=motion.activation_components(ids.first().ok_or_else(invalid)?)?;let(e,_)=environment.time_context(now as u64,&ids)?;let roster=WorldMotion::roster(&actors);let(r,_)=resources.proposal_catalog(now as u64,&self.tasks,&roster)?;let(a,_)=actions.ending_context(now,&ids)?;let binding=[m,e,r,a,c,l];if self.event_binding.is_some_and(|b|b!=binding)||self.interruption_binding.is_some_and(|b|b!=binding)||self.work_binding.is_some_and(|b|b!=binding[..4])||self.assignment_binding.is_some_and(|b|b[..3]!=binding[..3]||b[3..]!=binding[4..]){return Err(invalid())}Ok((binding,recovery))
     }
     pub(crate) fn action_event(actions:&WorldActions,index:usize,name:&str,status:&str,reason:Option<&str>)->Result<serde_json::Value>{let rows:Vec<serde_json::Value>=serde_json::from_str(&actions.snapshot()?).map_err(|_|invalid())?;let a=rows.get(index).ok_or_else(invalid)?;let label=match a["type"].as_str(){Some("execute_task")=>"执行任务",Some("work_task")=>"执行作业",_=>return Err(invalid())};let mut event=serde_json::json!({"message":format!("{} 的{}动作{}",name,label,if status=="completed"{"已完成"}else{"已失败"}),"type":if status=="completed"{"success"}else{"warning"},"kind":format!("action_{}",status),"agentId":a["agentId"],"requestId":a["requestId"],"actionType":a["type"]});if let Some(reason)=reason{event["reason"]=reason.into()}Ok(event)}
     pub(crate) fn observation_tasks(&self) -> Result<&[Task]> {
@@ -194,7 +194,9 @@ impl WorldTasks {
         }
         Ok(())
     }
-    pub(crate) fn ending_tasks(&self)->Result<(Vec<Task>,Vec<Task>)>{self.active()?;Ok((self.tasks.clone(),self.tasks.iter().filter(|t|t.status==Status::Pending&&self.ready(t)).cloned().collect()))}
+    pub(crate) fn ready_tasks(&self) -> Vec<&Task> {
+        self.tasks.iter().filter(|t| t.status == Status::Pending && self.ready(t)).collect()
+    }
     pub(crate) fn time_identity(&self)->Result<u64>{self.active()?;Ok(self.checkpoint_id)}
     pub(crate) fn time_deadlines(&self,tick:u32)->Result<serde_json::Value>{
         self.active()?;Ok(serde_json::json!(self.tasks.iter().filter(|t|t.status!=Status::Done&&!self.skipped(&t.id)&&t.deadline.is_some_and(|d|tick==d+1)).map(|t|serde_json::json!({"id":t.id,"name":t.name,"deadline":t.deadline})).collect::<Vec<_>>()))
@@ -220,7 +222,8 @@ impl WorldTasks {
         let mut environment_id=None;for(i,a,_)in &agents{let id=environment.stationary_identity(*i,&a.id,now as u64)?;if environment_id.is_some_and(|before|before!=id){return Err(invalid())}environment_id=Some(id)}
         let(_,_,_,motion_id)=motion.activation_components(&ids[0])?;
         let task=request.task_id.as_str().and_then(|id|self.indices.get(id)).map(|i|(*i,self.tasks[*i].clone()));
-        let(resource_id,resource)=resources.assignment_context(task.as_ref().map(|(_,t)|t),now)?;
+        let resource_id=resources.assignment_identity(task.as_ref().map(|(_,t)|t),now)?;
+        let resource=resources.assignment_snapshot();
         let actor=agents.iter().find(|(_,a,_)|request.agent_id.as_str()==Some(a.id.as_str())).cloned();
         let mut data=serde_json::json!({"done":done,"tasks":self.tasks,"agents":agents.iter().map(|(_,a,e)|serde_json::json!({"id":a.id,"status":e.status,"disabled":e.disabled,"battery":a.battery,"capabilities":e.capabilities,"deployableRelay":e.deployable_relay})).collect::<Vec<_>>(),"part":resource["state"]["part"],"asset":resource["state"]["asset"],"taskId":task.as_ref().map(|(_,t)|t.id.as_str()),"agentId":actor.as_ref().map(|(_,a,_)|a.id.as_str())});
         if let Some(materials)=resource["state"].get("materials"){data["materials"]=materials.clone()}
@@ -306,7 +309,7 @@ impl WorldTasks {
             (Some(raw),Some(state))=>Some(crate::task_flow::Flow::new(&raw,state,&tasks,&agent_map.keys().cloned().collect(),world_size,tick)?),
             _=>return Err(invalid()),
         };
-        Ok(Self { flow,world_size:world_size, checkpoint_id: crate::world_checkpoint::identity(), tasks, indices, agents: agent_map, survey_roles, last_assignment, work_binding:None,work_ticks,assignment_binding:None,assignment_ticket:None,interruption_binding:None,event_binding:None,closed: false })
+        Ok(Self { flow,world_size, checkpoint_id: crate::world_checkpoint::identity(), tasks, indices, agents: agent_map, survey_roles, last_assignment, work_binding:None,work_ticks,assignment_binding:None,assignment_ticket:None,interruption_binding:None,event_binding:None,closed: false })
     }
 
     #[napi]
@@ -352,7 +355,7 @@ impl WorldTasks {
         let mut state=self.assignment_state(&ticket.request,ticket.tick,motion,environment,resources,control,ledger)?;
         if state.binding!=ticket.binding||state.fingerprint!=ticket.fingerprint{return Err(invalid())}
         let route:Option<Vec<[f64;2]>>=serde_json::from_str(&route).map_err(|_|invalid())?;
-        if let Some(points)=&route{if points.len()>4096||points.iter().flatten().any(|n|!n.is_finite()||!(0.0..=self.world_size).contains(n)){return Err(invalid())}}
+        if route.as_ref().is_some_and(|points| !crate::valid_route(points,self.world_size)){return Err(invalid())}
         if state.reason.is_none()&&route.is_none(){state.reason=Some("unreachable_target".into())}
         if let Some(reason)=state.reason{let encoded=serde_json::json!({"ok":false,"reason":reason}).to_string();self.assignment_binding=Some(state.binding);self.assignment_ticket=None;ticket.used=true;return Ok(encoded)}
         let(_,task)=state.task.ok_or_else(invalid)?;let(index,agent,mut execution)=state.agent.ok_or_else(invalid)?;
@@ -360,7 +363,7 @@ impl WorldTasks {
         let mut next=self.clone();next.command(serde_json::json!({"kind":"assign","taskId":task.id,"agentId":agent.id,"assignmentId":version}).to_string())?;
         let assigned=&next.tasks[next.at(&task.id)?];let mut next_resources=resources.clone();next_resources.reserve_assignment(assigned,&agent,ticket.tick)?;
         execution.route=if state.mode=="primitive"{Vec::new()}else{route.ok_or_else(invalid)?};execution.status=if state.mode=="auto"{crate::world_execution::Status::Working}else{crate::world_execution::Status::Assigned};execution.work=0;execution.collision_replans=Some(0);
-        if !execution.valid(agent.distance){return Err(invalid())}
+        if !execution.valid(agent.distance,self.world_size){return Err(invalid())}
         let encoded=serde_json::json!({"ok":true,"assignmentId":version,"clearedWait":cleared}).to_string();
         motion.commit_stationary(index,agent,execution)?;*resources=next_resources;next.assignment_binding=Some(state.binding);next.assignment_ticket=None;*self=next;ticket.used=true;Ok(encoded)
     }
@@ -379,7 +382,7 @@ impl WorldTasks {
     pub fn advance_work_events(&mut self,task_id:String,input:String,motion:&mut WorldMotion,environment:&WorldEnvironment,resources:&mut WorldResources,actions:&mut WorldActions,control:&mut WorldControl,ledger:&mut WorldLedger)->Result<String>{
         if input.len()>128{return Err(invalid())}let context:WorkContext=serde_json::from_str(&input).map_err(|_|invalid())?;let now=context.tick;let(binding,_)=self.event_context(now,motion,environment,resources,actions,control,ledger)?;let t=self.tasks[self.at(&task_id)?].clone();let actor=t.assignee.as_deref().ok_or_else(invalid)?;let(_,agent,execution,_)=motion.activation_components(actor)?;let mut next=self.clone();let mut next_motion=motion.clone();let mut next_resources=resources.clone();let mut next_actions=actions.clone();let mut next_control=control.clone();let mut next_ledger=ledger.clone();let mut result:serde_json::Value=serde_json::from_str(&next.advance_work(task_id.clone(),input.clone(),&mut next_motion,environment,&mut next_resources,&mut next_actions)?).map_err(|_|invalid())?;
         match result["effect"].as_str().ok_or_else(invalid)?{
-            "route_to_site"=>{let(_,a,_,_)=next_motion.activation_components(actor)?;if let Some(route)=environment.ending_route(actor,[a.x,a.y],t.target,false)?{next.finish_loading(task_id.clone(),input,serde_json::to_string(&route).map_err(|_|invalid())?,&mut next_motion,environment,&mut next_resources,&mut next_actions)?;next_control.task_event(&mut next_ledger,serde_json::json!({"message":format!("{} 已装载备件",execution.name),"type":"info","kind":"part_loaded","agentId":actor,"taskId":t.id}))?;let(_,_,_,mode,_)=next_control.lifecycle_context(now,actor,&next_ledger)?;if mode=="primitive"{let(index,a,mut e,_)=next_motion.activation_components(actor)?;e.route.clear();e.status=crate::world_execution::Status::Assigned;next_motion.commit_stationary(index,a,e)?;if let Some(index)=next_actions.finish_work(&t.id,actor,now,false)?{next_control.task_event(&mut next_ledger,Self::action_event(&next_actions,index,&execution.name,"completed",None)?)?;}}result["loaded"]=true.into();}
+            "route_to_site"=>{let(_,a,_,_)=next_motion.activation_components(actor)?;if let Some(route)=environment.ending_route(actor,[a.x,a.y],t.target,false)?{next.finish_loading(task_id.clone(),input,serde_json::to_string(&route).map_err(|_|invalid())?,&mut next_motion,environment,&mut next_resources,&next_actions)?;next_control.task_event(&mut next_ledger,serde_json::json!({"message":format!("{} 已装载备件",execution.name),"type":"info","kind":"part_loaded","agentId":actor,"taskId":t.id}))?;let(_,_,_,mode,_)=next_control.lifecycle_context(now,actor,&next_ledger)?;if mode=="primitive"{let(index,a,mut e,_)=next_motion.activation_components(actor)?;e.route.clear();e.status=crate::world_execution::Status::Assigned;next_motion.commit_stationary(index,a,e)?;if let Some(index)=next_actions.finish_work(&t.id,actor,now,false)?{next_control.task_event(&mut next_ledger,Self::action_event(&next_actions,index,&execution.name,"completed",None)?)?;}}result["loaded"]=true.into();}
                 else if let Some(roadblock)=environment.activation_roadblock()?{let(index,a,mut e,_)=next_motion.activation_components(actor)?;e.loading_wait(t.target,roadblock.clone(),now,t.id.clone(),t.assignment_id.ok_or_else(invalid)?)?;next_motion.commit_stationary(index,a,e)?;next_control.task_event(&mut next_ledger,serde_json::json!({"message":format!("{} 道路不可达，等待封闭解除",execution.name),"type":"warning","kind":"roadblock_wait_started","agentId":actor,"roadblockId":roadblock,"goal":t.target,"mode":"loading"}))?;result["waiting"]=true.into();}
                 else{if let Some(index)=next_actions.fail_work(&t.id,actor,now,"unreachable_target")?{next_control.task_event(&mut next_ledger,Self::action_event(&next_actions,index,&execution.name,"failed",Some("unreachable_target"))?)?;}next_resources.work_command("abort",&t,&a,now)?;next.command(serde_json::json!({"kind":"requeue","taskId":t.id,"assignmentId":t.assignment_id.ok_or_else(invalid)?,"clearPhase":true}).to_string())?;let(index,a,mut e,_)=next_motion.activation_components(actor)?;e.status=crate::world_execution::Status::Idle;e.work=0;next_motion.commit_stationary(index,a,e)?;next_ledger.finish(true)?;next_control.task_event(&mut next_ledger,serde_json::json!({"message":"备件到维修点的路径不可达","type":"warning","kind":"run_failed","reason":"unreachable_target","agentId":actor,"taskId":t.id}))?;result["failed"]=true.into();}
             },
@@ -443,7 +446,7 @@ impl WorldTasks {
                 if next.behavior==Behavior::Deploy{if execution.deployable_relay!=Some(true)||execution.relay_state.as_ref().is_none_or(|s|s.deployed){return Err(invalid())}execution.relay_state=Some(crate::relay::State::deploy(next.id.clone(),next.assignment_id.ok_or_else(invalid)?,now as u32,[agent.x,agent.y]));execution.status=crate::world_execution::Status::Deployed;}
             }
         }
-        if !valid_task(&next,self.world_size)||!execution.valid(agent.distance){return Err(invalid())}
+        if !valid_task(&next,self.world_size)||!execution.valid(agent.distance,self.world_size){return Err(invalid())}
         let encoded=serde_json::to_string(&serde_json::json!({"effect":effect,"actionIndex":action_index,"dropped":dropped})).map_err(|_|invalid())?;
         motion.commit_stationary(agent_index,agent,execution)?;
         *resources=next_resources;*actions=next_actions;self.tasks[i]=next;
@@ -466,7 +469,7 @@ impl WorldTasks {
         let mut next=current.clone();let mut next_resources=resources.clone();
         next_resources.work_command("load",current,&agent,now)?;
         next.phase=Some(Some(Phase::ToSite));execution.work=0;execution.route=route;
-        if !valid_task(&next,self.world_size)||!execution.valid(agent.distance){return Err(invalid())}
+        if !valid_task(&next,self.world_size)||!execution.valid(agent.distance,self.world_size){return Err(invalid())}
         motion.commit_stationary(agent_index,agent,execution)?;*resources=next_resources;self.tasks[i]=next;Ok(())
     }
 
@@ -531,12 +534,10 @@ impl WorldTasks {
                 let i = self.checked_active(&task_id, assignment_id)?;
                 let t = &mut self.tasks[i];
                 let previous = t.phase.flatten();
-                let allowed = phase.is_none() || phase == previous || match (t.behavior, previous, phase) {
+                let allowed = phase.is_none() || phase == previous || matches!((t.behavior, previous, phase),
                     (Behavior::Deliver, Some(Phase::ToPickup), Some(Phase::Loading))
                     | (Behavior::Deliver, Some(Phase::Loading), Some(Phase::ToSite))
-                    | (Behavior::Deliver, Some(Phase::ToSite), Some(Phase::Unloading)) => true,
-                    _ => false,
-                };
+                    | (Behavior::Deliver, Some(Phase::ToSite), Some(Phase::Unloading)));
                 if !allowed { return Err(invalid()); }
                 t.phase = Some(phase);
             }
@@ -616,7 +617,7 @@ impl WorldTasks{
             let number=value.as_f64();if number.is_none_or(|n|!n.is_finite()||!(1.0..=5.0).contains(&n)||n>=agent.battery){return Ok(serde_json::json!({"ok":false,"reason":"invalid_energy_level"}).to_string())}level=number;
         }
         let environment_id=environment.stationary_identity(index,&agent.id,now as u64)?;let(_,_,_,motion_id)=motion.activation_components(&agent.id)?;
-        let(resource_id,_)=resources.assignment_context(task.as_ref(),now)?;let action_id=actions.interruption_identity(&ids,now)?;
+        let resource_id=resources.assignment_identity(task.as_ref(),now)?;let action_id=actions.interruption_identity(&ids,now)?;
         let binding=[motion_id,environment_id,resource_id,action_id,control_id,ledger_id];
         control.interruption_components(self.checkpoint_id,binding)?;
         if self.interruption_binding.is_some_and(|b|b!=binding)||self.work_binding.is_some_and(|b|b!=binding[..4])||self.assignment_binding.is_some_and(|b|b[..3]!=binding[..3]||b[3..]!=binding[4..]){return Err(invalid())}
@@ -634,7 +635,7 @@ impl WorldTasks{
         execution.status=if low_energy{if execution.relay_state.as_ref().is_some_and(|s|s.deployed){crate::world_execution::Status::Deployed}else{crate::world_execution::Status::Idle}}else{execution.disabled=true;crate::world_execution::Status::Fault};
         if !low_energy&&!depleted{if execution.recoverable_fault==Some(true){execution.fault_generation=Some(execution.fault_generation.ok_or_else(invalid)?.checked_add(1).filter(|n|*n<=10_000_000).ok_or_else(invalid)?)}let mut event=serde_json::json!({"kind":"device_fault","agentId":agent.id});if let Some(task)=&task{event["taskId"]=task.id.clone().into()}if let InterruptionRequest::DeviceFault{expected_fault_generation,..}=&request{event["targeted"]=true.into();if let Some(generation)=expected_fault_generation{event["expectedFaultGeneration"]=(*generation).into()}}effects.push(event)}
         if depleted{let mut event=serde_json::json!({"kind":"energy_depleted","agentId":agent.id,"source":"operating"});if let Some(t)=&task{event["taskId"]=t.id.clone().into()}effects.push(event)}
-        if !execution.valid(agent.distance){return Err(invalid())}let encoded=serde_json::json!({"ok":true,"effects":effects}).to_string();
+        if !execution.valid(agent.distance,self.world_size){return Err(invalid())}let encoded=serde_json::json!({"ok":true,"effects":effects}).to_string();
         motion.commit_stationary(index,agent,execution)?;*resources=next_resources;*actions=next_actions;next.interruption_binding=Some(binding);next.assignment_ticket=None;*self=next;Ok(encoded)
     }
     pub(crate) fn operating_depleted(&mut self,agent_id:&str,now:u32,motion:&mut WorldMotion,environment:&WorldEnvironment,resources:&mut WorldResources,actions:&mut WorldActions,control:&WorldControl,ledger:&WorldLedger)->Result<String>{self.interrupt_owned(InterruptionRequest::PowerDepleted{agent_id:agent_id.into()},now,motion,environment,resources,actions,control,ledger)}

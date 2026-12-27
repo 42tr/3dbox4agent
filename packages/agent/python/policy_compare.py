@@ -7,10 +7,9 @@ from pathlib import Path
 import subprocess
 import sys
 from ipaddress import ip_address
-from statistics import mean, stdev
 from urllib.parse import urlsplit
-from urllib.request import urlopen
 
+from comparison import run_group, runtime, stats
 from box_agent import AgentClient
 from box_agent.recording import capture_recording_context
 
@@ -24,18 +23,6 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def runtime(base_url):
-    with urlopen(base_url.rstrip('/') + '/health', timeout=10) as response:
-        try:
-            health = json.load(response)
-            info = health.get('runtime')
-            if not health.get('ok') or not isinstance(info, dict) or not isinstance(info.get('instanceId'), str) or not info['instanceId']:
-                raise ValueError()
-            return info
-        except (ValueError, AttributeError, TypeError):
-            raise RuntimeError('world service lacks runtime metadata') from None
-
-
 def execution_order(mode, index):
     if mode not in ('alternating', 'baseline-first', 'candidate-first') or type(index) is not int or index < 0:
         raise ValueError('invalid execution order')
@@ -43,19 +30,11 @@ def execution_order(mode, index):
     return [first, 'baseline' if first == 'candidate' else 'candidate']
 
 
-def stats(values):
-    return {'n': len(values), 'mean': mean(values) if values else None,
-            'sd': stdev(values) if len(values) > 1 else 0 if values else None}
-
-
 def summarize(pairs, fault_tick=0, command_outage_duration=0):
     groups = []
     for name in ('baseline', 'candidate'):
-        runs = [p[name] for p in pairs]
-        done = [r for r in runs if r['status'] == 'completed']
-        groups.append({'policy': name, 'runs': len(runs), 'completed': len(done),
-                       'failed': sum(r['status'] == 'failed' for r in runs),
-                       'timedOut': sum(r['status'] == 'timeout' for r in runs),
+        runs, done, counts = run_group(pairs, name)
+        groups.append({'policy': name, **counts,
                        'faultsAttempted':sum(r.get('faultAttempted', False) for r in runs),
                        'faultsInjected':sum(r.get('faultInjected', False) for r in runs),
                        'outageAttempts':sum(r.get('commandOutage', {}).get('attempted', False) for r in runs),
@@ -228,7 +207,7 @@ def main():
         loopback = hostname == 'localhost'
     if not loopback:
         raise ValueError('policy comparisons require a loopback world URL')
-    server_runtime = runtime(args.url)
+    server_runtime = runtime(args.url, timeout=10)
     policies = {'baseline': args.baseline.resolve(), 'candidate': args.candidate.resolve()}
     hashes = {name: digest(path) for name, path in policies.items()}
     comparison_hash = digest(Path(__file__))
@@ -243,7 +222,7 @@ def main():
             print(f'seed {seed}: {name}', file=sys.stderr, flush=True)
             if digest(Path(__file__)) != comparison_hash:
                 raise RuntimeError('comparison source changed during experiment')
-            if runtime(args.url) != server_runtime:
+            if runtime(args.url, timeout=10) != server_runtime:
                 raise RuntimeError('world service changed during comparison')
             if args.scene_file is not None and digest(args.scene_file) != scene_hash:
                 raise RuntimeError('scene file changed during comparison')
@@ -282,7 +261,7 @@ def main():
                 experiment_scene = run['scene']
             except (ValueError, KeyError, TypeError):
                 raise RuntimeError('experiment process failed without a valid report') from None
-            if runtime(args.url) != server_runtime:
+            if runtime(args.url, timeout=10) != server_runtime:
                 raise RuntimeError('world service changed during comparison')
             if args.scene_file is not None and digest(args.scene_file) != scene_hash:
                 raise RuntimeError('scene file changed during comparison')

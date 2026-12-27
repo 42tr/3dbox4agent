@@ -38,6 +38,8 @@ export const rounded = (v: number) => Math.round(v * 1e6) / 1e6;
 const palette = { orange: '#ed892e', dark: '#273444', blue: '#4384aa', gray: '#a8bdcc' };
 export const isTemplate = (v: unknown): v is Template =>
   typeof v === 'string' && Object.hasOwnProperty.call(templates, v);
+export const isMaterial = (v: unknown): v is Material =>
+  typeof v === 'string' && Object.hasOwnProperty.call(materials, v);
 export const validColor = (v: unknown): v is string => typeof v === 'string' && /^#[\da-fA-F]{6}$/.test(v);
 export const validName = (v: unknown, limit = 64): v is string =>
   typeof v === 'string' && !!v.trim() && v.length <= limit && !/[\x00-\x1f]/.test(v);
@@ -120,20 +122,21 @@ function bounded(v: unknown, min: number, max: number) {
 export function countLimit(id: string) {
   return id === 'locks' ? 8 : id === 'bands' ? 16 : 64;
 }
-export function validSize(v: unknown): v is Size {
-  return Array.isArray(v) && v.length === 3 && v.every((n) => bounded(n, 0.1, 100));
+export function validPin(v: unknown): v is [number, number] {
+  return Array.isArray(v) && v.length === 2 && v.every((n) => bounded(n, 0, 1));
 }
+export function vector(v: unknown, min: number, max: number): v is Size {
+  return Array.isArray(v) && v.length === 3 && v.every((n) => bounded(n, min, max));
+}
+export const validSize = (v: unknown): v is Size => vector(v, 0.1, 100);
 function checkPart(p: Part, base: Part) {
   if (
     !p ||
     !validName(p.name) ||
     !validColor(p.color) ||
     typeof p.visible !== 'boolean' ||
-    typeof p.material !== 'string' ||
-    !Object.prototype.hasOwnProperty.call(materials, p.material) ||
-    !Array.isArray(p.pin) ||
-    p.pin.length !== 2 ||
-    p.pin.some((v) => !bounded(v, 0, 1)) ||
+    !isMaterial(p.material) ||
+    !validPin(p.pin) ||
     Object.keys(p).some((k) => !Object.prototype.hasOwnProperty.call(base, k))
   )
     throw Error('部件参数无效，请重新检查。');
@@ -235,23 +238,29 @@ export function issue(model: Recipe): string {
   if (model.template === 'assembly') return '';
   const [w, h] = model.size;
   const active = model.parts.filter((p) => p.visible && adjustable(p));
-  for (const p of active) {
-    const a = frontRect(p, model.size);
+  const bounds = active.map((p) => frontRect(p, model.size));
+  for (const [i, p] of active.entries()) {
+    const a = bounds[i];
     if (p.pitch !== undefined && p.pitch < p.height * h) return '散热栅间距小于单条高度，请增大中心间距。';
     if (a.left < w * 0.035 || a.right > w * 0.965 || a.bottom < 0.107 * h || a.top > 0.965 * h)
       return p.name + ' 超出正面可用区域，请减小尺寸或移动位置。';
-    for (const other of active) {
-      if (p === other) continue;
-      const b = frontRect(other, model.size);
+    for (let j = i + 1; j < active.length; j++) {
+      const b = bounds[j];
       if (a.left < b.right && a.right > b.left && a.bottom < b.top && a.top > b.bottom)
-        return p.name + ' 与 ' + other.name + ' 重叠，请调整位置或数量。';
+        return p.name + ' 与 ' + active[j].name + ' 重叠，请调整位置或数量。';
     }
   }
   return '';
 }
 export function maxVents(model: Recipe) {
-  for (let count = 64; count > 0; count--) if (!issue(patchPart(model, 'vents', { count }))) return count;
-  return 0;
+  // Adding stripes only extends the rectangle away from its fixed edge.
+  let low = 0, high = countLimit('vents');
+  while (low < high) {
+    const count = Math.ceil((low + high) / 2);
+    if (issue(patchPart(model, 'vents', { count }))) high = count - 1;
+    else low = count;
+  }
+  return low;
 }
 // Measure clearance from the fixed stripe towards the next overlapping
 // attachment or the edge. Offer only adjustments that pass the full check.
@@ -275,20 +284,31 @@ export function ventClearance(model: Recipe) {
   const adjusted = patchPart(model, p.id, { pitch });
   return { missing: Math.ceil(missing), pitch: issue(adjusted) ? undefined : pitch };
 }
-export function addPlate(model: Recipe, pin?: [number, number]): Recipe {
+function preparePlate(model: Recipe) {
   if (model.template === 'assembly') throw Error('请在通用物体中添加独立部件。');
   if (model.template === 'tank') throw Error('圆柱罐体暂不支持平面附件。');
   const number = Array.from({ length: 12 }, (_, i) => i + 1).find((i) => !getPart(model, 'plate-' + i));
   if (!number) throw Error('每个模型最多允许 12 个附加面板。');
+  return (x: number, y: number, w: number, h: number, pin?: [number, number]) => {
+    const extra = part('plate-' + number, '附加面板 ' + number, '#e2e8f0', x, y, w, h);
+    if (pin) extra.pin = pin;
+    return { ...model, parts: [...model.parts, extra] };
+  };
+}
+export function addPlate(model: Recipe, pin?: [number, number]): Recipe {
+  const append = preparePlate(model);
   for (const x of [0.45, 0.2, 0.7, 0.85]) {
     for (const y of [0.5, 0.61, 0.38, 0.88, 0.22, 0.76, 0.15]) {
-      const extra = part('plate-' + number, '附加面板 ' + number, '#e2e8f0', x, y, 0.14, 0.055);
-      if (pin) extra.pin = pin;
-      const next = { ...model, parts: [...model.parts, extra] };
+      const next = append(x, y, 0.14, 0.055, pin);
       if (!issue(next)) return next;
     }
   }
   throw Error('正面没有足够空间，请先移动其他部件。');
+}
+// Project the drawn rectangle directly, even when no default plate fits the grid.
+export function tracePlate(model: Recipe, { x, y, w, h }: { x: number; y: number; w: number; h: number }) {
+  const append = preparePlate(model);
+  return append(rounded(x + w / 2), rounded(1 - y - h / 2), rounded(w), rounded(h));
 }
 export function editRevision(entity: any) {
   return JSON.stringify([
@@ -305,22 +325,6 @@ export function editRevision(entity: any) {
 }
 export function initialPlacement(worldSize: number, at?: number[]): Placement {
   return { x: at?.[0] ?? worldSize / 2, z: at?.[2] ?? worldSize / 2, rotation: 0, kind: 'decoration' };
-}
-
-// Approximate a front-facing attachment from a rectangle on the cropped photo.
-// Projection is deliberately editable; a single view cannot resolve depth.
-export function tracePlate(model: Recipe, rect: { x: number; y: number; w: number; h: number }) {
-  const next = addPlate(model);
-  const item = next.parts[next.parts.length - 1];
-  const x = rounded(rect.x + rect.w / 2),
-    y = rounded(1 - rect.y - rect.h / 2);
-  return patchPart(next, item.id, {
-    x,
-    y,
-    width: rounded(rect.w),
-    height: rounded(rect.h),
-    pin: [x, rounded(1 - y)],
-  });
 }
 
 export function mergePlates(model: Recipe, id: string, otherId: string): Recipe {

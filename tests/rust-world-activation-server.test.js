@@ -10,8 +10,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
   return result;
  }}};
  Ledger.create=w=>{const l=oldLedger(w);return {...l,get tick(){return l.tick},get done(){return l.done},get failed(){return l.failed},get events(){return l.events},control(world){return l.control.call(this,world)},free(){if(capture.has(w))restored.push(E.snapshot(w));l.free()}}};
- const {server,base}=await require('./world-http').startNativeServer(createServer,dir);
- const req=require('./world-http').request(base);
+ const {server,req}=await require('./world-http').startNativeServer(createServer,dir);
  const root=s=>'/sessions/'+s.sessionId;
  try{
   for(const kind of ['move','scan','charge','execute_task','work_task','rejected','wait','cleared','prepared']){

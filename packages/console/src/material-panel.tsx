@@ -1,4 +1,3 @@
-import React from 'react';
 import {Package} from '@phosphor-icons/react';
 import type {MaterialView} from './material-view';
 export function MaterialPanel({view}:{view?:MaterialView|null}){

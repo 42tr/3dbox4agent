@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto'),E=require('../src/engine'),H=require('../src/elevation'),R=require('../src/replay'),{createServer}=require('../server/world-server');
 (async()=>{
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-heightfield-')),server=createServer({physicsBackend:'rust',taskBackend:'rust',communicationBackend:'rust',navigationBackend:'rust',journalDir:dir,replayJournal:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port,owned=[];
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-heightfield-')),{server,base}=await require('./world-http').startNativeServer(createServer,dir),owned=[];
  async function request(route,method='GET',data,token){const r=await fetch(base+route,{method,headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},...(data===undefined?{}:{body:JSON.stringify(data)})});return {status:r.status,value:await r.json()}}
  async function ok(...args){const r=await request(...args);assert(r.status>=200&&r.status<300,JSON.stringify(r));return r.value}const root=s=>'/sessions/'+s.sessionId;
  try{

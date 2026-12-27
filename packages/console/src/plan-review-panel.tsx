@@ -1,4 +1,4 @@
-import React,{useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import type {CoordinatorContext} from './task-coordination';
 import {planBlock,planMessage,type PlanOperation,type PlanResult,type PlanView} from './plan-review';
 type Props={context?:CoordinatorContext;view?:PlanView;act:(key:string,op:PlanOperation)=>Promise<PlanResult>;pause:()=>void};

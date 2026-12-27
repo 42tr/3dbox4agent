@@ -1,4 +1,4 @@
-import React,{useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {ArrowClockwise,Play} from '@phosphor-icons/react';
 import {loginUrl} from './console-session';
 import {trainingRequest} from './drone-training-client';

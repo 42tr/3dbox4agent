@@ -1,5 +1,4 @@
 import {fieldStyle,setFieldStyle} from './field-settings';
-import React from 'react';
 import {X} from '@phosphor-icons/react';
 import Core from '../../../scene-core/src/index';
 import {gatePose} from '../../../world/src/drone-training/scene-course';

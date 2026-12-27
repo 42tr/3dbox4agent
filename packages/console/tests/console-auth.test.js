@@ -1,5 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
+const {createHash} = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
@@ -92,6 +93,12 @@ test('Console sessions protect records and replay, persist and revoke without ex
   for(let i=0;i<10;i++)assert.equal((await login('wrong')).status,401);
   assert.equal((await login('wrong')).status,429);
   const page=await request('/login');
-  assert.match(page.headers.get('content-security-policy'),/frame-ancestors 'none'/);
-  assert.doesNotMatch(await page.text(),/private-operator/);
+  const csp=page.headers.get('content-security-policy'), html=await page.text();
+  assert.match(csp,/frame-ancestors 'none'/);
+  assert.doesNotMatch(html,/private-operator/);
+  for(const tag of ['script','style']){
+    const content=html.split(`<${tag}>`)[1].split(`</${tag}>`)[0];
+    const hash=createHash('sha256').update(content).digest('base64');
+    assert.ok(csp.includes(`${tag}-src 'sha256-${hash}'`));
+  }
 });

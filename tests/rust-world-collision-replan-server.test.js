@@ -1,24 +1,17 @@
 'use strict';
 require('./native-phase-http-support')(); // Explicit leaf-phase HTTP compatibility fixture.
 const acceptedFrameProbe=require('./native-commit-probe');
-const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto'),C=require('../server/native-components'),Physics=require('../server/rust-physics'),Control=require('../server/rust-world-control'),E=require('../src/engine'),Replay=require('../src/replay'),Dispatch=require('../server/rust-world-dispatch'),Ledger=require('../server/rust-world-ledger'),{createServer}=require('../server/world-server');
+const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),Control=require('../server/rust-world-control'),E=require('../src/engine'),Replay=require('../src/replay'),Ledger=require('../server/rust-world-ledger'),{createServer}=require('../server/world-server');
 (async()=>{
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-dispatch-events-')),oldDispatch=Dispatch.create,oldLedger=Ledger.create,captured=new WeakSet(),staged=[],restored=[];let failCase=null;
- const modules=Object.fromEntries(['motion','tasks','environment','resources','actions','peer','reports','perceptions','requests'].map(k=>[k,require('../server/rust-world-'+k)])),oldModules=Object.fromEntries(Object.entries(modules).map(([k,m])=>[k,m.create])),oldControl=Control.create,oldPhysics=Physics.createPhysics,nativeByWorld=new WeakMap(),physicsByWorld=new WeakMap(),beforeNative=[],restoredNative=[];
- function register(w,k,n){let r=nativeByWorld.get(w);if(!r)nativeByWorld.set(w,r={});r[k]=n}
- function hashes(w){const result=Object.entries(nativeByWorld.get(w)).sort(([a],[b])=>a.localeCompare(b)).map(([k,n])=>[k,crypto.createHash('sha256').update(k==='motion'?n.snapshot()+n.snapshotExecution():n.snapshot()).digest('hex')]);const p=physicsByWorld.get(w);if(p)result.push(['physics',crypto.createHash('sha256').update(JSON.stringify(w.agents.map(a=>p.lidar(a,1.5,8,100)))).digest('hex')]);return result}
+ const {hashes,restore}=require('./native-task-frame-support').trackNative({rays:8,execution(w,e){return {...e,replan(...args){const result=e.replan(...args);if(failCase&&result.replanned&&w.agents[args[0]].id==='worker-1')throwAfter(w);return result}}}});
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-dispatch-events-')),oldLedger=Ledger.create,captured=new WeakSet(),staged=[],restored=[];let failCase=null;
+ const oldControl=Control.create,beforeNative=[],restoredNative=[];
  function throwAfter(w){captured.add(w);staged.push(E.snapshot(w));assert.notDeepEqual(hashes(w),beforeNative.at(-1));throw Error('post-native dispatch event exception')}
- Physics.createPhysics=w=>{const p=oldPhysics(w);physicsByWorld.set(w,p);return p};
- for(const [k,m]of Object.entries(modules))m.create=(w,...args)=>{const store=oldModules[k](w,...args);if(k==='motion')return {...store,execution(world){const e=store.execution(world);register(w,k,C.reference(e,'execution').native);return {...e,replan(...args){const result=e.replan(...args);if(failCase&&result.replanned&&w.agents[args[0]].id==='worker-1')throwAfter(w);return result}}}};register(w,k,C.reference(store,k).native);return store};
- Control.create=(w,...args)=>{const c=oldControl(w,...args);register(w,'control',C.reference(c,'control').native);return {...c,time(...args){if(failCase)beforeNative.push(hashes(w));return c.time(...args)}}};
- Dispatch.create=w=>{const d=oldDispatch(w);register(w,'dispatch',C.reference(d,'dispatch').native);return d};
- Ledger.create=w=>{const l=oldLedger(w);register(w,'ledger',C.reference(l,'ledger').native);return {...l,get tick(){return l.tick},get done(){return l.done},get failed(){return l.failed},get events(){return l.events},append(event){const result=l.append(event);if(failCase&&event.kind==='collision_replan'&&event.agentId==='rover-3')throwAfter(w);return result},control(world){return l.control.call(this,world)},free(){if(captured.has(w)){restored.push(E.snapshot(w));restoredNative.push(hashes(w))}l.free()}}};
-
-
+ Control.create=(w,...args)=>{const c=oldControl(w,...args);return {...c,time(...args){if(failCase)beforeNative.push(hashes(w));return c.time(...args)}}};
+ Ledger.create=w=>{const l=oldLedger(w);return {...l,get tick(){return l.tick},get done(){return l.done},get failed(){return l.failed},get events(){return l.events},append(event){const result=l.append(event);if(failCase&&event.kind==='collision_replan'&&event.agentId==='rover-3')throwAfter(w);return result},control(world){return l.control.call(this,world)},free(){if(captured.has(w)){restored.push(E.snapshot(w));restoredNative.push(hashes(w))}l.free()}}};
 
  const beforeActionProbe=Control.create;Control.create=(w,...args)=>acceptedFrameProbe(beforeActionProbe(w,...args),w,()=>!!failCase,(before,after)=>{if(after.events.slice(before.events.length).some(e=>e.kind==='collision_replan'&&e.agentId==='worker-1'))throwAfter(w)});
- const {server,base}=await require('./world-http').startNativeServer(createServer,dir);
- const req=require('./world-http').request(base);
+ const {server,req}=await require('./world-http').startNativeServer(createServer,dir);
  async function ok(...args){const [code,value]=await req(...args);assert(code>=200&&code<300,JSON.stringify({code,value}));return value}
  const root=s=>'/sessions/'+s.sessionId;
  try{
@@ -37,5 +30,5 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
    for(const item of [s,...branches]){const history=await ok(root(item)+'/history?after=-1','GET',undefined,item.adminToken);assert(Replay.validateArchive({format:'3dbox-prototype-v1',config:{seed:42,policy:'nearest',sceneId:scene.id,scene},frames:history.frames.map(f=>f.world)}));await ok(root(item),'DELETE',undefined,item.adminToken)}
   }
   assert.equal(staged.length,3);assert.equal(restored.length,3);console.log('Native collision recovery HTTP: three standalone/assigned/primitive charge post-commit exceptions restore every native component, collider query and committed raw/scoped state/revision; independent journal retries charge inside3 units to80, retain parked equipment and preserve assigned tasks/replay');
- }finally{failCase=null;Dispatch.create=oldDispatch;Ledger.create=oldLedger;Control.create=oldControl;Physics.createPhysics=oldPhysics;for(const[k,m]of Object.entries(modules))m.create=oldModules[k];await new Promise(r=>server.close(r));fs.rmSync(dir,{recursive:true,force:true})}
+ }finally{failCase=null;restore();await new Promise(r=>server.close(r));fs.rmSync(dir,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exitCode=1});

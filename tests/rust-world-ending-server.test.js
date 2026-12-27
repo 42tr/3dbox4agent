@@ -1,18 +1,12 @@
 'use strict';
 require('./native-phase-http-support')(); // Explicit leaf-phase HTTP compatibility fixture.
-const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto'),E=require('../src/engine'),C=require('../server/native-components'),Replay=require('../src/replay'),Control=require('../server/rust-world-control'),Ledger=require('../server/rust-world-ledger'),{createServer}=require('../server/world-server');
+const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),E=require('../src/engine'),Replay=require('../src/replay'),Control=require('../server/rust-world-control'),Ledger=require('../server/rust-world-ledger'),{createServer}=require('../server/world-server');
 (async()=>{
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-ending-')),oldControl=Control.create,oldLedger=Ledger.create,modules=Object.fromEntries(['motion','tasks','actions','environment','resources','peer','reports','dispatch','perceptions','requests'].map(k=>[k,require('../server/rust-world-'+k)])),old=Object.fromEntries(Object.entries(modules).map(([k,m])=>[k,m.create])),nativeByWorld=new WeakMap(),captured=new WeakSet(),before=[],staged=[],restored=[],results=[];let inject;
- function register(w,k,n){let refs=nativeByWorld.get(w);if(!refs)nativeByWorld.set(w,refs={});refs[k]=n}
- function hash(w){return Object.entries(nativeByWorld.get(w)).sort(([a],[b])=>a.localeCompare(b)).map(([k,n])=>[k,crypto.createHash('sha256').update(k==='motion'?n.snapshot()+n.snapshotExecution():n.snapshot()).digest('hex')])}
- for(const [k,m]of Object.entries(modules))m.create=(w,...args)=>{const s=old[k](w,...args);if(k==='motion')return {...s,execution(world){const e=s.execution(world);register(w,k,C.reference(e,'execution').native);return e}};register(w,k,C.reference(s,k).native);return s};
- Ledger.create=w=>{const l=oldLedger(w);register(w,'ledger',C.reference(l,'ledger').native);return {...l,get tick(){return l.tick},get done(){return l.done},get failed(){return l.failed},get events(){return l.events},control(world){return l.control.call(this,world)},free(){if(captured.has(w))restored.push(hash(w));l.free()}}};
- Control.create=(w,...args)=>{const c=oldControl(w,...args);register(w,'control',C.reference(c,'control').native);return {...c,time(...values){if(inject)before.push(hash(w));return c.time(...values)},settleTick(...values){const result=c.settleTick(...values);if(inject){staged.push(hash(w));results.push({kind:inject,outcome:result,world:E.snapshot(w)});captured.add(w);throw Error('post native ending commit '+inject)}return result}}};
- const {server,base}=await require('./world-http').startNativeServer(createServer,dir);
- const req=require('./world-http').request(base);
- const root=s=>'/sessions/'+s.sessionId;async function state(s){return (await req(root(s),'GET',undefined,s.adminToken))[1]}
- async function mutation(s,route,data){const [code,r]=await req(root(s)+route,'POST',data,s.adminToken);assert.equal(code,200,JSON.stringify(r));return r}
- async function fork(s,revision){const [code,f]=await req('/event-journals/'+s.sessionId+'/fork','POST',{revision},s.adminToken);assert.equal(code,201,JSON.stringify(f));return f}
+ const {hashes:hash,restore}=require('./native-task-frame-support').trackNative();
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-ending-')),oldControl=Control.create,oldLedger=Ledger.create,captured=new WeakSet(),before=[],staged=[],restored=[],results=[];let inject;
+ Ledger.create=w=>{const l=oldLedger(w);return {...l,get tick(){return l.tick},get done(){return l.done},get failed(){return l.failed},get events(){return l.events},control(world){return l.control.call(this,world)},free(){if(captured.has(w))restored.push(hash(w));l.free()}}};
+ Control.create=(w,...args)=>{const c=oldControl(w,...args);return {...c,time(...values){if(inject)before.push(hash(w));return c.time(...values)},settleTick(...values){const result=c.settleTick(...values);if(inject){staged.push(hash(w));results.push({kind:inject,outcome:result,world:E.snapshot(w)});captured.add(w);throw Error('post native ending commit '+inject)}return result}}};
+ const {server,req,root,state,mutation,fork}=await require('./world-http').startNativeServer(createServer,dir);
  try{
   assert.equal((await req('/health'))[1].runtime.worldEndingVersion,1);
   for(const sensorMode of ['geometry','rapier'])for(const kind of ['continue','wait_charge','wait_end','completed','failed','wait_roadblock']){
@@ -25,5 +19,5 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
    assert.deepEqual((await state(s)).world,saved.world);for(const item of [s,a,b]){const [,history]=await req(root(item)+'/history?after=-1','GET',undefined,item.adminToken);assert(Replay.validateArchive({format:'3dbox-prototype-v1',config:{seed:42,policy:'nearest',sceneId:scene.id,scene},frames:history.frames.map(f=>f.world)}));assert.equal((await req(root(item),'DELETE',undefined,item.adminToken))[0],200)}
   }
   assert.equal(results.length,12);assert.equal(restored.length,12);console.log('Native ending HTTP: twelve continue/charge-wait/exit/completion/failure/road-wait commits restore all native component hashes and scoped world/observation/revision; independent journal branches reach correct terminal outcomes and replay, completed tasks win over pending actions');
- }finally{inject=undefined;Control.create=oldControl;Ledger.create=oldLedger;for(const [k,m]of Object.entries(modules))m.create=old[k];await new Promise(r=>server.close(r));fs.rmSync(dir,{recursive:true,force:true})}
+ }finally{inject=undefined;restore();await new Promise(r=>server.close(r));fs.rmSync(dir,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exitCode=1});

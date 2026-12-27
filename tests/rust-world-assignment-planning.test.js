@@ -1,4 +1,5 @@
 'use strict';
+const {comparableAgentObservation}=require('./native-task-frame-support');
 const assert=require('node:assert/strict'),crypto=require('node:crypto'),E=require('../src/engine'),Nav=require('../src/navigation'),C=require('../server/native-components');
 const keys=['execution','environment','resources','tasks','control','ledger'];let frames=0,admissions=0,hostPlans=0;const outcomes=[];
 function raw(stores){return Object.fromEntries(keys.map(k=>[k,C.reference(stores[k],k).native]))}
@@ -28,10 +29,10 @@ function prepare(w,behavior,variant){
 const matrix=[];for(const behavior of ['survey','sample','detect','confirm','deliver','repair','verify'])for(const mode of ['auto','agent','primitive'])for(const metric of ['distance','time','energy'])for(const air of [false,true])matrix.push({behavior,mode,metric,air,variant:'normal'});
 for(const variant of ['ground','pickup-blocked','second-blocked','closure','effect'])for(const mode of ['pickup-blocked','second-blocked','closure'].includes(variant)?['auto','agent','primitive']:['auto'])for(const metric of ['distance','time','energy'])for(const air of [false,true])matrix.push({behavior:'deliver',mode,metric,air,variant});
 for(const item of matrix){
- const{behavior,mode,metric,air,variant}=item,a=E.create(42,'nearest',config(behavior,metric,air,variant),{dispatchMode:'external',executionMode:mode});prepare(a,behavior,variant);const b=E.snapshot(a),stores=bind(b);
+ const{behavior,mode,metric,air,variant}=item,a=E.create(42,'nearest',config(behavior,metric,air,variant),{dispatchMode:'external',executionMode:mode});prepare(a,behavior,variant);const b=E.snapshot(a);bind(b);
  try{
   const task=a.tasks[0].id,r=E.assign(b,task,'worker-1');assert.deepEqual(r,E.assign(a,task,'worker-1'));const unreachable=!air&&['pickup-blocked','second-blocked','closure'].includes(variant);assert.equal(r.ok,!unreachable);if(unreachable)assert.equal(r.reason,'unreachable_target');else{assert.equal(b.tasks[0].assignmentId,b.events.at(-1).seq);if(mode==='primitive')assert.deepEqual(b.agents[0].route,[]);else if(behavior==='deliver')assert.deepEqual(b.agents[0].route.at(-1),b.part.position)}
-  assert.deepEqual(E.snapshot(b),E.snapshot(a),JSON.stringify(item));for(let n=0;n<4;n++){E.step(a);E.step(b);frames++;assert.deepEqual(E.snapshot(b),E.snapshot(a),JSON.stringify(item));assert.deepEqual(E.observe(b,'worker-1'),E.observe(a,'worker-1'))}
+  assert.deepEqual(E.snapshot(b),E.snapshot(a),JSON.stringify(item));for(let n=0;n<4;n++){E.step(a);E.step(b);frames++;assert.deepEqual(E.snapshot(b),E.snapshot(a),JSON.stringify(item));assert.deepEqual(comparableAgentObservation(b,'worker-1'),comparableAgentObservation(a,'worker-1'))}
   outcomes.push({...item,ok:r.ok,reason:r.reason??null});
  }finally{E.disposeWorld(b)}
 }

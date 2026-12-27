@@ -1,4 +1,4 @@
-import React,{useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {ArrowRight,CheckCircle,CircleDashed,Clock,Robot} from '@phosphor-icons/react';
 import {readinessLabels,taskColumns,taskProgress,type TaskChainView,type TaskFilter} from './task-chain';
 import type {CompetingOrder,MaintenanceOrder} from '@42tr/3dbox4agent-world/maintenance-order';

@@ -1,4 +1,3 @@
-import React from 'react';
 import {Buildings,CheckCircle} from '@phosphor-icons/react';
 import type {ConstructionView} from './construction-view';
 const labels={planned:'待建设',travel:'前往施工点',building:'施工中',waiting:'等待执行',built:'已建成'};

@@ -180,7 +180,7 @@ impl WorldRequests{
   if i.tick>MAX_TICK||!(1..=10000).contains(&i.decision_max_age)||i.agents.is_empty()||i.agents.len()>50||i.tasks.is_empty()||i.tasks.len()>100||i.state.proposals.as_ref().is_some_and(|r|r.len()>1000)||i.state.revocations.as_ref().is_some_and(|r|r.len()>1000){return Err(invalid())}
   let mut ids=HashSet::new();for a in &i.agents{if !token(&a.id,64)||!token(&a.role,48)||!ids.insert(&a.id){return Err(invalid())}}
   ids.clear();for t in &i.tasks{if !token(&t.id,64)||!ids.insert(&t.id)||t.survey.as_ref().is_some_and(|s|s.id!=t.id||!s.valid(10000)){return Err(invalid())}}
-  let proposals=i.state.proposals.clone().unwrap_or_default();let dynamic:HashSet<_>=proposals.iter().filter(|p|p.status==Terminal::Accepted).map(|p|p.task.id.as_str()).collect();
+  let proposals=i.state.proposals.as_deref().unwrap_or_default();let dynamic:HashSet<_>=proposals.iter().filter(|p|p.status==Terminal::Accepted).map(|p|p.task.id.as_str()).collect();
   if proposals.len()!=i.proposal_proofs.len()||i.state.revocations.as_ref().map_or(0,Vec::len)!=i.revocation_events.len(){return Err(invalid())}
   let base=i.tasks.iter().filter(|t|!dynamic.contains(t.id.as_str())).cloned().collect();
   let mut w=Self{ checkpoint_id: crate::world_checkpoint::identity(),state:State{proposals:None,revocations:None},agents:i.agents,tasks:base,max_age:i.decision_max_age,tick:i.tick,pending:None,next_ticket:1,revocation_binding:None,proposal_binding:None,read_owner:None,closed:false};
@@ -192,7 +192,7 @@ impl WorldRequests{
    if p.status==Terminal::Accepted{if !i.tasks.iter().any(|t|t.id==p.task.id&&t.survey.as_ref()==Some(&p.task)){return Err(invalid())}w.tasks.push(CatalogTask{id:p.task.id.clone(),survey:Some(p.task.clone())})}last=p.applied_tick;
   }
   if w.tasks.len()!=i.tasks.len(){return Err(invalid())}
-  let revocations=i.state.revocations.as_ref().map(Vec::as_slice).unwrap_or(&[]);seen.clear();last=0;
+  let revocations=i.state.revocations.as_deref().unwrap_or_default();seen.clear();last=0;
   for (r,event) in revocations.iter().zip(&i.revocation_events){
    let fresh=r.observed_tick<=r.applied_tick&&r.applied_tick-r.observed_tick<=w.max_age;
    if !r.input().valid()||!seen.insert(&r.request_id)||r.applied_tick<last||r.applied_tick>i.tick||event.as_ref().is_none_or(|e|!e.matches(r))||(r.status==Terminal::Accepted)!=r.reason.is_none()||r.reason==Some(RevocationReason::StaleObservation)&&fresh||r.reason!=Some(RevocationReason::StaleObservation)&&!fresh||r.reason==Some(RevocationReason::RouteConditionChanged)&&r.require_blocked_since.is_none()||r.status==Terminal::Accepted&&(!w.tasks.iter().any(|t|t.id==r.task_id)||!w.agents.iter().any(|a|a.id==r.agent_id)){return Err(invalid())}last=r.applied_tick;
@@ -242,7 +242,7 @@ impl WorldRequests{
   let catalog:Vec<_>=self.tasks.iter().map(|t|t.id.clone()).collect();let(t_id,task)=tasks.revocation_context(&p.task_id,&agents,&catalog)?;
   let actor=agents.iter().find(|(_,a,_)|a.id==p.agent_id).cloned();let mut env_id=None;
   for(i,a,_)in &agents{let id=environment.stationary_identity(*i,&a.id,tick)?;if env_id.is_some_and(|old|old!=id){return Err(invalid())}env_id=Some(id)}
-  let(_,_,_,m_id)=motion.activation_components(ids.first().ok_or_else(invalid)?)?;let(r_id,_)=resources.assignment_context(task.as_ref(),tick as u32)?;let a_id=actions.interruption_identity(&ids,tick as u32)?;
+  let(_,_,_,m_id)=motion.activation_components(ids.first().ok_or_else(invalid)?)?;let r_id=resources.assignment_identity(task.as_ref(),tick as u32)?;let a_id=actions.interruption_identity(&ids,tick as u32)?;
   let binding=[m_id,env_id.ok_or_else(invalid)?,r_id,t_id,a_id,c_id,l_id];if self.revocation_binding.is_some_and(|old|old!=binding)||self.proposal_binding.is_some_and(|b|b[0]!=t_id||b[1]!=r_id||b[5]!=c_id||b[6]!=l_id){return Err(invalid())}
   let c=RevokeContext{done,mode:Mode::External,task:task.as_ref().map(|t|LiveTask{id:t.id.clone(),status:match t.status{crate::world_tasks::Status::Pending=>TaskStatus::Pending,crate::world_tasks::Status::Active=>TaskStatus::Active,crate::world_tasks::Status::Done=>TaskStatus::Done},assignee:t.assignee.clone(),assignment_id:t.assignment_id.map(u64::from)}),agent:actor.as_ref().map(|(_,a,e)|LiveAgent{id:a.id.clone(),blocked_since:task.as_ref().and_then(|t|e.task_blocked_since(t,actions)).map(u64::from)})};
   let reason=self.revoke_reason(&p,&c,tick);let row=Revocation{request_id:p.request_id.clone(),task_id:p.task_id.clone(),agent_id:p.agent_id.clone(),assignment_id:p.assignment_id,observed_tick:p.observed_tick,require_blocked_since:p.require_blocked_since,applied_tick:tick,status:if reason.is_some(){Terminal::Rejected}else{Terminal::Accepted},reason,coordinator_id:p.coordinator_id.clone()};

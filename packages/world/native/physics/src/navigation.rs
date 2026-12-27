@@ -4,6 +4,7 @@ use napi_derive::napi;
 use serde::Deserialize;
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
+use std::f64::consts::FRAC_1_SQRT_2;
 
 const GRID: f64 = 2.0;
 const RADIUS: f64 = 2.0;
@@ -35,11 +36,19 @@ fn clear(a: Point, b: Point, obstacles: &[Obstacle],size:f64) -> bool {
 pub(crate) fn horizontal_route(start:Point,target:Point,world_size:f64,obstacles:Vec<Obstacle>)->Option<Vec<Point>>{
     plan(&Input{start,target,world_size,obstacles,zones:Vec::new(),metric:Metric::Distance,heightfield:None})
 }
+fn agent_obstacle([x, y]: Point) -> Obstacle {
+    Obstacle { x: x-0.8, y: y-0.8, w: 1.6, h: 1.6, padding: Some(0.9) }
+}
+fn inside([x, y]: Point, obstacle: &Obstacle, radius: f64) -> bool {
+    let pad = obstacle.padding.unwrap_or(radius);
+    x >= obstacle.x-pad && x <= obstacle.x+obstacle.w+pad &&
+    y >= obstacle.y-pad && y <= obstacle.y+obstacle.h+pad
+}
+pub(crate) fn blocks_task_target(position: Point, goal: Point) -> bool {
+    inside(goal, &agent_obstacle(position), RADIUS)
+}
 fn free_radius(p: Point, obstacles: &[Obstacle], size:f64,radius:f64) -> bool {
-    p.iter().all(|v| *v>=radius && *v<=size-radius) && !obstacles.iter().any(|o| {
-        let pad=o.padding.unwrap_or(radius);
-        p[0]>=o.x-pad && p[0]<=o.x+o.w+pad && p[1]>=o.y-pad && p[1]<=o.y+o.h+pad
-    })
+    p.iter().all(|v| *v>=radius && *v<=size-radius) && !obstacles.iter().any(|o| inside(p, o, radius))
 }
 pub(crate) fn clear_radius(a: Point, b: Point, obstacles: &[Obstacle],size:f64,radius:f64) -> bool {
     if !free_radius(a,obstacles,size,radius) || !free_radius(b,obstacles,size,radius) { return false }
@@ -207,13 +216,12 @@ pub fn plan_ground_route(input: String) -> Result<String> {
 
 // Same finite escape/approach stencil as the shared engine. Values are fixed
 // doubles from that stencil so libm trigonometric rounding cannot reorder ties.
-const COLLISION_DIRECTIONS:[[f64;2];24]=[[1.0,0.0],[0.9659258262890683,0.25881904510252074],[0.8660254037844387,0.49999999999999994],[0.7071067811865476,0.7071067811865475],[0.5000000000000001,0.8660254037844386],[0.25881904510252074,0.9659258262890683],[6.123233995736766e-17,1.0],[-0.25881904510252063,0.9659258262890683],[-0.4999999999999998,0.8660254037844387],[-0.7071067811865475,0.7071067811865476],[-0.8660254037844387,0.49999999999999994],[-0.9659258262890682,0.258819045102521],[-1.0,1.2246467991473532e-16],[-0.9659258262890683,-0.2588190451025208],[-0.8660254037844388,-0.4999999999999997],[-0.7071067811865479,-0.7071067811865471],[-0.5000000000000004,-0.8660254037844385],[-0.25881904510252063,-0.9659258262890683],[-1.8369701987210297e-16,-1.0],[0.2588190451025203,-0.9659258262890684],[0.5000000000000001,-0.8660254037844386],[0.7071067811865474,-0.7071067811865477],[0.8660254037844384,-0.5000000000000004],[0.9659258262890681,-0.25881904510252157]];
+const COLLISION_DIRECTIONS:[[f64;2];24]=[[1.0,0.0],[0.9659258262890683,0.25881904510252074],[0.8660254037844387,0.49999999999999994],[FRAC_1_SQRT_2,0.7071067811865475],[0.5000000000000001,0.8660254037844386],[0.25881904510252074,0.9659258262890683],[6.123233995736766e-17,1.0],[-0.25881904510252063,0.9659258262890683],[-0.4999999999999998,0.8660254037844387],[-0.7071067811865475,FRAC_1_SQRT_2],[-0.8660254037844387,0.49999999999999994],[-0.9659258262890682,0.258819045102521],[-1.0,1.2246467991473532e-16],[-0.9659258262890683,-0.2588190451025208],[-0.8660254037844388,-0.4999999999999997],[-0.7071067811865479,-0.7071067811865471],[-0.5000000000000004,-0.8660254037844385],[-0.25881904510252063,-0.9659258262890683],[-1.8369701987210297e-16,-1.0],[0.2588190451025203,-0.9659258262890684],[0.5000000000000001,-0.8660254037844386],[0.7071067811865474,-0.7071067811865477],[0.8660254037844384,-0.5000000000000004],[0.9659258262890681,-0.25881904510252157]];
 pub(crate) fn collision_route(input:String,reach:bool,radius:f64,others:&[Point],escape_padding:Option<f64>,rapier:bool,clear_goal:impl Fn(Point)->Result<bool>)->Result<Option<Vec<Point>>>{
     let mut v:Input=serde_json::from_str(&input).map_err(|_|Error::from_reason("invalid collision map"))?;
-    v=prepare_input(v)?;let start=v.start;let goal=v.target;let planning=v.obstacles;
-    let mut escape_planning=planning.clone();if let Some(padding)=escape_padding{for b in &mut escape_planning{b.padding=Some(padding)}}
-    v.obstacles=planning.clone();
-    for p in others{v.obstacles.push(Obstacle{x:p[0]-0.8,y:p[1]-0.8,w:1.6,h:1.6,padding:Some(0.9)})}
+    v=prepare_input(v)?;let start=v.start;let goal=v.target;
+    let mut escape_planning=v.obstacles.clone();if let Some(padding)=escape_padding{for b in &mut escape_planning{b.padding=Some(padding)}}
+    v.obstacles.extend(others.iter().copied().map(agent_obstacle));
     let distance=|a:Point,b:Point|crate::world_perceptions::sensor_distance(a[0]-b[0],a[1]-b[1]);
     let escape_clear=|end:Point|{
         if !clear(start,end,&escape_planning,v.world_size){return false}
@@ -222,20 +230,20 @@ pub(crate) fn collision_route(input:String,reach:bool,radius:f64,others:&[Point]
         let length=dx*dx+dy*dy;
         others.iter().all(|p|{let t=if length!=0.0{(((p[0]-start[0])*dx+(p[1]-start[1])*dy)/length).clamp(0.0,1.0)}else{0.0};distance([start[0]+t*dx,start[1]+t*dy],*p)>=1.59})
     };
-    let mut entries:Vec<(Point,Vec<Point>,f64)>=Vec::new();
-    if free(start,&v.obstacles,v.world_size){entries.push((start,Vec::new(),0.0))}else{
-        for length in 1..=6{for unit in COLLISION_DIRECTIONS{let p=[start[0]+length as f64*unit[0],start[1]+length as f64*unit[1]];if free(p,&v.obstacles,v.world_size)&&escape_clear(p){entries.push((p,vec![p],length as f64))}}}
+    let mut entries=Vec::new();
+    if free(start,&v.obstacles,v.world_size){entries.push((start,0.0))}else{
+        for length in 1..=6{for unit in COLLISION_DIRECTIONS{let p=[start[0]+length as f64*unit[0],start[1]+length as f64*unit[1]];if free(p,&v.obstacles,v.world_size)&&escape_clear(p){entries.push((p,length as f64))}}}
     }
-    entries.sort_by(|a,b|(a.2+distance(a.0,goal)).total_cmp(&(b.2+distance(b.0,goal))));
+    entries.sort_by(|a,b|(a.1+distance(a.0,goal)).total_cmp(&(b.1+distance(b.0,goal))));
     let mut targets=Vec::new();if free(goal,&v.obstacles,v.world_size){targets.push(goal)}
     if reach{for unit in COLLISION_DIRECTIONS{let p=[goal[0]+radius*unit[0],goal[1]+radius*unit[1]];if free(p,&v.obstacles,v.world_size)&&clear_goal(p)?{targets.push(p)}}}
     let mut best=None;let mut best_cost=f64::INFINITY;
-    for (point,prefix,_) in entries.into_iter().take(24){
+    for (point,offset) in entries.into_iter().take(24){
         let mut ordered=targets.clone();ordered.sort_by(|a,b|distance(point,*a).total_cmp(&distance(point,*b)));
-        for target in ordered{v.start=point;v.target=target;if let Some(route)=plan(&v){
-            let mut previous=point;let mut total=if prefix.is_empty(){0.0}else{segment_cost_length(start,point,&v.zones,&v.metric,distance(start,point),v.heightfield.as_ref())};
+        for target in ordered{v.start=point;v.target=target;if let Some(mut route)=plan(&v){
+            let mut previous=point;let mut total=if offset==0.0{0.0}else{segment_cost_length(start,point,&v.zones,&v.metric,distance(start,point),v.heightfield.as_ref())};
             for p in &route{total+=segment_cost_length(previous,*p,&v.zones,&v.metric,distance(previous,*p),v.heightfield.as_ref());previous=*p;}
-            if total<best_cost{best_cost=total;let mut path=prefix.clone();path.extend(route);best=Some(path)}
+            if total<best_cost{best_cost=total;if offset!=0.0{route.insert(0,point)}best=Some(route)}
         }}
     }
     Ok(best)

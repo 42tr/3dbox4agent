@@ -1,4 +1,4 @@
-import React,{useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {Compass} from '@phosphor-icons/react';
 import {coordinatorBlock,coordinatorMessage,guardedAssignment,type CoordinatorContext,type CoordinatorDraft,type CoordinatorResult} from './task-coordination';
 import {coordinatorCredentialBlock,type CoordinatorCredentialResult} from './coordinator-credentials';

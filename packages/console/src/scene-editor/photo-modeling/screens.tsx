@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowCounterClockwise,
   ArrowClockwise,
@@ -32,22 +32,24 @@ import {
   templates,
   ventClearance,
   type Draft,
-  type Material,
   type Part,
   type Recipe,
 } from './model';
 import { addSolid, axial, directions, isSolid, MAX_SOLIDS, shapes, withSolids, type Solid } from './assembly';
-import { applyChange, changes, describe } from './instructions';
+import { applyChange, changes, describe, fields } from './instructions';
 import { Crop, Dimensions, ImageFrame, MapView, Numeric, Viewer } from './widgets';
 import { footprint, outside } from './project';
 import type { Detection } from './analysis';
 
+// Edits that can fail are evaluated before recording history or changing selection.
+export type Update = (next: Recipe | (() => Recipe), focus?: string | ((model: Recipe) => string)) => boolean;
+const lastPartId = (model: Recipe) => model.parts[model.parts.length - 1].id;
+
 type Content = {
   draft: Draft;
   select: (id: string) => void;
-  update: (m: Recipe, selection?: string) => void;
+  update: Update;
   image?: HTMLCanvasElement;
-  problem: (text: string) => void;
 };
 function Name({ value, change, label }: { value: string; change: (s: string) => void; label: string }) {
   const [text, setText] = useState<string | null>(null);
@@ -74,7 +76,7 @@ function Name({ value, change, label }: { value: string; change: (s: string) => 
     </label>
   );
 }
-function PartList({ draft, select, update, problem }: Content) {
+function PartList({ draft, select, update }: Content) {
   const { model, selection } = draft;
   const assembly = model.template === 'assembly';
   const visible = model.parts.filter((v) => v.visible).length;
@@ -92,13 +94,7 @@ function PartList({ draft, select, update, problem }: Content) {
               aria-label={(p.visible ? '忽略' : '恢复') + p.name}
               title={p.visible ? '暂不生成这个部件' : '恢复部件'}
               disabled={assembly && p.visible && visible === 1}
-              onClick={() => {
-                try {
-                  update(patchPart(model, p.id, { visible: !p.visible }), p.id);
-                } catch (e) {
-                  problem((e as Error).message);
-                }
-              }}
+              onClick={() => update(() => patchPart(model, p.id, { visible: !p.visible }), p.id)}
             >
               {p.visible ? <Eye /> : <EyeSlash />}
             </button>
@@ -109,14 +105,7 @@ function PartList({ draft, select, update, problem }: Content) {
         <button
           className="pm-add"
           disabled={assembly && model.parts.length >= MAX_SOLIDS}
-          onClick={() => {
-            try {
-              const next = assembly ? addSolid(model) : addPlate(model);
-              update(next, next.parts[next.parts.length - 1].id);
-            } catch (e) {
-              problem((e as Error).message);
-            }
-          }}
+          onClick={() => update(() => (assembly ? addSolid(model) : addPlate(model)), lastPartId)}
         >
           <Plus />
           {assembly ? (model.parts.length >= MAX_SOLIDS ? '已达部件上限' : '添加部件') : '添加面板'}
@@ -153,13 +142,7 @@ export function Identify(
   const [tracing, setTracing] = useState(false);
   const [area, setArea] = useState({ x: 0.35, y: 0.45, w: 0.2, h: 0.1 });
   function finishPlate() {
-    try {
-      const next = tracePlate(model, area);
-      update(next, next.parts[next.parts.length - 1].id);
-      setTracing(false);
-    } catch (e) {
-      props.problem((e as Error).message);
-    }
+    if (update(() => tracePlate(model, area), lastPartId)) setTracing(false);
   }
   return (
     <div className="pm-identify">
@@ -193,7 +176,7 @@ export function Identify(
                   aria-label="选择新标注位置"
                   onClick={(e) => {
                     const box = e.currentTarget.getBoundingClientRect();
-                    update(
+                    update(() =>
                       patchPart(model, p.id, {
                         pin: [(e.clientX - box.left) / box.width, (e.clientY - box.top) / box.height],
                       })
@@ -294,7 +277,7 @@ export function Identify(
         <Name
           key={p.id}
           value={p.name}
-          change={(name) => update(patchPart(model, p.id, { name }))}
+          change={(name) => update(() => patchPart(model, p.id, { name }))}
           label="所选部件名称"
         />
         {isExtra(p.id) && model.parts.filter((item) => isExtra(item.id)).length > 1 && (
@@ -302,13 +285,7 @@ export function Identify(
             将其他面板合并到当前面板
             <select
               value=""
-              onChange={(e) => {
-                try {
-                  update(mergePlates(model, p.id, e.target.value));
-                } catch (e) {
-                  props.problem((e as Error).message);
-                }
-              }}
+              onChange={(e) => update(() => mergePlates(model, p.id, e.target.value))}
             >
               <option value="" disabled>
                 选择要合并的面板
@@ -329,6 +306,31 @@ export function Identify(
   );
 }
 
+function partChoice<K extends string>(
+  label: string,
+  options: Record<K, string>,
+  value: K | undefined,
+  change: (key: K) => void,
+  aria = label
+) {
+  return (
+    <label>
+      {label}
+      <select aria-label={aria} value={value} onChange={(e) => change(e.target.value as K)}>
+        {Object.entries<string>(options).map(([key, text]) => (
+          <option key={key} value={key}>{text}</option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+const solidLabels = {
+  width: '部件宽度', height: '部件高度', depth: '部件深度',
+  x: '中心 X', y: '中心 Y', z: '中心 Z',
+  rx: fields.rx, ry: fields.ry, rz: fields.rz,
+};
+
 function SolidControls({
   p,
   values,
@@ -338,93 +340,41 @@ function SolidControls({
   values: ReturnType<typeof describe>;
   edit: (patch: unknown) => void;
 }) {
+  const row = (keys: (keyof typeof solidLabels)[], min: number, max: number, unit = 'mm') => (
+    <div className="pm-dims">
+      {keys.map((key) => (
+        <Numeric
+          key={key}
+          label={solidLabels[key]}
+          value={values[key]!}
+          unit={unit}
+          min={min}
+          max={max}
+          onChange={(v) => edit({ [key]: v })}
+        />
+      ))}
+    </div>
+  );
+  const hasAxis = axial(p.shape);
   return (
     <div className="pm-solid">
-      <div className={axial(p.shape) ? 'pm-fields' : ''}>
-        <label>
-          形状
-          <select aria-label="部件形状" value={p.shape} onChange={(e) => edit({ shape: e.target.value })}>
-            {Object.entries(shapes).map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        {axial(p.shape) && (
-          <label>
-            朝向
-            <select aria-label="部件朝向" value={p.axis} onChange={(e) => edit({ axis: e.target.value })}>
-              {Object.entries(directions).map(([key, label]) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
+      <div className={hasAxis ? 'pm-fields' : ''}>
+        {partChoice('形状', shapes, p.shape, (shape) => edit({ shape }), '部件形状')}
+        {hasAxis && partChoice('朝向', directions, p.axis, (axis) => edit({ axis }), '部件朝向')}
       </div>
-      <div className="pm-dims">
-        {(['width', 'height', 'depth'] as const).map((key, i) => (
-          <Numeric
-            key={key}
-            label={['部件宽度', '部件高度', '部件深度'][i]}
-            unit="mm"
-            value={values[key]!}
-            min={0.1}
-            max={100000}
-            onChange={(v) => edit({ [key]: v })}
-          />
-        ))}
-      </div>
-      <div className="pm-dims">
-        {(['x', 'y', 'z'] as const).map((key, i) => (
-          <Numeric
-            key={key}
-            label={['中心 X', '中心 Y', '中心 Z'][i]}
-            unit="mm"
-            value={values[key]!}
-            min={-100000}
-            max={100000}
-            onChange={(v) => edit({ [key]: v })}
-          />
-        ))}
-      </div>
+      {row(['width', 'height', 'depth'], 0.1, 100000)}
+      {row(['x', 'y', 'z'], -100000, 100000)}
       <p>以初始底面中心为原点，X 向右、Y 向上、Z 向前。</p>
-      <div className="pm-dims">
-        {(['rx', 'ry', 'rz'] as const).map((key, i) => (
-          <Numeric
-            key={key}
-            label={['绕 X 轴', '绕 Y 轴', '绕 Z 轴'][i]}
-            unit="°"
-            value={values[key]!}
-            min={-360}
-            max={360}
-            onChange={(v) => edit({ [key]: v })}
-          />
-        ))}
-      </div>
+      {row(['rx', 'ry', 'rz'], -360, 360, '°')}
     </div>
   );
 }
 
-function Inspector({ draft: { model, selection }, update, problem }: Content) {
+function Inspector({ draft: { model, selection }, update }: Content) {
   const p = getPart(model, selection),
     values = describe(model, p.id);
-  function patch(data: Partial<Part>) {
-    try {
-      update(patchPart(model, p.id, data));
-    } catch (e) {
-      problem((e as Error).message);
-    }
-  }
-  function edit(data: unknown) {
-    try {
-      update(applyChange(model, p.id, data));
-    } catch (e) {
-      problem((e as Error).message);
-    }
-  }
+  const patch = (data: Partial<Part>) => update(() => patchPart(model, p.id, data));
+  const edit = (data: unknown) => update(() => applyChange(model, p.id, data));
   return (
     <>
       <div className="pm-heading">
@@ -457,13 +407,9 @@ function Inspector({ draft: { model, selection }, update, problem }: Content) {
                 max={10000}
                 onChange={(pitch) => edit({ pitch })}
               />
-              <label>
-                固定位置
-                <select aria-label="固定位置" value={p.anchor} onChange={(e) => edit({ anchor: e.target.value })}>
-                  <option value="bottom">底边 · 向上排列</option>
-                  <option value="top">顶边 · 向下排列</option>
-                </select>
-              </label>
+              {partChoice('固定位置', { bottom: '底边 · 向上排列', top: '顶边 · 向下排列' }, p.anchor, (anchor) =>
+                edit({ anchor })
+              )}
             </>
           )}
           {adjustable(p) && (
@@ -488,20 +434,7 @@ function Inspector({ draft: { model, selection }, update, problem }: Content) {
               ))}
             </div>
           )}
-          <label>
-            材质
-            <select
-              aria-label="材质"
-              value={p.material}
-              onChange={(e) => patch({ material: e.target.value as Material })}
-            >
-              {Object.entries(materials).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
-              ))}
-            </select>
-          </label>
+          {partChoice('材质', materials, p.material, (material) => patch({ material }))}
           <div className="pm-color">
             <label>
               颜色
@@ -534,31 +467,14 @@ function Inspector({ draft: { model, selection }, update, problem }: Content) {
         <div className="pm-row">
           <button
             disabled={model.parts.length >= MAX_SOLIDS}
-            onClick={() => {
-              try {
-                const next = addSolid(model, p);
-                update(next, next.parts[next.parts.length - 1].id);
-              } catch (e) {
-                problem((e as Error).message);
-              }
-            }}
+            onClick={() => update(() => addSolid(model, p), lastPartId)}
           >
             <Copy />
             复制部件
           </button>
           <button
             disabled={!model.parts.some((item) => item !== p && item.visible)}
-            onClick={() => {
-              try {
-                const next = withSolids(
-                  model,
-                  model.parts.filter((item) => item !== p)
-                );
-                update(next, firstVisibleId(next));
-              } catch (e) {
-                problem((e as Error).message);
-              }
-            }}
+            onClick={() => update(() => withSolids(model, model.parts.filter((item) => item !== p)), firstVisibleId)}
           >
             <Trash />
             删除部件

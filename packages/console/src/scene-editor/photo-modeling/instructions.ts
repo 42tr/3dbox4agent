@@ -2,6 +2,7 @@ import {
   adjustable,
   countLimit,
   getPart,
+  isMaterial,
   materials,
   patchPart,
   readRecipe,
@@ -69,26 +70,14 @@ export function editable(part: Part): (keyof Change)[] {
 // Model responses never replace an entire recipe or set scene properties.
 export function describe(model: Recipe, id: string) {
   const part = getPart(model, id);
-  if (isSolid(part)) {
-    const { color, material, shape, axis, rx, ry, rz } = part;
-    const values: Change = { color, material, shape, axis, rx, ry, rz };
-    const scale = assemblyScale(model);
-    for (const key of Object.keys(distances) as Distance[])
-      values[key] = rounded(part[key] * scale[distances[key]] * 1000);
-    return values;
-  }
-  const [w, h] = model.size;
+  const scale = isSolid(part) ? assemblyScale(model) : model.size;
   const values: Change = {};
-  for (const k of editable(part)) {
-    if (k === 'depth') {
-      values.depth = rounded(model.size[2] * 1000);
-      continue;
-    }
-    const v = part[k];
-    if (k === 'width' || k === 'x') values[k] = rounded(part[k] * w * 1000);
-    else if (k === 'height' || k === 'y') values[k] = rounded(part[k] * h * 1000);
-    else if (k === 'pitch') values[k] = rounded(part.pitch! * 1000);
-    else Object.assign(values, { [k]: v });
+  for (const key of editable(part)) {
+    if (isDistance(key)) {
+      const fraction = id === 'body' ? 1 : part[key]!;
+      values[key] = rounded(fraction * scale[distances[key]] * 1000);
+    } else if (key === 'pitch') values.pitch = rounded(part.pitch! * 1000);
+    else Object.assign(values, { [key]: part[key] });
   }
   return values;
 }
@@ -112,19 +101,19 @@ export function applyChange(model: Recipe, id: string, input: unknown): Recipe {
     } else if ((k === 'rx' || k === 'ry' || k === 'rz') && typeof v === 'number' && Math.abs(v) <= 360)
       patch[k] = v;
     else if (k === 'anchor' && (v === 'bottom' || v === 'top')) patch.anchor = v;
-    else if (k === 'material' && typeof v === 'string' && Object.prototype.hasOwnProperty.call(materials, v))
-      patch.material = v as Part['material'];
+    else if (k === 'material' && isMaterial(v)) patch.material = v;
     else if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
       if (p.id === 'body' && (k === 'width' || k === 'height' || k === 'depth')) {
-        const axis = ['width', 'height', 'depth'].indexOf(k);
+        const axis = distances[k];
         if (v < 100 || v > 100000) throw Error('整体尺寸应在 0.1 至 100 米之间。');
-        if (model.sources[axis] === '实测' && Math.abs(model.size[axis] * 1000 - v) > 0.0001)
-          throw Error('该轴已按实测锁定，请先在尺寸面板解锁后再提交指令。');
-        size[axis] = v / 1000;
+        if (model.sources[axis] === '实测') {
+          if (Math.abs(model.size[axis] * 1000 - v) > 0.0001)
+            throw Error('该轴已按实测锁定，请先在尺寸面板解锁后再提交指令。');
+        } else size[axis] = v / 1000;
       } else if (k === 'count' && Number.isInteger(v) && v <= countLimit(id)) patch.count = v;
       else if (k === 'pitch' && v <= 10000 && v >= 1) patch.pitch = v / 1000;
       else if (k === 'x' || k === 'y' || k === 'width' || k === 'height') {
-        const scale = (k === 'x' || k === 'width' ? model.size[0] : model.size[1]) * 1000;
+        const scale = model.size[distances[k]] * 1000;
         if (v > scale || v < scale * 0.001) throw Error('修改值超出模型尺寸。');
         patch[k] = rounded(v / scale);
       } else throw Error('数量或间距超出允许范围。');

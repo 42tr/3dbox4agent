@@ -1,4 +1,4 @@
-import React,{useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {reportBlock,reportChoices,reportSources,reportMessage,reportReason,type ReportKind,type ReportDraft,type ReportResult} from './device-reports';
 import type {DeviceContext} from './device-actions';
 type Props={context:DeviceContext;submit:(key:string,agentId:string,draft:ReportDraft)=>Promise<ReportResult>;select:(agentId:string)=>void};

@@ -1,4 +1,4 @@
-import React,{useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import type {CoordinatorMeta} from './task-coordination';
 import {nodeRegistryBlock,nodeRegistryMessage,type NodeView,type RegistryOperation,type RegistryResult,type CoordinatorRoster} from './coordinator-nodes';
 

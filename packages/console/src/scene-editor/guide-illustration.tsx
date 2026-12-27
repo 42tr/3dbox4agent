@@ -1,4 +1,3 @@
-import React from 'react';
 
 // A small isometric diagram of the same shapes used in the lesson.
 // It stays available offline and when the editor has no WebGL context.

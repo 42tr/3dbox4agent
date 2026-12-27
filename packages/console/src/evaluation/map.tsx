@@ -1,4 +1,3 @@
-import React from 'react';
 import Core from '../../../scene-core/src/index.js';
 import {describe,locationOf,zoneOf,type Draft,type Library} from './model';
 

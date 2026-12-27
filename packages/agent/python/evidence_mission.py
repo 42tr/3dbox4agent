@@ -101,7 +101,7 @@ def main():
                 request(root+'/step','POST',{'count':1},admin)
         state = request(root,token=admin); world = state['world']
         history = request(root+'/history?after=-1',token=admin) if args.archive else None
-        files = ('src/engine.js','src/navigation.js','src/sensors.js','server/world-server.js','sdk/python/evidence_mission.py','sdk/python/evidence_scout.py','sdk/python/evidence_coordinator.py','sdk/python/planner_coordinator.py','sdk/python/box_agent/client.py','sdk/python/box_agent/planner.py')
+        files = ('src/engine.js','src/navigation.js','src/sensors.js','server/world-server.js','sdk/python/evidence_mission.py','sdk/python/evidence_scout.py','sdk/python/evidence_coordinator.py','sdk/python/planner_coordinator.py','sdk/python/box_agent/client.py','sdk/python/box_agent/worker.py','sdk/python/box_agent/planner.py')
         workspace = directory.parents[2]
         result = {'format':'3dbox-multiprocess-v1','sourceSha256':{f:hashlib.sha256((workspace/f).read_bytes()).hexdigest() for f in files},'pythonVersion':sys.version.split()[0],
                   'config':{'seed':args.seed,'sceneId':args.scene,'dispatchMode':args.dispatch,'executionMode':'auto','outage':args.outage,'patrolWaypoints':waypoints},

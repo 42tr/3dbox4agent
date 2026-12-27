@@ -404,6 +404,15 @@ async function test() {
       await field(label).press('Enter');
       assert.equal(await field(label).inputValue(), value);
     }
+    // The position is valid alone but would make the assembly wider than 100 m.
+    await field('中心 X').fill('100000');
+    await field('中心 X').press('Enter');
+    await dialog.getByRole('status').filter({ hasText: '整体尺寸超出' }).waitFor();
+    assert.equal(await field('中心 X').inputValue(), '-200');
+    await press('撤销部件修改');
+    assert.equal(await field('绕 Z 轴').inputValue(), '0');
+    await press('重做部件修改');
+    assert.equal(await field('绕 Z 轴').inputValue(), '-5');
     await shot('assembly-edit');
     await field('修改指令').fill('向前移动 20 毫米');
     await press('复制部件');

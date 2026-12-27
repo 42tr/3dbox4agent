@@ -4,13 +4,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-interruption-')),oldTasks=Tasks.create,oldLedger=Ledger.create,capture=new WeakSet(),staged=[],restored=[];let inject=false;
  Tasks.create=w=>{const t=oldTasks(w);return {...t,get views(){return t.views},interrupt(...args){const result=t.interrupt(...args);if(inject&&result.ok){capture.add(w);staged.push(E.snapshot(w));throw Error('host exception after native interruption commit')}return result}}};
  Ledger.create=w=>{const l=oldLedger(w);return {...l,get tick(){return l.tick},get done(){return l.done},get failed(){return l.failed},get events(){return l.events},control(world){return l.control.call(this,world)},free(){if(capture.has(w))restored.push(E.snapshot(w));l.free()}}};
- const {server,base}=await require('./world-http').startNativeServer(createServer,dir);
- const req=require('./world-http').request(base);
- const root=s=>'/sessions/'+s.sessionId;
- async function state(s){const [code,r]=await req(root(s),'GET',undefined,s.adminToken);assert.equal(code,200);return r}
- async function mutation(s,route,input={}){const [code,r]=await req(root(s)+route,'POST',input,s.adminToken);assert.equal(code,200,JSON.stringify(r));return r}
+ const {server,req,root,state,mutation,fork}=await require('./world-http').startNativeServer(createServer,dir);
  async function action(s,id,type,extra={},requestId='target'){const current=await state(s);return mutation(s,'/agents/'+id+'/actions',{requestId,type,targetTick:current.world.tick+1,expiresTick:current.world.tick+100,...extra})}
- async function fork(s,revision){const [code,f]=await req('/event-journals/'+s.sessionId+'/fork','POST',{revision},s.adminToken);assert.equal(code,201,JSON.stringify(f));return f}
  async function finish(s){await mutation(s,'/dispatch-mode',{mode:'rule'});let current=await state(s);for(let i=0;i<60&&!current.world.done;i++){
   for(const task of current.world.tasks.filter(t=>t.status==='active')){const a=current.world.agents.find(a=>a.id===task.assignee);if(a.disabled||current.world.actions.some(x=>x.agentId===a.id&&['pending','accepted'].includes(x.status)))continue;if(current.world.executionMode==='primitive'){const goal=task.behavior==='deliver'&&['to_pickup','loading'].includes(task.phase)?current.world.part.position:task.target;await action(s,a.id,Math.hypot(a.x-goal[0],a.y-goal[1])<=4?'work_task':'move',Math.hypot(a.x-goal[0],a.y-goal[1])<=4?{taskId:task.id}:{target:{x:goal[0],y:goal[1]}},'resume-'+i+'-'+a.id)}else await action(s,a.id,'execute_task',{taskId:task.id},'resume-'+i+'-'+a.id)}
   current=await mutation(s,'/step',{count:20});

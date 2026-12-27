@@ -5,14 +5,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  function nativeState(r){return ['requests','tasks','resources','perceptions','dispatch','reports','control','ledger'].map(k=>crypto.createHash('sha256').update(r[k].snapshot()).digest('hex'))}
  Requests.create=w=>{const n=oldRequests(w);return {...n,proposeWorld(...args){if(inject){const refs=Object.fromEntries(['tasks','resources','perceptions','dispatch','reports','control','ledger'].map((key,i)=>[key,C.reference(args[i+1],key).native]));refs.requests=C.reference(n,'requests').native;nativeByWorld.set(w,refs);before.push(E.snapshot(w));rawBefore.push(nativeState(refs))}const result=n.proposeWorld(...args);if(inject&&result.ok&&!result.duplicate){capture.add(w);staged.push(E.snapshot(w));rawStaged.push(nativeState(nativeByWorld.get(w)));throw Error('host exception after native proposal, graph registries and event committed')}return result}}};
  Ledger.create=w=>{const l=oldLedger(w);return {...l,get tick(){return l.tick},get done(){return l.done},get failed(){return l.failed},get events(){return l.events},control(world){return l.control.call(this,world)},free(){if(capture.has(w)){restored.push(E.snapshot(w));rawRestored.push(nativeState(nativeByWorld.get(w)))}l.free()}}};
- const {server,base}=await require('./world-http').startNativeServer(createServer,dir);
- const req=require('./world-http').request(base);
- const root=s=>'/sessions/'+s.sessionId;
- async function state(s){const [code,r]=await req(root(s),'GET',undefined,s.adminToken);assert.equal(code,200);return r}
- async function mutation(s,route,input={}){const [code,r]=await req(root(s)+route,'POST',input,s.adminToken);assert.equal(code,200,JSON.stringify(r));return r}
- async function credential(s,id='alpha'){const [code,r]=await req(root(s)+'/coordinators/'+id+'/credentials','POST',{},s.adminToken);assert.equal(code,201);return r.coordinatorToken}
+ const {server,req,root,state,mutation,credential,fork}=await require('./world-http').startNativeServer(createServer,dir);
  async function proposal(s,input,token){const [code,r]=await req(root(s)+'/coordinator/proposals','POST',input,token);assert.equal(code,200,JSON.stringify(r));return r}
- async function fork(s,revision){const [code,f]=await req('/event-journals/'+s.sessionId+'/fork','POST',{revision},s.adminToken);assert.equal(code,201,JSON.stringify(f));return f}
  async function finish(s){await mutation(s,'/dispatch-mode',{mode:'rule'});let current=await state(s);for(let i=0;i<45&&!current.world.done;i++)current=await mutation(s,'/step',{count:20});assert(current.world.done&&!current.world.failed,JSON.stringify(current.world.events.slice(-5)));assert.equal(current.metrics.completed,current.metrics.total);return current}
  const cases=['plain','scan','fixed','fixed_older','sample','unavailable','mismatch','stale','unsupported','dependency','duplicate'].filter(name=>!process.env.BOX_TEST_PROPOSAL_CASE||name===process.env.BOX_TEST_PROPOSAL_CASE);
  try{for(const kind of cases){

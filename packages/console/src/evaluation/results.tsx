@@ -1,4 +1,4 @@
-import React,{useEffect,useMemo,useRef,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {ArrowSquareOut,ArrowsLeftRight,CaretLeft,CaretRight,DownloadSimple} from '@phosphor-icons/react';
 import {compareSurvey,surveyMarkdown,assessmentScope,firstDifference,changes,replayHref} from '../../../control/src/survey-report';
 import {api,explain,statuses,saveFile} from './api';

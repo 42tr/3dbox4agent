@@ -1,4 +1,4 @@
-import React,{useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {ArrowDown,ArrowUp,ChatCircleDots,Plus,Trash} from '@phosphor-icons/react';
 import {messageBytes,messageBlock,messageNotice,messageRouteIssue,type MessageContext,type MessageDraft,type MessagePeer,type MessageResult} from './device-messaging';
 import {flowReason} from './data-flow';

@@ -2,6 +2,14 @@
 const assert=require('node:assert/strict'),E=require('../src/engine'),R=require('../src/replay'),Reports=require('../server/rust-world-reports'),Peer=require('../server/rust-world-peer'),Rules=require('../server/rust-communication'),{WorldReports}=require('../rust/physics/target/release/box_physics.node');
 function raw(world=E.create(42,'nearest',E.getScene('industrial-park-fixed-sensor-v1'),{dispatchMode:'networked_reported'})){const c=world.communication.config;return {tick:world.tick,seed:world.seed,config:{delay:c.delay,ttl:c.ttl,lossRate:c.lossRate,statusInterval:c.statusInterval,statusMaxAge:c.statusMaxAge},site:world.part.site,agents:world.agents.map(a=>({id:a.id,role:a.role,capabilities:a.capabilities})),state:Object.fromEntries(Reports.fields.map(k=>[k,k==='reporting'?world.communication.reporting:world[k]]).filter(([,v])=>v!==undefined))}}
 const native=v=>new WorldReports(JSON.stringify(v)),env=v=>({agents:v.agents.map(a=>({id:a.id,disabled:false})),outages:[]});
+{
+ const v=raw();
+ v.worldSize=180;
+ v.state.reporting.queue[0].payload.x=180;
+ native(v).free();
+ v.state.reporting.queue[0].payload.x=181;
+ assert.throws(()=>native(v),/invalid world reports/);
+}
 for(const mutate of [v=>v.tick=-1,v=>v.config.delay=0,v=>v.agents=[],v=>v.agents.push(v.agents[0]),v=>v.state.reporting.sent++,v=>v.state.reporting.queue[0].payload.x=101,v=>v.state.reporting.queue[0].agentId='unknown',v=>v.state.reporting.queue[0].dueTick++,v=>v.state.reporting.queue.push(v.state.reporting.queue[0]),v=>v.state.fixedSensors[0].interval=0,v=>v.state.fixedSensorState.nextId=2,v=>v.state.fixedSensorState.reports.unknown={},v=>v.state.evidenceReports=[{id:1}],v=>v.state.sampleReports=null]){const v=raw();mutate(v);assert.throws(()=>native(v),/invalid world reports/)}
 {
  const v=raw();v.config.lossRate=0;const n=native(v),input={agentId:'drone-1',requestId:'e-1',scanRequestId:'scan',result:{kind:'anomaly',observedTick:0,position:[50,50]},disabled:false,done:false};let first=JSON.parse(n.evidence(JSON.stringify(input),0));assert.equal(first.report.id,1);const saved=n.snapshot();assert(JSON.parse(n.evidence(JSON.stringify({...input,disabled:true,done:true}),0)).duplicate);assert.equal(n.snapshot(),saved);

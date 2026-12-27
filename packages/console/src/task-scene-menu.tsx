@@ -1,4 +1,4 @@
-import React,{useEffect,useMemo,useRef,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {Copy,Trash} from '@phosphor-icons/react';
 import Routes from '../../scene-core/src/training-routes.js';
 import {DEFAULT_SCENE_ID,type SettingsContext,type SettingsResult} from './world-settings';

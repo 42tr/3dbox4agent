@@ -5,7 +5,9 @@ import {
   issue,
   isTemplate,
   makeModel,
-  materials,
+  isMaterial,
+  validPin,
+  vector,
   readRecipe,
   countLimit,
   resize,
@@ -320,14 +322,6 @@ export async function ask(body: unknown, signal: AbortSignal) {
     );
   return res.json();
 }
-function vector(value: unknown, min: number, max: number): value is Size {
-  return (
-    Array.isArray(value) && value.length === 3 && value.every((n) => Number.isFinite(n) && n >= min && n <= max)
-  );
-}
-function validPin(value: unknown): value is [number, number] {
-  return Array.isArray(value) && value.length === 2 && value.every((n) => Number.isFinite(n) && n >= 0 && n <= 1);
-}
 // Project only known primitive parameters. Never accept IDs, meshes, paths or
 // extra fields from the provider as part of the editable scene definition.
 function visionSolid(item: any, index: number, [w, h, d]: Size) {
@@ -352,8 +346,7 @@ function visionSolid(item: any, index: number, [w, h, d]: Size) {
   if (item.rotation) [p.rx, p.ry, p.rz] = item.rotation;
   p.pin = validPin(item.pin) ? item.pin : [x, 1 - y];
   if (validColor(item.color)) p.color = item.color;
-  if (typeof item.material === 'string' && Object.prototype.hasOwnProperty.call(materials, item.material))
-    p.material = item.material;
+  if (isMaterial(item.material)) p.material = item.material;
   return p;
 }
 export function fromVision(input: any, mode: 'auto' | 'assembly' = 'auto'): Recipe {

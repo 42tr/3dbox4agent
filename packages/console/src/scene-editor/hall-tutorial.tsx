@@ -1,8 +1,7 @@
-import React,{useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {ArrowLeft,ArrowRight,Check,Cube,DownloadSimple,FileArrowUp,Play,FrameCorners,X} from '@phosphor-icons/react';
 import {createHallPreview} from './hall-view';
 import {HallIllustration} from './guide-illustration';
-import Hall from './hall-project';
 import css from './hall-tutorial.css';
 
 export type HallEntry={

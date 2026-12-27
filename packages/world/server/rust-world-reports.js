@@ -6,7 +6,7 @@ const guarded = guard('worldReportsFailure');
 function environment(world){return {agents:world.agents.map(a=>({id:a.id,disabled:a.disabled})),outages:world.communication.outages||[]}}
 function create(world){
  const c=world.communication.config,state=Object.fromEntries(fields.map(key=>[key,key==='reporting'?world.communication.reporting:world[key]]).filter(([,v])=>v!==undefined));
- const native=new WorldReports(JSON.stringify({tick:world.tick,seed:world.seed,config:{delay:c.delay,ttl:c.ttl,lossRate:c.lossRate,statusInterval:c.statusInterval,statusMaxAge:c.statusMaxAge},site:world.part.site,agents:world.agents.map(a=>({id:a.id,role:a.role,capabilities:a.capabilities})),state}));
+ const native=new WorldReports(JSON.stringify({tick:world.tick,worldSize:world.worldSize,seed:world.seed,config:{delay:c.delay,ttl:c.ttl,lossRate:c.lossRate,statusInterval:c.statusInterval,statusMaxAge:c.statusMaxAge},site:world.part.site,agents:world.agents.map(a=>({id:a.id,role:a.role,capabilities:a.capabilities})),state}));
  const {methods, refresh, commit} = cachedFields(native, guarded, fields);
  function events(context,operation){const C=require('./native-components'),refs=['execution','environment','tasks','actions','resources','peer','control','ledger'].map(k=>C.reference(context[k],k));const result=JSON.parse(operation(...refs.map(r=>r.native)));refs[6].refresh();refs[7].refresh();Object.defineProperty(result,'published',{value:true});return result}
  return expose({

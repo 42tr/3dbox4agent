@@ -1,4 +1,4 @@
-import React,{useState} from 'react';
+import {useState} from 'react';
 import Routes from '../../scene-core/src/training-routes';
 import {activeDraft} from '../../world/src/drone-training/scene-course';
 import {localScenes,manageLocalTraining} from './scene-editor/storage';

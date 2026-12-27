@@ -27,7 +27,10 @@ const close=s=>new Promise(r=>{s.closeAllConnections();s.close(r)});
   browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--enable-unsafe-swiftshader']});
   const page=await browser.newPage({viewport:{width:1440,height:960}}),errors=[];
   page.on('pageerror',error=>{errors.push(error.message);console.error('browser error:',error.message)});
-  page.on('console',message=>{if(message.type()==='error')console.error('console:',message.text())});
+  page.on('console',message=>{
+   if(message.text().includes('Multiple instances of Three.js'))errors.push(message.text());
+   if(message.type()==='error')console.error('console:',message.text());
+  });
   await page.goto(base);
   await page.waitForFunction(()=>remoteId!==null&&frames.length>0&&!busy);
   const firstId=await page.evaluate(()=>remoteId);

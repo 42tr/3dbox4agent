@@ -5,8 +5,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
  NativeNav.plan=Nav.plan=(...args)=>{if(insideRead||denyHost){hostCalls++;throw Error('Host planner forbidden for native or retained device observations')}return oldJsPlan(...args)};
  Control.create=(...args)=>{const c=oldControl(...args);return {...c,agentObservation(...values){insideRead++;nativeReads++;try{const r=c.agentObservation(...values);if(failRead){failRead=false;throw Object.assign(Error('world_step_failed'),{status:503,worldControlFailure:true})}return r}finally{insideRead--}}}};
  Environment.create=(...args)=>{const e=oldEnvironment(...args);return {...e,disturb(...values){const r=e.disturb(...values);if(failMutation)throw Error('after native environment commit');return r}}};
- const {server,base}=await require('./world-http').startNativeServer(createServer,dir);
- const req=require('./world-http').request(base,{checkStatus:true});
+ const {server,req}=await require('./world-http').startNativeServer(createServer,dir,{checkStatus:true});
  const root=s=>'/sessions/'+s.sessionId;const scene=E.getScene('lunar-outpost-v1');scene.obstacles=[];scene.sensorRange=100;scene.navigation='energy';scene.terrain=[{id:'soil',name:'Soil',x:30,y:10,w:40,h:60,speedFactor:.7,energyFactor:1.4}];scene.agents=[{role:'worker',label:'Worker',count:2,mobility:'ground',capabilities:['inspect','sample'],speed:3}];scene.tasks=[{id:'sample',name:'Sample',behavior:'sample',role:'worker',capability:'sample',target:[16,24],duration:2,dependsOn:[]},{id:'later',name:'Later',behavior:'survey',role:'worker',capability:'inspect',target:[90,80],duration:3,dependsOn:['sample']}];const spawn=E.create(42,'nearest',scene).agents[0];scene.tasks[0].target=[spawn.x,spawn.y];Object.assign(scene.communication,{range:500,delay:2,ttl:40,lossRate:0});
  try{
   for(const sensorMode of ['geometry','rapier']){

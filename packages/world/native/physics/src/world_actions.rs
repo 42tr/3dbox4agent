@@ -24,7 +24,7 @@ mod flight;
 const MAX_TICK: u32=10_000_000;
 fn invalid() -> Error {Error::from_reason("invalid world actions input")}
 fn tick(value:f64)->Result<u32>{if !value.is_finite()||value<0.0||value>MAX_TICK as f64||value.fract()!=0.0{return Err(invalid());}Ok(value as u32)}
-fn index(value:f64)->Result<usize>{if !value.is_finite()||value<0.0||value>=1000.0||value.fract()!=0.0{return Err(invalid());}Ok(value as usize)}
+fn index(value:f64)->Result<usize>{if !(0.0..1000.0).contains(&value)||value.fract()!=0.0{return Err(invalid());}Ok(value as usize)}
 
 #[derive(Clone,Copy,PartialEq,Deserialize,Serialize)]
 #[serde(rename_all="snake_case")]
@@ -44,10 +44,10 @@ struct Point {x:f64,y:f64,
     #[cfg(feature="native")]
     #[serde(default,deserialize_with="present",skip_serializing_if="Option::is_none")]z:Option<f64>,
 }
-impl Point {fn valid(&self,size:f64)->bool{[self.x,self.y].iter().all(|n|n.is_finite()&&(0.0..=size).contains(n))}}
+impl Point {fn valid(&self,size:f64)->bool{crate::in_world([self.x,self.y],size)}}
 #[derive(Clone,PartialEq,Deserialize,Serialize)]
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
-enum ScanResult {
+pub(crate) enum ScanResult {
     Anomaly {position:[f64;2],#[serde(rename="observedTick")]observed_tick:u32},
     Normal {position:[f64;2],#[serde(rename="observedTick")]observed_tick:u32},
     NotDetected {#[serde(rename="observedTick")]observed_tick:u32},
@@ -60,10 +60,14 @@ impl ScanResult {
         #[cfg(feature="native")]
         Self::Extra(v)=>v["observedTick"].as_u64().unwrap_or_default() as u32,
     }}
-    fn valid(&self,now:u32,size:f64)->bool{self.observed()<=now&&match self{Self::Anomaly{position,..}|Self::Normal{position,..}=>position.iter().all(|n|n.is_finite()&&(0.0..=size).contains(n)),Self::NotDetected{..}=>true,
-        #[cfg(feature="native")]
-        Self::Extra(_)=>false,
-    }}
+    pub(crate) fn valid(&self, now: u64, size: f64) -> bool {
+        u64::from(self.observed()) <= now && match self {
+            Self::Anomaly { position, .. } | Self::Normal { position, .. } => crate::in_world(*position, size),
+            Self::NotDetected { .. } => true,
+            #[cfg(feature="native")]
+            Self::Extra(_) => false,
+        }
+    }
 }
 #[derive(Clone,Deserialize,Serialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
@@ -125,7 +129,7 @@ impl Action {
                 self.kind==Kind::Scan&&self.survey.is_some()&&self.progress==Some(3)&&self.status==Status::Completed&&
                 matches!(value["kind"].as_str(),Some("terrain_scan"|"access_point"));
         }
-        self.result.as_ref().is_none_or(|r|self.kind==Kind::Scan&&matches!(self.status,Status::Accepted|Status::Completed)&&self.progress==Some(3)&&r.valid(now,size))
+        self.result.as_ref().is_none_or(|r|self.kind==Kind::Scan&&matches!(self.status,Status::Accepted|Status::Completed)&&self.progress==Some(3)&&r.valid(u64::from(now),size))
     }
     fn valid(&self,now:u32,size:f64)->bool {
         #[cfg(feature="native")]
@@ -229,9 +233,9 @@ impl WorldActions {
  // Cancellation, travel settlement and run-end cleanup stage their actual
  // state and ordered ledger facts together, including cargo/requeue counters.
  fn lifecycle_events(&mut self,operation:LifecycleEvent,expected:f64,motion:&mut WorldMotion,environment:&WorldEnvironment,resources:&mut WorldResources,tasks:&mut WorldTasks,control:&mut WorldControl,ledger:&mut WorldLedger)->Result<String>{
-  self.active()?;let now=tick(expected)?;let actors=motion.lifecycle_agents()?;let ids:Vec<_>=actors.iter().map(|(_,a,_)|a.id.clone()).collect();let(all,_)=tasks.ending_tasks()?;let catalog:Vec<_>=all.iter().map(|t|t.id.clone()).collect();
+  self.active()?;let now=tick(expected)?;let actors=motion.lifecycle_agents()?;let ids:Vec<_>=actors.iter().map(|(_,a,_)|a.id.clone()).collect();let all=tasks.observation_tasks()?;let catalog:Vec<_>=all.iter().map(|t|t.id.clone()).collect();
   let(t,_)=tasks.revocation_context("",&actors,&catalog)?;let(c,l,_,_)=control.proposal_context(now,&ids,&catalog,ledger)?;self.ending_context(now,&ids)?;
-  let(_,_,_,m)=motion.activation_components(ids.first().ok_or_else(invalid)?)?;let(e,_)=environment.time_context(now as u64,&ids)?;let roster:Vec<_>=actors.iter().map(|(_,a,e)|(a.id.clone(),e.role.clone(),e.capabilities.iter().any(|c|c=="inspect"))).collect();let(r,_)=resources.proposal_catalog(now as u64,&all,&roster)?;
+  let(_,_,_,m)=motion.activation_components(ids.first().ok_or_else(invalid)?)?;let(e,_)=environment.time_context(now as u64,&ids)?;let roster=WorldMotion::roster(&actors);let(r,_)=resources.proposal_catalog(now as u64,all,&roster)?;
   let binding=[m,e,r,t,c,l];if self.lifecycle_binding.is_some_and(|b|b!=binding)||self.activation_binding.is_some_and(|b|b!=binding)||self.stationary_binding.is_some_and(|b|b[..4]!=binding[..4]){return Err(invalid())}
   let mut next=self.clone();let mut next_motion=motion.clone();let mut next_resources=resources.clone();let mut next_tasks=tasks.clone();let mut next_control=control.clone();let mut next_ledger=ledger.clone();
   let encoded=match operation{
@@ -262,14 +266,14 @@ impl WorldActions {
  }
  // Stationary state and its ordered terminal events share one native commit.
  // Execution mode, sensing mode and the clock come from the owned controller.
- fn stationary_events(&mut self,action_index:f64,expected:f64,motion:&mut WorldMotion,environment:&WorldEnvironment,resources:&WorldResources,tasks:&WorldTasks,control:&mut WorldControl,ledger:&mut WorldLedger,physics:Option<&crate::PhysicsWorld>)->Result<String>{
+ pub(crate) fn stationary_events(&mut self,action_index:f64,expected:f64,motion:&mut WorldMotion,environment:&WorldEnvironment,resources:&WorldResources,tasks:&WorldTasks,control:&mut WorldControl,ledger:&mut WorldLedger,physics:Option<&crate::PhysicsWorld>)->Result<String>{
   self.active()?;let i=index(action_index)?;let current=self.actions.get(i).ok_or_else(invalid)?;
-  let actors=motion.lifecycle_agents()?;let ids:Vec<_>=actors.iter().map(|(_,a,_)|a.id.clone()).collect();let(all,_)=tasks.ending_tasks()?;let catalog:Vec<_>=all.iter().map(|t|t.id.clone()).collect();
+  let actors=motion.lifecycle_agents()?;let ids:Vec<_>=actors.iter().map(|(_,a,_)|a.id.clone()).collect();let all=tasks.observation_tasks()?;let catalog:Vec<_>=all.iter().map(|t|t.id.clone()).collect();
   let(t,_)=tasks.revocation_context("",&actors,&catalog)?;let(c,l,mode,ray)=control.stationary_events_context(expected,&ids,&catalog,ledger)?;let now=expected as u32;
   self.ending_context(now,&ids)?;if ray!=physics.is_some(){return Err(invalid())}
   let(_,agent,execution,m)=motion.activation_components(&current.agent_id)?;
   let(e,_)=environment.time_context(now as u64,&ids)?;
-  let roster:Vec<_>=actors.iter().map(|(_,a,e)|(a.id.clone(),e.role.clone(),e.capabilities.iter().any(|c|c=="inspect"))).collect();let(r,_)=resources.proposal_catalog(now as u64,&all,&roster)?;
+  let roster=WorldMotion::roster(&actors);let(r,_)=resources.proposal_catalog(now as u64,all,&roster)?;
   if let Some(task)=all.iter().find(|t|Some(t.id.as_str())==current.resume_task_id.as_deref()&&t.status==crate::world_tasks::Status::Active&&t.assignee.as_deref()==Some(agent.id.as_str())){resources.work_owner(task,&agent,&execution,now)?;}
   let binding=[m,e,r,t,c,l];if self.lifecycle_binding.is_some_and(|b|b!=binding)||self.activation_binding.is_some_and(|b|b!=binding)||self.stationary_binding.is_some_and(|b|b[..4]!=binding[..4]){return Err(invalid())}
   let mut next=self.clone();let mut next_motion=motion.clone();let mut next_control=control.clone();let mut next_ledger=ledger.clone();
@@ -490,7 +494,7 @@ impl WorldActions {
    },
    _=>return Err(invalid()),
   }
-  if !next.valid(now,self.world_size)||!execution.valid(agent.distance){return Err(invalid())}
+  if !next.valid(now,self.world_size)||!execution.valid(agent.distance,self.world_size){return Err(invalid())}
   // Encode before writing any participating component. Queries and all checks
   // above use private copies, so a rejection cannot retain a successful prefix.
   let result=serde_json::to_string(&effects).map_err(|_|invalid())?;
@@ -591,7 +595,7 @@ impl WorldActions {
             }
         }
         let mut next=current.clone();next.status=Status::Cancelled;next.reason=Some("cancel_requested".into());next.updated_tick=Some(now);
-        if !next.valid(now,self.world_size)||!state.execution.valid(state.agent.distance){return Err(invalid())}
+        if !next.valid(now,self.world_size)||!state.execution.valid(state.agent.distance,self.world_size){return Err(invalid())}
         let encoded=serde_json::json!({"ok":true,"duplicate":false,"clearedWait":cleared_wait}).to_string();
         if current.status==Status::Accepted{motion.commit_stationary(state.agent_index,state.agent,state.execution)?}
         self.actions[i]=next;self.last_tick=now;self.lifecycle_binding=Some(state.binding);self.activation_ticket=None;Ok(encoded)
@@ -648,7 +652,7 @@ impl WorldActions {
                 }
             }
         }
-        if !next.valid(now,self.world_size)||!state.execution.valid(state.agent.distance){return Err(invalid())}
+        if !next.valid(now,self.world_size)||!state.execution.valid(state.agent.distance,self.world_size){return Err(invalid())}
         let encoded=serde_json::to_string(&effects).map_err(|_|invalid())?;
         motion.commit_stationary(state.agent_index,state.agent,state.execution)?;
         if let Some(next)=next_resources{*resources=next}if let Some(next)=next_tasks{*tasks=next}
@@ -740,16 +744,16 @@ impl WorldActions {
             }
         }
         next.updated_tick=Some(ticket.tick);
-        if !next.valid(ticket.tick,self.world_size)||!state.execution.valid(state.agent.distance){return Err(invalid())}
+        if !next.valid(ticket.tick,self.world_size)||!state.execution.valid(state.agent.distance,self.world_size){return Err(invalid())}
         let encoded=serde_json::json!({"status":next.status,"reason":state.reason,"clearedWait":cleared_wait,"startedWait":started_wait}).to_string();
         if next.status==Status::Accepted{motion.commit_stationary(state.agent_index,state.agent,state.execution)?}
         self.actions[ticket.index]=next;self.last_tick=ticket.tick;self.activation_binding=Some(state.binding);self.activation_ticket=None;ticket.used=true;Ok(encoded)
     }
     #[napi]
     pub fn commit_activation_events(&mut self,ticket:&mut WorldActivationTicket,input:String,motion:&mut WorldMotion,environment:&WorldEnvironment,resources:&WorldResources,tasks:&WorldTasks,control:&mut WorldControl,ledger:&mut WorldLedger)->Result<String>{
-        self.active()?;let actors=motion.lifecycle_agents()?;let ids:Vec<_>=actors.iter().map(|(_,a,_)|a.id.clone()).collect();let(all,_)=tasks.ending_tasks()?;let catalog:Vec<_>=all.iter().map(|t|t.id.clone()).collect();let(t,_)=tasks.revocation_context("",&actors,&catalog)?;
+        self.active()?;let actors=motion.lifecycle_agents()?;let ids:Vec<_>=actors.iter().map(|(_,a,_)|a.id.clone()).collect();let all=tasks.observation_tasks()?;let catalog:Vec<_>=all.iter().map(|t|t.id.clone()).collect();let(t,_)=tasks.revocation_context("",&actors,&catalog)?;
         let(c,l,_)=control.task_events_context(ticket.tick,&ids,&catalog,ledger)?;self.ending_context(ticket.tick,&ids)?;let(_,_,_,m)=motion.activation_components(ids.first().ok_or_else(invalid)?)?;let(e,_)=environment.time_context(ticket.tick as u64,&ids)?;
-        let roster:Vec<_>=actors.iter().map(|(_,a,e)|(a.id.clone(),e.role.clone(),e.capabilities.iter().any(|c|c=="inspect"))).collect();let(r,_)=resources.proposal_catalog(ticket.tick as u64,&all,&roster)?;
+        let roster=WorldMotion::roster(&actors);let(r,_)=resources.proposal_catalog(ticket.tick as u64,all,&roster)?;
         let binding=[m,e,r,t,c,l];if self.lifecycle_binding.is_some_and(|b|b!=binding)||self.activation_binding.is_some_and(|b|b!=binding)||self.stationary_binding.is_some_and(|b|b[..4]!=binding[..4]){return Err(invalid())}
         let mut next=self.clone();let mut next_motion=motion.clone();let mut next_control=control.clone();let mut next_ledger=ledger.clone();let mut staged_ticket=ticket.clone();
         let encoded=next.commit_activation(&mut staged_ticket,input,&mut next_motion,environment,resources,tasks,&next_control,&next_ledger)?;let result:serde_json::Value=serde_json::from_str(&encoded).map_err(|_|invalid())?;

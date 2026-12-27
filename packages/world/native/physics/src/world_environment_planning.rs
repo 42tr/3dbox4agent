@@ -16,12 +16,12 @@ enum Disturbance {
     Roadblock{rect:Rect,duration:u64},
     Terrain{#[serde(rename="zoneId")]zone_id:String,duration:u64,#[serde(rename="speedFactor")]speed_factor:f64,#[serde(rename="energyFactor")]energy_factor:f64},
 }
-struct Context {actors:Vec<(usize,Motion,Execution)>,tasks:Vec<Task>,binding:[u64;6],assess:bool,done:bool}
+struct Context<'a> {actors:Vec<(usize,Motion,Execution)>,tasks:&'a [Task],binding:[u64;6],assess:bool,done:bool}
 impl WorldEnvironment {
-    fn planning_context(&self,now:u64,motion:&WorldMotion,tasks:&WorldTasks,actions:&WorldActions,resources:&WorldResources,control:&WorldControl,ledger:&WorldLedger,pending:bool)->Result<Context>{
-        let actors=motion.lifecycle_agents()?;let ids:Vec<_>=actors.iter().map(|(_,a,_)|a.id.clone()).collect();let(all,_)=tasks.ending_tasks()?;let catalog:Vec<_>=all.iter().map(|t|t.id.clone()).collect();
+    fn planning_context<'a>(&self,now:u64,motion:&WorldMotion,tasks:&'a WorldTasks,actions:&WorldActions,resources:&WorldResources,control:&WorldControl,ledger:&WorldLedger,pending:bool)->Result<Context<'a>>{
+        let actors=motion.lifecycle_agents()?;let ids:Vec<_>=actors.iter().map(|(_,a,_)|a.id.clone()).collect();let all=tasks.observation_tasks()?;let catalog:Vec<_>=all.iter().map(|t|t.id.clone()).collect();
         let e=self.dispatch_context(now,&actors)?;let(t,_)=tasks.revocation_context("",&actors,&catalog)?;let(c,l,done,assess)=control.environment_context(now,&ids,&catalog,ledger,pending)?;
-        let roster:Vec<_>=actors.iter().map(|(_,a,e)|(a.id.clone(),e.role.clone(),e.capabilities.iter().any(|cap|cap=="inspect"))).collect();let(r,_)=resources.proposal_catalog(now,&all,&roster)?;let(a,_)=actions.ending_context(now as u32,&ids)?;
+        let roster=WorldMotion::roster(&actors);let(r,_)=resources.proposal_catalog(now,all,&roster)?;let(a,_)=actions.ending_context(now as u32,&ids)?;
         let m=motion.environment_identity([e,r,t,a,c,l])?;tasks.environment_binding([m,e,r,a,c,l])?;actions.collision_identity([m,e,r,t,c,l])?;
         let binding=[m,r,t,a,c,l];if self.planning_binding.is_some_and(|b|b!=binding){return Err(invalid())}Ok(Context{actors,tasks:all,binding,assess,done})
     }
@@ -46,7 +46,7 @@ impl WorldEnvironment {
         let context=self.planning_context(now,motion,tasks,actions,resources,control,ledger,true)?;
         let mut next_motion=motion.clone();let mut next_control=control.clone();let mut next_ledger=ledger.clone();
         for(i,agent,mut execution)in context.actors{
-            let Some((wait,valid,route))=execution.environment_wait(&context.tasks,actions)?else{continue};
+            let Some((wait,valid,route))=execution.environment_wait(context.tasks,actions)?else{continue};
             let resumed=if valid&&expired{let goal=serde_json::from_value(wait["goal"].clone()).map_err(|_|invalid())?;if let Some(path)=self.interaction_route(&agent.id,[agent.x,agent.y],goal,if let Some(id)=wait["owner"]["requestId"].as_str(){actions.interaction_radius(id)?}else{3.7},true,false)?{if route{execution.route=path}true}else{false}}else{false};
             if valid&&!resumed{continue}execution.activation_clear_wait()?;
             next_control.task_event(&mut next_ledger,json!({"message":format!("{} {}",execution.name,if resumed{"恢复通行"}else{"结束道路等待"}),"type":if resumed{"success"}else{"info"},"kind":"roadblock_wait_ended","agentId":agent.id,"roadblockId":wait["roadblockId"],"startedTick":wait["startedTick"],"outcome":if resumed{"resumed"}else{"cancelled"}}))?;
@@ -78,7 +78,7 @@ impl WorldEnvironment {
                 // Preflight every affected route/owner before any event is appended.
                 let mut routes=Vec::new();for(i,agent,execution)in &context.actors{
                     if execution.disabled||self.agents[*i].air||execution.route.is_empty()||!crate::navigation::environment_route_blocked([agent.x,agent.y],&execution.route,rect.clone(),self.world_size())?{continue}
-                    let Some(owner)=execution.environment_owner(&context.tasks,actions)?else{return encode(&json!({"ok":false,"reason":"route_owner_unavailable","agentId":agent.id}))};
+                    let Some(owner)=execution.environment_owner(context.tasks,actions)?else{return encode(&json!({"ok":false,"reason":"route_owner_unavailable","agentId":agent.id}))};
                     let goal=*execution.route.last().ok_or_else(invalid)?;let path=next.planned_route(&agent.id,[agent.x,agent.y],goal,true,false)?;routes.push((*i,agent.clone(),execution.clone(),owner,goal,path));
                 }
                 let mut event=barrier.clone();event["message"]="临时道路封闭已生效".into();event["type"]="warning".into();event["kind"]="roadblock_started".into();next_control.task_event(&mut next_ledger,event)?;

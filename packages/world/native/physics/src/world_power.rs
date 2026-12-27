@@ -8,7 +8,7 @@ impl WorldControl{
   let(control,owner,_,_,done)=self.assignment_context(now,&ids,ledger)?;
   if now==0||done{return Err(invalid())}
   let motion_id=actors.first().map(|(_,a,_)|a.id.as_str()).ok_or_else(invalid).and_then(|id|motion.activation_components(id).map(|(_,_,_,id)|id))?;
-  let(env,_)=environment.time_context(now as u64,&ids)?;let task_id=tasks.time_identity()?;let action_id=actions.interruption_identity(&ids,now)?;let(resource_id,_)=resources.assignment_context(None,now)?;
+  let(env,_)=environment.time_context(now as u64,&ids)?;let task_id=tasks.time_identity()?;let action_id=actions.interruption_identity(&ids,now)?;let resource_id=resources.assignment_identity(None,now)?;
   self.interruption_components(task_id,[motion_id,env,resource_id,action_id,control,owner])?;
   if !motion.has_operating_energy()?{return Ok(())}
   let mut next=self.clone();let mut m=motion.clone();let mut t=tasks.clone();let mut a=actions.clone();let mut r=resources.clone();let mut l=ledger.clone();

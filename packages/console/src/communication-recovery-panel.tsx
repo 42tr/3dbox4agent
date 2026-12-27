@@ -1,4 +1,3 @@
-import React from 'react';
 import type {CommunicationRecoveryView,RecoveryActions} from './communication-recovery';
 const names:Record<keyof RecoveryActions,string>={move:'移动',work_task:'作业',execute_task:'任务执行',charge:'补能',scan:'扫描',rescue:'救援'};
 export function CommunicationRecoveryPanel({view}:{view?:CommunicationRecoveryView|null}){

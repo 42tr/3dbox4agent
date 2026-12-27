@@ -1,8 +1,7 @@
 'use strict';
-const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{spawn}=require('node:child_process'),E=require('../src/engine'),R=require('../src/replay'),PB=require('../src/stream-protobuf'),WebSocket=require('ws'),{fixture,intent}=require('./rescue-support'),{createServer}=require('../server/world-server');
+const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{spawn}=require('node:child_process'),R=require('../src/replay'),PB=require('../src/stream-protobuf'),WebSocket=require('ws'),{fixture,intent}=require('./rescue-support'),{createServer}=require('../server/world-server');
 (async()=>{
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-rescue-')),server=createServer({physicsBackend:'rust',taskBackend:'rust',communicationBackend:'rust',navigationBackend:'rust',journalDir:dir,replayJournal:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port,owned=[],sockets=[];
- const req=require('./world-http').request(base,{checkStatus:true,alwaysJson:true});
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-rescue-')),{server,base,req}=await require('./world-http').startNativeServer(createServer,dir,{checkStatus:true,alwaysJson:true}),owned=[],sockets=[];
  const root=s=>'/sessions/'+s.sessionId,mutate=(s,route,data)=>req(root(s)+route,'POST',data,s.adminToken);
  try{for(const sensorMode of ['geometry','rapier']){
   const s=await req('/sessions','POST',{scene:fixture(),seed:42,physicsMode:'rapier',sensorMode});owned.push(s);const credential=await mutate(s,'/agents/rescuer-1/credentials',{});let state=await mutate(s,'/step',{count:1});state=await mutate(s,'/fault',{});const target=state.world.agents[0];

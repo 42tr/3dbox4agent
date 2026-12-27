@@ -20,6 +20,29 @@ const action = control.submitAction(world, actor.id, {requestId: 'move-1', type:
 assert.equal(action.ok, true);
 runtime.dispose(world);
 
+// Engines can keep state on the receiver. Control handlers are passed around
+// independently of their owning runtime by the HTTP and Agent adapters.
+const engine = {
+  ...E, id: 'engine', submitSampleReport: undefined,
+  create(seed) { return {id: this.id, seed}; },
+  injectLowEnergy(w, agent, level) { return [this.id, w.seed, agent, level]; },
+  submitEvidence() { return this.id; },
+  disposeWorld(w) { return this.id === w.id; },
+};
+const port = WorldRuntime.fromEngine(engine);
+const api = Control.createControlApi({runtime: port});
+const {submitEvidence, submitSampleReport, injectLowEnergy} = api;
+const sample = port.create(7);
+assert.deepEqual(sample, {id: 'engine', seed: 7});
+const {step} = port;
+engine.step = function(w) { return [this.id, w.seed]; };
+assert.deepEqual(step(sample), ['engine', 7]);
+assert.equal(submitEvidence(sample), 'engine');
+assert.deepEqual(submitSampleReport(sample), {ok: false, reason: 'capability_unavailable'});
+assert.deepEqual(injectLowEnergy(sample, 'r1', 10), ['engine', 7, 'r1', 10]);
+assert.equal(port.dispose(sample), true);
+assert.ok(Object.isFrozen(api) && !api.call && !api.step);
+
 (async()=>{
   const dispatched = [];
   const policy = Agent.createPolicy(async observation => observation.tick === 0 ? {requestId: 'a-1', type: 'scan', targetTick: 1, expiresTick: 5} : null);

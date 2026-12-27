@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import io
 import json
 import sys
@@ -17,28 +18,41 @@ class CoordinatorComparisonTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             scene=Path(folder)/'scene.json'
             scene.write_text('{"id":"original"}',encoding='utf-8')
-            run={'format':'3dbox-multiprocess-v1','status':'completed','config':{'seed':42},
-                 'sourceSha256':{},'scene':{'id':'original'}}
+            run={'format':'3dbox-multiprocess-v1','status':'completed',
+                 'config':{'seed':42,'sceneFileSha256':hashlib.sha256(scene.read_bytes()).hexdigest()},
+                 'sourceSha256':{},'scene':{'id':'original'},'worldRuntime':{'instanceId':'one'}}
             def mutate(*args,**kwargs):
                 scene.write_text('{"id":"changed"}',encoding='utf-8')
                 return SimpleNamespace(stdout=json.dumps(run).encode(),returncode=0)
             argv=['coordinator_failover_compare.py','--count','1','--scene-file',str(scene)]
-            with patch.object(sys,'argv',argv), patch.object(compare,'urlopen',side_effect=lambda *a,**k:io.BytesIO(b'{"runtime":{"instanceId":"one"}}')), \
-                 patch.object(compare.subprocess,'run',side_effect=mutate), \
+            with patch.object(sys,'argv',argv), patch('paired_runs.runtime',return_value={'instanceId':'one'}), \
+                 patch('paired_runs.subprocess.run',side_effect=mutate), \
                  contextlib.redirect_stdout(io.StringIO()) as output, contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaisesRegex(RuntimeError,'scene file changed'):
                     compare.main()
                 self.assertEqual(output.getvalue(),'')
+
+    def test_worker_from_another_server_stops_report(self):
+        run = {'format':'3dbox-multiprocess-v1','status':'completed','config':{'seed':42},
+               'sourceSha256':{},'scene':{'id':'original'},'worldRuntime':{'instanceId':'other'}}
+        result = SimpleNamespace(stdout=json.dumps(run).encode(), returncode=0)
+        with patch.object(sys, 'argv', ['compare', '--count', '1']), \
+             patch('paired_runs.runtime', return_value={'instanceId':'one'}), \
+             patch('paired_runs.subprocess.run', return_value=result), \
+             contextlib.redirect_stdout(io.StringIO()) as output, contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaisesRegex(RuntimeError, 'world service changed'):
+                compare.main()
+            self.assertEqual(output.getvalue(), '')
 
     def test_child_scene_hash_must_match_even_if_path_is_unchanged(self):
         with tempfile.TemporaryDirectory() as folder:
             scene=Path(folder)/'scene.json'
             scene.write_text('{"id":"original"}',encoding='utf-8')
             run={'format':'3dbox-multiprocess-v1','status':'completed','config':{'seed':42,'sceneFileSha256':'0'*64},
-                 'sourceSha256':{},'scene':{'id':'original'}}
+                 'sourceSha256':{},'scene':{'id':'original'},'worldRuntime':{'instanceId':'one'}}
             argv=['coordinator_failover_compare.py','--count','1','--scene-file',str(scene)]
-            with patch.object(sys,'argv',argv), patch.object(compare,'urlopen',side_effect=lambda *a,**k:io.BytesIO(b'{"runtime":{"instanceId":"one"}}')), \
-                 patch.object(compare.subprocess,'run',return_value=SimpleNamespace(stdout=json.dumps(run).encode(),returncode=0)), \
+            with patch.object(sys,'argv',argv), patch('paired_runs.runtime',return_value={'instanceId':'one'}), \
+                 patch('paired_runs.subprocess.run',return_value=SimpleNamespace(stdout=json.dumps(run).encode(),returncode=0)), \
                  contextlib.redirect_stdout(io.StringIO()) as output, contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaisesRegex(RuntimeError,'scene file changed'):
                     compare.main()
@@ -64,7 +78,7 @@ class CoordinatorComparisonTests(unittest.TestCase):
             scene=Path(folder)/'scene.json'
             scene.write_text('[]',encoding='utf-8')
             with patch.object(sys,'argv',['coordinator_failover_compare.py','--scene-file',str(scene)]), \
-                 patch.object(compare,'urlopen') as health, contextlib.redirect_stderr(io.StringIO()):
+                 patch('paired_runs.runtime') as health, contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit):
                     compare.main()
                 health.assert_not_called()

@@ -1,4 +1,4 @@
-import React,{useState} from 'react';
+import {useState} from 'react';
 import {ArrowRight,CheckCircle,Copy,LinkBreak,MapPin,Plus,Trash,X} from '@phosphor-icons/react';
 import Core from '../../../scene-core/src/index.js';
 import {behaviorHint,behaviors,devices,kinds,nextCondition,operators,portName,rules,wireKey,type Block,type Condition,type Kind,type Pin,type Port,type Wire} from './task-flow-model';

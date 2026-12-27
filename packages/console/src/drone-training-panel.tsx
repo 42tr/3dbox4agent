@@ -1,4 +1,4 @@
-import React,{useState,useRef,useEffect,useLayoutEffect,useCallback} from 'react';
+import {useState,useRef,useEffect,useLayoutEffect,useCallback} from 'react';
 import {ArrowLeft,Play,Pause,ArrowCounterClockwise,DownloadSimple,UploadSimple,Drone} from '@phosphor-icons/react';
 import {createTrainingView} from './drone-training-view';
 import {validateReport} from '../../world/src/drone-training/flight-runtime';

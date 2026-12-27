@@ -1,5 +1,6 @@
 //! The complete per-device route phase. Typed native state is committed once.
 use crate::error::{Error, Result};
+use crate::world_perceptions::sensor_distance as distance;
 use serde::Deserialize;
 use serde_json::{Value,json};
 use crate::{world_motion::Motion,world_execution::Execution,PhysicsWorld};
@@ -20,8 +21,19 @@ impl Context{
 }
 pub(crate) struct Terrain{pub id:String,pub rect:[f64;4],pub speed:f64,pub energy:f64,pub started:Option<u64>}
 pub(crate) struct Map{pub world_size:f64,pub identity:u64,pub surface_domain:Option<crate::surface_domain::Profile>,pub heightfield:Option<crate::heightfield::Heightfield>,pub terrain:Vec<Terrain>,pub risks:Vec<(String,[f64;4])>}
-// V8's bounded two-argument hypot; identical rounding matters at route corners.
-fn distance(x:f64,y:f64)->f64{let scale=x.abs().max(y.abs());if scale==0.0{0.0}else{let a=x.abs()/scale;let b=y.abs()/scale;(a*a+b*b).sqrt()*scale}}
+
+pub(crate) fn clip([x, y]: [f64; 2], [dx, dy]: [f64; 2], size: f64) -> Option<([f64; 2], bool)> {
+    let end = [x + dx, y + dy];
+    if crate::in_world(end, size) { return None; }
+    let crossing = end.iter().any(|&v| v < -1e-7 || v > size + 1e-7);
+    let mut f = 1.0_f64;
+    for (start, delta) in [(x, dx), (y, dy)] {
+        if delta > 0.0 { f = f.min((size - start) / delta); }
+        else if delta < 0.0 { f = f.min(-start / delta); }
+    }
+    f = f.max(0.0);
+    Some(([(x + dx*f).clamp(0.0, size), (y + dy*f).clamp(0.0, size)], crossing))
+}
 pub(crate) fn kinematic_body_fraction(ox:f64,oy:f64,dx:f64,dy:f64)->f64{
  let dot=ox*dx+oy*dy;
  // A touching body must still be able to move away or along the tangent.
@@ -99,13 +111,10 @@ pub(crate) fn advance(a:&mut Motion,e:&mut Execution,map:&Map,c:&Context,others:
   if heat_limit<=minimum{e.thermal_protect("heat_budget")?;break}
   let desired=d.min(boundary).min(remaining*speed).min(a.battery/(rate*energy)).min(heat_limit);
   let raw=if let Some(p)=physics.as_mut(){p.move_agent(a.id.clone(),a.x,a.y,ux*desired,uy*desired)?}else if map.surface_domain.as_ref().is_some_and(|p|!p.clear(if air{"air"}else if e.mobility.as_deref()==Some("water"){"water"}else{"ground"},[a.x,a.y],[a.x+ux*desired,a.y+uy*desired],0.8).unwrap_or(false)){vec![0.0,0.0,1.0]}else{kinematic_move(&a.id,a.x,a.y,air,ux*desired,uy*desired,others).to_vec()};
-  let(mut mx,mut my)=(raw[0],raw[1]);let ex=a.x+mx;let ey=a.y+my;let outside=ex<0.0||ex>map.world_size||ey<0.0||ey>map.world_size;
-  let crossing=ex< -1e-7||ex>map.world_size+1e-7||ey< -1e-7||ey>map.world_size+1e-7;
-  if outside{
-   let mut fraction=1.0_f64;for(start,delta)in [(a.x,mx),(a.y,my)]{if delta>0.0{fraction=fraction.min((map.world_size-start)/delta)}else if delta<0.0{fraction=fraction.min((0.0-start)/delta)}}fraction=fraction.max(0.0).min(1.0);
-   let x=(a.x+mx*fraction).max(0.0).min(map.world_size);let y=(a.y+my*fraction).max(0.0).min(map.world_size);
+  let(mut mx,mut my)=(raw[0],raw[1]);
+  if let Some(([x,y], crossing)) = clip([a.x,a.y], [mx,my], map.world_size) {
    if let Some(p)=physics.as_mut(){p.correct_position(a.id.clone(),x,y)?}
-   if c.boundary&&crossing&&(!e.boundary_active.unwrap_or(false)||(e.boundary_last_tick.unwrap_or(0) as i64)<(c.tick as i64)-1){events.push(json!({"kind":"boundary_exit_prevented","attempted":{"x":ex,"y":ey},"position":{"x":x,"y":y}}))}
+   if c.boundary&&crossing&&(!e.boundary_active.unwrap_or(false)||(e.boundary_last_tick.unwrap_or(0) as i64)<(c.tick as i64)-1){events.push(json!({"kind":"boundary_exit_prevented","attempted":{"x":a.x+mx,"y":a.y+my},"position":{"x":x,"y":y}}))}
    e.boundary_active=Some(crossing);if crossing{e.boundary_last_tick=Some(c.tick as u32)}mx=x-a.x;my=y-a.y;
   }else{e.boundary_active=Some(false)}
   let actual=distance(mx,my);let from=[a.x,a.y];let to=[(a.x+mx).max(0.0).min(map.world_size),(a.y+my).max(0.0).min(map.world_size)];
@@ -126,9 +135,15 @@ pub(crate) fn advance(a:&mut Motion,e:&mut Execution,map:&Map,c:&Context,others:
  if c.delivery&&moved>0.0{if let Some(d)=e.delivery_travel.as_mut(){if c.loaded{d.loaded_distance+=moved;d.loaded_ticks+=1}else{d.empty_distance+=moved;d.empty_ticks+=1}}}
  if contact&&!e.collision_active.unwrap_or(false){events.push(json!({"kind":"collision_contact"}))}e.collision_active=Some(contact);
  let current=e.route.first().copied();let key=current.map_or_else(String::new,|p|format!("{},{}",ryu_js::Buffer::new().format_finite(p[0]),ryu_js::Buffer::new().format_finite(p[1])));
- if !contact||current.is_none()||current!=initial||e.progress_waypoint.as_deref()!=Some(&key){
-  e.blocked_ticks=Some(0);e.progress_waypoint=Some(key);e.best_waypoint_distance=Some(current.map_or(0.0,|p|distance(p[0]-a.x,p[1]-a.y)));
- }else{let p=current.unwrap();let d=distance(p[0]-a.x,p[1]-a.y);if d<e.best_waypoint_distance.unwrap_or(f64::INFINITY)-0.05{e.best_waypoint_distance=Some(d);e.blocked_ticks=Some(0)}else{e.blocked_ticks=Some(e.blocked_ticks.unwrap_or(0)+1)}}
+ let remaining = current.map_or(0.0, |p| distance(p[0]-a.x, p[1]-a.y));
+ if contact && current.is_some() && current==initial && e.progress_waypoint.as_deref()==Some(&key)
+    && remaining >= e.best_waypoint_distance.unwrap_or(f64::INFINITY)-0.05 {
+    e.blocked_ticks = Some(e.blocked_ticks.unwrap_or(0)+1);
+ } else {
+    e.blocked_ticks = Some(0);
+    e.progress_waypoint = Some(key);
+    e.best_waypoint_distance = Some(remaining);
+ }
  if e.blocked_ticks==Some(10){events.push(json!({"kind":"collision_stalled"}))}
  Ok(events)
 }

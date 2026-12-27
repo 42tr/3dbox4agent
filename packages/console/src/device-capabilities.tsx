@@ -1,4 +1,3 @@
-import React from 'react';
 import {assignedTaskActionBlock,deviceTaskMovePoint,type Device,type DeviceContext,type DeviceTask} from './device-actions';
 
 type TaskType = Pick<DeviceTask, 'capability' | 'behavior'>;

@@ -18,7 +18,54 @@ function bind(w,p,{batch=true,probe,actionBatch=false,actionProbe,worldBatch=fal
  E.bindWorldTransaction(w,require('../server/world-transaction').create(w,[...participants,...(p?[p]:[])],E.snapshot,E.restoreHostState));return stores;
 }
 function raw(stores){return Object.fromEntries([...order,'control'].map(k=>[k,C.reference(stores[k],k).native]))}
-function hashes(stores,p,w){const rows=Object.entries(raw(stores)).map(([k,n])=>[k,crypto.createHash('sha256').update(k==='execution'?n.snapshot()+n.snapshotExecution():n.snapshot()).digest('hex')]);if(p)rows.push(['colliders',crypto.createHash('sha256').update(JSON.stringify(w.agents.map(a=>p.lidar(a,1.5,8,100)))).digest('hex')]);return rows}
+const digest=data=>crypto.createHash('sha256').update(data).digest('hex');
+function componentHash([kind,native]){
+ const execution=kind==='motion'||kind==='execution';
+ return [kind,digest(native.snapshot()+(execution?native.snapshotExecution():''))];
+}
+function colliderHash(w,physics,rays){
+ return digest(JSON.stringify(w.agents.map(a=>physics.lidar(a,1.5,rays,100))));
+}
+function hashes(stores,p,w){
+ const rows=Object.entries(raw(stores)).map(componentHash);
+ if(p)rows.push(['colliders',colliderHash(w,p,8)]);
+ return rows;
+}
+
+// HTTP fault tests need the actual components of every session, including
+// journal forks. Capture them before the test wraps a particular operation.
+function trackNative({rays=0,execution,actions}={}){
+ const components=new WeakMap(),physics=new WeakMap(),restore=[];
+ function wrap(module,key,capture){
+  const original=module[key];
+  restore.push(()=>{module[key]=original});
+  module[key]=(world,...args)=>capture(world,original(world,...args));
+ }
+ if(rays)wrap(require('../server/rust-physics'),'createPhysics',(w,p)=>{physics.set(w,p);return p});
+ for(const kind of [...order,'control']){
+  const name=kind==='execution'?'motion':kind;
+  wrap(require('../server/rust-world-'+name),'create',(w,store)=>{
+   if(!components.has(w))components.set(w,{});
+   const record=value=>{components.get(w)[name]=C.reference(value,kind).native};
+   if(kind==='execution')return {...store,execution(world){
+    const e=store.execution(world);
+    record(e);
+    return execution?execution(w,e):e;
+   }};
+   record(store);
+   return kind==='actions'&&actions?actions(w,store):store;
+  });
+ }
+ return {
+  hashes(w){
+   const rows=Object.entries(components.get(w)).sort(([a],[b])=>a.localeCompare(b)).map(componentHash);
+   const p=physics.get(w);
+   if(p)rows.push(['physics',colliderHash(w,p,rays)]);
+   return rows;
+  },
+  restore(){for(const undo of restore)undo()},
+ };
+}
 function comparableAgentObservation(world,id){
  const observation=E.observe(world,id),agent=world.agents.find(a=>a.id===id);
  for(const row of observation.assignedTasks){
@@ -32,4 +79,4 @@ function comparableAgentObservation(world,id){
  }
  return observation;
 }
-module.exports={bind,raw,hashes,order,comparableAgentObservation};
+module.exports={bind,raw,hashes,order,trackNative,comparableAgentObservation};

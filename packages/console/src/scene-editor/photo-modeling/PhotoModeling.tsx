@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, Crop as CropIcon, Eraser, SpinnerGap, X } from '@phosphor-icons/react';
 import {
   ask,
@@ -32,9 +32,10 @@ import {
   saveProgress,
   type Progress,
 } from './project';
+import { useEditHistory } from '../../edit-history';
 import { assetBytes } from '../storage';
 import { Crop, Start, TemplatePicker } from './widgets';
-import { Edit, Identify, Place } from './screens';
+import { Edit, Identify, Place, type Update } from './screens';
 import css from './photo.css';
 
 type Stage = 'start' | 'template' | 'crop' | Progress['step'];
@@ -77,7 +78,7 @@ export function PhotoModeling({ doc, launch, close, apply }: Props) {
     [overwrite, setOverwrite] = useState(false);
   const [stage, setStage] = useState<Stage>(launch.edit ? 'edit' : 'start');
   const [draft, setDraft] = useState<Draft | undefined>(launch.edit);
-  const [history, push] = useState<{ past: Recipe[]; future: Recipe[] }>({ past: [], future: [] });
+  const history = useEditHistory<Recipe>(40);
   const [dirty, setDirty] = useState(false);
   const [checked, confirm] = useState(false);
   const [webgl, setWebgl] = useState(true);
@@ -198,7 +199,7 @@ export function PhotoModeling({ doc, launch, close, apply }: Props) {
       placement: initialPlacement(doc.world.worldSize, launch.at),
     });
     setDirty(true);
-    push({ past: [], future: [] });
+    history.clear();
     type('');
     revise(undefined);
     openStage(step);
@@ -231,32 +232,32 @@ export function PhotoModeling({ doc, launch, close, apply }: Props) {
       begin(result.model, 'identify');
     });
   }
-  function update(model: Recipe, selection = draft!.selection) {
-    if (!draft || pending || loading) return;
-    if (draft.selection !== selection) type('');
-    push({ past: [...history.past.slice(-39), draft.model], future: [] });
-    setDraft({ ...draft, model, selection });
+  function edit(next: Draft) {
+    if (draft?.selection !== next.selection) type('');
+    setDraft(next);
     setDirty(true);
     problem('');
     confirm(false);
   }
-  function travel(back: boolean) {
+  const update: Update = (next, focus) => {
+    if (!draft || loading || (pending && pending !== next)) return false;
+    try {
+      const model = typeof next === 'function' ? next() : next;
+      const selection = typeof focus === 'function' ? focus(model) : focus ?? draft.selection;
+      history.record(draft.model);
+      edit({ ...draft, model, selection });
+      return true;
+    } catch (e) {
+      problem(message(e));
+      return false;
+    }
+  };
+  function travel(redo: boolean) {
     if (!draft || pending || loading) return;
-    const { past, future } = history,
-      stack = back ? past : future,
-      model = stack[stack.length - 1];
+    const model = history.move(draft.model, redo);
     if (!model) return;
-    push(
-      back
-        ? { past: past.slice(0, -1), future: [...future, draft.model] }
-        : { past: [...past, draft.model], future: future.slice(0, -1) }
-    );
     const selection = model.parts.some((p) => p.id === draft.selection) ? draft.selection : firstVisibleId(model);
-    if (draft.selection !== selection) type('');
-    setDraft({ ...draft, model, selection });
-    confirm(false);
-    problem('');
-    setDirty(true);
+    edit({ ...draft, model, selection });
   }
   function submit() {
     if (!draft || pending || !instruction.trim()) return;
@@ -267,14 +268,10 @@ export function PhotoModeling({ doc, launch, close, apply }: Props) {
     });
   }
   function accept() {
-    if (!pending || !draft || issue(pending)) return;
-    push({ past: [...history.past.slice(-39), draft.model], future: [] });
-    setDraft({ ...draft, model: pending });
+    if (!pending || !draft || loading || issue(pending)) return;
+    update(pending);
     revise(undefined);
-    setDirty(true);
     type('');
-    problem('');
-    confirm(false);
   }
   function save() {
     if (!draft) return;
@@ -369,7 +366,6 @@ export function PhotoModeling({ doc, launch, close, apply }: Props) {
     draft,
     image,
     update,
-    problem,
     select: (id: string) => {
       if (pending || loading) return;
       if (draft.selection !== id) {
@@ -427,7 +423,7 @@ export function PhotoModeling({ doc, launch, close, apply }: Props) {
           !(e.target as HTMLElement).closest('input,select')
         ) {
           e.preventDefault();
-          travel(!e.shiftKey);
+          travel(e.shiftKey);
         }
       }}
       onDragOver={(e) => e.preventDefault()}
@@ -664,8 +660,8 @@ export function PhotoModeling({ doc, launch, close, apply }: Props) {
                 remote={remote}
                 provider={provider.label}
                 setRemote={setRemote}
-                undo={history.past.length ? () => travel(true) : undefined}
-                redo={history.future.length ? () => travel(false) : undefined}
+                undo={history.canUndo ? () => travel(false) : undefined}
+                redo={history.canRedo ? () => travel(true) : undefined}
                 failed={() => setWebgl(false)}
                 reference={() => choosePhoto(true)}
               />
@@ -673,12 +669,7 @@ export function PhotoModeling({ doc, launch, close, apply }: Props) {
               <Place
                 {...content}
                 doc={doc}
-                position={(placement) => {
-                  setDraft({ ...content.draft, placement });
-                  confirm(false);
-                  setDirty(true);
-                  problem('');
-                }}
+                position={(placement) => edit({ ...content.draft, placement })}
                 checked={checked}
                 confirm={confirm}
                 failed={() => setWebgl(false)}

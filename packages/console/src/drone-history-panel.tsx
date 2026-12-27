@@ -1,4 +1,4 @@
-import React,{useEffect,useState,useRef} from 'react';
+import {useEffect,useState,useRef} from 'react';
 import {ArrowLeft,ArrowClockwise,Play,DownloadSimple,Trash} from '@phosphor-icons/react';
 import {difficultyName} from '../../scene-core/src/training-options';
 import {trainingRequest} from './drone-training-client';

@@ -1,4 +1,4 @@
-import React,{useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {ArrowClockwise,Trash} from '@phosphor-icons/react';
 import {trainingRequest} from './drone-training-client';
 import type {CourseRecord} from './drone-course-types';

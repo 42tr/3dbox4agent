@@ -26,11 +26,11 @@ pub(crate) struct Motion {
 
 fn invalid() -> Error { Error::from_reason("invalid world motion input") }
 fn valid(x: f64, y: f64, battery: f64, distance: f64, size:f64) -> bool {
-    [x, y].iter().all(|n| (0.0..=size).contains(n)) && (0.0..=100.0).contains(&battery)
+    crate::in_world([x, y], size) && (0.0..=100.0).contains(&battery)
         && distance.is_finite() && distance >= 0.0
 }
 fn index(value: f64) -> Result<usize> {
-    if !value.is_finite() || value < 0.0 || value >= 50.0 || value.fract() != 0.0 { return Err(invalid()); }
+    if !(0.0..50.0).contains(&value) || value.fract() != 0.0 { return Err(invalid()); }
     Ok(value as usize)
 }
 
@@ -65,6 +65,9 @@ impl WorldMotion {
     }
     pub(crate) fn environment_identity(&self,binding:[u64;6])->Result<u64>{
         self.active()?;if self.route_environment.is_some_and(|id|id!=binding[0])||self.route_event_binding.is_some_and(|b|b!=binding)||self.collision_event_binding.is_some_and(|b|b!=binding){return Err(invalid())}Ok(self.checkpoint_id)
+    }
+    pub(crate) fn roster(actors: &[(usize, Motion, crate::world_execution::Execution)]) -> Vec<(String,String,bool)> {
+        actors.iter().map(|(_,a,e)| (a.id.clone(), e.role.clone(), e.capabilities.iter().any(|c| c == "inspect"))).collect()
     }
     pub(crate) fn lifecycle_agents(&self)->Result<Vec<(usize,Motion,super::world_execution::Execution)>>{
         self.active()?;let execution=self.execution.as_ref().ok_or_else(invalid)?;
@@ -101,7 +104,7 @@ impl WorldMotion {
     }
     pub(crate) fn commit_stationary(&mut self,index:usize,agent:Motion,execution:super::world_execution::Execution)->Result<()>{
         self.active()?;
-        if self.agents.get(index).is_none_or(|a|a.id!=agent.id)||agent.id!=execution.id||!valid(agent.x,agent.y,agent.battery,agent.distance,self.world_size)||!execution.valid(agent.distance)||execution.relay_state.as_ref().is_some_and(|s|s.deployed&&s.position!=Some([agent.x,agent.y]))||self.execution.as_ref().is_none_or(|a|index>=a.len()){return Err(invalid())}
+        if self.agents.get(index).is_none_or(|a|a.id!=agent.id)||agent.id!=execution.id||!valid(agent.x,agent.y,agent.battery,agent.distance,self.world_size)||!execution.valid(agent.distance,self.world_size)||execution.relay_state.as_ref().is_some_and(|s|s.deployed&&s.position!=Some([agent.x,agent.y]))||self.execution.as_ref().is_none_or(|a|index>=a.len()){return Err(invalid())}
         self.agents[index]=agent;self.execution.as_mut().unwrap()[index]=execution;Ok(())
     }
     fn active(&self) -> Result<()> {
@@ -109,19 +112,19 @@ impl WorldMotion {
     }
     // Derive route facts from the owned participants. Movement, physical state,
     // monitoring flags, deduplication and event counters share a single commit.
-    fn route_events_phase(&mut self,agent_index:f64,expected:f64,environment:&WorldEnvironment,resources:&WorldResources,tasks:&WorldTasks,actions:&WorldActions,control:&mut WorldControl,ledger:&mut WorldLedger,mut physics:Option<&mut crate::PhysicsWorld>)->Result<String>{
+    pub(crate) fn route_events_phase(&mut self,agent_index:f64,expected:f64,environment:&WorldEnvironment,resources:&WorldResources,tasks:&WorldTasks,actions:&WorldActions,control:&mut WorldControl,ledger:&mut WorldLedger,mut physics:Option<&mut crate::PhysicsWorld>)->Result<String>{
         use crate::world_execution::Status as S;
         use crate::world_tasks::{Status as T,Behavior};
         let actors=self.lifecycle_agents()?;let i=index(agent_index)?;
         let(_,current,execution)=actors.get(i).ok_or_else(invalid)?;
         let ids:Vec<_>=actors.iter().map(|(_,a,_)|a.id.clone()).collect();
-        let(all,_)=tasks.ending_tasks()?;let catalog:Vec<_>=all.iter().map(|t|t.id.clone()).collect();
+        let all=tasks.observation_tasks()?;let catalog:Vec<_>=all.iter().map(|t|t.id.clone()).collect();
         let(t,_)=tasks.revocation_context("",&actors,&catalog)?;
         let(c,l,mode,boundary,footprint,risks,rapier)=control.route_events_context(expected,&ids,&catalog,ledger)?;
         let now=expected as u64;
         let(e,_)=environment.time_context(now,&ids)?;
-        let roster:Vec<_>=actors.iter().map(|(_,a,e)|(a.id.clone(),e.role.clone(),e.capabilities.iter().any(|c|c=="inspect"))).collect();
-        let(r,_)=resources.proposal_catalog(now,&all,&roster)?;
+        let roster=WorldMotion::roster(&actors);
+        let(r,_)=resources.proposal_catalog(now,all,&roster)?;
         let(a,_)=actions.ending_context(now as u32,&ids)?;
         let binding=[e,r,t,a,c,l];let physics_id=physics.as_ref().map_or(0,|p|p.checkpoint_id);
         if execution.disabled||execution.lifecycle_waiting()||rapier!=physics.is_some()
@@ -167,7 +170,7 @@ impl WorldMotion {
         let events=if let Some(event)=approach{
             state.route.clear();state.blocked_ticks=Some(0);state.progress_waypoint=Some(String::new());state.best_waypoint_distance=Some(0.0);state.collision_active=Some(false);vec![event]
         }else{crate::world_route::advance(&mut next,&mut state,&map,&context,&bodies,physical.as_mut())?};
-        if !valid(next.x,next.y,next.battery,next.distance,self.world_size)||!state.valid(next.distance){return Err(invalid())}
+        if !valid(next.x,next.y,next.battery,next.distance,self.world_size)||!state.valid(next.distance,self.world_size){return Err(invalid())}
         let mut next_control=control.clone();let mut next_ledger=ledger.clone();
         for effect in &events{
             let kind=effect["kind"].as_str().ok_or_else(invalid)?;
@@ -259,7 +262,7 @@ impl WorldMotion {
         self.active()?;
         if self.execution.is_some() {return Err(Error::from_reason("world execution is already bound"));}
         let initial=super::world_execution::Initial::parse(&input)?;
-        if initial.agents.len()!=self.agents.len() || initial.agents.iter().zip(&self.agents).any(|(a,m)|a.id!=m.id||!a.valid(m.distance)||a.route.iter().flatten().any(|v|*v>self.world_size)||a.relay_state.as_ref().is_some_and(|s|s.deployed&&s.position!=Some([m.x,m.y]))) {return Err(Error::from_reason("invalid world execution input"));}
+        if initial.agents.len()!=self.agents.len() || initial.agents.iter().zip(&self.agents).any(|(a,m)|a.id!=m.id||!a.valid(m.distance,self.world_size)||a.relay_state.as_ref().is_some_and(|s|s.deployed&&s.position!=Some([m.x,m.y]))) {return Err(Error::from_reason("invalid world execution input"));}
         self.execution=Some(initial.agents);
         Ok(())
     }
@@ -271,8 +274,8 @@ impl WorldMotion {
         let motion=self.agents.get(i).ok_or_else(invalid)?;
         let agents=self.execution.as_mut().ok_or_else(||Error::from_reason("world execution is not bound"))?;
         let current=agents.get(i).ok_or_else(invalid)?;
-        let (next,encoded)=current.updated(&input,motion.distance)?;
-        if next.route.iter().flatten().any(|v|*v>self.world_size)||next.relay_state.as_ref().is_some_and(|s|s.deployed&&s.position!=Some([motion.x,motion.y])){return Err(invalid())}
+        let (next,encoded)=current.updated(&input,motion.distance,self.world_size)?;
+        if next.relay_state.as_ref().is_some_and(|s|s.deployed&&s.position!=Some([motion.x,motion.y])){return Err(invalid())}
         agents[i]=next;
         Ok(encoded)
     }
@@ -300,7 +303,7 @@ impl WorldMotion {
         let mut next=current.clone();let mut state=execution.clone();let mut physical=physics.as_ref().map(|p|(**p).clone());
         let bodies:Vec<_>=self.agents.iter().zip(self.execution.as_ref().unwrap()).map(|(a,e)|(a.id.clone(),a.x,a.y,e.mobility.as_deref().map_or(e.role=="drone",|m|m=="air"))).collect();
         let events=crate::world_route::advance(&mut next,&mut state,&map,&context,&bodies,physical.as_mut())?;
-        if !valid(next.x,next.y,next.battery,next.distance,self.world_size)||!state.valid(next.distance){return Err(invalid())}
+        if !valid(next.x,next.y,next.battery,next.distance,self.world_size)||!state.valid(next.distance,self.world_size){return Err(invalid())}
         let encoded=serde_json::to_string(&events).map_err(|_|invalid())?;
         self.agents[i]=next;self.execution.as_mut().unwrap()[i]=state;self.route_environment=Some(map.identity);self.route_physics=Some(physics_id);
         if let (Some(target),Some(saved))=(physics.as_mut(),physical){**target=saved;}
@@ -318,18 +321,18 @@ impl WorldMotion {
         use crate::world_execution::Status as S;
         use crate::world_tasks::{Status as T,Behavior as B,Phase as P};
         let actors=self.lifecycle_agents()?;let i=index(agent_index)?;let(_,current,execution)=actors.get(i).ok_or_else(invalid)?;
-        let ids:Vec<_>=actors.iter().map(|(_,a,_)|a.id.clone()).collect();let(all,_)=tasks.ending_tasks()?;let catalog:Vec<_>=all.iter().map(|t|t.id.clone()).collect();
+        let ids:Vec<_>=actors.iter().map(|(_,a,_)|a.id.clone()).collect();let all=tasks.observation_tasks()?;let catalog:Vec<_>=all.iter().map(|t|t.id.clone()).collect();
         let(t,_)=tasks.revocation_context("",&actors,&catalog)?;let(c,l,mode,_,_,_,rapier)=control.route_events_context(expected,&ids,&catalog,ledger)?;let now=expected as u64;
-        let e=environment.dispatch_context(now,&actors)?;let roster:Vec<_>=actors.iter().map(|(_,a,e)|(a.id.clone(),e.role.clone(),e.capabilities.iter().any(|c|c=="inspect"))).collect();let(r,_)=resources.proposal_catalog(now,&all,&roster)?;let(a,_)=actions.ending_context(now as u32,&ids)?;let binding=[e,r,t,a,c,l];
+        let e=environment.dispatch_context(now,&actors)?;let roster=WorldMotion::roster(&actors);let(r,_)=resources.proposal_catalog(now,all,&roster)?;let(a,_)=actions.ending_context(now as u32,&ids)?;let binding=[e,r,t,a,c,l];
         if self.route_environment.is_some_and(|id|id!=e)||self.route_event_binding.is_some_and(|b|b!=binding)||self.collision_event_binding.is_some_and(|b|b!=binding)||self.collision_event_ticks.get(&i).is_some_and(|tick|*tick>=now){return Err(invalid())}
         tasks.event_context(now as u32,self,environment,resources,actions,control,ledger)?;actions.collision_identity([self.checkpoint_id,e,r,t,c,l])?;
         let no=||Ok("{\"replanned\":false}".to_owned());let air=execution.mobility.as_deref().map_or(execution.role=="drone",|m|m=="air");
-        if execution.disabled||execution.lifecycle_waiting()||execution.blocked_ticks!=Some(10)||execution.collision_replans.unwrap_or(0)>=3||execution.route.is_empty(){return no()}
+        if execution.disabled||execution.lifecycle_waiting()||!execution.collision_replan_due(){return no()}
         let task=all.iter().find(|t|t.status==T::Active&&t.assignee.as_deref()==Some(current.id.as_str()));
-        let occupied=|goal:[f64;2]|actors.iter().any(|(_,a,e)|a.id!=current.id&&e.mobility.as_deref().map_or(e.role=="drone",|m|m=="air")==air&&crate::world_perceptions::sensor_distance(a.x-goal[0],a.y-goal[1])<1.6+1e-9);
+        let occupied=|goal:[f64;2]|actors.iter().any(|(_,a,e)|a.id!=current.id&&e.mobility.as_deref().map_or(e.role=="drone",|m|m=="air")==air&&crate::navigation::blocks_task_target([a.x,a.y],goal));
         let(goal,reach,radius)=match execution.status{
             S::Working=>{let task=task.ok_or_else(invalid)?;let(_,goal)=resources.work_owner(task,current,execution,now as u32)?;
-                let ground_pickup=if task.behavior==B::Deliver&&task.phase.flatten()==Some(P::ToPickup){resources.assignment_context(None,now as u32)?.1["state"]["part"]["location"]=="ground"}else{false};
+                let ground_pickup=task.phase.flatten()==Some(P::ToPickup)&&resources.part_on_ground();
                 (goal,task.behavior==B::Repair||task.behavior==B::Deliver&&(task.phase.flatten()==Some(P::ToSite)||ground_pickup)||occupied(goal),3.7)},
             S::Manual=>{let(moving,resume,target)=actions.collision_intent(&current.id)?.ok_or_else(invalid)?;
                 let waypoint=match(resume.as_deref(),task){(Some(id),Some(task))if id==task.id&&(!moving||mode=="primitive")=>Some(resources.work_owner(task,current,execution,now as u32)?.1),(None,None)=>None,_=>return Err(invalid())};

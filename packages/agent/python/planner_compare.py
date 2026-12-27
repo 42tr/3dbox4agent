@@ -3,29 +3,21 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
-from statistics import mean, stdev
 
+from comparison import completed_pairs, run_group, stats
 from planner_demo import SCENES, run_experiment
-
-
-def stats(values):
-    return {'n':len(values), 'mean':mean(values) if values else None,
-            'sd':stdev(values) if len(values) > 1 else 0 if values else None}
 
 
 def summarize(pairs):
     groups = []
     for name in ('nearest', 'planner'):
-        runs = [pair[name] for pair in pairs]
-        successful = [run for run in runs if run['status'] == 'completed']
-        groups.append({'algorithm':name, 'runs':len(runs), 'completed':len(successful),
-                       'failed':sum(r['status']=='failed' for r in runs),
-                       'timedOut':sum(r['status']=='timeout' for r in runs),
+        runs, successful, counts = run_group(pairs, name)
+        groups.append({'algorithm': name, **counts,
                        'faultsInjected':sum(r['faultInjected'] for r in runs),
                        'completionTicks':stats([r['metrics']['ticks'] for r in successful]),
                        'distance':stats([r['metrics']['distance'] for r in runs]),
                        'energy':stats([r['metrics']['energyUsed'] for r in runs])})
-    both = [p for p in pairs if p['nearest']['status']=='completed' and p['planner']['status']=='completed']
+    both = completed_pairs(pairs, 'nearest', 'planner')
     return groups, {'bothCompleted':len(both),
                     'completionTickDifference':stats([p['planner']['metrics']['ticks']-p['nearest']['metrics']['ticks'] for p in both]),
                     'energyDifference':stats([p['planner']['metrics']['energyUsed']-p['nearest']['metrics']['energyUsed'] for p in pairs])}
@@ -53,7 +45,7 @@ def main():
     summary, paired = summarize(pairs)
     root = Path(__file__).resolve().parents[3]
     files = ('src/engine.js','src/navigation.js','src/sensors.js','server/world-server.js',
-             'sdk/python/planner_demo.py','sdk/python/planner_compare.py','sdk/python/box_agent/client.py','sdk/python/box_agent/planner.py')
+             'sdk/python/planner_demo.py','sdk/python/planner_compare.py','sdk/python/comparison.py','sdk/python/box_agent/client.py','sdk/python/box_agent/planner.py')
     versions = {name:hashlib.sha256((root/name).read_bytes()).hexdigest() for name in files}
     report = {'format':'3dbox-planner-comparison-v1',
               'config':{'count':args.count,'startSeed':args.start_seed,'sceneId':args.scene,

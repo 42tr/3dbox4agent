@@ -1,4 +1,4 @@
-import React,{useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {Plus,DownloadSimple,UploadSimple,Trash,ArrowClockwise,FloppyDisk} from '@phosphor-icons/react';
 
 export function TemplatePanel({rows,scope,onScope,busy,locked,selectionKey,selectionName,selectionCount,error,onSave,onPlace,onExport,onUpload,onRemove,onImport,onRefresh}:{rows:any[];scope:string;onScope:(scope:string)=>void;busy:boolean;locked:boolean;selectionKey:string;selectionName:string;selectionCount:number;error:string;onSave:(name:string,tasks:boolean)=>void;onPlace:(id:string,options:any)=>void;onExport:(id:string)=>void;onUpload:(id:string)=>void;onRemove:(id:string)=>void;onImport:(file:File)=>void;onRefresh:()=>void}){

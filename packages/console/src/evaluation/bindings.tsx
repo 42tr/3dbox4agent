@@ -1,4 +1,4 @@
-import React,{useState} from 'react';
+import {useState} from 'react';
 import {ArrowRight} from '@phosphor-icons/react';
 import {type Draft,type Library,uniq} from './model';
 

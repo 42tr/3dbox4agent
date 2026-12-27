@@ -1,5 +1,5 @@
 import {formatTick} from './event-replay';
-import React,{useState} from 'react';
+import {useState} from 'react';
 import {ArrowLeft,ArrowRight,ClockCounterClockwise} from '@phosphor-icons/react';
 import type {ReplayView,ReplayRequest} from './event-replay';
 

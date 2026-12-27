@@ -1,6 +1,4 @@
 """Run a replaceable local policy process against scoped coordinator observations."""
-import argparse
-from contextlib import ExitStack
 import json
 import math
 import re
@@ -13,8 +11,8 @@ import tempfile
 import time
 import uuid
 
-from box_agent import CoordinatorClient, SandboxError
-from box_agent.client import CONTROL_HTTP_ORIGIN
+from box_agent import SandboxError
+from box_agent.worker import worker, worker_parser
 
 
 class PolicyError(Exception):
@@ -131,13 +129,9 @@ def choose(policy, observation, timeout, protocol=1, model_record=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = worker_parser(__doc__)
     parser.add_argument('--policy', type=Path, required=True, help='local Python policy script')
     parser.add_argument('--timeout', type=float, default=5)
-    parser.add_argument('--grpc-target', help='use a local gRPC adapter host:port for coordinator requests')
-    parser.add_argument('--grpc-observe-stream', action='store_true', help='use scoped gRPC observation stream')
-    parser.add_argument('--observe-stream', action='store_true', help='use scoped coordinator WebSocket observations')
-    parser.add_argument('--poll', type=float, default=.1)
     parser.add_argument('--once', action='store_true')
     parser.add_argument('--trace', action='store_true', help='emit bounded scoped observations and validated decisions')
     parser.add_argument('--trace-model-output', action='store_true', help='include bounded model response excerpt in decision trace')
@@ -147,38 +141,18 @@ def main():
     parser.add_argument('--max-errors', type=int, default=3, help='stop after consecutive policy failures')
     parser.add_argument('--wait-seconds', type=float, default=1, help='minimum wait after the policy chooses no action')
     args = parser.parse_args()
-    if args.grpc_observe_stream and (not args.grpc_target or args.observe_stream):
-        parser.error('--grpc-observe-stream requires --grpc-target and cannot be combined with --observe-stream')
     if not args.policy.is_file() or not .05 <= args.timeout <= 120 or not .01 <= args.poll <= 60 or not 1 <= args.max_calls <= 1000 or not 1 <= args.max_errors <= 100 or not .1 <= args.wait_seconds <= 60:
         parser.error('invalid policy, timing, call limit or error limit')
     if args.trace_model_output and (not args.trace or args.protocol != 2 or args.policy.resolve() != (Path(__file__).resolve().parent/'openai_policy.py').resolve()):
         parser.error('--trace-model-output requires --trace, protocol 2 and the built-in OpenAI policy')
-    if args.grpc_target:
-        from box_agent.grpc_client import GrpcCoordinatorClient
-        client = GrpcCoordinatorClient(os.environ['BOX_SESSION'], os.environ['BOX_COORDINATOR_TOKEN'], args.grpc_target)
-    else:
-        client = CoordinatorClient(os.environ['BOX_SESSION'], os.environ['BOX_COORDINATOR_TOKEN'], os.environ.get('BOX_URL', CONTROL_HTTP_ORIGIN))
     prefix = 'policy-' + uuid.uuid4().hex
     seq = 0
     calls = 0
     consecutive_errors = 0
     trace = DecisionTrace(args.trace)
-    with ExitStack() as stack:
-        if args.grpc_target:
-            stack.callback(client.close)
-        if args.grpc_observe_stream:
-            from box_agent.grpc_observation_reader import GrpcObservationReader
-            reader = stack.enter_context(GrpcObservationReader(client, os.environ['BOX_SESSION'], os.environ['BOX_COORDINATOR_TOKEN'], None, args.grpc_target, args.poll, role='coordinator'))
-        elif args.observe_stream:
-            from box_agent.observation_reader import ObservationReader
-            reader = stack.enter_context(ObservationReader(client, os.environ['BOX_SESSION'], os.environ['BOX_COORDINATOR_TOKEN'], None, os.environ.get('BOX_WORLD_URL', os.environ.get('BOX_URL', 'http://127.0.0.1:8787')), args.poll, role='coordinator'))
-        else:
-            reader = client
+    with worker(parser, args, coordinator=True) as (client, observe):
         while True:
-            obs = reader.observe()
-            session_error = obs.get('sessionError') or obs.get('simulationError')
-            if session_error in ('world_step_failed', 'journal_write_failed'):
-                raise SandboxError(503, session_error)
+            obs = observe()
             if obs['done']:
                 print('实验已结束。', flush=True)
                 return 1 if obs['failed'] else 0

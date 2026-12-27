@@ -1,8 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{spawn}=require('node:child_process'),R=require('../src/replay'),PB=require('../src/stream-protobuf'),WebSocket=require('ws'),{fixture}=require('./operating-power-support'),{createServer}=require('./service-fixtures');
 (async()=>{
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-operating-power-')),server=createServer({physicsBackend:'rust',taskBackend:'rust',communicationBackend:'rust',navigationBackend:'rust',journalDir:dir,replayJournal:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port,owned=[],sockets=[];
- const req=require('./world-http').request(base,{checkStatus:true,alwaysJson:true});
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-operating-power-')),{server,base,req}=await require('./world-http').startNativeServer(createServer,dir,{checkStatus:true,alwaysJson:true}),owned=[],sockets=[];
  const root=s=>'/sessions/'+s.sessionId,post=(s,route,data)=>req(root(s)+route,'POST',data,s.adminToken),get=s=>req(root(s),'GET',undefined,s.adminToken);
  async function sdk(s,token,expected,submit=false){const child=spawn('python3',['tests/operating_power_sdk_test.py'],{env:{...process.env,PYTHONPATH:'sdk/python'+(process.env.PYTHONPATH?path.delimiter+process.env.PYTHONPATH:''),URL:base,SID:s.sessionId,TOKEN:token,EXPECTED_STATE:JSON.stringify(expected),SUBMIT_CHARGE:submit?'1':'0'},stdio:'inherit'});assert.equal(await new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',resolve)}),0)}
  try{for(const sensorMode of ['geometry','rapier']){

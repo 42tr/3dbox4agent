@@ -5,11 +5,12 @@ import unittest
 from unittest.mock import Mock, patch
 
 import task_agent
+from box_agent import AgentClient
 
 
 class EquipmentWorkerTest(unittest.TestCase):
     def test_reassignment_while_stage_submission_is_in_flight(self):
-        client = Mock(spec_set=task_agent.AgentClient)
+        client = Mock(spec_set=AgentClient)
         task = {'id': 'repair-aux', 'status': 'active'}
         observation = {'tick': 7, 'done': False, 'executionMode': 'agent', 'actions': [],
                        'self': {'status': 'assigned', 'battery': 90, 'x': 32, 'y': 18}, 'assignedTasks': [task]}
@@ -27,7 +28,7 @@ class EquipmentWorkerTest(unittest.TestCase):
         client.execute_equipment.side_effect = [task_agent.SandboxError(409, 'assignment_changed'),
                                                 {'action': {'status': 'pending'}}]
         with ExitStack() as stack:
-            stack.enter_context(patch.object(task_agent, 'AgentClient', return_value=client))
+            stack.enter_context(patch('box_agent.worker.AgentClient', return_value=client))
             stack.enter_context(patch.dict('os.environ', BOX_SESSION='test', BOX_AGENT='robot-2', BOX_TOKEN='test'))
             stack.enter_context(patch('sys.argv', ['task_agent', '--equipment-commands', '--lead-ticks', '1']))
             stack.enter_context(patch('time.sleep'))

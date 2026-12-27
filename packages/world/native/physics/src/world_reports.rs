@@ -2,10 +2,11 @@
 //! coupled event APIs derive sources and geometry from owned participants.
 //! Legacy low-level source/geometry commands remain available to the host.
 use crate::{
+    central_link::{Channel, Environment, Transport},
     token,
-    world_point as point,
+    in_world,
     present,
-    world_actions::WorldActions,
+    world_actions::{ScanResult, WorldActions},
     world_control::WorldControl,
     world_environment::WorldEnvironment,
     world_ledger::WorldLedger,
@@ -195,39 +196,6 @@ struct FixedState {
     delivered: u64,
     failed: u64,
 }
-#[derive(Clone, Deserialize, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-enum ScanResult {
-    Anomaly {
-        position: [f64; 2],
-        #[serde(rename = "observedTick")]
-        observed_tick: u64,
-    },
-    Normal {
-        position: [f64; 2],
-        #[serde(rename = "observedTick")]
-        observed_tick: u64,
-    },
-    NotDetected {
-        #[serde(rename = "observedTick")]
-        observed_tick: u64,
-    },
-}
-impl ScanResult {
-    fn valid(&self, now: u64) -> bool {
-        match self {
-            Self::Anomaly {
-                position,
-                observed_tick,
-            }
-            | Self::Normal {
-                position,
-                observed_tick,
-            } => *observed_tick <= now && point(position),
-            Self::NotDetected { observed_tick } => *observed_tick <= now,
-        }
-    }
-}
 #[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum ReportStatus {
@@ -244,59 +212,70 @@ enum Reason {
     Dropped,
     RunEnded,
 }
-#[derive(Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Evidence {
-    id: u64,
-    agent_id: String,
-    role: String,
-    can_survey: bool,
-    request_id: String,
-    scan_request_id: String,
-    result: ScanResult,
-    submitted_tick: u64,
-    due_tick: u64,
-    expires_tick: u64,
-    status: ReportStatus,
-    #[serde(
-        default,
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
-    applied_tick: Option<u64>,
-    #[serde(
-        default,
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
-    reason: Option<Reason>,
+impl Reason {
+    fn from_transport(state: Transport) -> Option<Self> {
+        match state {
+            Transport::Expired => Some(Self::Expired),
+            Transport::Unavailable => Some(Self::Unavailable),
+            Transport::Interrupted => Some(Self::Interrupted),
+            Transport::Dropped => Some(Self::Dropped),
+            Transport::Waiting | Transport::Delivered => None,
+        }
+    }
 }
-#[derive(Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Sample {
-    id: u64,
-    agent_id: String,
-    task_id: String,
-    position: [f64; 2],
-    collected_tick: u64,
-    request_id: String,
-    submitted_tick: u64,
-    due_tick: u64,
-    expires_tick: u64,
-    status: ReportStatus,
-    #[serde(
-        default,
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
-    applied_tick: Option<u64>,
-    #[serde(
-        default,
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
-    reason: Option<Reason>,
+
+// Keep the two wire formats flat and strict, including field order and absent vs null.
+macro_rules! device_report {
+    ($name:ident { $($field:ident: $ty:ty),+ $(,)? }) => {
+        #[derive(Clone, Deserialize, Serialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct $name {
+            id: u64,
+            agent_id: String,
+            $($field: $ty,)+
+            submitted_tick: u64,
+            due_tick: u64,
+            expires_tick: u64,
+            status: ReportStatus,
+            #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+            applied_tick: Option<u64>,
+            #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+            reason: Option<Reason>,
+        }
+
+        impl $name {
+            fn settle(rows: &mut Option<Vec<Self>>, now: u64, channel: Option<Channel<'_>>) -> Result<Vec<serde_json::Value>> {
+                let mut effects = Vec::new();
+                let mut changes = Vec::new();
+                for row in rows.iter_mut().flatten().filter(|r| r.status == ReportStatus::Pending) {
+                    let reason = if let Some(link) = &channel {
+                        let state = link.state(row.id, Some(&row.agent_id), row.due_tick, row.expires_tick);
+                        if state == Transport::Waiting { continue; }
+                        Reason::from_transport(state)
+                    } else {
+                        Some(Reason::RunEnded)
+                    };
+                    let mut next = row.clone();
+                    next.status = if reason.is_some() { ReportStatus::Failed } else { ReportStatus::Delivered };
+                    next.reason = reason;
+                    next.applied_tick = Some(now);
+                    effects.push(serde_json::to_value(&next).map_err(|_| invalid())?);
+                    changes.push((row, next));
+                }
+                for (row, next) in changes { *row = next; }
+                Ok(effects)
+            }
+        }
+    };
 }
+
+device_report!(Evidence {
+    role: String, can_survey: bool, request_id: String, scan_request_id: String, result: ScanResult,
+});
+device_report!(Sample {
+    task_id: String, position: [f64; 2], collected_tick: u64, request_id: String,
+});
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct State {
@@ -334,31 +313,14 @@ struct State {
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Initial {
+    #[serde(default = "crate::default_world_size", rename = "worldSize")]
+    world_size: f64,
     tick: u64,
     seed: u32,
     config: Config,
     site: [f64; 2],
     agents: Vec<Agent>,
     state: State,
-}
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Device {
-    id: String,
-    disabled: bool,
-}
-#[derive(Clone, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Outage {
-    agent_id: String,
-    started_tick: u64,
-    until_tick: u64,
-}
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Environment {
-    agents: Vec<Device>,
-    outages: Vec<Outage>,
 }
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -406,19 +368,14 @@ struct FixedInput {
     sight: Vec<Sight>,
     anomaly: bool,
 }
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Outcome {
-    id: u64,
-    state: String,
-}
-struct ReportEventContext{binding:[u64;8],actors:Vec<(usize,crate::world_motion::Motion,crate::world_execution::Execution)>,tasks:Vec<crate::world_tasks::Task>,done:bool,environment:serde_json::Value}
+struct ReportEventContext<'a>{binding:[u64;8],actors:Vec<(usize,crate::world_motion::Motion,crate::world_execution::Execution)>,tasks:&'a [crate::world_tasks::Task],done:bool,environment:serde_json::Value}
 #[derive(Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 struct ReportCommand{agent_id:String,request_id:String,scan_request_id:Option<String>,task_id:Option<String>}
 #[napi]
 #[derive(Clone)]
 pub struct WorldReports {
+    world_size: f64,
     checkpoint_id: u64,
     state: State,
     agents: Vec<Agent>,
@@ -445,19 +402,19 @@ impl WorldReports {
         Ok(serde_json::json!({"statusReports":statuses,"evidence":evidence,"sampleReports":samples,"fixedSensorReports":fixed,"reporting":summary}))
     }
     pub(crate) fn dispatch_context(&self,now:u64,actors:&[(usize,crate::world_motion::Motion,crate::world_execution::Execution)],site:[f64;2],seed:u32,config:&serde_json::Value,ledger:&WorldLedger)->Result<u64>{
-        let roster:Vec<_>=actors.iter().map(|(_,a,e)|(a.id.clone(),e.role.clone(),e.capabilities.iter().any(|c|c=="inspect"))).collect();let id=self.finalization_context(now,&roster,site,seed,ledger)?;
+        let roster=WorldMotion::roster(actors);let id=self.finalization_context(now,&roster,site,seed,ledger)?;
         if serde_json::to_value(&self.config).map_err(|_|invalid())?!=*config||self.agents.iter().zip(actors).any(|(a,(_,m,e))|a.id!=m.id||a.role!=e.role||a.capabilities!=e.capabilities){return Err(invalid())}Ok(id)
     }
     pub(crate) fn dispatch_candidate(&self,agent:&str,capability:&str,now:u64)->Result<bool>{
         self.now(now as f64)?;Ok(self.state.reporting.as_ref().is_some_and(|s|(&s.reports).into_iter().find(|(id,_)|id.as_str()==agent).is_some_and(|(_,r)|r.captured_tick<=now&&now-r.captured_tick<=s.max_age&&r.status==AgentStatus::Idle&&r.battery>5.0&&r.capabilities.iter().any(|c|c==capability))))
     }
-    fn event_context(&self,expected:f64,motion:&WorldMotion,environment:&WorldEnvironment,tasks:&WorldTasks,actions:&WorldActions,resources:&WorldResources,peer:&WorldPeer,control:&WorldControl,ledger:&WorldLedger)->Result<ReportEventContext>{
+    fn event_context<'a>(&self,expected:f64,motion:&WorldMotion,environment:&WorldEnvironment,tasks:&'a WorldTasks,actions:&WorldActions,resources:&WorldResources,peer:&WorldPeer,control:&WorldControl,ledger:&WorldLedger)->Result<ReportEventContext<'a>>{
         let now=self.now(expected)?;let actors=motion.lifecycle_agents()?;let ids:Vec<_>=actors.iter().map(|(_,a,_)|a.id.clone()).collect();
         if self.agents.len()!=actors.len()||self.agents.iter().zip(&actors).any(|(a,(_,m,e))|a.id!=m.id||a.role!=e.role||a.capabilities!=e.capabilities){return Err(invalid())}
-        let(all,_)=tasks.ending_tasks()?;let catalog:Vec<_>=all.iter().map(|t|t.id.clone()).collect();let(t,_)=tasks.revocation_context("",&actors,&catalog)?;
+        let all=tasks.observation_tasks()?;let catalog:Vec<_>=all.iter().map(|t|t.id.clone()).collect();let(t,_)=tasks.revocation_context("",&actors,&catalog)?;
         let(c,l,done,_)=control.proposal_context(now as u32,&ids,&catalog,ledger)?;control.peer_events_context(now,&ids,self.seed,ledger)?;
         let(a,_)=actions.ending_context(now as u32,&ids)?;let(_,_,_,m)=motion.activation_components(ids.first().ok_or_else(invalid)?)?;let(e,_)=environment.time_context(now,&ids)?;
-        let roster:Vec<_>=actors.iter().map(|(_,a,e)|(a.id.clone(),e.role.clone(),e.capabilities.iter().any(|c|c=="inspect"))).collect();let(r,site)=resources.proposal_catalog(now,&all,&roster)?;if site!=self.site{return Err(invalid())}
+        let roster=WorldMotion::roster(&actors);let(r,site)=resources.proposal_catalog(now,all,&roster)?;if site!=self.site||self.world_size!=environment.world_size(){return Err(invalid())}
         let(p,link)=peer.report_context(now,&ids,self.seed)?;if serde_json::to_value(&self.config).map_err(|_|invalid())?!=link["config"]{return Err(invalid())}
         let binding=[m,e,t,a,r,p,c,l];if self.event_binding.is_some_and(|b|b!=binding){return Err(invalid())}
         let devices:Vec<_>=actors.iter().map(|(_,a,e)|serde_json::json!({"id":a.id,"disabled":e.disabled})).collect();
@@ -476,10 +433,10 @@ impl WorldReports {
             Some("delivered")=>Ok(serde_json::json!({"message":"固定传感器报告已送达指挥者","type":"info","kind":"fixed_sensor_delivered","sensorId":p["sensorId"],"reportId":p["id"],"result":p["result"],"position":p["position"],"observedTick":p["observedTick"]})),_=>Err(invalid())
         }
     }
-    fn fixed_event_phase(&mut self,expected:f64,motion:&WorldMotion,environment:&WorldEnvironment,tasks:&WorldTasks,actions:&WorldActions,resources:&WorldResources,peer:&WorldPeer,control:&mut WorldControl,ledger:&mut WorldLedger,physics:Option<&crate::PhysicsWorld>)->Result<String>{
+    pub(crate) fn fixed_event_phase(&mut self,expected:f64,motion:&WorldMotion,environment:&WorldEnvironment,tasks:&WorldTasks,actions:&WorldActions,resources:&WorldResources,peer:&WorldPeer,control:&mut WorldControl,ledger:&mut WorldLedger,physics:Option<&crate::PhysicsWorld>)->Result<String>{
         let ctx=self.event_context(expected,motion,environment,tasks,actions,resources,peer,control,ledger)?;let ids:Vec<_>=ctx.actors.iter().map(|(_,a,_)|a.id.clone()).collect();let catalog:Vec<_>=ctx.tasks.iter().map(|t|t.id.clone()).collect();let(_,_,_,ray)=control.stationary_events_context(expected,&ids,&catalog,ledger)?;let physics_id=physics.map_or(0,|p|p.checkpoint_id);if ctx.done||ray!=physics.is_some()||self.event_physics.is_some_and(|p|p!=physics_id){return Err(invalid())}
         let mut sight=Vec::new();for s in self.state.fixed_sensors.iter().flatten(){sight.push(serde_json::json!({"sensorId":s.id,"visible":environment.stationary_visible([s.x,s.y,s.height+environment.elevation(s.x,s.y)],self.site,Some(s.range),physics)?}));}
-        let(_,resource)=resources.assignment_context(None,expected as u32)?;let mut next=self.clone();let mut next_control=control.clone();let mut next_ledger=ledger.clone();let encoded=next.fixed(encode(&serde_json::json!({"environment":ctx.environment,"sight":sight,"anomaly":resource["state"]["asset"]["condition"]=="fault"}))?,expected)?;let effects:Vec<serde_json::Value>=decode(&encoded)?;
+        let mut next=self.clone();let mut next_control=control.clone();let mut next_ledger=ledger.clone();let encoded=next.fixed(encode(&serde_json::json!({"environment":ctx.environment,"sight":sight,"anomaly":resources.asset_fault()}))?,expected)?;let effects:Vec<serde_json::Value>=decode(&encoded)?;
         for e in &effects{next_control.task_event(&mut next_ledger,next.fixed_fact(e)?)?}next.event_binding=Some(ctx.binding);next.event_physics=Some(physics_id);self.event_commit(next,control,next_control,ledger,next_ledger)?;Ok(encoded)
     }
     pub(crate) fn finalization_context(&self,now:u64,agents:&[(String,String,bool)],site:[f64;2],seed:u32,ledger:&WorldLedger)->Result<u64>{if self.seed!=seed{return Err(invalid())}Ok(self.proposal_proof(now,agents,site,None,None,ledger)?.0)}
@@ -495,7 +452,7 @@ impl WorldReports {
         };Ok((self.checkpoint_id,proof))
     }
     pub(crate) fn has_fixed_sensors(&self)->Result<bool>{self.active()?;Ok(self.state.fixed_sensor_state.is_some())}
-    pub(crate) fn status_due(&self,now:u64)->Result<bool>{self.now(now as f64)?;let state=self.state.reporting.as_ref().ok_or_else(invalid)?;Ok(now%state.interval==0)}
+    pub(crate) fn status_due(&self,now:u64)->Result<bool>{self.now(now as f64)?;let state=self.state.reporting.as_ref().ok_or_else(invalid)?;Ok(now.is_multiple_of(state.interval))}
     fn active(&self) -> Result<()> {
         if self.closed {
             Err(Error::from_reason("world reports is closed"))
@@ -520,7 +477,7 @@ impl WorldReports {
     fn payload_valid(&self, p: &Payload, at: u64) -> bool {
         self.agent(&p.id)
             .is_some_and(|a| a.capabilities == p.capabilities)
-            && point(&[p.x, p.y])
+            && in_world([p.x, p.y], self.world_size)
             && p.battery.is_finite()
             && (0.0..=100.0).contains(&p.battery)
             && p.route_blocked_since.is_none_or(|n| n <= at)
@@ -560,49 +517,11 @@ impl WorldReports {
                 }),
             }
     }
-    fn environment(&self, e: &Environment, now: u64) -> bool {
-        e.agents.len() == self.agents.len()
-            && e.agents.iter().zip(&self.agents).all(|(a, b)| a.id == b.id)
-            && e.outages.len() <= self.agents.len()
-            && e.outages
-                .iter()
-                .map(|o| &o.agent_id)
-                .collect::<HashSet<_>>()
-                .len()
-                == e.outages.len()
-            && e.outages.iter().all(|o| {
-                self.agent(&o.agent_id).is_some()
-                    && o.started_tick <= now
-                    && o.until_tick >= now
-                    && o.until_tick > o.started_tick
-                    && o.until_tick <= o.started_tick + 1000
-            })
-    }
-    fn outcomes(
-        &self,
-        packets: Vec<(u64, String, u64, u64)>,
-        e: &Environment,
-        offset: u64,
-        fixed: bool,
-        now: u64,
-    ) -> Result<Vec<Outcome>> {
-        if !self.environment(e, now) {
+    fn channel<'a>(&self, env: &'a Environment, now: u64, offset: u64) -> Result<Channel<'a>> {
+        if !env.valid(now, self.agents.iter().map(|a| a.id.as_str())) {
             return Err(invalid());
         }
-        let packets:Vec<_>=packets.into_iter().map(|(id,agent,due,expires)|serde_json::json!({"id":id,"dueTick":due,"expiresTick":expires,"unavailable":!fixed&&e.agents.iter().any(|a|a.id==agent&&a.disabled),"interrupted":!fixed&&e.outages.iter().any(|o|o.agent_id==agent&&now<=o.until_tick)})).collect();
-        decode(&crate::central_link_tick(encode(
-            &serde_json::json!({"tick":now,"seed":self.seed,"lossRate":self.config.loss_rate,"offset":offset,"packets":packets}),
-        )?)?)
-    }
-    fn reason(outcome: &str) -> Result<Option<Reason>> {
-        Ok(match outcome {
-            "delivered" => None,
-            "expired" => Some(Reason::Expired),
-            "unavailable" => Some(Reason::Unavailable),
-            "interrupted" => Some(Reason::Interrupted),
-            "dropped" => Some(Reason::Dropped),
-            _ => return Err(invalid()),
-        })
+        Ok(env.channel(now, self.seed, self.config.loss_rate, offset))
     }
     fn budget(sent: u64, delivered: u64, failed: u64, next: u64, queue: usize) -> bool {
         sent <= MAX_COUNT
@@ -620,7 +539,8 @@ impl WorldReports {
         let i: Initial = decode(&input)?;
         let c = &i.config;
         if i.tick > MAX_TICK
-            || !point(&i.site)
+            || !crate::valid_world_size(i.world_size)
+            || !in_world(i.site, i.world_size)
             || !(1..=10000).contains(&c.delay)
             || !(1..=10000).contains(&c.ttl)
             || !c.loss_rate.is_finite()
@@ -641,6 +561,7 @@ impl WorldReports {
             return Err(invalid());
         }
         let w = Self { checkpoint_id: crate::world_checkpoint::identity(),
+            world_size: i.world_size,
             state: i.state,
             agents: i.agents,
             config: i.config,
@@ -703,7 +624,7 @@ impl WorldReports {
                             || ["__proto__", "constructor", "prototype"].contains(&s.id.as_str())
                             || s.name.is_empty()
                             || s.name.encode_utf16().count() > 100
-                            || !point(&[s.x, s.y])
+                            || !in_world([s.x, s.y], w.world_size)
                             || !s.height.is_finite()
                             || !(0.0..=1000.0).contains(&s.height)
                             || !s.range.is_finite()
@@ -772,7 +693,7 @@ impl WorldReports {
                     || !requests.insert((&r.agent_id, &r.request_id))
                     || r.status != ReportStatus::Failed
                         && !sources.insert((&r.agent_id, &r.scan_request_id))
-                    || !r.result.valid(r.submitted_tick)
+                    || !r.result.valid(r.submitted_tick, w.world_size)
                     || !w.timing(
                         r.submitted_tick,
                         r.due_tick,
@@ -802,7 +723,7 @@ impl WorldReports {
                     || r.status != ReportStatus::Failed
                         && !sources.insert((&r.agent_id, &r.task_id))
                     || r.collected_tick > r.submitted_tick
-                    || !point(&r.position)
+                    || !in_world(r.position, w.world_size)
                     || !w.timing(
                         r.submitted_tick,
                         r.due_tick,
@@ -872,7 +793,7 @@ impl WorldReports {
         }
         if s.done
             || s.disabled
-            || !s.result.valid(now)
+            || !s.result.valid(now, self.world_size)
             || self
                 .state
                 .evidence_reports
@@ -935,7 +856,7 @@ impl WorldReports {
         if s.done
             || s.disabled
             || s.collected_tick > now
-            || !point(&s.position)
+            || !in_world(s.position, self.world_size)
             || self
                 .state
                 .sample_reports
@@ -1038,113 +959,38 @@ impl WorldReports {
     #[napi]
     pub fn advance(&mut self, channel: String, input: String, tick: f64) -> Result<String> {
         let now = self.now(tick)?;
-        let index = match channel.as_str() {
-            "status" => 0,
-            "evidence" => 1,
-            "sample" => 2,
+        let (index, offset) = match channel.as_str() {
+            "status" => (0, 2_000_000),
+            "evidence" => (1, 4_000_000),
+            "sample" => (2, 6_000_000),
             _ => return Err(invalid()),
         };
         if now <= self.processed[index] {
             return Err(invalid());
         }
         let e: Environment = decode(&input)?;
-        let mut effects = Vec::new();
-        if channel == "status" {
-            let packets = self.state.reporting.as_ref().map_or_else(Vec::new, |r| {
-                r.queue
-                    .iter()
-                    .map(|p| (p.id, p.agent_id.clone(), p.due_tick, p.expires_tick))
-                    .collect()
-            });
-            let outcomes = self.outcomes(packets, &e, 2000000, false, now)?;
-            let mut next = self.state.reporting.clone();
-            if let Some(r) = &mut next {
-                let mut queue = Vec::new();
-                for (p, o) in r.queue.iter().cloned().zip(outcomes) {
-                    if p.id != o.id {
-                        return Err(invalid());
+        let link = self.channel(&e, now, offset)?;
+        let effects = match channel.as_str() {
+            "evidence" => Evidence::settle(&mut self.state.evidence_reports, now, Some(link))?,
+            "sample" => Sample::settle(&mut self.state.sample_reports, now, Some(link))?,
+            _ => {
+                if let Some(r) = &mut self.state.reporting {
+                    let mut waiting = Vec::new();
+                    for p in r.queue.drain(..) {
+                        match link.state(p.id, Some(&p.agent_id), p.due_tick, p.expires_tick) {
+                            Transport::Waiting => waiting.push(p),
+                            Transport::Delivered => {
+                                r.delivered += 1;
+                                r.reports.insert(p.agent_id.clone(), StatusReport::from(p, now));
+                            }
+                            _ => r.failed += 1,
+                        }
                     }
-                    if o.state == "waiting" {
-                        queue.push(p)
-                    } else if o.state == "delivered" {
-                        r.delivered += 1;
-                        r.reports
-                            .insert(p.agent_id.clone(), StatusReport::from(p, now));
-                    } else {
-                        Self::reason(&o.state)?;
-                        r.failed += 1;
-                    }
+                    r.queue = waiting;
                 }
-                r.queue = queue;
+                Vec::new()
             }
-            self.state.reporting = next;
-        } else if channel == "evidence" {
-            let packets = self
-                .state
-                .evidence_reports
-                .iter()
-                .flatten()
-                .filter(|r| r.status == ReportStatus::Pending)
-                .map(|r| (r.id, r.agent_id.clone(), r.due_tick, r.expires_tick))
-                .collect();
-            let outcomes = self.outcomes(packets, &e, 4000000, false, now)?;
-            let mut rows = self.state.evidence_reports.clone();
-            for (r, o) in rows
-                .iter_mut()
-                .flatten()
-                .filter(|r| r.status == ReportStatus::Pending)
-                .zip(outcomes)
-            {
-                if r.id != o.id {
-                    return Err(invalid());
-                }
-                if o.state == "waiting" {
-                    continue;
-                }
-                r.reason = Self::reason(&o.state)?;
-                r.status = if r.reason.is_none() {
-                    ReportStatus::Delivered
-                } else {
-                    ReportStatus::Failed
-                };
-                r.applied_tick = Some(now);
-                effects.push(serde_json::to_value(r).map_err(|_| invalid())?)
-            }
-            self.state.evidence_reports = rows;
-        } else {
-            let packets = self
-                .state
-                .sample_reports
-                .iter()
-                .flatten()
-                .filter(|r| r.status == ReportStatus::Pending)
-                .map(|r| (r.id, r.agent_id.clone(), r.due_tick, r.expires_tick))
-                .collect();
-            let outcomes = self.outcomes(packets, &e, 6000000, false, now)?;
-            let mut rows = self.state.sample_reports.clone();
-            for (r, o) in rows
-                .iter_mut()
-                .flatten()
-                .filter(|r| r.status == ReportStatus::Pending)
-                .zip(outcomes)
-            {
-                if r.id != o.id {
-                    return Err(invalid());
-                }
-                if o.state == "waiting" {
-                    continue;
-                }
-                r.reason = Self::reason(&o.state)?;
-                r.status = if r.reason.is_none() {
-                    ReportStatus::Delivered
-                } else {
-                    ReportStatus::Failed
-                };
-                r.applied_tick = Some(now);
-                effects.push(serde_json::to_value(r).map_err(|_| invalid())?)
-            }
-            self.state.sample_reports = rows;
-        }
+        };
         self.last_tick = now;
         self.processed[index] = now;
         encode(&effects)
@@ -1165,30 +1011,18 @@ impl WorldReports {
         {
             return Err(invalid());
         }
-        let packets = self
-            .state
-            .fixed_sensor_state
-            .as_ref()
-            .map_or_else(Vec::new, |r| {
-                r.queue
-                    .iter()
-                    .map(|p| (p.id, String::new(), p.due_tick, p.expires_tick))
-                    .collect()
-            });
-        let outcomes = self.outcomes(packets, &x.environment, 5000000, true, now)?;
+        let link = self.channel(&x.environment, now, 5_000_000)?;
         let mut next = self.state.fixed_sensor_state.clone();
         let mut effects = Vec::new();
         if let Some(r) = &mut next {
             let mut queue = Vec::new();
-            for (p, o) in r.queue.iter().cloned().zip(outcomes) {
-                if p.id != o.id {
-                    return Err(invalid());
-                }
-                if o.state == "waiting" {
+            for p in r.queue.drain(..) {
+                let state = link.state(p.id, None, p.due_tick, p.expires_tick);
+                if state == Transport::Waiting {
                     queue.push(p);
                     continue;
                 }
-                let reason = Self::reason(&o.state)?;
+                let reason = Reason::from_transport(state);
                 if let Some(reason) = reason {
                     r.failed += 1;
                     effects.push(serde_json::json!({"kind":"failed","report":p,"reason":reason}));
@@ -1210,7 +1044,7 @@ impl WorldReports {
             }
             r.queue = queue;
             for (s, sight) in sensors.iter().zip(&x.sight) {
-                if now % s.interval != 0
+                if !now.is_multiple_of(s.interval)
                     || !sight.visible
                     || r.queue.iter().any(|p| p.sensor_id == s.id)
                 {
@@ -1262,34 +1096,8 @@ impl WorldReports {
                 }
                 return encode(&0);
             }
-            "evidence" => {
-                for r in self
-                    .state
-                    .evidence_reports
-                    .iter_mut()
-                    .flatten()
-                    .filter(|r| r.status == ReportStatus::Pending)
-                {
-                    r.status = ReportStatus::Failed;
-                    r.applied_tick = Some(now);
-                    r.reason = Some(Reason::RunEnded);
-                    effects.push(serde_json::to_value(r).map_err(|_| invalid())?)
-                }
-            }
-            "sample" => {
-                for r in self
-                    .state
-                    .sample_reports
-                    .iter_mut()
-                    .flatten()
-                    .filter(|r| r.status == ReportStatus::Pending)
-                {
-                    r.status = ReportStatus::Failed;
-                    r.applied_tick = Some(now);
-                    r.reason = Some(Reason::RunEnded);
-                    effects.push(serde_json::to_value(r).map_err(|_| invalid())?)
-                }
-            }
+            "evidence" => effects = Evidence::settle(&mut self.state.evidence_reports, now, None)?,
+            "sample" => effects = Sample::settle(&mut self.state.sample_reports, now, None)?,
             "fixed" => {
                 if let Some(r) = &mut self.state.fixed_sensor_state {
                     for p in &r.queue {

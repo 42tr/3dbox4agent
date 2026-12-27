@@ -1,20 +1,16 @@
 'use strict';
 require('./native-phase-http-support')(); // Explicit leaf-phase HTTP compatibility fixture.
-const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto'),C=require('../server/native-components'),Physics=require('../server/rust-physics'),Control=require('../server/rust-world-control'),E=require('../src/engine'),Replay=require('../src/replay'),Dispatch=require('../server/rust-world-dispatch'),Ledger=require('../server/rust-world-ledger'),{createServer}=require('../server/world-server');
+const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),Control=require('../server/rust-world-control'),E=require('../src/engine'),Replay=require('../src/replay'),Dispatch=require('../server/rust-world-dispatch'),Ledger=require('../server/rust-world-ledger'),{createServer}=require('../server/world-server');
 (async()=>{
+ const {hashes,restore}=require('./native-task-frame-support').trackNative({rays:8});
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-dispatch-events-')),oldDispatch=Dispatch.create,oldLedger=Ledger.create,captured=new WeakSet(),staged=[],restored=[];let failCase=null;
- const modules=Object.fromEntries(['motion','tasks','environment','resources','actions','peer','reports','perceptions','requests'].map(k=>[k,require('../server/rust-world-'+k)])),oldModules=Object.fromEntries(Object.entries(modules).map(([k,m])=>[k,m.create])),oldControl=Control.create,oldPhysics=Physics.createPhysics,nativeByWorld=new WeakMap(),physicsByWorld=new WeakMap(),beforeNative=[],restoredNative=[];
- function register(w,k,n){let r=nativeByWorld.get(w);if(!r)nativeByWorld.set(w,r={});r[k]=n}
- function hashes(w){const result=Object.entries(nativeByWorld.get(w)).sort(([a],[b])=>a.localeCompare(b)).map(([k,n])=>[k,crypto.createHash('sha256').update(k==='motion'?n.snapshot()+n.snapshotExecution():n.snapshot()).digest('hex')]);const p=physicsByWorld.get(w);if(p)result.push(['physics',crypto.createHash('sha256').update(JSON.stringify(w.agents.map(a=>p.lidar(a,1.5,8,100)))).digest('hex')]);return result}
+ const oldControl=Control.create,beforeNative=[],restoredNative=[];
  function throwAfter(w){captured.add(w);staged.push(E.snapshot(w));assert.notDeepEqual(hashes(w),beforeNative.at(-1));throw Error('post-native dispatch event exception')}
- Physics.createPhysics=w=>{const p=oldPhysics(w);physicsByWorld.set(w,p);return p};
- for(const [k,m]of Object.entries(modules))m.create=(w,...args)=>{const store=oldModules[k](w,...args);if(k==='motion')return {...store,execution(world){const e=store.execution(world);register(w,k,C.reference(e,'execution').native);return e}};register(w,k,C.reference(store,k).native);return store};
- Control.create=(w,...args)=>{const c=oldControl(w,...args);register(w,'control',C.reference(c,'control').native);return {...c,time(...args){if(failCase)beforeNative.push(hashes(w));return c.time(...args)}}};
- Dispatch.create=w=>{const d=oldDispatch(w);register(w,'dispatch',C.reference(d,'dispatch').native);return {...d,get views(){return d.views},automaticEvents(...args){const r=d.automaticEvents(...args);if(failCase)throwAfter(w);return r}}};
- Ledger.create=w=>{const l=oldLedger(w);register(w,'ledger',C.reference(l,'ledger').native);return {...l,get tick(){return l.tick},get done(){return l.done},get failed(){return l.failed},get events(){return l.events},control(world){return l.control.call(this,world)},free(){if(captured.has(w)){restored.push(E.snapshot(w));restoredNative.push(hashes(w))}l.free()}}};
+ Control.create=(w,...args)=>{const c=oldControl(w,...args);return {...c,time(...args){if(failCase)beforeNative.push(hashes(w));return c.time(...args)}}};
+ Dispatch.create=w=>{const d=oldDispatch(w);return {...d,get views(){return d.views},automaticEvents(...args){const r=d.automaticEvents(...args);if(failCase)throwAfter(w);return r}}};
+ Ledger.create=w=>{const l=oldLedger(w);return {...l,get tick(){return l.tick},get done(){return l.done},get failed(){return l.failed},get events(){return l.events},control(world){return l.control.call(this,world)},free(){if(captured.has(w)){restored.push(E.snapshot(w));restoredNative.push(hashes(w))}l.free()}}};
 
- const {server,base}=await require('./world-http').startNativeServer(createServer,dir);
- const req=require('./world-http').request(base);
+ const {server,req}=await require('./world-http').startNativeServer(createServer,dir);
  const root=s=>'/sessions/'+s.sessionId,kinds=['rule_multi','rule_cross_role','rule_resource','network_multi','network_retry','rule_primitive','rule_agent','no_candidates'];
  try{
   for(const kind of kinds){
@@ -37,5 +33,5 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
    for(const b of [s,...branches]){const [,history]=await req(root(b)+'/history?after=-1','GET',undefined,b.adminToken);assert(Replay.validateArchive({format:'3dbox-prototype-v1',config:{seed:42,policy:'nearest',sceneId:scene.id,scene},frames:history.frames.map(f=>f.world)}));assert.equal((await req(root(b),'DELETE',undefined,b.adminToken))[0],200)}
   }
   assert.equal(staged.length,kinds.length);assert.equal(restored.length,kinds.length);console.log(`Native automatic dispatch HTTP: ${kinds.length} post-batch assignment/resource/queue/retry/agent/primitive/empty failures restore every native component, collider queries and committed world/scoped observations/revision; two independent journal branches retain identical recovery and replay`);
- }finally{failCase=null;Dispatch.create=oldDispatch;Ledger.create=oldLedger;Control.create=oldControl;Physics.createPhysics=oldPhysics;for(const [k,m]of Object.entries(modules))m.create=oldModules[k];await new Promise(r=>server.close(r));fs.rmSync(dir,{recursive:true,force:true})}
+ }finally{failCase=null;restore();await new Promise(r=>server.close(r));fs.rmSync(dir,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exitCode=1});

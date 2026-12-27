@@ -1151,8 +1151,16 @@ const waypoint=a.route[0],waypointKey=waypoint?waypoint.join(','):'';let remaini
 // Another body can occupy the exact work point, even while healthy and
 // idle after an earlier task. Keep that collider and route to a clear approach
 // inside the existing work radius instead of requiring the occupied center.
-function occupiedTaskTarget(s,a,goal){return !!goal&&s.agents.some(b=>b.id!==a.id&&Sensors.isAir(b)===Sensors.isAir(a)&&Math.hypot(b.x-goal[0],b.y-goal[1])<1.6+1e-9)}
+// Match the planner's padded rectangle even when the two bodies do not touch.
+function agentObstacle({x,y}){return {x:x-.8,y:y-.8,w:1.6,h:1.6,padding:.9}}
+function occupiedTaskTarget(s,a,goal){
+ return !!goal&&s.agents.some(b=>b.id!==a.id&&Sensors.isAir(b)===Sensors.isAir(a)&&!Nav.free(...goal,[agentObstacle(b)],0,s.worldSize??100));
+}
 function ownedCollisionReplan(s,a){const execution=worldExecutions.get(s),environment=worldEnvironments.get(s),resources=worldResources.get(s),tasks=worldTasks.get(s),actions=worldActions.get(s)?.store,control=worldControls.get(s),ledger=worldLedgers.get(s);if(typeof execution?.store.replan!=='function'||!environment||!resources||!tasks||!actions||!control||!ledger)return null;const result=execution.store.replan(execution.indices.get(a),environment,resources,tasks,actions,control,ledger,s.tick);if(typeof result?.replanned!=='boolean')throw Error('invalid native collision replan');return result.replanned}
+// Retry a failed search if the blocking agent moves before the 60-tick limit.
+function collisionReplanDue(a){
+ return a.blockedTicks>=10&&a.blockedTicks<60&&a.blockedTicks%10===0&&(a.collisionReplans||0)<3&&a.route.length>0;
+}
 function replanAroundAgents(s,a,goal,reach,radius=3.7){
  const owned=ownedCollisionReplan(s,a);if(owned!==null)return owned;
  const best=routeAroundAgents(s,a,goal,reach,radius);
@@ -1167,7 +1175,7 @@ function routeAroundAgents(s,a,goal,reach,radius=3.7){
  const physical=air?worldObstacles(s).filter(o=>Elevation.prism(s.heightfield,o).height>=z-.8):worldObstacles(s);
  const planning=air?physical:planningObstacles(s,physical,a),zones=air?[]:effectiveTerrain(s),metric=air?'distance':s.navigation??'distance';
  // Agent obstacles include both 0.8-radius bodies and a small safety margin.
- const obstacles=planning.concat(other.map(b=>({x:b.x-.8,y:b.y-.8,w:1.6,h:1.6,padding:.9})));
+ const obstacles=planning.concat(other.map(agentObstacle));
  const escapePlanning=air||s.surfaceDomain?planning.map(b=>({...b,padding:.8})):planning;
  function escapeClear(end){
   if(!Nav.clearSegment(start,end,escapePlanning,Nav.RADIUS,s.worldSize??100))return false;
@@ -1339,7 +1347,7 @@ function updateActions(s,physics){for(const action of s.actions.filter(x=>x.stat
   if(action.phase==='travel'){
    if(Math.hypot(a.x-s.chargingStation[0],a.y-s.chargingStation[1])<=3&&Nav.clearSegment([a.x,a.y],s.chargingStation,worldObstacles(s),0,s.worldSize??100))setAgentExecution(s,a,{route:[]});
    if(a.route.length)moveAlongRoute(s,a,physics);
-   if(a.battery>0&&a.blockedTicks===10&&(a.collisionReplans||0)<3&&a.route.length)replanAroundAgents(s,a,s.chargingStation,true,2.7);
+   if(a.battery>0&&collisionReplanDue(a))replanAroundAgents(s,a,s.chargingStation,true,2.7);
    if(!ownedSettleTravel(s,action,a)){
    if(a.battery<=0){const task=action.resumeTaskId&&s.tasks.find(t=>t.id===action.resumeTaskId&&t.status==='active'&&t.assignee===a.id);if(task){releaseTaskResource(s,task,a);requeueTask(s,task);setAgentExecution(s,a,{work:0});incrementWorldCounter(s,'replans')}setAgentExecution(s,a,{taskNeedsRoute:null});setAgentExecution(s,a,{disabled:true,status:'fault',route:[]});actionStatus(s,action,'failed','energy_depleted');log(s,`${a.name} 返程时电量耗尽`,'warning',{kind:'energy_depleted',agentId:a.id,actionId:action.requestId,...(task?{taskId:task.id}:{})});continue}
    if(a.blockedTicks>=60){finishChargeState(s,a,action);actionStatus(s,action,'failed','collision_blocked');continue}
@@ -1360,7 +1368,7 @@ function updateActions(s,physics){for(const action of s.actions.filter(x=>x.stat
  if(physics&&goal&&action.target.x===goal[0]&&action.target.y===goal[1]&&taskReachable(s,a,task))setAgentExecution(s,a,{route:[]});
  if(task)markTaskStarted(s,task,a);moveAlongRoute(s,a,physics,task?.behavior==='deliver');
  if(action.direction)setAction(s,action,{result:directionalResult(a,action.direction)});
- if(!action.direction&&a.blockedTicks===10&&(a.collisionReplans||0)<3&&a.route.length)replanAroundAgents(s,a,[action.target.x,action.target.y],!!goal&&action.target.x===goal[0]&&action.target.y===goal[1]);
+ if(!action.direction&&collisionReplanDue(a))replanAroundAgents(s,a,[action.target.x,action.target.y],!!goal&&action.target.x===goal[0]&&action.target.y===goal[1]);
  if(ownedSettleTravel(s,action,a))continue;
  if(a.battery<=0){setAgentExecution(s,a,{disabled:true,status:'fault',route:[]});actionStatus(s,action,'failed','energy_depleted');if(task){releaseTaskResource(s,task,a);requeueTask(s,task);setAgentExecution(s,a,{work:0});incrementWorldCounter(s,'replans');}log(s,`${a.name} 电量耗尽${task?'，任务重新分配':''}`,'warning',{kind:'energy_depleted',agentId:a.id,actionId:action.requestId,...(task?{taskId:task.id}:{})})}
  else if(a.blockedTicks>=60||action.direction&&a.collisionActive){setAgentExecution(s,a,{route:[]});setAgentExecution(s,a,{status:task?'assigned':'idle'});actionStatus(s,action,'failed','collision_blocked')}
@@ -1556,7 +1564,7 @@ function step(s,physics=null){
   const previousPhase=t.phase;if(a.route.length){moveAlongRoute(s,a,physics,t.behavior==='deliver')}
   else {workTask(s,t,a);if(t.behavior==='deliver'&&t.status==='done')yieldDeliverySite(s,t,a)}
   if(s.executionMode==='primitive'&&a.status!=='assigned'&&t.behavior==='deliver'&&['to_pickup','loading'].includes(previousPhase)&&t.phase==='to_site'){setAgentExecution(s,a,{route:[]});setAgentExecution(s,a,{status:'assigned'});settleTaskAction(s,t,a,'completed')}
-  if(a.blockedTicks===10&&(a.collisionReplans||0)<3&&a.route.length){const goal=t.behavior==='deliver'&&t.phase==='to_pickup'?s.part.position:t.target;replanAroundAgents(s,a,goal,t.behavior==='repair'||(t.behavior==='deliver'&&(t.phase==='to_site'||(t.phase==='to_pickup'&&s.part.location==='ground')))||occupiedTaskTarget(s,a,goal))};
+  if(collisionReplanDue(a)){const goal=t.behavior==='deliver'&&t.phase==='to_pickup'?s.part.position:t.target;replanAroundAgents(s,a,goal,t.behavior==='repair'||(t.behavior==='deliver'&&(t.phase==='to_site'||(t.phase==='to_pickup'&&s.part.location==='ground')))||occupiedTaskTarget(s,a,goal))};
   if(a.blockedTicks>=60&&t.status==='active'){settleTaskAction(s,t,a,'failed','collision_blocked');releaseTaskResource(s,t,a);setAgentExecution(s,a,{route:[]});setAgentExecution(s,a,{status:'idle'});requeueTask(s,t);finishWorld(s,true);log(s,'设备持续受阻，实验终止','warning',{kind:'run_failed',reason:'collision_blocked',agentId:a.id,taskId:t.id});break}
   if(s.done)break;
   if(a.battery<=0&&t.status==='active'){settleTaskAction(s,t,a,'failed','energy_depleted');releaseTaskResource(s,t,a);setAgentExecution(s,a,{disabled:true,status:'fault',route:[]});requeueTask(s,t);setAgentExecution(s,a,{work:0});incrementWorldCounter(s,'replans');log(s,`${a.name} 电量耗尽，任务重新分配`,'warning',{kind:'energy_depleted',agentId:a.id,taskId:t.id})}

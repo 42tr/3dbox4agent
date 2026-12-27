@@ -1,6 +1,6 @@
 //! Typed execution components share the owning WorldMotion object and its
 //! native travel distance; the host cannot overwrite the stored agent record.
-use crate::{present, bounded_token as token, world_point as point, world_actions::WorldActions};
+use crate::{present, bounded_token as token, world_actions::WorldActions};
 use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
 
@@ -124,6 +124,13 @@ impl Execution {
         self.roadblock_wait.as_ref().map(|wait| wait.started_tick)
     }
     pub(crate) fn lifecycle_waiting(&self)->bool{self.roadblock_wait.is_some()}
+    // A moving obstacle can invalidate the first search. Only successful
+    // detours consume the budget, and a blocked action still ends at 60 ticks.
+    pub(crate) fn collision_replan_due(&self) -> bool {
+        let ticks = self.blocked_ticks.unwrap_or(0);
+        (10..60).contains(&ticks) && ticks.is_multiple_of(10)
+            && self.collision_replans.unwrap_or(0) < 3 && !self.route.is_empty()
+    }
     pub(crate) fn loading_wait(&mut self,goal:[f64;2],roadblock:String,tick:u32,task:String,assignment:u32)->Result<serde_json::Value>{self.activation_wait(goal,roadblock,tick,String::new(),Some((task,assignment)))?;self.roadblock_wait.as_mut().ok_or_else(invalid)?.mode=WaitMode::Loading;serde_json::to_value(&self.roadblock_wait).map_err(|_|invalid())}
     pub(crate) fn activation_clear_wait(&mut self)->Result<Option<serde_json::Value>>{self.roadblock_wait.take().map(serde_json::to_value).transpose().map_err(|_|invalid())}
     pub(crate) fn activation_wait(&mut self,goal:[f64;2],roadblock:String,tick:u32,request:String,task:Option<(String,u32)>)->Result<serde_json::Value>{
@@ -140,7 +147,7 @@ impl Execution {
             16.0
         }else{1.5+ground}
     }
-    pub fn valid(&self, distance: f64) -> bool {
+    pub fn valid(&self, distance: f64, size: f64) -> bool {
         #[cfg(feature="native")]
         if self.flight_z.is_some_and(|z|self.mobility_kind()!="air"||!(-10.0..=45.00000001).contains(&z))||
             self.landed.is_some_and(|v|!v||self.flight_z.is_none()){return false}
@@ -154,7 +161,7 @@ impl Execution {
             && self.communication_bytes_per_tick.is_none_or(|n|(1..=4096).contains(&n))
             && [self.move_energy_per_unit,self.work_energy_per_tick].iter().all(|v|v.is_none_or(|n|n.is_finite()&&(0.001..=5.0).contains(&n)))
             && self.disabled == (self.status == Status::Fault) && (!self.disabled || self.route.is_empty())
-            && self.work<=MAX_TICK && self.route.len()<=4096 && self.route.iter().all(point)
+            && self.work<=MAX_TICK && crate::valid_route(&self.route, size)
             && self.activity.as_ref().is_none_or(|a|a.counts().iter().all(|n|*n<=MAX_TICK))
             && self.delivery_travel.as_ref().is_none_or(|d|finite(d.empty_distance)&&finite(d.loaded_distance)&&d.empty_distance+d.loaded_distance<=limit&&d.empty_ticks<=MAX_TICK&&d.loaded_ticks<=MAX_TICK)
             && self.roadblock_wait_ticks.is_none_or(|n|n<=MAX_TICK)
@@ -163,10 +170,10 @@ impl Execution {
             && self.progress_waypoint.as_ref().is_none_or(|s|s.len()<=128)
             && self.best_waypoint_distance.is_none_or(finite)
             && [self.terrain_distance,self.terrain_effect_distance].iter().all(|v|v.is_none_or(|n|finite(n)&&n<=limit))
-            && self.roadblock_wait.as_ref().is_none_or(|w|point(&w.goal)&&token(&w.roadblock_id,64)&&w.started_tick<=MAX_TICK&&match &w.owner{Owner::Task{task_id,assignment_id}=>token(task_id,64)&&*assignment_id>0,Owner::Action{request_id}=>token(request_id,64)})
+            && self.roadblock_wait.as_ref().is_none_or(|w|crate::in_world(w.goal, size)&&token(&w.roadblock_id,64)&&w.started_tick<=MAX_TICK&&match &w.owner{Owner::Task{task_id,assignment_id}=>token(task_id,64)&&*assignment_id>0,Owner::Action{request_id}=>token(request_id,64)})
     }
     pub fn activity_tick(&self) -> Option<u64> { self.activity.as_ref().map(|a|a.counts().iter().map(|n|*n as u64).sum()) }
-    pub fn updated(&self, input: &str, distance: f64) -> Result<(Self,String)> {
+    pub fn updated(&self, input: &str, distance: f64, size: f64) -> Result<(Self,String)> {
         if input.len()>256*1024 { return Err(invalid()); }
         // Null is only a deletion command for explicitly removable components.
         let value: serde_json::Value=serde_json::from_str(input).map_err(|_|invalid())?;
@@ -183,7 +190,7 @@ impl Execution {
         if let Some(v)=p.task_needs_route {next.task_needs_route=v;}
         if let Some(v)=p.roadblock_wait {next.roadblock_wait=v;}
         if self.relay_state.as_ref().is_some_and(|s|s.deployed)&&next.relay_state!=self.relay_state || next.relay_state!=self.relay_state&&(!matches!(self.status,Status::Working|Status::Assigned)||next.status!=Status::Deployed){return Err(invalid())}
-        if !next.valid(distance) || self.disabled&&!next.disabled || next.work!=self.work&&next.work!=0&&next.work!=self.work.saturating_add(1) { return Err(invalid()); }
+        if !next.valid(distance, size) || self.disabled&&!next.disabled || next.work!=self.work&&next.work!=0&&next.work!=self.work.saturating_add(1) { return Err(invalid()); }
         for (before,after) in [(self.terrain_distance,next.terrain_distance),(self.terrain_effect_distance,next.terrain_effect_distance)] {
             if before.is_some_and(|b|after.is_none_or(|a|a<b)) { return Err(invalid()); }
         }

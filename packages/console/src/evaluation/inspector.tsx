@@ -1,4 +1,4 @@
-import React,{useState} from 'react';
+import {useState} from 'react';
 import {ArrowLeft,Check,Eye,LockSimple,Trash} from '@phosphor-icons/react';
 import {rules,devices as states,operators as comparators,type Condition} from '../scene-editor/task-flow-model';
 import {bind,cases,describe,jobIndex,locationOf,operators,setMode,uniq,zoneOf,type Mode,type Pin,type Survey} from './model';

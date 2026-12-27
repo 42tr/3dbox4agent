@@ -4,9 +4,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
 (async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-control-')),original=C.create;let failCount=false,failMode=false,failRecovery=false,refusals=0;
  C.create=(w,ledger,owner)=>{const c=original(w,ledger,owner);return {...c,observe(seq){const r=c.observe(seq),kind=w.events.at(-1)?.kind;if(failCount&&kind==='device_fault'||failMode&&kind==='dispatch_mode_changed'){refusals++;c.observe(seq)}return r},settleTick(...args){const result=c.settleTick(...args);if(failRecovery){refusals++;throw Error('post native recovery commit')}return result},recover(ids,s){const started=c.recover(ids,s);if(failRecovery){refusals++;c.recover([],s)}return started}}};
- const server=createServer({physicsBackend:'rust',taskBackend:'rust',communicationBackend:'rust',navigationBackend:'rust',journalDir:dir,replayJournal:true});await new Promise(r=>server.listen(0,'127.0.0.1',r));const base=`http://127.0.0.1:${server.address().port}`,sessions=[];
+ const {server,req}=await require('./world-http').startNativeServer(createServer,dir,{alwaysJson:true}),sessions=[];
  const root=s=>'/sessions/'+s.sessionId;
- const req=require('./world-http').request(base,{alwaysJson:true});
  async function create(input={}){const [code,s]=await req('/sessions','POST',{physicsMode:'rapier',sensorMode:'rapier',...input});assert.equal(code,201,JSON.stringify(s));sessions.push(s);return s}
  async function fork(s,revision){const [code,r]=await req('/event-journals/'+s.sessionId+'/fork','POST',{revision},s.adminToken);assert.equal(code,201,JSON.stringify(r));sessions.push(r);assert.equal(r.recordingContext.runtime.worldControlBackend,'rust');return r}
  async function frozen(s,prior){const [,r]=await req(root(s),'GET',undefined,s.adminToken);assert.equal(r.sessionError,'world_step_failed');assert.equal(r.revision,prior.revision);assert.deepEqual(r.world,prior.world);assert.equal((await req(root(s)+'/step','POST',{count:1},s.adminToken))[0],503)}

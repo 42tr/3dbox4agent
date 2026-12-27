@@ -175,7 +175,7 @@ def main():
             reason = 'outage_not_observed'
         ages = [(d['submittedTick'] if 'submittedTick' in d else d['appliedTick'])-d['observedTick'] for d in decisions]
         workspace = directory.parents[2]
-        files = ('src/scene-format.js','scripts/parse-scene-stdin.js','sdk/python/scene_input.py','package-lock.json','src/engine.js','src/navigation.js','src/sensors.js','server/world-server.js','sdk/python/policy_experiment.py','sdk/python/policy_coordinator.py','sdk/python/evidence_scout.py','sdk/python/box_agent/client.py','sdk/python/box_agent/recording.py')
+        files = ('src/scene-format.js','scripts/parse-scene-stdin.js','sdk/python/scene_input.py','package-lock.json','src/engine.js','src/navigation.js','src/sensors.js','server/world-server.js','sdk/python/policy_experiment.py','sdk/python/policy_coordinator.py','sdk/python/evidence_scout.py','sdk/python/box_agent/client.py','sdk/python/box_agent/worker.py','sdk/python/box_agent/recording.py')
         try:
             current_policy_hash = hashlib.sha256(policy.read_bytes()).hexdigest()
         except OSError:
