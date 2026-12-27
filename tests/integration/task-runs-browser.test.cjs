@@ -18,7 +18,8 @@ const {hashPassword} = require('../../packages/console/server/console-auth');
 const root = path.resolve(__dirname, '../..');
 const target = process.env.CARGO_TARGET_DIR || path.join(root, 'packages/control-server/target');
 const operator = 'browser-test-operator';
-const cameraSelector = '.mc-device-content canvas[data-device-camera="drone-1"]';
+const deviceCamera = id => `.mc-device-content canvas[data-device-camera="${id}"]`;
+const cameraSelector = deviceCamera('drone-1');
 
 async function dragCamera(page, camera) {
   const {x, y, width, height} = await camera.boundingBox();
@@ -40,8 +41,22 @@ async function waitForCenteredAgent(page, agentId, name) {
   assert.equal(await page.locator('.mc-stage-agent').textContent(), name);
 }
 
+async function openDeviceList(page) {
+  await page.getByRole('button', {name: /^展开全部 \d+ 台设备$/}).click();
+  const list = page.getByRole('list', {name: '设备列表', exact: true});
+  await list.waitFor();
+  return list;
+}
+
+async function selectDeviceView(page, name) {
+  const button = page.getByRole('group', {name: '设备详情视图'}).getByRole('button', {name, exact: true});
+  await button.click();
+  assert.equal(await button.getAttribute('aria-pressed'), 'true');
+}
+
 async function verifyCompletedReplay(page) {
-  const replay = page.getByRole('button', {name: '回放', exact: true});
+  const replay = page.getByRole('button', {name: '从头回放', exact: true});
+  const results = page.getByRole('button', {name: '查看结果', exact: true});
   const pause = page.getByRole('button', {name: '暂停回放', exact: true});
   const timeline = page.getByRole('slider', {name: '回放时间'});
   await replay.waitFor({timeout: 45000});
@@ -50,10 +65,10 @@ async function verifyCompletedReplay(page) {
   const summary = page.getByRole('region', {name:'任务概览'});
   await summary.locator('.mc-result-counts').waitFor();
   assert(await summary.locator('progress').evaluate(el => el.value === el.max));
-  await page.locator('summary[aria-label="记录"]').click();
-  await page.getByRole('button', {name:'事件回放', exact:true}).click();
+  await page.getByRole('button', {name:'查看事件回放', exact:true}).click();
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '查看事件回放');
-  const previous = page.getByRole('button', {name:'上一个',exact:true});
+  await page.getByRole('region', {name:'事件与快照回放'}).waitFor();
+  const previous = page.getByRole('button', {name:'上一个快照',exact:true});
   assert(await previous.evaluate(el => {
     const box = el.getBoundingClientRect();
     const minimum = matchMedia('(max-width: 760px)').matches ? 44 : 32;
@@ -61,12 +76,13 @@ async function verifyCompletedReplay(page) {
   }));
   await previous.click();
   assert.equal(await summary.locator('.mc-result-counts').count(),0);
-  await summary.getByRole('button',{name:/返回最新/}).click();
+  await results.click();
   assert.equal(Number(await timeline.inputValue()), finalFrame);
   if (page.viewportSize().width <= 760) {
     await page.getByRole('button',{name:'设备',exact:true}).click();
   }
-  await page.getByRole('list',{name:'设备列表'}).waitFor();
+  await openDeviceList(page);
+  await page.getByRole('button', {name:'收起设备列表'}).click();
   await replay.click();
   await pause.click();
   const pausedFrame = Number(await timeline.inputValue());
@@ -75,7 +91,7 @@ async function verifyCompletedReplay(page) {
   assert.equal(Number(await timeline.inputValue()), pausedFrame);
 
   await timeline.fill(String(finalFrame - 1));
-  await replay.click();
+  await page.getByRole('button', {name:'播放回放',exact:true}).click();
   await page.waitForFunction(() => {
     const slider = document.getElementById('timeline');
     return slider.value === slider.max;
@@ -84,7 +100,7 @@ async function verifyCompletedReplay(page) {
 
   await replay.click();
   await pause.waitFor();
-  await page.getByRole('button', {name: '返回实时', exact: true}).click();
+  await results.click();
   await replay.waitFor();
   assert.equal(Number(await timeline.inputValue()), finalFrame);
 }
@@ -491,7 +507,10 @@ async function verifyContentionResults(page,url,base,token) {
     await observerControls.getByText('当前为只读观察，不能发送设备意图。').waitFor();
     assert.equal(await observerControls.count(), 1);
     assert(await observerControls.getByRole('button', {name:'扫描周边',exact:true}).isDisabled());
+    await selectDeviceView(page, '观测');
     await page.getByRole('region', {name:'观测数据',exact:true}).waitFor();
+    await selectDeviceView(page, '概览');
+    await page.getByRole('button', {name:'取消固定',exact:true}).click();
     const stageView = page.locator('.mc-view-toggle');
     await stageView.getByText('全局观察', {exact: true}).waitFor();
 
@@ -555,7 +574,7 @@ async function verifyContentionResults(page,url,base,token) {
     await page.getByRole('slider', {name: '回放时间'}).fill('0');
     await page.locator(`${cameraSelector}[data-rendered-tick="0"]`).waitFor();
     await stageView.getByText('全局观察', {exact: true}).waitFor();
-    await page.getByRole('button', {name: '返回实时'}).click();
+    await page.getByRole('button', {name: '返回最新',exact:true}).click();
     await page.locator(latestCamera).waitFor();
     await firstFollow.waitFor();
 
@@ -568,9 +587,12 @@ async function verifyContentionResults(page,url,base,token) {
     await mcpTool('box_submit_action', {...args, agent_id: otherAgentId,
       action: {requestId: 'follow-scan', type: 'scan', targetTick: advance.end_tick + 1, expiresTick: advance.end_tick + 4}});
     const otherAgentName = '运输车 1';
+    const vehicleCamera = page.locator(`${deviceCamera(otherAgentId)}[data-rendered-tick="${advance.end_tick}"]`);
     const secondFollow = stageView.getByText('跟随 ' + otherAgentName, {exact: true});
     await secondFollow.waitFor();
     await waitForCenteredAgent(page, otherAgentId, otherAgentName);
+    await vehicleCamera.waitFor();
+    assert.equal(await page.locator('.mc-scene-camera span').textContent(), otherAgentName);
     assert.equal(await page.getByRole('button', {name: '返回全局观察'}).count(), 0);
 
     const map = page.locator('#map3d');
@@ -602,8 +624,8 @@ async function verifyContentionResults(page,url,base,token) {
     assert.equal(await page.evaluate(()=>observerRunId),other.run_id);
     const otherSession = await page.evaluate(()=>remoteId);
     await page.goto(observationUrl);
-    await page.locator(latestCamera).waitFor();
     await secondFollow.waitFor();
+    await vehicleCamera.waitFor();
     const originalSession = await page.evaluate(()=>remoteId);
     assert.notEqual(originalSession,otherSession);
     assert.equal(await page.evaluate(()=>observerRunId),run.run_id);
@@ -640,7 +662,7 @@ async function verifyContentionResults(page,url,base,token) {
       releaseHistory();
       await waitForHistory(finishedHistory,'release cancelled observer history');
       await page.locator('.mc-feed').getByText(note,{exact:true}).waitFor();
-      await page.locator(latestCamera).waitFor();
+      await vehicleCamera.waitFor();
       assert.equal(await page.evaluate(()=>observerRunId),run.run_id);
       assert.equal(await page.evaluate(()=>remoteId),originalSession);
       assert.deepEqual(staleStreams,[]);
@@ -758,11 +780,12 @@ async function verifyContentionResults(page,url,base,token) {
     await replayPage.locator('.mc-header .mc-source').getByText('世界服务', {exact: true}).waitFor();
     await replayPage.setViewportSize({width:1536,height:1028});
 
-    const roster = replayPage.getByRole('list', {name:'设备列表',exact:true});
-    const droneRow=roster.getByRole('button',{name:/^无人机 1\b/});
     await replayPage.getByText('无人机 1 · 仿真相机',{exact:true}).waitFor();
+    const roster = await openDeviceList(replayPage);
+    const droneRow=roster.getByRole('button',{name:/^无人机 1\b/});
     assert.equal(await droneRow.getAttribute('aria-pressed'),'true');
     assert.equal(await droneRow.getByText('无人机 1',{exact:true}).getAttribute('title'),'drone-1');
+    await replayPage.getByRole('button', {name:'收起设备列表'}).click();
     const operations = replayPage.getByRole('region', {name:'设备操作',exact:true});
     const observations = replayPage.getByRole('region', {name:'观测数据',exact:true});
     await operations.getByRole('button', {name:'定向移动',exact:true}).click();
@@ -794,11 +817,14 @@ async function verifyContentionResults(page,url,base,token) {
     const activeTask=sessionState.world.tasks.find(task=>task.status==='active');
     const executingAgent=sessionState.world.agents.find(device=>device.id===activeTask?.assignee);
     assert(executingAgent && executingAgent.id!=='drone-1');
+    await openDeviceList(replayPage);
     const executingRow=roster.getByRole('button').filter({has:replayPage.getByText(executingAgent.name,{exact:true})});
     await executingRow.waitFor({state:'attached'});
     assert.equal(await executingRow.getAttribute('aria-pressed'),'false');
     assert.equal(await droneRow.getAttribute('aria-pressed'),'true');
+    await replayPage.getByRole('button', {name:'收起设备列表'}).click();
     assert(await scan.isEnabled());
+    await selectDeviceView(replayPage, '观测');
     const scanRow=observations.getByRole('row').filter({hasText:'主动扫描'});
     await scanRow.getByText(`T+${latestScan.result.observedTick}`,{exact:true}).waitFor();
     assert.match(await scanRow.innerText(),new RegExp(({anomaly:'发现异常',normal:'状态正常',not_detected:'未探测到目标'})[latestScan.result.kind]));
@@ -812,14 +838,24 @@ async function verifyContentionResults(page,url,base,token) {
       await replayPage.screenshot({path:process.env.BOX_BROWSER_SCREENSHOT.replace(/\.png$/,'-editable.png'),fullPage:true});
     }
     await replayPage.getByRole('slider',{name:'回放时间'}).fill('0');
+    await selectDeviceView(replayPage, '观测');
+    await observations.waitFor();
     await scanRow.waitFor({state:'detached'});
-    assert(await scan.isDisabled());
-    await replayPage.getByRole('button',{name:'返回实时',exact:true}).click();
+    assert(await replayPage.locator('.mc-inline-device-actions button').filter({hasText:'扫描周边'}).isDisabled());
+    assert.equal(await replayPage.getByRole('button',{name:'控制',exact:true}).count(),0);
+    await replayPage.getByRole('button',{name:'返回最新',exact:true}).click();
+    await selectDeviceView(replayPage, '观测');
     await scanRow.waitFor();
+    await openDeviceList(replayPage);
     await roster.getByRole('button',{name:/^运输车 1\b/}).click();
-    await scanRow.waitFor({state:'detached'});
+    await replayPage.getByRole('region',{name:'运输车 1 详情',exact:true}).waitFor();
+    await operations.waitFor();
     assert.equal(await operations.getByRole('button',{name:'飞行控制',exact:true}).count(),0);
+    await selectDeviceView(replayPage, '观测');
+    await observations.waitFor();
+    await scanRow.waitFor({state:'detached'});
     await replayPage.setViewportSize({width:390,height:844});
+    await replayPage.getByRole('button',{name:'设备',exact:true}).click();
     await observations.scrollIntoViewIfNeeded();
     assert(await observations.evaluate(element=>element.scrollWidth<=element.clientWidth));
 
@@ -844,18 +880,23 @@ async function verifyContentionResults(page,url,base,token) {
     await local.locator('.mc-source').filter({hasText:/^世界服务$/}).waitFor();
     assert.equal(await local.evaluate(()=>running),false);
     await verifyIdleViewport(local);
-    const localDrone=local.getByRole('list',{name:'设备列表'}).getByRole('button',{name:/^无人机 1\b/});
     await local.getByRole('region',{name:'无人机 1 详情',exact:true}).waitFor();
+    const localDrone=(await openDeviceList(local)).getByRole('button',{name:/^无人机 1\b/});
     assert.equal(await localDrone.getAttribute('aria-pressed'),'true');
+    await local.getByRole('button', {name:'收起设备列表'}).click();
     const localControls=local.getByRole('region',{name:'设备操作',exact:true});
     await localControls.getByRole('button',{name:'扫描周边',exact:true}).click();
     await localControls.getByText('扫描周边 · 已完成',{exact:true}).waitFor();
+    await selectDeviceView(local, '观测');
     await local.getByRole('region',{name:'观测数据',exact:true}).getByText('主动扫描',{exact:true}).waitFor();
+    await selectDeviceView(local, '控制');
     await localControls.getByRole('button',{name:'定向移动',exact:true}).click();
     await localControls.getByLabel('距离（m）').fill('1');
     await localControls.getByRole('button',{name:'提交定向移动',exact:true}).click();
     await localControls.getByText('定向移动 · 已完成',{exact:true}).waitFor();
+    await openDeviceList(local);
     assert.equal(await localDrone.getAttribute('aria-pressed'),'true');
+    await local.getByRole('button', {name:'收起设备列表'}).click();
     await localControls.locator('.mc-inline-action-history summary').click();
     await localControls.getByText(/已移动 1\.0 \/ 1 m/).waitFor();
     await localControls.locator('.mc-inline-action-history summary').click();

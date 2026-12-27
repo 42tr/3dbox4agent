@@ -27,7 +27,8 @@ test('every default command has a single release group, including construction a
   for (const script of ['integration/standalone.test','runner-token-reload.test','server-bind.test','event-journal.test','backend-contracts'])
     assert(byName['rust-backend'].commands.includes('node tests/'+script+'.js'),script);
   assert(byName['rust-backend'].commands.includes('cargo test --locked --manifest-path packages/backend/Cargo.toml'));
-  assert(byName['task-browser'].commands.includes('node tests/integration/task-runs-browser.test.cjs'));
+  for (const script of ['task-scenes-ui.test.js','console-workspace-ui.test.js','integration/task-runs-browser.test.cjs'])
+    assert(byName['task-browser'].commands.includes('node tests/'+script),script);
   assert(byName['agent-evaluation'].commands.includes('node tests/integration/comparison-cli.test.js'));
   assert(byName['control'].commands.includes('npm run typecheck:ui'));
   const plan=JSON.parse(execFileSync(process.execPath,['scripts/run-release-checks.js','--matrix'],{encoding:'utf8'}));

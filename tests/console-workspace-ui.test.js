@@ -155,7 +155,7 @@ const close=server=>new Promise(resolve=>{server.closeAllConnections();server.cl
   await page.getByLabel('回放速度',{exact:true}).selectOption('5');
   assert.equal(await page.locator('#speed').inputValue(),liveSpeed,'playback and simulation speeds are independent');
   await delivery.click();
-  for(const [width,height] of [[320,640],[375,812],[390,844],[667,375],[800,650],[1280,800]]){
+  for(const [width,height] of [[320,640],[375,812],[390,844],[667,375],[600,800],[800,650],[1280,800]]){
    await page.setViewportSize({width,height});
    await page.waitForFunction(()=>{
     const bar=document.querySelector('.mc-task-strip');
@@ -164,6 +164,14 @@ const close=server=>new Promise(resolve=>{server.closeAllConnections();server.cl
     return document.documentElement.scrollWidth<=innerWidth&&bar.scrollWidth<=bar.clientWidth+1&&marks.length>0&&
      marks.every((b,i)=>b.width>=24&&b.height>=24&&b.left>=(i?marks[i-1].right:bounds.left)-1&&b.right<=bounds.right+1);
    });
+   const controls=await page.locator('.mc-transport button,.mc-transport select,.mc-latest').evaluateAll(elements=>
+    elements.map(el=>{const {left,right,top,bottom,height}=el.getBoundingClientRect();return {left,right,top,bottom,height}}));
+   assert.equal(controls.length,5);
+   for(const [index,box] of controls.entries()){
+    assert(box.height>=(width<=760?44:32),`playback target at ${width}×${height} is only ${box.height}px high`);
+    assert(box.left>=(index?controls[index-1].right:0)&&box.right<=width&&box.top>=0&&box.bottom<=height,
+     `playback control ${index} is clipped or overlaps at ${width}×${height}`);
+   }
    if(width===390)await capture('delivery-phone');
   }
   await click('查看结果');

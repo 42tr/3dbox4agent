@@ -11,6 +11,7 @@ const {createRegistry} = require('../packages/world/server/creation-registry');
 
 async function checkWorkerExpiry(directory) {
   const server = createSupervisor({maxWorkers: 1, worldOptions: {sessionTtlMs: 200,
+    catalogPath: path.join(directory, 'catalog.sqlite3'), trainingDataDir: path.join(directory, 'training'),
     journalDir: directory, replayJournal: true}});
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = 'http://127.0.0.1:' + server.address().port;

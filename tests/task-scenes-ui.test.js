@@ -31,6 +31,30 @@ async function seedPreviousDatabase(page){
  }),Core.createDocument('old-project','升级前的空白工程',true));
 }
 
+// Flip one byte in the stored model without changing its digest or the scene.
+// A second call restores the original bytes for a retry in the same menu.
+async function flipModelByte(page,name){
+ await page.evaluate(name=>new Promise((resolve,reject)=>{
+  const open=indexedDB.open('3dbox-scene-builder');
+  open.onerror=()=>reject(open.error);
+  open.onsuccess=()=>{
+   const db=open.result,tx=db.transaction(['taskScenes','assets'],'readwrite');
+   tx.oncomplete=()=>{db.close();resolve()};
+   tx.onabort=()=>{db.close();reject(tx.error)};
+   const scene=tx.objectStore('taskScenes').get(name);
+   scene.onsuccess=()=>{
+    const [hash]=Object.keys(scene.result.document.assets);
+    const assets=tx.objectStore('assets'),model=assets.get(hash);
+    model.onsuccess=()=>{
+     const bytes=new Uint8Array(model.result.bytes);
+     bytes[0]^=1;
+     assets.put({...model.result,bytes});
+    };
+   };
+  };
+ }),name);
+}
+
 async function storageErrors(page,editor,dialog,base){
  // A quota failure cannot quietly replace an existing entry or close the editor.
  await click(editor,'设为任务场景');
@@ -85,6 +109,8 @@ async function exercise(page,base){
  async function save(label,go=false,update=false){
   await click(editor,'保存选项');
   await click(editor,'保存为任务场景');
+  await dialog.getByLabel('任务场景名称').fill('   ');
+  assert(await button(dialog,'保存任务场景').isDisabled());
   await dialog.getByLabel('任务场景名称').fill(label);
   await button(dialog,update?'更新任务场景':'保存任务场景').waitFor();
   if(update)await dialog.getByText(/已有同名任务场景/).waitFor();
@@ -114,16 +140,25 @@ async function exercise(page,base){
  await page.waitForFunction(()=>document.querySelector('.se-title')?.value==='北区巡检草稿');
  await editor.locator('input[data-import=asset]').setInputFiles(path.resolve('packages/console/assets/mission-control/codex-outpost/scout-rover.glb'));
  await editor.getByText(/已导入 scout-rover.glb/).waitFor();
- await save('北区定时巡检');
+ await save('  北区定时巡检  ');
  await name.fill('草稿改动');
  await require('./fixtures/scene-editor').openInspectionScene(editor);
  await save('南区巡检');
  await storageErrors(page,editor,dialog,base);
- await save('南区巡检',true,true);
+ await save('  南区巡检  ',true,true);
  await page.waitForFunction(()=>worldSettingsContext().taskSceneId&&customScene.name==='南区巡检');
  assert.equal(await scene.locator('optgroup[label="我的任务场景"] option').count(),2);
  assert.equal(await page.evaluate(()=>remoteId),original);
+ const staged=await scene.inputValue();
+ await flipModelByte(page,'北区定时巡检');
+ await scene.selectOption({label:'北区定时巡检'});
+ await settings.getByText(/模型文件已损坏/).waitFor();
+ assert.equal(await scene.inputValue(),staged);
+ assert.equal(await page.evaluate(()=>customScene.name),'南区巡检');
+ assert.equal(await page.evaluate(()=>remoteId),original);
+ await flipModelByte(page,'北区定时巡检');
  await select('北区定时巡检');
+ await settings.getByText(/模型文件已损坏/).waitFor({state:'hidden'});
  await settings.getByText('巡检作业点',{exact:true}).first().waitFor({state:'attached'});
  assert.equal(await page.evaluate(()=>remoteId),original);
  await capture(page,'world');

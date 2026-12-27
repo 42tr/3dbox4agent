@@ -6,8 +6,8 @@ const path = require('node:path');
 const E = require('../src/engine');
 const Init = require('../server/rust-world-initialization');
 
-const sceneIds = [
-  'industrial-park-v1', 'industrial-park-v2', 'industrial-park-parallel-v1',
+const requiredScenes = [
+  'industrial-park-v1', 'industrial-park-v2', 'industrial-park-contention-v1', 'industrial-park-parallel-v1',
   'industrial-park-fixed-sensor-v1', 'industrial-park-risk-detour-v1',
   'industrial-park-risk-v1', 'industrial-park-priority-v1',
   'lunar-base-v1', 'lunar-terrain-v1', 'lunar-sampling-v1', 'lunar-relay-v1',
@@ -22,10 +22,11 @@ function check(scene, label) {
   const javascript = E.create(42, 'nearest', scene);
   try {
     assert.equal(native.sceneId, scene.id, label);
+    assert.deepEqual(native.tasks, javascript.tasks, label + ': task definitions and initial state');
     assert.deepEqual(
-      native.agents.map(agent => agent.camera ?? null),
-      javascript.agents.map(agent => agent.camera ?? null),
-      label + ': camera configuration must survive both initializers',
+      native.agents.map(agent => [agent.id, agent.camera ?? null]),
+      javascript.agents.map(agent => [agent.id, agent.camera ?? null]),
+      label + ': camera configuration must stay with its device',
     );
   } finally {
     E.disposeWorld(native);
@@ -33,7 +34,8 @@ function check(scene, label) {
   }
 }
 
-for (const id of sceneIds) check(E.getScene(id), id);
+for (const id of requiredScenes) assert(E.sceneIds.includes(id), 'missing built-in scene ' + id);
+for (const id of E.sceneIds) check(E.getScene(id), id);
 
 const sceneDirectory = path.resolve('packages/world/scenes');
 for (const name of fs.readdirSync(sceneDirectory).filter(name => name.endsWith('.json')).sort()) {
@@ -47,4 +49,4 @@ invalid.agents[0].camera.updateTicks = 0;
 assert.throws(() => E.create(42, 'nearest', invalid));
 assert.throws(() => Init.create(42, 'nearest', invalid));
 
-console.log(`JS/Rust scene contract passed for ${sceneIds.length} built-in scenes and all scene JSON files`);
+console.log(`JS/Rust scene contract passed for ${E.sceneIds.length} built-in scenes and all scene JSON files`);

@@ -80,15 +80,33 @@ def runtime(base, timeout=30):
 
 
 def retained_history(history, config, world):
-    frames = history['frames']
-    if not frames or frames[-1]['world'] != world:
+    frames = history.get('frames') if isinstance(history, dict) else None
+    if not isinstance(frames, list) or not frames:
         raise RuntimeError('inconsistent retained history')
+    # Capture requests the full retained window (after=-1). The JS replay
+    # reader allows multiple consecutive revisions at one simulation tick.
+    previous_revision, previous_tick = None, 0
+    for frame in frames:
+        snapshot = frame.get('world') if isinstance(frame, dict) else None
+        if not isinstance(snapshot, dict):
+            raise RuntimeError('inconsistent retained history')
+        revision, tick = frame.get('revision'), snapshot.get('tick')
+        if (type(revision) is not int or not 0 <= revision < 2**53
+                or (previous_revision is not None and revision != previous_revision + 1)):
+            raise RuntimeError('inconsistent retained history')
+        if (type(tick) is not int or not previous_tick <= tick <= 10_000_000
+                or (revision == 0 and tick != 0) or not isinstance(snapshot.get('done'), bool)):
+            raise RuntimeError('inconsistent retained history')
+        previous_revision, previous_tick = revision, tick
     first, last = frames[0]['revision'], frames[-1]['revision']
-    if type(first) is not int or first < 0 or any(frame['revision'] != first + i for i, frame in enumerate(frames)):
+    truncated = history.get('truncated')
+    if (frames[-1]['world'] != world
+            or type(history.get('revision')) is not int or history['revision'] != last
+            or not isinstance(truncated, bool) or truncated != (first > 0)):
         raise RuntimeError('inconsistent retained history')
-    coverage = {'start': 'partial' if first or history['truncated'] else 'complete',
+    coverage = {'start': 'partial' if truncated else 'complete',
                 'end': 'finished' if world['done'] else 'unfinished', 'revisionRange': [first, last]}
-    return {'historyTruncated': history['truncated'], 'archive': {
+    return {'historyTruncated': truncated, 'archive': {
         'format': '3dbox-prototype-v1', 'source': 'server', 'coverage': coverage,
         'config': config, 'frames': [frame['world'] for frame in frames]}}
 

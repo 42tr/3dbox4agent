@@ -23,6 +23,49 @@ function fixture(frames,extra={}){let context={key:'world-1',scope:'global',fram
  const imported=fixture(frames,{imported:true,running:true});assert((await imported.request({kind:'latest'})).ok);assert.equal(imported.pauses,1);
  const busy=fixture(frames,{blocked:true});assert.equal((await busy.request({kind:'frame',index:0})).reason,'unavailable');const expired=f.nav.project();f.c.frames=f.c.frames.slice(1);assert.equal((await f.nav.navigate({key:expired.key,base:expired.base,scope:expired.scope,kind:'frame',index:0})).reason,'changed');assert.equal((await f.request({kind:'frame',index:-1})).reason,'position');assert.equal((await f.request({kind:'frame',index:999999})).reason,'position');
  const altered=fixture([{tick:0,events:[]},{tick:1,events:[{seq:1,tick:1,message:'before'}]}]);const token=altered.nav.project().events[0].id;altered.c.frames[1].events[0].message='after';assert.equal((await altered.request({kind:'event',id:token})).reason,'event_changed');
+ // The selected snapshot and the final log must still agree after awaiting a pause.
+ const entry={seq:1,tick:1,message:'selected'};
+ const live=()=>fixture([
+  {tick:0,events:[]},{tick:1,events:[{...entry}]},{tick:2,events:[{...entry}]},
+ ],{running:true});
+ for(const index of [1,2]){
+  const x=live();
+  const id=x.nav.project().events[0].id;
+  x.hook=async()=>{
+   x.c.running=false;
+   x.c.frames[index].events[0].message='replaced';
+   return true;
+  };
+  const result=await x.request({kind:'event',id});
+  assert.equal(result.reason,'event_changed','a changed event must cancel the jump');
+  assert.equal(x.c.index,2);
+  assert(!x.nav.project().pending);
+  assert(!x.nav.project().notice.includes('selected'));
+  assert((await x.request({kind:'frame',index:0})).ok,'a cancelled jump must release the navigator');
+ }
+ const extended=live();
+ extended.hook=async()=>{
+  extended.c.running=false;
+  extended.c.frames.push({tick:3,events:[{message:'selected',tick:1,seq:1}]});
+  return true;
+ };
+ const retained=await extended.request({kind:'event',id:extended.nav.project().events[0].id});
+ assert(retained.ok);
+ assert.equal(extended.c.index,1,'appending an equivalent event in another key order preserves the target');
+
+ // Switching from an event to "latest" during the pause follows the last received frame.
+ const latest=live();
+ let finishPause;
+ latest.hook=()=>new Promise(resolve=>{finishPause=resolve});
+ const jump=latest.request({kind:'event',id:latest.nav.project().events[0].id});
+ const follow=latest.request({kind:'latest'});
+ latest.c.frames.push({tick:3,events:[{...entry}]});
+ latest.c.running=false;
+ finishPause(true);
+ assert((await jump).ok && (await follow).ok);
+ assert.equal(latest.pauses,1);
+ assert.equal(latest.c.index,3);
+ assert(!latest.nav.project().notice.includes('selected'));
  let calls=0;const html=renderToStaticMarkup(React.createElement(D.EventReplayPanel,{view:sampled.nav.project(),navigate(){calls++},diagnostics(){calls++}}));assert(html.includes('整段保留记录'));assert(html.includes('逐快照'));assert(html.includes('T+0004'));assert(html.includes('查找回放事件'));assert.equal(calls,0);const ownHtml=renderToStaticMarkup(React.createElement(D.EventReplayPanel,{view:own.nav.project(),navigate(){},diagnostics(){}}));assert(ownHtml.includes('设备观察不提供全局事件'));assert(!ownHtml.includes('查找回放事件'));assert(!ownHtml.includes('sampled'));
  const safe=renderToStaticMarkup(React.createElement(D.EventReplayPanel,{view:{...sampled.nav.project(),events:[{...sampled.nav.project().events[0],message:'<script>unsafe</script>'}]},navigate(){},diagnostics(){}}));assert(safe.includes('&lt;script&gt;'));assert(!safe.includes('<script>unsafe'));
  // A linked task or event must not match a similar ID or a different row at the same tick.

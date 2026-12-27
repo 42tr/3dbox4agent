@@ -45,7 +45,11 @@ function releaseGroups({reuseImage=false}={}) {
   }
   rust.push('cargo test --locked --manifest-path packages/backend/Cargo.toml','node tests/backend-contracts.js');
   server.push('npm run typecheck:ui','node tests/integration/runner.test.js','node tests/integration/task-runs.test.js');
-  browser.push('node tests/integration/task-runs-browser.test.cjs');
+  browser.push(
+    'node tests/task-scenes-ui.test.js',
+    'node tests/console-workspace-ui.test.js',
+    'node tests/integration/task-runs-browser.test.cjs',
+  );
   agent.push(
     'cargo test --locked --manifest-path packages/control-server/Cargo.toml',
     'node tests/integration/transport-evaluation.test.js',

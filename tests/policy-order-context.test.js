@@ -3,7 +3,11 @@ const assert=require('node:assert/strict'),{spawn}=require('node:child_process')
 const {createSupervisor}=require('../server/world-supervisor'),Report=require('../src/policy-report'),Replay=require('../src/replay');
 (async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-policy-order-')),files=path.join(dir,'runs');
- const server=createSupervisor({worldOptions:{physicsBackend:'rust',taskBackend:'rust',communicationBackend:'rust',navigationBackend:'rust'}});await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const server=createSupervisor({worldOptions:{
+  catalogPath:path.join(dir,'catalog.sqlite3'),trainingDataDir:path.join(dir,'training'),
+  physicsBackend:'rust',taskBackend:'rust',communicationBackend:'rust',navigationBackend:'rust',
+ }});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
  try{
   const args=['sdk/python/policy_compare.py','--url',`http://127.0.0.1:${server.address().port}`,'--candidate','sdk/python/matching_policy.py','--count','2','--speed','5','--physics','rapier','--protocol','2','--fault-tick','3','--require-recording-context','--archive-seed','42','--trace-archive-decisions','--archive-dir',files,'--trace-all-decisions'];
   const child=spawn('python3',args,{env:{...process.env,BOX_TOKEN:'secret-order-test'}});let output='',err='';child.stdout.setEncoding('utf8');child.stderr.setEncoding('utf8');child.stdout.on('data',v=>output+=v);child.stderr.on('data',v=>err+=v);assert.equal(await new Promise((r,j)=>{child.once('error',j);child.once('close',r)}),0,err);
