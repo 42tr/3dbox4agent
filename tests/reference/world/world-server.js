@@ -29,7 +29,7 @@ const Camera=require('../../../packages/world/server/camera-renderer');
 const {createRegistry}=require('../../../packages/world/server/creation-registry');
 const {WebSocketServer,WebSocket}=require('ws');
 const MAX_SESSIONS=32, MAX_BODY=16384, MAX_STEPS=1000, MAX_FRAMES=2000, MAX_HISTORY_BYTES=16*1024*1024, STEP_MS=50;
-function createServer({trainingDataDir=process.env.BOX_TRAINING_DATA_DIR,trainingOperatorToken=process.env.BOX_RUNNER_OPERATOR_TOKEN,maxSessions=MAX_SESSIONS,maxHistoryBytes=MAX_HISTORY_BYTES,catalogPath=path.join(__dirname,'../../../.3dbox/experiment-catalog.sqlite3'),physicsBackend=process.env.BOX_PHYSICS_BACKEND||'wasm',taskBackend=process.env.BOX_TASK_BACKEND||'js',communicationBackend=process.env.BOX_COMM_BACKEND||'js',navigationBackend=process.env.BOX_NAV_BACKEND||'js',journalDir=process.env.BOX_EVENT_JOURNAL_DIR||null,replayJournal=process.env.BOX_REPLAY_JOURNAL==='1',sessionTtlMs=Number(process.env.BOX_SESSION_TTL_MS||3600000),journalRetentionMs=Number(process.env.BOX_JOURNAL_RETENTION_MS||7*24*3600000),journalApi=Journal,controlUrl}={}){
+function createServer({trainingDataDir=process.env.BOX_TRAINING_DATA_DIR,trainingOperatorToken=process.env.BOX_RUNNER_OPERATOR_TOKEN,maxSessions=MAX_SESSIONS,maxHistoryBytes=MAX_HISTORY_BYTES,catalogPath=path.join(__dirname,'../../../.3dbox/experiment-catalog.sqlite3'),physicsBackend=process.env.BOX_PHYSICS_BACKEND||'wasm',taskBackend=process.env.BOX_TASK_BACKEND||'js',communicationBackend=process.env.BOX_COMM_BACKEND||'js',navigationBackend=process.env.BOX_NAV_BACKEND||'js',journalDir=process.env.BOX_EVENT_JOURNAL_DIR||null,replayJournal=process.env.BOX_REPLAY_JOURNAL==='1',sessionTtlMs=Number(process.env.BOX_SESSION_TTL_MS||3600000),journalRetentionMs=Number(process.env.BOX_JOURNAL_RETENTION_MS||7*24*3600000),journalApi=Journal,controlUrl,canTick=()=>true}={}){
  const serveConsole=process.env.BOX_WORLD_API_ONLY!=='1';
  const training=createTrainingService({courseDataDir:trainingDataDir||path.join(path.dirname(catalogPath),'training'),operatorToken:trainingOperatorToken});
  const forwardControl=serveConsole?createControlForwarder(controlUrl):null;
@@ -527,7 +527,10 @@ function createServer({trainingDataDir=process.env.BOX_TRAINING_DATA_DIR,trainin
     }
     if(parts[2]==='run'){
      if(session.world.done)return json(res,409,{error:'world_finished'});const speed=input.speed??1;if(![1,2,5].includes(speed))return json(res,400,{error:'invalid_speed'});stop(session);session.speed=speed;session.running=true;
-     session.timer=setInterval(()=>{try{for(let i=0;i<session.speed&&session.running;i++)advance(session)}catch(error){if(!session.journalFailed&&!session.simulationError){try{freezeFailedSession(session)}catch{try{session.world=worldRuntime.snapshot(session.frames.at(-1).world)}catch{}session.simulationError='world_step_failed'}}stop(session);session.statusRevision++;broadcast(session,'status')}},STEP_MS);session.timer.unref();session.statusRevision++;broadcast(session,'status');return json(res,200,state(session));
+     session.timer=setInterval(()=>{try{
+      if(!canTick())return;
+      for(let i=0;i<session.speed&&session.running;i++)advance(session);
+     }catch(error){if(!session.journalFailed&&!session.simulationError){try{freezeFailedSession(session)}catch{try{session.world=worldRuntime.snapshot(session.frames.at(-1).world)}catch{}session.simulationError='world_step_failed'}}stop(session);session.statusRevision++;broadcast(session,'status')}},STEP_MS);session.timer.unref();session.statusRevision++;broadcast(session,'status');return json(res,200,state(session));
     }
     if(parts[2]==='pause'){stop(session);session.statusRevision++;broadcast(session,'status');return json(res,200,state(session))}
     if(parts[2]==='dispatch-mode'){const result=controlApi.setDispatchMode(session.world,input.mode);if(!result.ok)return json(res,409,{error:result.reason});if(result.changed)record(session);return json(res,200,{...state(session),changed:result.changed})}

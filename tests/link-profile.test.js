@@ -3,6 +3,23 @@ const assert=require('node:assert/strict');
 const E=require('../src/engine'),R=require('../src/replay');
 const {createServer}=require('../server/world-server');
 function advance(s,n){for(let i=0;i<n;i++)E.step(s)}
+
+// Check both sides of the policy decision deadline without using wall time.
+for(const [profile,limit] of [['default',5],['long',40]]){
+ const scene=E.withLinkProfile(E.getScene('industrial-park-parallel-v1'),profile);
+ for(const age of [limit,limit+1]){
+  const world=E.create(42,'nearest',scene,{dispatchMode:'external'});
+  const {tick,tasks:[task]}=E.coordinatorObservation(world);
+  advance(world,age);
+  const {decision}=E.submitExternalDecision(world,{
+   requestId:'age-'+age,observedTick:tick,taskId:task.id,agentId:task.candidates[0].id,
+  });
+  assert.equal(decision.status,age===limit?'accepted':'rejected',profile+' age '+age);
+  if(age>limit)assert.equal(decision.reason,'stale_observation');
+  assert.equal(world.tasks.find(t=>t.id===task.id).status,age===limit?'active':'pending');
+ }
+}
+
 (async()=>{
  const old=E.getScene();for(const k of ['statusInterval','statusMaxAge','decisionMaxAge'])delete old.communication[k];
  assert.deepEqual([E.normalizeScene(old).communication.statusInterval,E.normalizeScene(old).communication.statusMaxAge,E.normalizeScene(old).communication.decisionMaxAge],[5,20,5]);
