@@ -64,17 +64,25 @@ export const industrialEntrances = [
 
 export function createIndustrialPark(scene, {modern=false}={}) {
   const center = modern ? campusScene.worldSize / 2 : 50;
-  // The relief is only a distant backdrop. 96 segments keep the horizon soft
-  // while cutting the background mesh to roughly one third of its old cost.
-  const groundGeometry = new THREE.PlaneGeometry(industrialGroundSize, industrialGroundSize, 96, 96);
+  // The modern campus has a separate, square site. Align the background
+  // vertices with its 112 m perimeter for a narrow falloff around the edges.
+  const segments = modern ? 100 : 96;
+  const groundGeometry = new THREE.PlaneGeometry(industrialGroundSize, industrialGroundSize, segments, segments);
   groundGeometry.rotateX(-Math.PI / 2);
   const positions = groundGeometry.attributes.position;
   const colors = new Float32Array(positions.count * 3);
   const grass = new THREE.Color(0x667d73);
+  const slate = new THREE.Color(0x283748);
   const shade = new THREE.Color();
   for (let i = 0; i < positions.count; i++) {
     const x = positions.getX(i);
     const z = positions.getZ(i);
+    if (modern) {
+      const distance = Math.max(Math.abs(x), Math.abs(z)) - center;
+      positions.setY(i, -.45);
+      shade.copy(slate).multiplyScalar(.5 + .5 * THREE.MathUtils.smoothstep(distance, 0, 22)).toArray(colors, i * 3);
+      continue;
+    }
     const outskirts = THREE.MathUtils.smoothstep(Math.max(Math.abs(x), Math.abs(z)), entranceRoadEnd + 4, 235);
     const relief = Math.sin(x * .035) * Math.cos(z * .03) + .4 * Math.sin((x + z) * .065);
     positions.setY(i, -.11 + outskirts * relief * 5);
@@ -85,6 +93,23 @@ export function createIndustrialPark(scene, {modern=false}={}) {
   groundGeometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   groundGeometry.computeVertexNormals();
   const ground = new THREE.Mesh(groundGeometry, new THREE.MeshStandardMaterial({vertexColors: true, roughness: 1}));
+  if (modern) {
+    // Mipmaps keep the fine 16 m reference grid stable when the view is tilted.
+    const size = 64, pixels = new Uint8Array(size * size * 4);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const line = x < 2 || y < 2;
+      const value = line ? 255 : 202;
+      pixels.set([value,value,value,255], (y * size + x) * 4);
+    }
+    const grid = new THREE.DataTexture(pixels, size, size);
+    grid.wrapS = grid.wrapT = THREE.RepeatWrapping;
+    grid.repeat.set(segments, segments);
+    grid.generateMipmaps = true;
+    grid.minFilter = THREE.LinearMipmapLinearFilter;
+    grid.magFilter = THREE.LinearFilter;
+    grid.needsUpdate = true;
+    ground.material.map = grid;
+  }
   ground.receiveShadow = true;
   ground.visible = false;
   scene.add(ground);
@@ -348,6 +373,7 @@ export function createIndustrialPark(scene, {modern=false}={}) {
     // Keep overlapping surface patches on separate depth layers. The layout
     // intentionally lets roads cross yards, so a small but consistent height
     // gap is needed to prevent z-fighting at those intersections.
+    box(0x60796d,center*2,.34,center*2,0,-.28,0);
     for(const rect of campus.yards)groundRect(0xaba89e,rect,-.08);
     for(const rect of campus.walks)groundRect(0xc3b8a6,rect,-.055);
     for(const rect of campus.roads){
@@ -360,6 +386,11 @@ export function createIndustrialPark(scene, {modern=false}={}) {
           (horizontal?x+i:x+w/2)-center,.005,(horizontal?z+d/2:z+i)-center,true);
       }
     }
+    // Edge stripes stop short of the junctions and loading aprons.
+    for (const [x,z,w,d] of [
+      [25,17.6,171,.22],[25,22.2,171,.22],[197.7,24,.22,71],[209,24,.22,85],
+      [14.7,24,.22,66],[23,24,.22,66],[25,151.7,75,.22],[25,162,75,.22],
+    ]) groundRect(0x88979c,[x,z,w,d],.004);
     const [crossX,crossZ,crossW,crossD]=campus.crossing;
     for(let x=crossX+1;x<crossX+crossW-1;x+=1.55){
       groundRect(white,[x,crossZ,.8,crossD],.015);
@@ -517,7 +548,9 @@ export function createIndustrialPark(scene, {modern=false}={}) {
         box(white, .18, h * .18, .1, side + .09, h * .69, d * f, true);
       }
       if (kind === 'warehouse') {
-        for (let i = -2; i <= 2; i++) box(steel, .09, .08, d * .79, i * w * .17, h * .963, 0, true);
+        for (let i = -2; i <= 2; i++) {
+          box(modern ? 0x88979c : steel, modern ? .35 : .09, .08, d * .79, i * w * .17, h * .963, 0, true);
+        }
       } else if(modern) {
         const span=d-.82;
         const rise=h*.057;

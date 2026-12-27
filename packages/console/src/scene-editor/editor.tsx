@@ -1,4 +1,5 @@
 import {useState,useRef,useEffect,useMemo} from 'react';
+import {SceneStart} from './scene-start';
 import {useEditHistory} from '../edit-history';
 import {TaskFlowEditor} from './task-flow-editor';
 import {TaskSceneDialog} from './task-scene-dialog';
@@ -96,6 +97,8 @@ export function SceneEditor({initialTraining,initialTaskScene,onTaskScene,onClos
  const previewState=useRef({training,cutaway,showCollision,compare,showHeight});
  previewState.current={training,cutaway,showCollision,compare,showHeight};
  const autoFrame=useRef('');
+ const [loaded,setLoaded]=useState(false);
+ const [dismissedStart,setDismissedStart]=useState(false);
  const [sceneLesson,setSceneLesson]=useState<'intro'|'building'|null>(null);
  const [hallKit,setHallKit]=useState<Awaited<ReturnType<typeof Hall.prepareKit>>|null>(null);
  const hallProgress=useMemo(()=>hallKit?Hall.progress(doc,hallKit):null,[doc,hallKit]);
@@ -256,6 +259,7 @@ export function SceneEditor({initialTraining,initialTaskScene,onTaskScene,onClos
    return release.id;
  }
  const needsSetup=!agentCount||!doc.tasks.length;
+ const empty=!doc.entities.length&&!doc.tasks.length&&!doc.droneTraining;
  const blocking=needsSetup||issues.some((i:any)=>i.severity==='error');
  const runHint=needsSetup?'试运行需要至少一台移动设备和一项任务':blocking?'请先处理场景检查中的阻断项':undefined;
  function changeDocument(next:Document){setReleaseId('');setPublished(null);setBaseline(null);setNotice('');savedGeneration.current++;setSaved('正在保存本地草稿…');docRef.current=next;setDoc(next)}
@@ -268,6 +272,7 @@ export function SceneEditor({initialTraining,initialTaskScene,onTaskScene,onClos
  }
  function openDocument(next:Document,revision?:number,nextPanel:string|null='objects'){
   Core.validateDocument(next);
+  setDismissedStart(false);
   setFlightLesson(null);setSceneLesson(null);setHallKit(null);setPlacing('');setStampId('');if(nextPanel)setPanel(nextPanel);
   changeDocument(copy(next));setSeed(next.runtimeDefaults?.seed??42);setServerRevision(revision);
   setSelected([]);setTaskId(null);setCollapsed([]);setQuery('');setKindFilter('');setCompare([]);setMultiSelect(false);
@@ -522,7 +527,7 @@ export function SceneEditor({initialTraining,initialTaskScene,onTaskScene,onClos
    if(initialTaskScene||history.canUndo||sceneImportRef.current||operation.current||trialRef.current||!rows.length)return;
    openDocument(rows[0].document,rows[0].serverRevision,null);
    setSaved('已恢复本地草稿');
-  }).catch(e=>{setSaved('保存失败：'+e.message+'，请导出草稿');setPersistenceError(true)});
+  }).catch(e=>{setSaved('保存失败：'+e.message+'，请导出草稿');setPersistenceError(true)}).finally(()=>{if(alive)setLoaded(true)});
   sceneRequest('/capabilities').then(()=>{if(alive)setServerAvailable(true)}).catch(()=>{});return()=>{alive=false;mounted.current=false;operation.current?.abort();const active=trialRef.current;void trialClient.current.dispose(active)}},[]);
  useEffect(()=>{const generation=++savedGeneration.current;setSaved('正在保存本地草稿…');const timer=setTimeout(()=>{localScenes.save(doc,serverRevision).then(()=>localScenes.list()).then(rows=>{if(mounted.current&&savedGeneration.current===generation){setSaved('已保存到此浏览器');setPersistenceError(false);setLocalList(rows)}}).catch(e=>{if(mounted.current){setSaved('保存失败：'+e.message+'，请导出草稿或工程包');setPersistenceError(true)}})},350);return()=>clearTimeout(timer)},[doc,serverRevision]);
  useEffect(()=>{if(!canvas.current)return;try{viewport.current=createEditorViewport(canvas.current,(id:any,append:boolean)=>select(id,append||multiSelectRef.current),(id:string,next:any)=>{if(operation.current||sceneImportRef.current)return;const selectedIds=selectedRef.current,current=docRef.current.entities.find((e:any)=>e.id===id);if(!current)return;const delta=next.position.map((n:number,i:number)=>n-current.position[i]);commit(d=>{const index=Core.buildHierarchyIndex(d),roots=[...new Set([id,...selectedIds])].filter(key=>!index.ancestors(key).some((e:any)=>selectedIds.includes(e.id)));for(const key of roots){const entity=d.entities.find((e:any)=>e.id===key);Core.transformEntity(d,key,key===id?next:{position:entity.position.map((n:number,i:number)=>n+delta[i])})}})},(message:string)=>setGraphicsError(message));viewport.current.update(docRef.current,selectedRef.current[0]);return()=>viewport.current?.dispose()}catch(e:any){setGraphicsError('三维视图不可用，仍可通过属性面板编辑和导出：'+e.message)}},[]);
@@ -840,6 +845,8 @@ export function SceneEditor({initialTraining,initialTaskScene,onTaskScene,onClos
   }
   return {tools,openTool};
  }
+ const offerStart=loaded&&empty&&!dismissedStart&&!history.canUndo&&!history.canRedo&&
+  panel==='objects'&&!locked&&!sceneLesson&&!hallKit&&!stampId&&!modeling;
  const verified=baseline&&baseline.doc===doc&&baseline.passed;
  return <div className="scene-editor" data-preview={preview} inert={covered} ref={root} tabIndex={-1} role="region" aria-label="场景搭建" onKeyDown={e=>{if(e.key==='Tab'){const fields=Array.from(root.current?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled):not([type=hidden]),select:not(:disabled),textarea:not(:disabled),a[href]')??[]).filter(el=>el.getClientRects().length>0);const first=fields[0],last=fields[fields.length-1];if(first&&last&&(e.shiftKey&&document.activeElement===first||!e.shiftKey&&document.activeElement===last||document.activeElement===root.current)){e.preventDefault();(e.shiftKey?last:first).focus()}return}if(preview){if(e.key==='Escape')leavePreview();return}if(e.key==='Escape'&&(placing||stampId)){setPlacing('');setStampId('');return}if((e.target as HTMLElement).closest('input,textarea,select'))return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo()}else if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();if(!trial)remove()}else if(e.key==='Escape'){setSelected([]);setTaskId(null)}}}>
   <style>{css}</style>
@@ -882,7 +889,7 @@ export function SceneEditor({initialTraining,initialTaskScene,onTaskScene,onClos
     </div>{training&&!locked?<><button title={flyHint||"登录后验证当前路线"} disabled={!canFly||editLocked||checking} onClick={()=>void checkBaseline()}>{checking?'验证中…':'验证航线'}</button><button className="se-primary" title={flyHint||"使用当前路线试飞"} disabled={!canFly||editLocked||!onTrain} onClick={launchTraining}><Play size={16}/>试飞</button></>:<>
      {!training&&!sceneImport&&!preview&&<button type="button" className="se-flow-entry" disabled={busy} onClick={openFlow}><FlowArrow size={17}/>任务编排</button>}
      {!training&&!sceneImport&&!preview&&<button type="button" className="se-flow-entry" disabled={busy} onClick={()=>openExam('scene')}><Robot size={17}/>Agent 试题</button>}
-     {!locked&&<button type="button" className={needsSetup?'se-primary':''} ref={previewTrigger} disabled={previewUnavailable} onClick={enterPreview}><Eye size={16}/>预览场景</button>}
+     {!locked&&<button type="button" className={needsSetup&&!empty?'se-primary':''} ref={previewTrigger} disabled={previewUnavailable} onClick={enterPreview}><Eye size={16}/>预览场景</button>}
      {onApply&&<button type="button" className="se-apply" aria-describedby="se-apply-note" title={runHint} disabled={busy||blocking||locked} onClick={()=>perform(async()=>onApply(await Core.createRelease(docRef.current,engine(),staticOnly)))}>应用场景到工作台</button>}<button type="button" className={needsSetup?'se-trial-disabled':'se-primary'} title={runHint} disabled={busy||blocking||locked} onClick={()=>startTrial()}><Play size={16}/>试运行</button></>}</div></header>
   <input type="file" hidden multiple data-import="asset" ref={fileInput} accept=".glb,.3dbox,.3dobject,.3dtraining,.json,.yaml,.yml" onChange={e=>{void importFiles(e.target.files);e.target.value=''}}/>
   <input hidden type="file" data-import="scene" ref={sceneFileInput} accept=".glb" onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void beginSceneImport(file,sourceTarget.current)}}/>
@@ -962,6 +969,15 @@ export function SceneEditor({initialTraining,initialTaskScene,onTaskScene,onClos
        }
        void importFiles(e.dataTransfer.files,viewport.current?.groundPoint(e.clientX,e.clientY));return
      }try{const value=JSON.parse(e.dataTransfer.getData('application/3dbox-object'));if(isBasicShape(value.shape)){addShape(value.shape,viewport.current?.groundPoint(e.clientX,e.clientY));return}if(value.templateId){void placeTemplate(value.templateId,{position:viewport.current?.groundPoint(e.clientX,e.clientY)??[50,0,50],rotation:value.rotation??0,scale:value.scale??1});return}if(Object.prototype.hasOwnProperty.call(labels,value.kind))addEntity(value.kind,value.assetId,viewport.current?.groundPoint(e.clientX,e.clientY))}catch{}}}><canvas ref={canvas} aria-label="场景三维编辑画布"/>
+    {offerStart&&<SceneStart busy={busy}
+     dismiss={()=>{setDismissedStart(true);root.current?.focus({preventScroll:true})}}
+     draw={()=>{setDismissedStart(true);showLibrary('shapes')}}
+     inspection={()=>newScene(false)} delivery={newTransport} training={()=>newTraining()}
+     open={files=>{
+      const file=files[0];
+      if(/\.glb$/i.test(file.name))void beginSceneImport(file,null);
+      else void importFiles(files);
+     }}/>}
     {preview?<div className="se-preview-tools">
      <b>{doc.name}</b><span>静态预览</span>
      <button onClick={()=>viewport.current?.reset()}>视角复位</button>

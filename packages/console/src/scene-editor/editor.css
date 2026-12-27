@@ -231,3 +231,37 @@ dialog.se-task-scene-dialog {
 .se-task-scene-dialog [role=alert] {color:#ffbaa9}
 .se-task-scene-dialog footer {margin-top:20px;justify-content:flex-end;flex-wrap:wrap}
 .se-task-scene-dialog footer button {min-height:36px;font-size:13px;padding-inline:14px}
+
+/* Keep the grid, object palette and view actions usable on an empty canvas. */
+.se-start {
+ position:absolute; top:clamp(12px,4vh,42px); left:50%; transform:translateX(-50%);
+ width:min(570px,100% - 140px); margin:0; padding:12px 14px 15px;
+ color:#e7ecf9; background:#1b2330f7; border:1px solid #45556c; border-radius:12px;
+ box-shadow:0 7px 22px #080e1b38;
+}
+.se-start-title {display:flex; align-items:center; gap:4px; margin:0 0 9px}
+.se-start-title h2 {margin:0; font-size:16px; font-weight:650}
+.scene-editor .se-start-title button {border:0; background:none; min-height:30px; width:30px; padding:0; color:#b7c0d1}
+.scene-editor .se-start-title button:last-child {margin-left:auto}
+.se-start-choices {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px}
+.scene-editor .se-start-choices button {
+ display:grid; grid-template-columns:auto 1fr; gap:5px 7px; align-items:center;
+ padding:13px 10px; border-color:#404e65; border-radius:7px; background:#252e3f;
+ text-align:left; font-size:14px; line-height:1.5;
+}
+.scene-editor .se-start-choices button:first-child {border-color:#888ecf;background:#333956}
+.se-start-choices svg {color:#c4c8ff}
+.se-start-choices small {grid-column:1/-1; font-size:12px; color:#bfcddd}
+.scene-editor .se-start-choices button:not(:disabled):hover {background:#3d4662; border-color:#acb3ff}
+@container (max-width:650px){
+ .se-start {left:14px; transform:none; width:calc(100% - 80px); top:12px; padding:8px 10px 11px}
+ .scene-editor .se-start-choices button {justify-items:center; grid-template-columns:1fr; padding:10px 3px; font-size:13px; text-align:center}
+ .se-start-choices small {display:none}
+ .se-start-title {margin-bottom:5px}
+}
+@container (max-width:390px){
+ .se-start {left:9px; width:calc(100% - 68px)}
+ .se-start-choices {grid-template-columns:1fr; gap:6px}
+ .scene-editor .se-start-choices button {grid-template-columns:auto 1fr; justify-items:start; padding:9px 12px; min-height:44px}
+ .scene-editor .se-start-title button {min-height:36px; width:36px}
+}

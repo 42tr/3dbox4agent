@@ -1,10 +1,41 @@
 export const formatTick=(tick:number)=>'T+'+String(tick).padStart(4,'0');
-export type ReplayEvent={frame?:number;id:number;index:number;tick:number;seq?:number;kind:string;message:string;level:string;agentId?:string;taskId?:string};
+export type ReplayEvent={frame?:number;id:number;index:number;tick:number;seq?:number;assignmentId?:number;kind:string;message:string;level:string;agentId?:string;taskId?:string};
 export type ReplayView={key:string;base:number;scope:string;frame:number;frames:number;tick:number;firstTick:number;lastTick:number;busy:boolean;pending:boolean;imported:boolean;observer:boolean;offline:boolean;events:ReplayEvent[];notice:string;canImport?:boolean;canExport?:boolean;fileNotice?:string};
 export type ReplayContext={key:string;scope:string;frames:any[];index:number;running:boolean;observer:boolean;imported:boolean;blocked:boolean;failed:boolean};
 export type ReplayRequest={key:string;base:number;scope:string}&({kind:'frame';index:number}|{kind:'step';direction:1|-1;mode:'frame'|'tick'}|{kind:'event';id:number}|{kind:'latest'});
 type Ops={step:(frames:any[],index:number,direction:1|-1,mode:'frame'|'tick')=>number;locateEvent:(frames:any[],index:number)=>{index:number;earliestRetained:boolean}};
 type Result={ok:boolean;reason?:string;index?:number;tick?:number};
+export function eventTone(level?:string,kind=''){
+ if(level==='error'||level==='warning')return level;
+ return level==='success'||/completed|finished|_done$/.test(kind)?'success':'info';
+}
+
+/** Cluster by physical hit area, not a fixed number of time slots. A warning
+ * or error takes priority when several events share a single marker. */
+export function replayMarkers(view:ReplayView,width:number,size:number){
+ const groups:{left:number;event:ReplayEvent;entries:ReplayEvent[]}[]=[];
+ if(view.scope!=='global'||view.frames<2||width<size)return groups;
+ const priority=(e:ReplayEvent)=>e.level==='error'?3:e.level==='warning'?2:
+  e.kind==='part_loaded'||e.kind==='run_completed'?1:0;
+ const position=(frame:number)=>Math.max(size/2,Math.min(width-size/2,8+(width-16)*frame/(view.frames-1)));
+ for(const event of view.events){
+  if(event.frame===undefined)continue;
+  const left=position(event.frame);
+  const group=groups[groups.length-1];
+  if(!group||left-group.left>=size){
+   groups.push({left,event,entries:[event]});
+  }else{
+   group.entries.push(event);
+   if(priority(event)>priority(group.event))group.event=event;
+  }
+ }
+ // Align to the event the button will open without encroaching on its neighbour.
+ groups.forEach((group,i)=>{
+  const right=groups[i+1]?.left??width+size/2;
+  group.left=Math.min(position(group.event.frame??0),right-size);
+ });
+ return groups;
+}
 const canonical=(v:any):any=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
 const signature=(v:any)=>JSON.stringify(canonical(v));
 /** Navigation changes the displayed frame only. A running administrator pauses once;
@@ -25,7 +56,7 @@ export function createReplayNavigator(io:{read:()=>ReplayContext;ops:Ops;pause:(
    const sig=signature(e),eventKey=index+':'+sig;let id=eventIds.get(eventKey);if(id===undefined){id=nextEvent++;eventIds.set(eventKey,id);events.set(id,{index,signature:sig})}
    // World snapshots retain a cumulative log. Advance once per frame, including same-tick actions.
    while(frame<c.frames.length-1&&(c.frames[frame].events?.length??0)<=index)frame++;
-   rows.push({id,index,frame,tick:e.tick,...(Number.isSafeInteger(e.seq)?{seq:e.seq}:{}),kind:e.kind||'event',message:e.message,level:e.type||'info',...(typeof e.agentId==='string'?{agentId:e.agentId}:{}),...(typeof e.taskId==='string'?{taskId:e.taskId}:{})});
+   rows.push({id,index,frame,tick:e.tick,...(Number.isSafeInteger(e.seq)?{seq:e.seq}:{}),...(Number.isSafeInteger(e.assignmentId)?{assignmentId:e.assignmentId}:{}),kind:e.kind||'event',message:e.message,level:e.type||'info',...(typeof e.agentId==='string'?{agentId:e.agentId}:{}),...(typeof e.taskId==='string'?{taskId:e.taskId}:{})});
   }
   return {key:c.key,base:b,scope:c.scope,frame:c.index,frames:c.frames.length,tick:c.frames[c.index]?.tick??0,firstTick:c.frames[0]?.tick??0,lastTick:c.frames[c.frames.length-1]?.tick??0,busy:c.blocked,pending:!!active,imported:c.imported,observer:c.observer,offline:c.failed,events:rows,notice:active&&same(c,active)?'正在定位快照…':notice&&notice.key===c.key&&notice.scope===c.scope&&notice.frame===c.frames[c.index]?notice.text:''};
  }

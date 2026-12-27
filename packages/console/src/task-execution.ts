@@ -1,11 +1,11 @@
 /** Derive task attempts from the displayed snapshot only. Missing history stays unknown. */
 export type ExecutionEvent={seq?:number;tick:number;kind?:string;taskId?:string;agentId?:string;assignmentId?:number;message:string;type?:string};
 export type ExecutionTask={id:string;name:string;status:string;assignee?:string|null;assignmentId?:number;phase?:string|null;behavior?:string};
-export type TaskAttempt={key:string;taskId:string;name:string;agentId:string|null;assignmentId:number|null;assignedTick:number|null;startedTick:number|null;endedTick:number|null;status:'assigned'|'running'|'completed'|'interrupted'|'unknown';events:ExecutionEvent[];lastIndex:number;source:'events'|'snapshot';elapsed:number|null;phase:string|null;behavior:string|null};
+export type TaskAttempt<T extends ExecutionEvent=ExecutionEvent>={key:string;taskId:string;name:string;agentId:string|null;assignmentId:number|null;assignedTick:number|null;startedTick:number|null;endedTick:number|null;status:'assigned'|'running'|'completed'|'interrupted'|'unknown';events:T[];lastIndex:number;source:'events'|'snapshot';elapsed:number|null;phase:string|null;behavior:string|null};
 const interrupted=new Set(['device_fault','energy_depleted','low_energy_replan','task_revoked']);
-export function taskAttempts(tasks:ExecutionTask[],events:ExecutionEvent[],tick:number,scopeAgent:string|null=null):TaskAttempt[]{
- const taskById=new Map(tasks.map(t=>[t.id,t])),attempts:TaskAttempt[]=[],open=new Map<string,TaskAttempt>();
- const create=(task:ExecutionTask,event:ExecutionEvent|null,index:number):TaskAttempt=>{const item:TaskAttempt={key:task.id+':'+(event?.seq??index),taskId:task.id,name:task.name,agentId:event?(event.agentId??null):(task.assignee??scopeAgent),assignmentId:event?.assignmentId??null,assignedTick:null,startedTick:null,endedTick:null,status:'unknown',events:[],lastIndex:index,source:event?'events':'snapshot',elapsed:null,phase:task.phase??null,behavior:task.behavior??null};attempts.push(item);open.set(task.id,item);return item};
+export function taskAttempts<T extends ExecutionEvent>(tasks:ExecutionTask[],events:T[],tick:number,scopeAgent:string|null=null):TaskAttempt<T>[]{
+ const taskById=new Map(tasks.map(t=>[t.id,t])),attempts:TaskAttempt<T>[]=[],open=new Map<string,TaskAttempt<T>>();
+ const create=(task:ExecutionTask,event:T|null,index:number):TaskAttempt<T>=>{const item:TaskAttempt<T>={key:task.id+':'+(event?.seq??index),taskId:task.id,name:task.name,agentId:event?(event.agentId??null):(task.assignee??scopeAgent),assignmentId:event?.assignmentId??null,assignedTick:null,startedTick:null,endedTick:null,status:'unknown',events:[],lastIndex:index,source:event?'events':'snapshot',elapsed:null,phase:task.phase??null,behavior:task.behavior??null};attempts.push(item);open.set(task.id,item);return item};
  for(let i=0;i<events.length;i++){
   const e=events[i],t=e.taskId?taskById.get(e.taskId):null;if(!t||!e.kind||!Number.isFinite(e.tick)||e.tick>tick)continue;
   let item=open.get(t.id);

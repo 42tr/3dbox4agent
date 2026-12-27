@@ -224,7 +224,7 @@ export function DeviceControls({context:c,submit,reportSubmit,credentialIssue,se
   {!(inline&&c.done)&&<>
   {inline?<div className="mc-inspector-heading"><h4>设备操作</h4><span>{inspectorName}</span></div>
    :<div className="mc-assignment-heading"><Robot size={16}/><h2>设备操作</h2><span>移动、扫描、补能与任务执行</span></div>}
-  {block&&!(block==='busy'&&(pending||c.executing))&&<p className={inline?'mc-inspector-note':'mc-assignment-notice'}>{deviceMessage(block)} {block==='history_view'&&<button type="button" className="mc-pill" onClick={live}>返回设备实时视图</button>}</p>}
+  {block&&!(block==='busy'&&(pending||c.executing))&&<p className={inline?'mc-inspector-note':'mc-assignment-notice'}>{deviceMessage(block)} {!inline&&block==='history_view'&&<button type="button" className="mc-pill" onClick={live}>返回最新</button>}</p>}
   {!inline&&select&&<div className="mc-device-action-select"><label>操作设备<select aria-label="操作设备" value={c.selected} disabled={pending||c.busy||!c.agents.length} onChange={e=>{select(e.target.value);setFeedback(null);setTaskId('');setZ('');setLimit(20)}}>{c.agents.length?c.agents.map(a=><option key={a.id} value={a.id}>{a.name} · {a.id}{a.disabled?' · 已退出':''}</option>):<option value="">暂无可见设备</option>}</select></label>{actor&&<span>{actor.status}{c.flight&&` · ${flightStates[c.flight.state]}`}{actor.mobility==='water'?' · 水面设备':''} · 电量{Math.round(actor.battery)}% · 位置 {actor.x.toFixed(1)} / {actor.y.toFixed(1)}{actor.flightZ!==undefined&&` / ${actor.flightZ.toFixed(1)}`} m{actor.maxSpeedMPerTick!==undefined&&` · 上限 ${actor.maxSpeedMPerTick} m/步`}</span>}</div>}
   {inline&&<>
    {!block&&moveReason&&show('target')&&<p className="mc-inspector-note">{hint(moveReason)}</p>}

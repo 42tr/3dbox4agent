@@ -25,7 +25,8 @@ export function createMapOverlay(stage){
   }
   mini.closePath();mini.fillStyle='#91deff26';mini.fill();
   mini.strokeStyle='#a6e7ff';mini.lineWidth=3;mini.stroke();
-  const {devices,paths,sensing,targets}=surface.dataset;
+  const {devices,paths,sensing,targets,task,targetX,targetY}=surface.dataset;
+  ctx.lineJoin='round'; ctx.lineCap='round';
   const screen=(x,y,z)=>{
    const p=project(x,y,z,camera);
    return Math.abs(p.z)<=1?[(1+p.x)*w/2,(1-p.y)*h/2]:null;
@@ -43,10 +44,17 @@ export function createMapOverlay(stage){
    }
    ctx.lineWidth=width;ctx.strokeStyle=color;ctx.setLineDash(pattern);ctx.stroke();ctx.setLineDash([]);
   }
-  if(targets==='true')for(const task of state.tasks){
-   if(task.status!=='active'||!task.target)continue;
-   const [x,y]=task.target;
-   circle(screen(x-center,floor(x,y),y-center),13,'#ffcf75','#ffae342e');
+  if(targets==='true'){
+   const places=task?(targetX!==undefined&&targetY!==undefined?[[Number(targetX),Number(targetY)]]:[]):
+     state.tasks.filter(t=>t.status==='active'&&t.target).map(t=>t.target);
+   for(const [x,y] of places){
+    const spot=screen(x-center,floor(x,y),y-center);
+    circle(spot,14,'#182239dc','#9a9bff35');
+    circle(spot,12,'#dabfff','#0000');
+    if(!id)circle(spot,4,'#272748','#d8d3ff');
+    mini.beginPath();mini.arc(x*110/center,y*85/center,6,0,2*Math.PI);
+    mini.strokeStyle='#ddccff';mini.stroke();
+   }
   }
   const a=state.agents.find(a=>a.id===id);
   const root=agents.get(id)?.group;
@@ -66,12 +74,14 @@ export function createMapOverlay(stage){
     const prev=history?.[i]?.agents.find(v=>v.id===id);
     if(prev)trail.push(screen(prev.x-center,prev.flightZ??floor(prev.x,prev.y),prev.y-center));
    }
-   path([...trail,p],'#b6adffcf',[],2.5);
+   trail.push(p);
+   path(trail,'#202348ac',[],4.5);
+   path(trail,'#bdb6ff',[],2.5);
    const flight=state.actions?.find(v=>v.agentId===id&&v.status==='accepted'&&v.flight?.path?.length);
    const plan=flight?flight.flight.path.map(v=>screen(v.x-center,v.z,v.y-center)):
     (a.route??[]).map(([x,y])=>screen(x-center,a.flightZ??floor(x,y),y-center));
-   path([p,...plan],'#112d3c99',[],4);
-   path([p,...plan],'#77f7e2',[6,4],2.5);
+   path([p,...plan],'#0d2c3adc',[],5);
+   path([p,...plan],'#7ff6dd',[5,6],2.5);
    const next=p&&plan.find(q=>q&&Math.hypot(q[0]-p[0],q[1]-p[1])>16);
    if(next){
     ctx.save();ctx.translate(...p);ctx.rotate(Math.atan2(next[1]-p[1],next[0]-p[0]));
@@ -81,7 +91,9 @@ export function createMapOverlay(stage){
   if(devices==='true'){
    const pulse=stage.dataset.advancing==='true'&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches?
     2*Math.sin(performance.now()*.005):0;
-   circle(p,12,'#f3ffff','#36ffee28');circle(p,16+pulse,'#3bffdfaa','#0000');
+   circle(p,17+pulse,'#102f35cc','#0000');
+   circle(p,12,'#effffa','#55ffe129');
+   circle(p,15.5+pulse,'#57ffdb','#0000');
    mini.beginPath();mini.arc(a.x*110/center,a.y*85/center,6,0,2*Math.PI);
    mini.strokeStyle='#70ffe5';mini.stroke();
   }

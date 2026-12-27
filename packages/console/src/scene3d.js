@@ -50,7 +50,7 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
   const toWorld=p=>({x:p.x+center,y:p.z+center,z:p.y});
   function setViewportProjection(aspect) {
     camera.aspect=aspect;
-    camera.zoom=modern&&!cameraFocus?Math.min(1.13,aspect*.84):1;
+    camera.zoom=modern&&!cameraFocus?Math.min(1.14,aspect*.76):1;
     camera.updateProjectionMatrix();
   }
   function setCameraLimits(following) {
@@ -80,7 +80,8 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
         if(lunarCamera==='outpost'){camera.position.set(-12*fit,42*fit,2+68*fit);controls.target.set(4,0,2)}
         else{camera.position.set(-45*fit,40*fit,-6+56*fit);controls.target.set(0,0,-6)}
       }else if(modern){
-        controls.target.set(10,0,21);camera.position.set(148,220,199);
+        // Center the projected perimeter, allowing for the perspective of the near corner.
+        controls.target.set(25,0,46);camera.position.set(163,190,224);
       }else if(industrial){
         const fit=Math.max(1,Math.min(1.45,1.42/aspect));
         controls.target.set(13,0,41);camera.position.set(13+82*fit,209*fit,41+183*fit);
@@ -324,7 +325,7 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
       park.updateYard(state.chargingStation,state.part?.site);
       park.setDetail(park.yard,quality.profile(qualityName).detail);
     }
-    lunarEnvironment.root.visible=lunar;parkGround.visible=!industrial&&!lunar&&!state.heightfield;parkGround.scale.set((state.worldSize??100)/100,1,(state.worldSize??100)/100);updateField(state,lunar);if(lunar)lunarEnvironment.mount(state.obstacles,state.heightfield);roads.visible=!authoredPresentation.matches(state)&&!industrial&&!lunar&&!shore&&!state.heightfield&&center===50;trees.visible=!authoredPresentation.matches(state)&&!industrial&&!lunar&&!shore&&quality.profile(qualityName).detail;shoreWater.visible=shore&&!state.surfaceDomain;surfacePresentation.update(state.surfaceDomain,state.terrain||[],focusTerrainEffects(state,selected));ground.color.setHex(lunar?0x8b8985:shore?0xd8c9a5:0xc7dbd1);building.color.setHex(lunar?0xbcbcb6:shore?0xc4b89b:0xf4f7f3);roof.color.setHex(lunar?0x8b8f8c:shore?0x938f7d:0xb1c9bf);const backdrop=lunar?0x756754:industrial?0x758a94:0xdce9e4;renderer.setClearColor(backdrop);scene.fog.color.setHex(backdrop);updateBuildings(lunar&&state.obstacles.some(o=>o.id==='habitat')?[]:state.obstacles);scene.fog.near=lunar?160:modern?475:industrial?345:230;scene.fog.far=lunar?330:modern?610:industrial?485:400;const focus=state.agents.find(a=>a.id===selected);updateFixedSensors(state.fixedSensors||[],!focus);updateRoadblocks(state.roadblocks||[],!focus);updateRisk(focus?[]:state.riskZones||[]);updateTerrain(lunar?[]:(state.terrain||[]).filter(z=>!state.surfaceDomain||surfaceDomain.regionKind(state.surfaceDomain,z)!=='water'),focus?[]:state.terrainEffects||[]);const observation=focus?window.SandboxEngine.observe(state,focus.id):null,visibleIds=new Set(observation?.nearby.map(a=>a.id)||[]);updateConstruction(state,window.SandboxConstruction.visualPlan(state.construction,!!focus));updateLinks(focus?[]:window.SandboxLinks.activeHops(state),!focus&&showLinks);
+    lunarEnvironment.root.visible=lunar;parkGround.visible=!industrial&&!lunar&&!state.heightfield;parkGround.scale.set((state.worldSize??100)/100,1,(state.worldSize??100)/100);updateField(state,lunar);if(lunar)lunarEnvironment.mount(state.obstacles,state.heightfield);roads.visible=!authoredPresentation.matches(state)&&!industrial&&!lunar&&!shore&&!state.heightfield&&center===50;trees.visible=!authoredPresentation.matches(state)&&!industrial&&!lunar&&!shore&&quality.profile(qualityName).detail;shoreWater.visible=shore&&!state.surfaceDomain;surfacePresentation.update(state.surfaceDomain,state.terrain||[],focusTerrainEffects(state,selected));ground.color.setHex(lunar?0x8b8985:shore?0xd8c9a5:0xc7dbd1);building.color.setHex(lunar?0xbcbcb6:shore?0xc4b89b:0xf4f7f3);roof.color.setHex(lunar?0x8b8f8c:shore?0x938f7d:0xb1c9bf);const backdrop=lunar?0x756754:modern?0x354655:industrial?0x758a94:0xdce9e4;renderer.setClearColor(backdrop);scene.fog.color.setHex(backdrop);updateBuildings(lunar&&state.obstacles.some(o=>o.id==='habitat')?[]:state.obstacles);scene.fog.near=lunar?160:modern?475:industrial?345:230;scene.fog.far=lunar?330:modern?610:industrial?485:400;const focus=state.agents.find(a=>a.id===selected);updateFixedSensors(state.fixedSensors||[],!focus);updateRoadblocks(state.roadblocks||[],!focus);updateRisk(focus?[]:state.riskZones||[]);updateTerrain(lunar?[]:(state.terrain||[]).filter(z=>!state.surfaceDomain||surfaceDomain.regionKind(state.surfaceDomain,z)!=='water'),focus?[]:state.terrainEffects||[]);const observation=focus?window.SandboxEngine.observe(state,focus.id):null,visibleIds=new Set(observation?.nearby.map(a=>a.id)||[]);updateConstruction(state,window.SandboxConstruction.visualPlan(state.construction,!!focus));updateLinks(focus?[]:window.SandboxLinks.activeHops(state),!focus&&showLinks);
     for(const a of state.agents){
       const old=agents.get(a.id),air=window.SandboxSensors.isAir(a),model=window.SandboxAgentVisual.model(a,air);
       const industrialKind=industrialDeviceKind(a,model);
@@ -539,12 +540,6 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
   const stage=canvas.closest('.mc-stage'),overlay=stage?.querySelector('.mc-map-overlay');
   const drawOverlay=createMapOverlay(stage);
   let lastLayers='';
-  function locateDevice(id){
-    const object=agents.get(id)?.group;
-    if(!object?.visible||cameraFocus)return;
-    const offset=camera.position.clone().sub(controls.target).setLength(Math.min(75,camera.position.distanceTo(controls.target)));
-    controls.target.copy(object.position);camera.position.copy(object.position).add(offset);controls.update();
-  }
   const agentLabel=canvas.closest('.mc-stage')?.querySelector('.mc-stage-agent');
   const labelPosition=new THREE.Vector3();
   function positionAgentLabel(width,height){
@@ -557,8 +552,13 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
       labelPosition.y+=1.5;
       labelPosition.project(viewCamera);
       const x=(labelPosition.x+1)*width/2,y=(1-labelPosition.y)*height/2;
-      visible=labelPosition.z>=-1&&labelPosition.z<=1&&x>=4&&x<width-agentLabel.offsetWidth-12&&y>=36&&y<height;
-      if(visible)agentLabel.style.transform='translate('+Math.round(x+8)+'px,'+Math.round(y-30)+'px)';
+      visible=labelPosition.z>=-1&&labelPosition.z<=1&&x>=0&&x<width&&y>=0&&y<height;
+      if(visible){
+        const w=agentLabel.offsetWidth,h=agentLabel.offsetHeight;
+        const left=x+w+16>width?x-w-10:x+10;
+        const top=y<h+20?y+18:y-h-14;
+        agentLabel.style.transform='translate('+Math.round(Math.max(4,left))+'px,'+Math.round(Math.min(height-h-4,top))+'px)';
+      }
     }
     agentLabel.style.visibility=visible?'visible':'hidden';
   }
@@ -589,7 +589,10 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
     }
     const hidden=[];
     if(overlay&&!overlay.hidden){
-      for(const object of [...(overlay.dataset.paths==='false'?[routeLine]:[]),...(overlay.dataset.targets==='false'?markers.values():[])]){
+      // Only the inspected task's route should remain visible in the overview.
+      const {paths,targets,agent,task}=overlay.dataset;
+      const inactiveTargets=[...markers].filter(([id])=>targets==='false'||(task&&id!==task)).map(([,marker])=>marker);
+      for(const object of [...(paths==='false'||agent||task?[routeLine]:[]),...inactiveTargets]){
         if(object.visible){object.visible=false;hidden.push(object)}
       }
     }
@@ -656,5 +659,5 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
     thumbnails(now);
   }
   requestAnimationFrame(animate);
-  return {update,locateDevice,resetCamera,setQuality,setTrackedAgent,setPresentation:authoredPresentation.setRelease};
+  return {update,resetCamera,setQuality,setTrackedAgent,setPresentation:authoredPresentation.setRelease};
 };

@@ -1,8 +1,9 @@
 import {formatTick} from './event-replay';
-import {CaretRight, ClockCounterClockwise, Warning} from '@phosphor-icons/react';
+import {CaretRight, Warning} from '@phosphor-icons/react';
 import type {ReplayRequest, ReplayView} from './event-replay';
 import {taskProgress,type TaskChainView} from './task-chain';
 import {equipmentName, orderStatus} from './maintenance-labels';
+import {nextTask} from './task-review';
 
 type Props = {
   scene: string;
@@ -10,19 +11,19 @@ type Props = {
   failed: boolean;
   replay?: ReplayView;
   activeDevice?: string;
+  setup?: string;
   showTasks: () => void;
   showIssues?: () => void;
   navigate: (request: ReplayRequest) => void;
 };
 
-export function RunSummary({scene, chain, failed, replay, activeDevice, showTasks, showIssues, navigate}: Props) {
+export function RunSummary({scene, chain, failed, replay, activeDevice, setup, showTasks, showIssues, navigate}: Props) {
   if (chain.scope !== null || chain.kind === 'unavailable') return null;
   const {done, tick, maintenanceOrder: order} = chain;
   const {nodes, completed, skipped} = taskProgress(chain);
   const waiting = chain.nodes.find(node => node.flowWaiting);
   const active = nodes.filter(task => task.status === 'active');
-  const current = active[0] ?? nodes.find(task => task.readiness === 'queued')
-    ?? nodes.find(task => task.readiness === 'ready') ?? nodes.find(task => task.status === 'pending');
+  const current = nextTask(nodes);
   const history = replay && replay.frame < replay.frames - 1;
   // Replay events cover the whole recording, including later revisions of the same tick.
   const records = done && !history && replay?.scope === 'global' ? replay.events : undefined;
@@ -46,8 +47,12 @@ export function RunSummary({scene, chain, failed, replay, activeDevice, showTask
         <span>{nodes.length ? completed + ' / ' + nodes.length + ' 已完成' + (skipped ? ' · ' + skipped + ' 跳过' : '') : '任务链'} <CaretRight size={14}/></span>
       </span>
       {nodes.length > 0 && <progress aria-label={skipped ? '已处理任务进度' : '任务完成进度'} max={nodes.length} value={completed + skipped}/>}
-      {!done && objective && <b>{objective}</b>}
+      {!done && (objective || history) && <span className="mc-objective">{objective}
+        {history && <small title="可在时间轴返回最新快照">历史快照</small>}
+      </span>}
       <span className="mc-current-task" title={description}>{description}</span>
+      {setup&&!done&&!history&&<span className="mc-setup">{setup}</span>}
+      {history&&done&&<span className="mc-objective" title="可在时间轴返回最新快照">历史快照</span>}
     </button>
     {records && <div className="mc-result-counts">
       <span>{tick} 步</span><span>{records.length} 条保留事件</span>
@@ -59,10 +64,6 @@ export function RunSummary({scene, chain, failed, replay, activeDevice, showTask
       disabled={replay.busy || replay.pending}
       onClick={() => navigate({key: replay.key, base: replay.base, scope: replay.scope, kind: 'event', id: issue.id})}>
       <Warning size={16}/><span title={issue.message}>{issue.message}</span><b>回看 {formatTick(issue.tick)}</b>
-    </button>}
-    {history && <button type="button" className="mc-review-return" disabled={replay.busy || replay.pending}
-      onClick={() => navigate({key: replay.key, base: replay.base, scope: replay.scope, kind: 'latest'})}>
-      <ClockCounterClockwise size={15}/> 历史快照 {formatTick(tick)}<b>返回最新 {formatTick(replay.lastTick)}</b>
     </button>}
   </section>;
 }
