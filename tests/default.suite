@@ -332,6 +332,7 @@ node tests/replay.test.js
 node tests/deferred-task-replay.test.js
 node tests/deferred-task-replay-server.test.js
 node tests/replay-navigation.test.js
+node tests/live-history.test.js
 node tests/replay-coverage.test.js
 node tests/physics-spike.test.js
 node tests/physics-world.test.js

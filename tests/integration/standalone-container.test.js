@@ -67,7 +67,16 @@ async function build() {
       if (route === '/auth/login') cookie = response.headers.get('set-cookie').split(';')[0];
       return data;
     }
-    assert((await fetch(base)).ok);
+    const index = await fetch(base);
+    assert(index.ok);
+    const assets = new Set((await index.text()).match(/lunar\/[A-Z0-9]{8}\.(?:glb|png)/g));
+    assert.equal(assets.size, 14, 'the image must include the lunar resource references');
+    for (const asset of assets) {
+      const response = await fetch(base + '/' + asset, {method:'HEAD'});
+      assert.equal(response.status, 200, asset);
+      assert.match(response.headers.get('cache-control'), /immutable/);
+      assert(Number(response.headers.get('content-length')) > 0);
+    }
     const health = await api('/health');
     assert.equal(health.ok, true);
     assert.equal(health.runtime.backend,'rust');
@@ -97,6 +106,9 @@ async function build() {
     assert(demo.runs.every(r=>r.archive_status==='ready'&&r.result?.success&&r.experiment_score?.interrupted));
     assert.equal(demo.runs[0].runtime_digest,demo.runs[1].runtime_digest);
     const replay=await api('/console-api/runs/v1/runs/'+demo.runs[1].run_id+'/report');
+    assert.equal(replay.coverage.source,'journal');
+    assert.equal(replay.coverage.fallbackReason,null);
+    assert.equal(replay.coverage.revisionRange[0],0);
     const assigned=demo.runs[1].experiment_score.reassignment;
     assert(replay.frames.some(f=>f.tick===assigned.tick&&f.events.some(e=>e.seq===assigned.seq)));
     console.log('Standalone demo and replay (ms):',Date.now()-demoStart);

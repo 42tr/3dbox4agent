@@ -14,7 +14,6 @@ use axum::{
 };
 use reqwest::Client;
 use serde::Deserialize;
-use serde_json::value::{to_raw_value, RawValue};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
@@ -28,6 +27,7 @@ use subtle::ConstantTimeEq;
 use tokio::sync::Mutex as AsyncMutex;
 use uuid::Uuid;
 
+mod archive;
 #[path = "leaderboard.rs"]
 mod leaderboard;
 #[path = "evaluations/mod.rs"]
@@ -36,32 +36,6 @@ mod evaluations;
 const MAX_ARCHIVE_BYTES: usize = crate::artifact::MAX_BYTES;
 const MAX_ARCHIVE_FRAMES: usize = 5000;
 
-// Keep only the encoded frames between history pages. The byte limit and
-// archive use exactly the same representation, without rebuilding a large DOM.
-struct ArchiveFrames {
-    first: i64,
-    start: Value,
-    frames: Vec<Box<RawValue>>,
-}
-
-impl ArchiveFrames {
-    fn encode(&self, report: &Value, out: &mut dyn std::io::Write) -> Result<()> {
-        use serde::ser::{SerializeMap, Serializer};
-        let fields = report.as_object().context("invalid_archive_metadata")?;
-        let mut serializer = serde_json::Serializer::new(out);
-        let mut output = serializer.serialize_map(Some(fields.len()))?;
-        // Preserve field ordering and the artifact digest used by older reports.
-        for (key, value) in fields {
-            if key == "frames" {
-                output.serialize_entry(key, &self.frames)?;
-            } else {
-                output.serialize_entry(key, value)?;
-            }
-        }
-        output.end()?;
-        Ok(())
-    }
-}
 const MAX_RUN_EVENTS: u64 = 50000;
 
 static TRANSPORT_EXPERIMENT: LazyLock<Value> = LazyLock::new(|| {
@@ -427,6 +401,48 @@ impl RunService {
         let mut result = Value::Object(Default::default());
         result["runs"] = Value::Array(runs);
         Ok(result)
+    }
+    fn summary_page(&self, p: &Principal, q: ListQuery) -> Result<Value> {
+        let limit = q.limit.unwrap_or(50);
+        ensure!((1..=100).contains(&limit), "invalid_run_limit");
+        let owner = (!p.operator).then_some(p.id.as_str());
+        let mut runs = self.store.run_page(owner, q.before.as_deref(), limit + 1)?;
+        let more = runs.len() > limit;
+        runs.truncate(limit);
+        let next = more.then(|| runs[limit - 1]["run_id"].clone());
+        Ok(json!({"runs":runs, "next_before":next}))
+    }
+    // The Console shows only the selected row's progress. Resolve a baseline
+    // independently of the current page and never expose it to an integration.
+    fn panel(&self, p: &Principal, id: &str) -> Result<Value> {
+        ensure!(p.operator, "forbidden");
+        let mut run = self.summarize(self.authorized(p, id)?);
+        run.as_object_mut().unwrap().remove("baseline");
+        let experiment = run["config"]["experiment"].clone();
+        if terminal(&run) && experiment["controller"] == "external" {
+            if let (Some(key), Some(digest)) = (experiment["id"].as_str(), run["runtime_digest"].as_str()) {
+                let baseline = self.store.latest_baseline(key, |candidate| {
+                    candidate["config"]["seed"] == run["config"]["seed"]
+                        && leaderboard::runtime_digest(candidate).as_deref() == Some(digest)
+                })?;
+                if let Some(row) = baseline {
+                    run["baseline"] = json!({
+                        "run_id":row["run_id"], "archive_status":row["archive_status"],
+                        "config":{"experiment":row["config"]["experiment"]},
+                        "experiment_score":row["experiment_score"]
+                    });
+                }
+            }
+        }
+        run.as_object_mut().unwrap().retain(|key, _| matches!(key.as_str(),
+            "run_id" | "objective" | "owner_label" | "phase" | "status" | "tick" |
+            "world_revision" | "control_epoch" | "event_cursor" | "archive_status" |
+            "can_observe" | "conditions" | "result" | "experiment_score" | "baseline"
+        ));
+        if experiment.is_object() {
+            run["config"] = json!({"experiment":experiment});
+        }
+        Ok(run)
     }
     pub fn capabilities(&self, p: &Principal) -> Value {
         let scenes = [PARK_SCENE, CONTENTION_SCENE].into_iter()
@@ -1611,69 +1627,6 @@ impl RunService {
     fn fail(&self, id: &str, reason: &str) -> Result<()> {
         self.stop(id, "failed", reason)
     }
-    async fn archive_frames(
-        &self,
-        run: &Value,
-        through: i64,
-        persisted: bool,
-        byte_limit: usize,
-    ) -> Result<ArchiveFrames> {
-        let session = field(&run["session"], "id")?;
-        let token = field(&run["session"], "admin_token")?;
-        let root = if persisted {
-            format!("/event-journals/{session}/replay")
-        } else {
-            format!("/sessions/{session}/history")
-        };
-        let mut after = -1;
-        let mut first = None;
-        let mut start = Value::Null;
-        let mut frames = Vec::new();
-        let mut bytes = 0;
-        loop {
-            let camera = if persisted { "&camera=0" } else { "" };
-            let route = format!("{root}?after={after}&through={through}&limit=64{camera}");
-            let mut page = self.world("GET", &route, Some(token), None).await?;
-            ensure!(page["sessionId"] == session, "invalid_world_history");
-            let truncated = page["truncated"] == true;
-            let rows = page["frames"].as_array_mut().context("invalid_world_history")?;
-            ensure!(!rows.is_empty(), "invalid_world_history");
-            for row in rows {
-                let revision = row["revision"].as_i64().context("invalid_world_history")?;
-                if first.is_some() || persisted || !truncated {
-                    ensure!(revision == after + 1, "invalid_world_history");
-                }
-                ensure!(
-                    revision >= 0 && revision <= through,
-                    "invalid_world_history"
-                );
-                first.get_or_insert(revision);
-                after = revision;
-                let camera = row.get_mut("cameraFrames").filter(|v| v.is_object()).map(Value::take);
-                let world = row.get_mut("world").context("invalid_world_history")?;
-                ensure!(world.is_object(), "invalid_world_history");
-                if let Some(camera) = camera {
-                    world["cameraFrames"] = camera;
-                }
-                if frames.is_empty() {
-                    start = json!({"revision":revision,"tick":world["tick"],
-                        "last_event_seq":world["events"].as_array().and_then(|events|events.last()).map(|e|&e["seq"])});
-                }
-                let encoded = to_raw_value(world)?;
-                bytes += encoded.get().len() + 1;
-                ensure!(
-                    bytes <= byte_limit && frames.len() < MAX_ARCHIVE_FRAMES,
-                    "archive_too_large"
-                );
-                frames.push(encoded);
-            }
-            if after == through {
-                break;
-            }
-            ensure!(page["nextAfter"] == after, "invalid_world_history");
-        }
-        Ok(ArchiveFrames { first: first.context("invalid_world_history")?, start, frames })
-    }
     async fn archive(&self, id: &str, run: &Value) -> Result<(String, Value)> {
         let snapshot = self.snapshot(run).await?;
         let through = snapshot["revision"]
@@ -2121,6 +2074,7 @@ impl IntoResponse for ApiError {
         let status = match code.as_str() {
             "unauthorized" => StatusCode::UNAUTHORIZED,
             "rate_limited" => StatusCode::TOO_MANY_REQUESTS,
+            "invalid_run_limit" | "invalid_run_cursor" | "invalid_run_view" => StatusCode::BAD_REQUEST,
             "forbidden" | "integration_token_required" => StatusCode::FORBIDDEN,
             "run_not_found" | "integration_not_found" => StatusCode::NOT_FOUND,
             "outcome_unknown" | "world_session_lost" => StatusCode::BAD_GATEWAY,
@@ -2219,17 +2173,44 @@ async fn enroll(State(s): State<RunService>, h: HeaderMap, Json(v): Json<Value>)
 async fn revoke(State(s): State<RunService>, Path(id): Path<String>, h: HeaderMap) -> ApiResult {
     Ok(Json(s.revoke(&principal(&s, &h)?, &id)?))
 }
-async fn list(State(s): State<RunService>, h: HeaderMap) -> ApiResult {
-    Ok(Json(s.list(&principal(&s, &h)?)?))
+#[derive(Deserialize)]
+struct ListQuery {
+    view: Option<String>,
+    limit: Option<usize>,
+    before: Option<String>,
+}
+async fn list(State(s): State<RunService>, h: HeaderMap, Query(q): Query<ListQuery>) -> ApiResult {
+    let p = principal(&s, &h)?;
+    match q.view.as_deref() {
+        Some("summary") => Ok(Json(s.summary_page(&p, q)?)),
+        None if q.limit.is_none() && q.before.is_none() => Ok(Json(s.list(&p)?)),
+        _ => Err(anyhow!("invalid_run_view").into()),
+    }
 }
 async fn create(State(s): State<RunService>, h: HeaderMap, Json(v): Json<Value>) -> ApiResult {
     Ok(Json(
         s.call(&principal(&s, &h)?, "box_create_run", v).await?,
     ))
 }
-async fn get_run(State(s): State<RunService>, Path(id): Path<String>, h: HeaderMap) -> ApiResult {
+#[derive(Deserialize)]
+struct RunQuery {
+    view: Option<String>,
+}
+async fn get_run(
+    State(s): State<RunService>,
+    Path(id): Path<String>,
+    h: HeaderMap,
+    Query(q): Query<RunQuery>,
+) -> ApiResult {
+    let p = principal(&s, &h)?;
+    if let Some(view) = q.view {
+        if view != "panel" {
+            return Err(anyhow!("invalid_run_view").into());
+        }
+        return Ok(Json(s.panel(&p, &id)?));
+    }
     Ok(Json(
-        s.call(&principal(&s, &h)?, "box_get_run", json!({"run_id":id}))
+        s.call(&p, "box_get_run", json!({"run_id":id}))
             .await?,
     ))
 }

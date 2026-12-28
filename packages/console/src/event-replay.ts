@@ -1,7 +1,7 @@
 export const formatTick=(tick:number)=>'T+'+String(tick).padStart(4,'0');
 export type ReplayEvent={frame?:number;id:number;index:number;tick:number;seq?:number;assignmentId?:number;kind:string;message:string;level:string;agentId?:string;taskId?:string};
-export type ReplayView={key:string;base:number;scope:string;frame:number;frames:number;tick:number;firstTick:number;lastTick:number;busy:boolean;pending:boolean;imported:boolean;observer:boolean;offline:boolean;events:ReplayEvent[];notice:string;canImport?:boolean;canExport?:boolean;fileNotice?:string};
-export type ReplayContext={key:string;scope:string;frames:any[];index:number;running:boolean;observer:boolean;imported:boolean;blocked:boolean;failed:boolean};
+export type ReplayView={key:string;base:number;scope:string;frame:number;frames:number;tick:number;firstTick:number;lastTick:number;busy:boolean;pending:boolean;imported:boolean;observer:boolean;offline:boolean;events:ReplayEvent[];notice:string;canImport?:boolean;canExport?:boolean;fileNotice?:string;exportNotice?:string;historyNotice?:string;windowFrames?:number;series?:number;snapshotId?:number};
+export type ReplayContext={key:string;scope:string;frames:any[];pinned?:boolean;index:number;running:boolean;observer:boolean;imported:boolean;blocked:boolean;failed:boolean};
 export type ReplayRequest={key:string;base:number;scope:string}&({kind:'frame';index:number}|{kind:'step';direction:1|-1;mode:'frame'|'tick'}|{kind:'event';id:number}|{kind:'latest'});
 type Ops={step:(frames:any[],index:number,direction:1|-1,mode:'frame'|'tick')=>number;locateEvent:(frames:any[],index:number)=>{index:number;earliestRetained:boolean}};
 type Result={ok:boolean;reason?:string;index?:number;tick?:number};
@@ -42,12 +42,18 @@ const signature=(v:any)=>JSON.stringify(canonical(v));
  * observers never pause the authoritative world. Anchors survive append, not reset/truncation. */
 export function createReplayNavigator(io:{read:()=>ReplayContext;ops:Ops;pause:()=>Promise<boolean>;setIndex:(index:number)=>void;changed:()=>void}){
  const identities=new WeakMap<object,number>();let nextIdentity=1,nextEvent=1,recordKey='',events=new Map<number,{index:number;signature:string}>(),eventIds=new Map<string,number>(),notice:{key:string;scope:string;text:string;frame:any}|null=null;
- type Work={key:string;scope:string;base:number;target:any;event?:{index:number;signature:string;tick:number;message:string;earliestRetained:boolean};promise:Promise<Result>};
+ type Work={key:string;scope:string;series:number;target:any;event?:{index:number;signature:string;tick:number;message:string;earliestRetained:boolean};promise:Promise<Result>};
  let active:Work|null=null;
- const base=(c:ReplayContext)=>{const first=c.frames[0];if(!first||typeof first!=='object')return 0;if(!identities.has(first))identities.set(first,nextIdentity++);return identities.get(first)!};
- const same=(c:ReplayContext,w:{key:string;scope:string;base:number})=>c.key===w.key&&c.scope===w.scope&&base(c)===w.base;
+ const identity=(value:object)=>{if(!value||typeof value!=='object')return 0;if(!identities.has(value))identities.set(value,nextIdentity++);return identities.get(value)!};
+ // The pin adds one slider position even when the first live frame stays
+ // unchanged. Use distinct keys for these two layouts of the same window.
+ const base=(c:ReplayContext)=>c.pinned?-identity(c.frames[1]):identity(c.frames[0]);
+ // Resolve a click against its exact window. Once a target is captured, allow
+ // the same run to rotate during a pause and then find the retained object.
+ const same=(c:ReplayContext,w:ReplayRequest|Work)=>c.key===w.key&&c.scope===w.scope&&
+  ('base' in w?base(c)===w.base:identity(c.frames)===w.series);
  function project():ReplayView{
-  const c=io.read(),b=base(c),key=c.key+':'+b;
+  const c=io.read(),b=base(c),series=identity(c.frames),key=c.key+':'+series;
   if(recordKey!==key){recordKey=key;events=new Map();eventIds=new Map()}
   const rows:ReplayEvent[]=[];
   let frame=0;
@@ -58,7 +64,7 @@ export function createReplayNavigator(io:{read:()=>ReplayContext;ops:Ops;pause:(
    while(frame<c.frames.length-1&&(c.frames[frame].events?.length??0)<=index)frame++;
    rows.push({id,index,frame,tick:e.tick,...(Number.isSafeInteger(e.seq)?{seq:e.seq}:{}),...(Number.isSafeInteger(e.assignmentId)?{assignmentId:e.assignmentId}:{}),kind:e.kind||'event',message:e.message,level:e.type||'info',...(typeof e.agentId==='string'?{agentId:e.agentId}:{}),...(typeof e.taskId==='string'?{taskId:e.taskId}:{})});
   }
-  return {key:c.key,base:b,scope:c.scope,frame:c.index,frames:c.frames.length,tick:c.frames[c.index]?.tick??0,firstTick:c.frames[0]?.tick??0,lastTick:c.frames[c.frames.length-1]?.tick??0,busy:c.blocked,pending:!!active,imported:c.imported,observer:c.observer,offline:c.failed,events:rows,notice:active&&same(c,active)?'正在定位快照…':notice&&notice.key===c.key&&notice.scope===c.scope&&notice.frame===c.frames[c.index]?notice.text:''};
+  return {key:c.key,series,snapshotId:identity(c.frames[c.index]),base:b,scope:c.scope,frame:c.index,frames:c.frames.length,tick:c.frames[c.index]?.tick??0,firstTick:c.frames[0]?.tick??0,lastTick:c.frames[c.frames.length-1]?.tick??0,busy:c.blocked,pending:!!active,imported:c.imported,observer:c.observer,offline:c.failed,events:rows,notice:active&&same(c,active)?'正在定位快照…':notice&&notice.key===c.key&&notice.scope===c.scope&&notice.frame===c.frames[c.index]?notice.text:''};
  }
  function finish(c:ReplayContext,text:string){notice={key:c.key,scope:c.scope,text,frame:c.frames[c.index]};io.changed()}
  async function navigate(request:ReplayRequest):Promise<Result>{
@@ -79,7 +85,7 @@ export function createReplayNavigator(io:{read:()=>ReplayContext;ops:Ops;pause:(
   const snapshot=request.kind==='latest'?null:c.frames[index];
   if(active){if(!same(c,active))return {ok:false,reason:'pending'};active.target=snapshot;active.event=event;return active.promise}
   // Install the work before yielding so multiple slider inputs share one pause.
-  let resolve!:(r:Result)=>void;const promise=new Promise<Result>(r=>resolve=r),work:Work={key:c.key,scope:c.scope,base:base(c),target:snapshot,event,promise};active=work;
+  let resolve!:(r:Result)=>void;const promise=new Promise<Result>(r=>resolve=r),work:Work={key:c.key,scope:c.scope,series:identity(c.frames),target:snapshot,event,promise};active=work;
   const startedFailed=c.failed,needsPause=c.running&&!c.observer&&!c.failed&&(c.imported||request.kind!=='latest');
   finish(c,needsPause?'正在暂停并定位快照…':'正在定位快照…');
   void (async()=>{

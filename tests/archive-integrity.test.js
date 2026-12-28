@@ -1,6 +1,23 @@
 'use strict';
 const assert=require('node:assert/strict');
 const E=require('../src/world-core'),R=require('../src/replay');
+const {archiveBlob}=require('../packages/console/src/replay-files');
+// Measure the complete browser file in bytes. Nested metadata and multi-byte
+// characters count against the same limit as frames.
+{
+ const sample={format:'3dbox-scene-run-report-v1',name:'场景',report:{
+  format:'3dbox-multiprocess-v1',archive:{frames:Array(R.MAX_FRAMES).fill(null)}
+ }};
+ const bytes=archiveBlob(sample).size;
+ assert.equal(bytes,Buffer.byteLength(JSON.stringify(sample)));
+ sample.report.archive.frames.push(null);
+ assert.throws(()=>archiveBlob(sample),/5000/);
+ sample.report.archive.frames.pop();
+ sample.name+='a'.repeat(R.MAX_BYTES-bytes);
+ assert.equal(archiveBlob(sample).size,R.MAX_BYTES);
+ sample.name+='a';
+ assert.throws(()=>archiveBlob(sample),/50 MiB/);
+}
 const s=E.create(42),frames=[E.snapshot(s)];
 for(let i=0;i<8;i++){E.step(s);frames.push(E.snapshot(s))}
 const base={format:'3dbox-prototype-v1',config:{seed:42,policy:'nearest'},frames};
@@ -139,6 +156,30 @@ assert.equal(localExecutionCalls,0);
   },{archive:footprintArchive,forged:forgedFootprint});
   assert.equal(result.absent,true);assert.equal(result.calls,0);
   assert.equal(result.rejected,true);assert.equal(result.unchanged,true);assert(result.status.length>0);
+  // Drive the real download and file-input controls. The saved JSON must be
+  // compact and the coverage, final snapshot and events must survive re-import.
+  const pending=page.waitForEvent('download');
+  await page.evaluate(()=>document.getElementById('export').click());
+  const saved=await (await pending).path();
+  const raw=fs.readFileSync(saved,'utf8'),parsed=JSON.parse(raw);
+  assert.equal(raw,JSON.stringify(parsed));
+  assert.deepEqual(parsed.frames,footprintFrames);
+  const expected=R.unwrapArchive(parsed).coverage;
+  await page.evaluate(()=>{window.beforeImport=importedArchive});
+  await page.setInputFiles('#replayFile',saved);
+  await page.waitForFunction(()=>importedArchive!==window.beforeImport);
+  assert.deepEqual(await page.evaluate(()=>({count:frames.length,last:frames.at(-1),coverage:importedArchive.coverage})),
+    {count:footprintFrames.length,last:footprintFrames.at(-1),coverage:expected});
+  const failure=await page.evaluate(()=>{
+   const previous=importedArchive;
+   importedArchive={...previous,frames:Array(SandboxReplay.MAX_FRAMES+1).fill(frames[0])};
+   try{
+    document.getElementById('export').click();
+    return {notice:exportNotices.get(frames),same:previous.frames===frames};
+   }finally{importedArchive=previous}
+  });
+  assert.match(failure.notice,/导出失败.*5000/);
+  assert.equal(failure.same,true);
   assert.deepEqual(errors,[]);
   console.log('built Console imports valid footprint exits, rejects forged events, and never simulates locally');
  }finally{

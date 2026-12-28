@@ -10,6 +10,39 @@ keep the same record format and roll over before a record would cross the
 the base file and all numbered continuations together when copying or
 restoring a journal.
 
+## Reading an archive in a single pass
+
+`GET /event-journals/{sessionId}/replay?archive=1` requires the session
+administrator credential. It reads revisions from 0 through the committed
+boundary captured at the start of the request. An optional `through=N`
+selects an earlier endpoint. Omit `limit` and `after`. The default camera
+mode renders every frame. Use `camera=sampled` to follow the live sampling
+intervals and geometry changes, or `camera=0` to omit derived images.
+
+The server stages the encoded records in an anonymous temporary file. It
+checks all committed segment links and event sequences, plus the requested
+world snapshots, before sending any records. Up to four downloads may be
+in flight per World instance. Further requests receive `429 archive_busy`.
+The wire limit is 5,000 frames and 52 MiB including the envelopes and
+journal metadata. The final replay artifact still has a 50 MiB limit.
+
+The response uses `application/x-ndjson`. Each UTF-8 line contains a
+`revision`, `world` and optionally `cameraFrames`. The last line has
+`type: "end"`, `frameCount`, `through` and the usual journal metadata.
+Clients must check consecutive revisions, session ID, frame count, final
+revision and a clean end of stream before publishing a replay. Ordinary
+JSON pagination remains available without `archive=1`. Console and Control
+also accept a first JSON page returned by older servers.
+
+For repeated page reads on a live journal, World keeps up to 80 verified
+full-frame positions and their preceding event counts and digests. A
+position can be reused only under the same committed journal head. The
+reader still checks every record link, revision and event sequence through
+that boundary. Advancing the journal invalidates the prior positions.
+Opening a closed journal starts a fresh verification.
+
+## Consistency and storage limits
+
 Records, event sequences, and replay revisions remain continuous across
 segments. The first record in each continuation links to the previous
 segment's last record. The writer syncs the continuation's first record

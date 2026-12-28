@@ -10,6 +10,34 @@ function fixture(frames,extra={}){let context={key:'world-1',scope:'global',fram
  // Event identity is stable when a later frame is appended; rows are detached whitelisted values.
  const oldId=assigned.id,oldRows=f.nav.project(),raw=JSON.stringify(frames);oldRows.events[0].message='changed';assert.equal(JSON.stringify(frames),raw);assert.equal(f.nav.project().events.find(e=>e.kind==='task_assigned').id,oldId);assert(!('text' in f.nav.project().events[0]));
  let sampled=fixture([{tick:0,events:[]},{tick:10,events:[{seq:1,tick:4,type:'warning',kind:'fault',message:'sampled'}]}]);result=await sampled.request({kind:'event',id:sampled.nav.project().events[0].id});assert(result.ok);assert(sampled.nav.project().notice.includes('T+0004'));assert(sampled.nav.project().notice.includes('T+0010'));const truncated=fixture([{tick:10,events:[{seq:1,tick:4,type:'warning',message:'old'}]}]);await truncated.request({kind:'event',id:truncated.nav.project().events[0].id});assert(truncated.nav.project().notice.includes('可能更早发生'));
+ // The event order belongs to the run, while slider offsets belong to one window.
+ const sliding=fixture(frames.slice());
+ const oldWindow=sliding.nav.project();
+ sliding.c.frames.shift();sliding.c.index--;
+ const rotated=sliding.nav.project();
+ assert.equal(rotated.series,oldWindow.series);
+ assert.equal(rotated.snapshotId,oldWindow.snapshotId);
+ assert.notEqual(rotated.base,oldWindow.base);
+ assert.deepEqual(rotated.events.map(e=>e.id),oldWindow.events.map(e=>e.id));
+ assert.equal((await sliding.nav.navigate({...oldWindow,kind:'frame',index:1})).reason,'changed');
+ // A small incoming frame can release the pin without evicting the first hot frame.
+ const pinned=fixture(frames.slice(),{pinned:true});
+ const beforeRelease=pinned.nav.project();
+ pinned.c.frames.shift();pinned.c.index--;pinned.c.pinned=false;
+ const released=pinned.nav.project();
+ assert.equal(released.series,beforeRelease.series);
+ assert.equal(released.snapshotId,beforeRelease.snapshotId);
+ pinned.c.index--;
+ assert.notEqual(pinned.nav.project().snapshotId,released.snapshotId);
+ assert.equal((await pinned.nav.navigate({...beforeRelease,kind:'frame',index:1})).reason,'changed');
+ const rotating=fixture(frames.slice(),{running:true});
+ const selected=frames[2];
+ rotating.hook=async()=>{rotating.c.frames.shift();rotating.c.running=false;return true};
+ assert((await rotating.request({kind:'frame',index:2})).ok);
+ assert.equal(rotating.c.frames[rotating.c.index],selected);
+ const evicted=fixture(frames.slice(),{running:true});
+ evicted.hook=async()=>{evicted.c.frames.shift();evicted.c.running=false;return true};
+ assert.equal((await evicted.request({kind:'frame',index:0})).reason,'expired');
  // Scoped projection must not read global event/task/agent data, even a contaminated input.
  const guarded=[{tick:0},{tick:1}];for(const frame of guarded)for(const key of ['events','agents','tasks'])Object.defineProperty(frame,key,{get(){throw Error('global leak '+key)}});const own=fixture(guarded,{scope:'rover-1'});assert.equal(own.nav.project().events.length,0);assert((await own.request({kind:'step',direction:-1,mode:'frame'})).ok);assert.equal(own.c.index,0);assert.equal((await own.request({kind:'event',id:1})).reason,'scope');
  // One server pause for rapid input; the last selected frame wins without repeating a mutation.

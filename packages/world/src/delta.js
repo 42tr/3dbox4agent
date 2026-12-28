@@ -18,5 +18,21 @@ function apply(base,patch,depth=0){
  if(patch[0]===2&&patch.length===3&&Array.isArray(base)&&Number.isSafeInteger(patch[1])&&patch[1]>=0&&patch[1]<=20000&&container(patch[2])&&!Array.isArray(patch[2])){const out=base.slice(0,patch[1]),oldLength=out.length;out.length=patch[1];const keys=Object.keys(patch[2]);for(const key of keys){if(!/^(0|[1-9]\d*)$/.test(key)||Number(key)>=patch[1])throw Error('invalid array index');const index=Number(key),entry=patch[2][key];if(index>=oldLength&&(!Array.isArray(entry)||entry[0]!==0))throw Error('missing array base');out[index]=apply(out[index],entry,depth+1)}for(let i=oldLength;i<out.length;i++)if(!Object.hasOwn(out,i))throw Error('missing array item');return out}
  throw Error('invalid delta');
 }
-const api={diff,apply};if(typeof module!=='undefined')module.exports=api;else root.SandboxDelta=api;
+// The camera set is derived state carried outside the World patch. In
+// particular, an explicit empty object must clear the preceding images.
+function streamFrame(state,revision,data,reuse=false){
+ if(data.type!=='delta'||data.baseRevision!==revision||data.revision!==revision+1)throw Error('invalid delta base');
+ const {cameraFrames:previous,...base}=state;
+ const world=apply(base,data.patch);
+ let cameraFrames=data.cameraFrames;
+ if(data.cameraFramesUnchanged!==undefined){
+  if(!reuse||data.cameraFramesUnchanged!==true||cameraFrames!==undefined||
+     !previous||!Object.keys(previous).length||world.sceneId!==base.sceneId)throw Error('missing camera base');
+  cameraFrames=previous;
+ }else if(reuse&&(!cameraFrames||typeof cameraFrames!=='object'||Array.isArray(cameraFrames))){
+  throw Error('missing camera base');
+ }
+ return {revision:data.revision,world,cameraFrames};
+}
+const api={diff,apply,streamFrame};if(typeof module!=='undefined')module.exports=api;else root.SandboxDelta=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

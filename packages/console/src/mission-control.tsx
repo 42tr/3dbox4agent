@@ -59,7 +59,7 @@ type CameraConfig={enabled?:boolean;mount?:number[];yaw?:number;pitch?:number;fo
 type CameraFrame={version?:number;agentId:string;tick:number;width:number;height:number;mimeType?:string;yaw?:number;pitch?:number;fov?:number;svg?:string;url?:string};
 type Agent={rescue?:{workTicks:number};camera?:CameraConfig;mobility?:string;sensorRange?:number;communicationRange?:number;speed?:number;deployableRelay?:true;relayState?:{deployed:boolean;deployedTick?:number;taskId?:string;position?:[number,number]};thermal?:{limitC:number;resumeC:number};thermalState?:ThermalState;id:string;name:string;role:string;battery:number;status:string;disabled:boolean;x:number;y:number;taskId?:string;capabilities?:string[]};
 type InspectorDevice={context:DeviceContext;telemetry:Parameters<typeof projectDeviceObservations>[0]&{availableActions:DeviceAvailability[]}};
-type Mission={playback?:ReplayControls;inspectDevice?:(id:string)=>InspectorDevice|undefined;fixedSensors?:FixedSensor[];cardTaskTypes?:Pick<DeviceTask,'capability'|'behavior'>[];cameraFrames?:Record<string,CameraFrame>;renderReplayCamera?:(agentId:string)=>CameraFrame|undefined;constructionConfigured?:boolean;construction?:ConstructionView|null;materials?:MaterialView|null;heightfield?:{rows:number;cols:number;heights:number[];maxSlopeDegrees:number};replay?:ReplayView;chain?:TaskChainView;messages?:MessageContext;flow?:FlowView;sceneId:string;worldSize?:number;sceneName:string;tick:number;running:boolean;manualExecuting?:boolean;speed?:number;speedDisabled?:boolean;faultDisabled?:boolean;physicsMode?:string;executionMode?:string;playLabel?:string;statusLabel?:string;dispatchMode?:string;done:boolean;failed:boolean;selected:string;agents:Agent[];tasks:ExecutionTask[];events:ExecutionEvent[];frame:number;frames:number;is3d:boolean;available3d:boolean;graphicsFailure?:{code:string;title:string;body:string;help:string}|null;obstacles?:any[];source:string;connectAvailable?:boolean;connectDisabled?:boolean;connectLabel?:string;playDisabled:boolean;resetDisabled:boolean;connectionError?:string;creationPending?:boolean;sessionCleanup?:{busy:boolean;mayBeRunning:boolean};lidarAvailable?:boolean;sceneDisabled:boolean;observer:boolean;observerRunId?:string;remoteSession?:boolean;manual?:AssignmentContext;device?:DeviceContext;disturbances?:DisturbanceContext;geometry?:GeometryContext;settings?:SettingsContext;coordination?:CoordinatorContext;commandNodes?:NodeView;planReview?:PlanView};
+type Mission={playback?:ReplayControls;inspectDevice?:(id:string)=>InspectorDevice|undefined;fixedSensors?:FixedSensor[];cardTaskTypes?:Pick<DeviceTask,'capability'|'behavior'>[];cameraFrames?:Record<string,CameraFrame>;renderReplayCamera?:(agentId:string)=>CameraFrame|undefined;constructionConfigured?:boolean;construction?:ConstructionView|null;materials?:MaterialView|null;heightfield?:{rows:number;cols:number;heights:number[];maxSlopeDegrees:number};replay?:ReplayView;chain?:TaskChainView;messages?:MessageContext;flow?:FlowView;sceneId:string;worldSize?:number;sceneName:string;tick:number;running:boolean;manualExecuting?:boolean;speed?:number;speedDisabled?:boolean;faultDisabled?:boolean;physicsMode?:string;executionMode?:string;playLabel?:string;statusLabel?:string;dispatchMode?:string;done:boolean;failed:boolean;selected:string;agents:Agent[];tasks:ExecutionTask[];events:ExecutionEvent[];frame:number;frames:number;is3d:boolean;available3d:boolean;lunarStatus?:'loading'|'failed'|'ready';graphicsFailure?:{code:string;title:string;body:string;help:string}|null;obstacles?:any[];source:string;connectAvailable?:boolean;connectDisabled?:boolean;connectLabel?:string;playDisabled:boolean;resetDisabled:boolean;connectionError?:string;creationPending?:boolean;sessionCleanup?:{busy:boolean;mayBeRunning:boolean};lidarAvailable?:boolean;sceneDisabled:boolean;observer:boolean;observerRunId?:string;remoteSession?:boolean;manual?:AssignmentContext;device?:DeviceContext;disturbances?:DisturbanceContext;geometry?:GeometryContext;settings?:SettingsContext;coordination?:CoordinatorContext;commandNodes?:NodeView;planReview?:PlanView};
 let snapshot:Mission={sceneId:DEFAULT_SCENE_ID,sceneName:'现代工业园区',tick:0,running:false,done:false,failed:false,selected:'global',agents:[],tasks:[],events:[],frame:0,frames:0,is3d:false,available3d:false,source:'世界服务未连接',playDisabled:true,resetDisabled:true,sceneDisabled:true,observer:false};
 type ObserverOptions={signal?:AbortSignal;runId?:string;sceneRuntime?:unknown};
 type ObserverAction=(access:unknown,options?:ObserverOptions)=>Promise<void>;
@@ -348,7 +348,7 @@ function App(){
  const devicesOnly=useSyncExternalStore(subscribeScreen,()=>narrowScreen.matches)&&mobileDevices;
  const compactScene=compactPreference??(!devicesOnly&&trace==='replay');
  const traceHeader=useRef<HTMLDivElement>(null);
- const [taskFocus,setTaskFocus]=useState<{world:string;frame:number;id?:string;agentId?:string;live?:boolean}|null>(null);
+ const [taskFocus,setTaskFocus]=useState<{world:string;snapshotId:number;id?:string;agentId?:string;live?:boolean}|null>(null);
  const [taskLink,setTaskLink]=useState<{world:string;id:string}>();
  const deviceContent=useRef<HTMLDivElement>(null);
  const [inspected,setInspected]=useState<{world:string;id:string;kind:'device'|'sensor'}|null>(null);
@@ -473,7 +473,9 @@ function App(){
  useLayoutEffect(()=>{actions.followAgent?.(followedAgentId)},[followedAgentId]);
  const cameraMode=s.available3d?'webgl':s.remoteSession&&!cameraHistory?'remote':'still';
  const inspectorWorld=s.manual?.key||s.sceneId;
- const panelWorld=JSON.stringify([s.replay?.key??inspectorWorld,s.replay?.base,s.selected]);
+ const panelWorld=JSON.stringify([s.replay?.key??inspectorWorld,s.replay?.series??s.replay?.base,s.selected]);
+ // A retained snapshot can move to a different slider position as the window rolls.
+ const displayedSnapshot=s.replay?.snapshotId??s.frame;
  const recording=!!s.playback?.playable;
  const reviewing=recording&&s.frames>1;
  const atResult=s.done&&s.frame===s.frames-1;
@@ -483,7 +485,7 @@ function App(){
  const activeTask=s.tasks.find(t=>t.status==='active');
  const taskAgent=activeTask?s.agents.find(a=>a.id===(currentTask?.assignee?.id??activeTask.assignee)):undefined;
  const focus=taskFocus?.world===panelWorld&&!focused&&
-  (taskFocus.frame===s.frame||taskFocus.live&&!cameraHistory&&!atResult)?taskFocus:null;
+  (taskFocus.snapshotId===displayedSnapshot||taskFocus.live&&!cameraHistory&&!atResult)?taskFocus:null;
  const chosen=focus?.id?steps.find(step=>step.task.id===focus.id):undefined;
  const autoStep=!atResult&&reviewing&&!focus?steps.find(step=>step.task.id===currentTask?.id):undefined;
  const selectedStep=chosen??autoStep;
@@ -568,21 +570,22 @@ function App(){
    if(narrowScreen.matches)header?.scrollIntoView({block:'nearest'});
   });
  };
- const chooseTask=(id?:string,agentId?:string,frame=s.frame)=>{
+ const chooseTask=(id?:string,agentId?:string,snapshotId=displayedSnapshot)=>{
   if(focused)return;
   resetInspector();
   setInspected(null);
-  setTaskFocus({world:panelWorld,frame,id,agentId,live:s.running&&!recording&&frame===s.frame});
+  setTaskFocus({world:panelWorld,snapshotId,id,agentId,live:s.running&&!recording&&snapshotId===displayedSnapshot});
   if(canAutoFollow)setAutoFollow(false);
  };
  const navigateSnapshot=async(request:ReplayRequest)=>{
-  const event=request.kind==='event'?s.replay?.events.find(e=>e.id===request.id):undefined;
+  const series=s.replay?.series;
   const result=await actions.navigateReplay?.(request);
   const replay=snapshot.replay;
   if(!result?.ok||!replay||request.key!==replay.key||request.scope!==replay.scope||
-   request.base!==replay.base||result.index!==replay.frame)return;
+   (series===undefined?request.base!==replay.base:series!==replay.series)||result.index!==replay.frame)return;
+  const event=request.kind==='event'?replay.events.find(e=>e.id===request.id):undefined;
   if(event&&event.frame===replay.frame&&(event.taskId||event.agentId)){
-   chooseTask(event.taskId,event.agentId,replay.frame);
+   chooseTask(event.taskId,event.agentId,replay.snapshotId??replay.frame);
   }else if(request.kind==='latest'){
    setTaskFocus(null);
    if((reviewing||atResult)&&!focused){setInspected(null);resetInspector();setMobileDevices(true)}
@@ -644,11 +647,11 @@ function App(){
   setRunChange(operation);
   modal.showModal();
  };
- const exportBeforeRestart=()=>{
+ const exportBeforeRestart=(kind:'export'|'window')=>{
   if(snapshot.settings?.key!==restartKey.current)return;
   if(snapshot.selected!=='global')select('view','global');
   const replay=snapshot.replay;
-  if(replay?.canExport)actions.replayFile?.('export',replay.key,replay.base);
+  if(replay?.canExport)actions.replayFile?.(kind,replay.key,replay.base);
  };
  const confirmRunChange=()=>{
   restartDialog.current?.close();
@@ -718,7 +721,7 @@ function App(){
   </div>
  </>;
  const taskDetail=showInsight?<TaskInsight step={selectedStep} frame={s.frame} disabled={stepProps.disabled}
-  close={()=>setTaskFocus(reviewing&&!atResult?{world:panelWorld,frame:s.frame}:null)}
+  close={()=>setTaskFocus(reviewing&&!atResult?{world:panelWorld,snapshotId:displayedSnapshot}:null)}
   showTask={()=>{setTaskLink({world:panelWorld,id:selectedStep.task.id});selectTrace('tasks',true)}}
   seek={seekTaskEvent}>{deviceHeading}</TaskInsight>:null;
  const speedControl=<select id="mission-speed" value={String(s.speed||1)} disabled={s.speedDisabled||s.observer}
@@ -830,6 +833,11 @@ function App(){
      {viewToolbar&&canAutoFollow&&createPortal(<button className="btn mc-follow-agent" type="button" aria-pressed={autoFollow}
       onClick={()=>{if(!autoFollow&&focused)select('view','global');setAutoFollow(!autoFollow)}}>自动跟随 Agent</button>,viewToolbar)}
      {s.heightfield&&<div className="mc-terrain-legend">坡度上限 {s.heightfield.maxSlopeDegrees}° · 琥珀区域禁行</div>}
+     {s.is3d&&s.lunarStatus==='failed'&&<div className="mc-graphics-note" role="status">
+      <Cube size={17}/><div><b>部分月面资源未加载</b><p>仿真继续运行，部分设备暂用简化模型。</p>
+       <button type="button" className="mc-pill" onClick={()=>actions.retryLunarAssets?.()}>重新加载月面资源</button>
+      </div>
+     </div>}
      {!s.available3d&&s.graphicsFailure&&<div className="mc-graphics-note" role="status">
       <Cube size={17}/><div><b>{s.graphicsFailure.title}</b><p>{s.graphicsFailure.body}</p><small>{s.graphicsFailure.help}</small></div>
      </div>}
@@ -904,7 +912,8 @@ function App(){
        unit={s.playback?.unit} changeUnit={unit=>select('replayunit',unit)}
        navigate={seek} diagnostics={()=>openTools('实验报告与回放')}
        importFile={()=>actions.replayFile?.('import',s.replay?.key,s.replay?.base)}
-       exportFile={()=>actions.replayFile?.('export',s.replay?.key,s.replay?.base)}/>
+       exportFile={()=>actions.replayFile?.('export',s.replay?.key,s.replay?.base)}
+       exportWindow={()=>actions.replayFile?.('window',s.replay?.key,s.replay?.base)}/>
       {trace==='trace'&&response&&<p className="mc-command-response" role="status">{response} {waitingForWorld&&!s.connectDisabled&&connectControl}</p>}
      </div>
      {trace==='trace'&&showCommand&&<form className="mc-composer" onSubmit={commandSubmit}>
@@ -1061,11 +1070,15 @@ function App(){
    <div className="mc-restart-content">
     <h2 id="mc-restart-title">{runChangeTitle}</h2>
     <p id="mc-restart-notice">{runChangeNotice}可以先导出本次回放。</p>
+    {s.replay?.historyNotice&&<p>{s.replay.historyNotice}</p>}
+    {s.replay?.exportNotice&&<p role="status">{s.replay.exportNotice}</p>}
    </div>
    <div className="mc-restart-actions">
     <button type="button" className="mc-pill" autoFocus onClick={()=>restartDialog.current?.close()}>取消</button>
     <button type="button" className="mc-pill" disabled={!s.replay||s.replay.busy||s.replay.pending}
-     onClick={exportBeforeRestart}>{focused?'返回全局并导出回放':'导出回放'}</button>
+     onClick={()=>exportBeforeRestart('export')}>{focused?'返回全局并导出回放':'导出回放'}</button>
+    {s.replay?.windowFrames&&<button type="button" className="mc-pill" disabled={s.replay.busy||s.replay.pending}
+     onClick={()=>exportBeforeRestart('window')}>仅导出最近 {s.replay.windowFrames} 帧</button>}
     <button type="button" className="mc-pill violet" disabled={!canChangeRun(runChange,s)} onClick={confirmRunChange}>{runChange==='reset'?'确认重开':'确认切换'}</button>
    </div>
   </dialog>

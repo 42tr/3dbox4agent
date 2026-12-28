@@ -43,9 +43,16 @@ function releaseGroups({reuseImage=false}={}) {
     else if (command.includes('tests/release-checks.test.js')) server.push(command);
     else shards[index++%shards.length].push(command);
   }
-  rust.push('cargo test --locked --manifest-path packages/backend/Cargo.toml','node tests/backend-contracts.js');
+  rust.push('cargo test --locked --manifest-path packages/backend/Cargo.toml','node tests/backend-contracts.js',
+    'node tests/integration/camera-reuse.test.cjs',
+    'node tests/integration/journal-download.test.cjs');
   server.push('npm run typecheck:ui','node tests/integration/runner.test.js','node tests/integration/task-runs.test.js');
   browser.push(
+    'node tests/archive-integrity.test.js',
+    'node tests/integration/console-assets.test.cjs',
+    'node tests/integration/live-history.test.cjs',
+    'node tests/integration/run-pages.test.cjs',
+    'node tests/photo-modeling-ui.test.js',
     'node tests/task-scenes-ui.test.js',
     'node tests/console-workspace-ui.test.js',
     'node tests/integration/task-runs-browser.test.cjs',

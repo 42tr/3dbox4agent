@@ -16,14 +16,55 @@ import rock from '../assets/mission-control/kenney-space-kit/rock-largea.glb';
 import crater from '../assets/mission-control/kenney-space-kit/craterlarge.glb';
 // These meshes are a presentation layer. Collision and navigation use the snapshot's
 // documented simplified obstacles, never the decorative glTF mesh geometry.
-export function createLunarEnvironment(scene,renderer,onTextureReady){
+export function createLunarEnvironment(scene,renderer,onAssetsChanged){
  const root=new THREE.Group();root.name='Lunar outpost / snapshot presentation';root.visible=false;scene.add(root);
- const scenery=new THREE.Group();root.add(scenery);const loader=new GLTFLoader(),models={},pending=[];
+ const scenery=new THREE.Group();root.add(scenery);const loader=new GLTFLoader(),models={},pending=new WeakMap();
  const palette={metal:0xd9d6c9,metalRed:0xb3b3ac,metalDark:0x818482,dark:0x343638,rock:0x8d7964,rockDark:0x6c5b49,rockTrack:0xa38d72};
- const ready=Promise.all(Object.entries({dome,greenhouse,hangar,corridor,generator,dish,scout,cargo,service,powerUnit,commsDish,rock,crater}).map(async([name,url])=>{const gltf=await loader.loadAsync(url);gltf.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;o.geometry.userData.sharedLunarAsset=true;const materials=Array.isArray(o.material)?o.material:[o.material];for(const m of materials){if(!['scout','cargo','service','powerUnit','commsDish'].includes(name)){m.metalness=.08;m.roughness=.82}if(palette[m.name])m.color.setHex(palette[m.name]);if(m.name==='_defaultMat')m.color.setHex(0x87908d);m.needsUpdate=true}}});models[name]=gltf.scene;return name})).then(()=>{for(const job of pending.splice(0))job();renderer.domElement.dataset.assets='ready';window.dispatchEvent(new Event('sandbox-lunar-assets-ready'))}).catch(error=>{renderer.domElement.dataset.assets='failed';console.error('Lunar glTF assets:',error)});
- function model(name,width,x,z,rotation=0,depth,height){const holder=new THREE.Group();holder.position.set(x,0,z);holder.rotation.y=rotation;scenery.add(holder);const load=()=>{if(!holder.parent)return;const obj=models[name].clone(true),bounds=new THREE.Box3().setFromObject(obj),size=bounds.getSize(new THREE.Vector3()),center=bounds.getCenter(new THREE.Vector3()),factor=width/size.x;obj.position.set(-center.x,-bounds.min.y,-center.z);const pivot=new THREE.Group();pivot.add(obj);pivot.scale.set(factor,height?height/size.y:factor,depth?depth/size.z:factor);holder.add(pivot)};if(models[name])load();else pending.push(load);return holder}
- const texture=new THREE.TextureLoader().load(regolith,onTextureReady);texture.colorSpace=THREE.SRGBColorSpace;texture.wrapS=texture.wrapT=THREE.RepeatWrapping;texture.repeat.set(14,14);texture.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
- const groundMaterial=new THREE.MeshStandardMaterial({map:texture,color:0xb9c1c8,roughness:1,bumpMap:texture,bumpScale:.18});
+ const sources={dome,greenhouse,hangar,corridor,generator,dish,scout,cargo,service,powerUnit,commsDish,rock,crater};
+ async function loadModel([name,url]){
+  if(models[name])return;
+  const gltf=await loader.loadAsync(url);
+  gltf.scene.traverse(o=>{
+   if(!o.isMesh)return;
+   o.castShadow=true;o.receiveShadow=true;o.geometry.userData.sharedLunarAsset=true;
+   for(const m of Array.isArray(o.material)?o.material:[o.material]){
+    if(!['scout','cargo','service','powerUnit','commsDish'].includes(name)){m.metalness=.08;m.roughness=.82}
+    if(palette[m.name])m.color.setHex(palette[m.name]);
+    if(m.name==='_defaultMat')m.color.setHex(0x87908d);
+    m.needsUpdate=true;
+   }
+  });
+  models[name]=gltf.scene;
+ }
+ async function loadTexture(){
+  if(groundMaterial.map)return;
+  const texture=await new THREE.TextureLoader().loadAsync(regolith);
+  texture.colorSpace=THREE.SRGBColorSpace;
+  texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
+  texture.repeat.set(14,14);
+  texture.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+  groundMaterial.map=groundMaterial.bumpMap=habitatMaterial.bumpMap=texture;
+  groundMaterial.needsUpdate=habitatMaterial.needsUpdate=true;
+ }
+ // A scene can change while a fetch is pending. Keep no strong references
+ // to unmounted scenery and only replace a vehicle when its mesh is ready.
+ async function loadAssets(){
+  const status=renderer.domElement.dataset;
+  if(status.assets==='loading'||status.assets==='ready')return;
+  status.assets='loading';
+  const results=await Promise.allSettled([loadTexture(),...Object.entries(sources).map(loadModel)]);
+  const jobs=[];
+  scene.traverse(target=>{
+   const job=pending.get(target);
+   if(job&&models[job.name]){pending.delete(target);jobs.push(job.load)}
+  });
+  for(const load of jobs)load();
+  status.assets=results.every(result=>result.status==='fulfilled')?'ready':'failed';
+  if(status.assets==='ready')window.dispatchEvent(new Event('sandbox-lunar-assets-ready'));
+  onAssetsChanged();
+ }
+ function model(name,width,x,z,rotation=0,depth,height){const holder=new THREE.Group();holder.position.set(x,0,z);holder.rotation.y=rotation;scenery.add(holder);const load=()=>{if(!holder.parent)return;const obj=models[name].clone(true),bounds=new THREE.Box3().setFromObject(obj),size=bounds.getSize(new THREE.Vector3()),center=bounds.getCenter(new THREE.Vector3()),factor=width/size.x;obj.position.set(-center.x,-bounds.min.y,-center.z);const pivot=new THREE.Group();pivot.add(obj);pivot.scale.set(factor,height?height/size.y:factor,depth?depth/size.z:factor);holder.add(pivot)};if(models[name])load();else pending.set(holder,{name,load});return holder}
+ const groundMaterial=new THREE.MeshStandardMaterial({color:0xb9c1c8,roughness:1,bumpScale:.18});
  const terrainGeometry=new THREE.PlaneGeometry(420,420,100,100);terrainGeometry.rotateX(-Math.PI/2);const positions=terrainGeometry.attributes.position;
  for(let i=0;i<positions.count;i++){const x=positions.getX(i),z=positions.getZ(i),r=Math.hypot(x,z),edge=THREE.MathUtils.smoothstep(r,62,135);positions.setY(i,-.12+edge*(8+8*Math.sin(x*.022+z*.011)+5*Math.cos(z*.036-x*.014)))}terrainGeometry.computeVertexNormals();
  const terrain=new THREE.Mesh(terrainGeometry,groundMaterial);terrain.receiveShadow=true;root.add(terrain);
@@ -40,7 +81,7 @@ export function createLunarEnvironment(scene,renderer,onTextureReady){
  }
 
  
- const habitatMaterial=new THREE.MeshStandardMaterial({color:0xe1dfd3,roughness:.78,metalness:.12,bumpMap:texture,bumpScale:.035}),seamMaterial=new THREE.MeshStandardMaterial({color:0x999b95,roughness:.7}),glassMaterial=new THREE.MeshStandardMaterial({color:0xbfc3bc,roughness:.46,metalness:.22});
+ const habitatMaterial=new THREE.MeshStandardMaterial({color:0xe1dfd3,roughness:.78,metalness:.12,bumpScale:.035}),seamMaterial=new THREE.MeshStandardMaterial({color:0x999b95,roughness:.7}),glassMaterial=new THREE.MeshStandardMaterial({color:0xbfc3bc,roughness:.46,metalness:.22});
  function habitat(x,z,w,d,height=7.5,detailed=false){const offset=detailed?-2:0;if(detailed)d-=6;const g=new THREE.Group();g.position.set(x,0,z+offset);base.add(g);const dome=new THREE.Mesh(new THREE.SphereGeometry(1,48,24,0,Math.PI*2,0,Math.PI/2),habitatMaterial);dome.scale.set(w*.5,height,d*.5);dome.castShadow=true;dome.receiveShadow=true;g.add(dome);const skirt=new THREE.Mesh(new THREE.CylinderGeometry(w*.5,w*.5,1.3,48),habitatMaterial);skirt.scale.z=d/w;skirt.position.y=.65;skirt.castShadow=true;g.add(skirt);for(let i=-1;i<=1;i++){const port=new THREE.Mesh(new THREE.BoxGeometry(2.5,1.25,.15),glassMaterial);port.position.set(i*3.4,3.2,d*.5*Math.sqrt(1-(i*3.4/(w*.5))**2));g.add(port)}const door=new THREE.Mesh(new THREE.CylinderGeometry(1.9,1.9,5,32),habitatMaterial);door.rotation.x=Math.PI/2;door.position.set(0,1.9,d*.5+1.2);door.castShadow=true;g.add(door);const cap=new THREE.Mesh(new THREE.CircleGeometry(1.65,32),seamMaterial);cap.position.set(0,1.9,d*.5+3.72);g.add(cap);box(g,1.5,.18,.7,seamMaterial,0,height+.12,0);
  if(detailed){
   for(let n=0;n<12;n++){const a=n*Math.PI/6,points=[];for(let i=0;i<=32;i++){const t=i*Math.PI/64;points.push(new THREE.Vector3(Math.sin(t)*Math.cos(a)*w*.503,Math.cos(t)*height+.015,Math.sin(t)*Math.sin(a)*d*.503))}tube(g,points,.028,seamMaterial)}
@@ -126,10 +167,11 @@ export function createLunarEnvironment(scene,renderer,onTextureReady){
  }
  function agentModel(target,role='rover'){
   const name=role==='vehicle'?'cargo':role==='robot'?'service':'scout',holder=new THREE.Group();
-  target.traverse(o=>{if(o.isMesh&&!o.userData.agentId)o.visible=false});target.add(holder);
-  const load=()=>{if(!target.parent)return;const object=models[name].clone(true);object.name='lunar-vehicle-'+name;const bounds=new THREE.Box3().setFromObject(object),size=bounds.getSize(new THREE.Vector3()),radius=Math.hypot(size.x,size.z)/2;if(radius>.78)holder.scale.setScalar(.78/radius);holder.add(object)};
-  if(models[name])load();else pending.push(load);return holder;
+  target.add(holder);
+  const load=()=>{if(!target.parent)return;target.traverse(o=>{if(o.isMesh&&!o.userData.agentId)o.visible=false});const object=models[name].clone(true);object.name='lunar-vehicle-'+name;const bounds=new THREE.Box3().setFromObject(object),size=bounds.getSize(new THREE.Vector3()),radius=Math.hypot(size.x,size.z)/2;if(radius>.78)holder.scale.setScalar(.78/radius);holder.add(object)};
+  if(models[name])load();else pending.set(target,{name,load});return holder;
  }
  function setConstruction(plan){const states=new Map(plan.map(s=>[s.obstacleId,s.state]));for(const [id,objects]of facilityObjects)for(const object of objects)object.visible=!states.has(id)||states.get(id)==='built'}
- return {root,ready,mount,agentModel,setConstruction};
+ void loadAssets();
+ return {root,mount,agentModel,setConstruction,retry:loadAssets};
 }

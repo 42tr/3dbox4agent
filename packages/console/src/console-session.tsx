@@ -1,4 +1,4 @@
-import {useEffect, useSyncExternalStore} from 'react';
+import {useEffect, useRef, useSyncExternalStore} from 'react';
 
 type Session = {loading:boolean;authenticated:boolean;configured:boolean;username?:string;error?:string};
 let session:Session = {loading:true,authenticated:false,configured:false};
@@ -21,7 +21,10 @@ async function loadSession(){
     if(!response.ok)throw Error('请通过已启用账号登录的 Console 服务打开。');
     const value=await response.json();
     publish({...value,loading:false});
-  }catch(error){publish({loading:false,authenticated:false,configured:false,error:error instanceof Error?error.message:'无法检查登录状态'});}
+  }catch(error){
+    // A transient network failure on focus should not discard an active session.
+    if(!session.authenticated)publish({loading:false,authenticated:false,configured:false,error:error instanceof Error?error.message:'无法检查登录状态'});
+  }
 }
 export function useConsoleSession(required=false){
   const value=useSyncExternalStore(subscribe,snapshot);
@@ -37,9 +40,30 @@ export async function consoleFetch(route:string,options:RequestInit={}){
 }
 export function ConsoleAccount(){
   const value=useConsoleSession();
+  const channel=useRef<BroadcastChannel|null>(null);
+  useEffect(()=>{
+    if(!value.authenticated)return;
+    // An idle replay no longer polls the entire run list. Notify other tabs
+    // on logout without sharing session cookies or any account data.
+    const bus=typeof BroadcastChannel==='function'?new BroadcastChannel('3dbox-console-session'):null;
+    channel.current=bus;
+    if(bus)bus.onmessage=event=>{if(event.data==='logout')requireLogin()};
+    let checking=false;
+    const check=()=>{
+      if(checking||!session.authenticated||redirecting)return;
+      checking=true;
+      void loadSession().finally(()=>{checking=false});
+    };
+    window.addEventListener('focus',check);
+    return()=>{window.removeEventListener('focus',check);bus?.close();channel.current=null};
+  },[value.authenticated]);
   if(value.loading||!value.configured)return null;
   return value.authenticated?<button className="mc-pill" title={'当前账号：'+value.username} onClick={()=>{
     void fetch('/auth/logout',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:'{}'})
-      .then(response=>{if(response.ok)requireLogin();else alert('退出失败，请重试。');}).catch(()=>alert('无法连接登录服务，请重试。'));
+      .then(response=>{
+        if(!response.ok){alert('退出失败，请重试。');return}
+        channel.current?.postMessage('logout');
+        requireLogin();
+      }).catch(()=>alert('无法连接登录服务，请重试。'));
   }}>{value.username} · 退出登录</button>:<a className="mc-pill" href={loginUrl()}>登录</a>;
 }

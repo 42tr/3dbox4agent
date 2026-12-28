@@ -1658,3 +1658,5 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
  .mc-saved-scene span {grid-column:1/-1}
  .mc-saved-scene .mc-pill {min-height:38px;justify-content:center}
 }
+
+.mc-graphics-note button{pointer-events:auto;margin-top:6px}

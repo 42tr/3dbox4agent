@@ -33,6 +33,13 @@ fn label(a: &Value) -> String {
         .replace('"', "&quot;")
         .replace('\'', "&apos;")
 }
+pub fn refresh_due(w: &Value) -> bool {
+    array(&w["agents"]).iter().any(|a| {
+        a["camera"]["enabled"] == true
+            && u(&w["tick"]).is_multiple_of(u(&a["camera"]["updateTicks"]).max(1))
+    })
+}
+
 pub fn capture(w: &Value, old: &Value) -> Value {
     let mut frames = json!({});
     for a in array(&w["agents"])

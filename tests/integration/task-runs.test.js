@@ -204,6 +204,18 @@ function assertProgress(progress, token) {
     await legacy.call('create_run', {...input, config: {seed: 23}}, 'request_id_conflict');
     const other = await http(base, '/runs/v1/integrations', operator, {label: 'Other'});
     await http(base, '/runs/v1/runs/' + id, other.token, undefined, 403);
+    const page = '/runs/v1/runs?view=summary&limit=1';
+    const summary = await http(base, page, token);
+    assert.equal(summary.runs[0].run_id,id);
+    assert.deepEqual(Object.keys(summary.runs[0]).sort(),['objective','owner_label','phase','run_id','status','tick']);
+    assert.deepEqual(await http(base, page, other.token), {runs:[],next_before:null});
+    await http(base, page+'&before='+id, other.token, undefined, 400);
+    await http(base, '/runs/v1/runs?view=summary&limit=101', operator, undefined, 400);
+    await http(base, '/runs/v1/runs?view=summary&limit=0', operator, undefined, 400);
+    await http(base, '/runs/v1/runs/'+id+'?view=panel', token, undefined, 403);
+    const panel = await http(base, '/runs/v1/runs/'+id+'?view=panel', operator);
+    assert.equal(panel.can_observe,true);
+    assert.equal(panel.recording_context,undefined);
     const access = await http(base, `/runs/v1/runs/${id}/observer`, operator, {}); assert(access.observerToken);
     await http(base, `/runs/v1/runs/${id}/observer`, token, {}, 403);
     const rootArgs = {run_id: id, control_epoch: run.control_epoch};
@@ -329,6 +341,18 @@ function assertProgress(progress, token) {
       assert.notEqual(scored.experiment_score.reassignment.agent_id, 'vehicle-4');
       assert.equal(scored.experiment_score.reassignment_delay, scored.experiment_score.reassignment.tick-50);
       const saved = await http(base, '/runs/v1/runs/'+scored.run_id+'/report', operator);
+      const listed = await http(base, page, operator);
+      assert.equal(listed.runs[0].run_id,scored.run_id);
+      assert.equal(listed.next_before,scored.run_id);
+      const older = await http(base, page+'&before='+listed.next_before, operator);
+      assert.notEqual(older.runs[0].run_id,scored.run_id);
+      const inspect = await http(base, '/runs/v1/runs/'+scored.run_id+'?view=panel', operator);
+      assert.deepEqual(inspect.experiment_score,scored.experiment_score);
+      if(controller==='external'){
+        assert.equal(inspect.baseline.run_id,older.runs[0].run_id);
+        assert.equal(inspect.baseline.config.experiment.controller,'nearest');
+        assert.equal(inspect.baseline.recording_context,undefined);
+      }else assert.equal(inspect.baseline,undefined);
       assert.deepEqual(saved.experiment_score, scored.experiment_score);
       assert.deepEqual(saved.maintenance_order,scored.maintenance_order);
       assert.equal(saved.maintenance_order.status,'accepted');

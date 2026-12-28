@@ -73,6 +73,7 @@ struct Shared {
     workers: Pool,
     requests: Arc<Semaphore>,
     archives: Pool,
+    archive_downloads: Arc<Semaphore>,
     retention: Arc<tokio::sync::RwLock<()>>,
     dir: Option<PathBuf>,
     budget: usize,
@@ -206,6 +207,7 @@ impl World {
             requests: Arc::new(Semaphore::new(request_limit(limit))),
             workers: Pool::new(parallelism).with_journal_io(limit.min(32)),
             archives: Pool::new(parallelism.clamp(1, 4)),
+            archive_downloads: Arc::new(Semaphore::new(4)),
             retention: Arc::default(),
         }));
         world.maintain_archives(retention);
@@ -470,7 +472,10 @@ static CATALOG: LazyLock<Value> = LazyLock::new(|| {
 async fn request(State(world): State<World>, req: Request) -> Api {
     if let Some(preview) = &world.0.preview {
         let path = req.uri().path();
-        if (path == "/" && req.method() == Method::GET) || path.starts_with("/control/") {
+        if ((path == "/" || path.starts_with("/lunar/"))
+            && matches!(*req.method(), Method::GET | Method::HEAD))
+            || path.starts_with("/control/")
+        {
             return preview.handle(req).await;
         }
     }

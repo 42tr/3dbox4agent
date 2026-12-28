@@ -6,10 +6,11 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use flate2::{read::DeflateDecoder, write::DeflateEncoder, Compression};
 use serde_json::{json, Value};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fs::{self, File, OpenOptions},
     io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
+    sync::{Arc, Mutex},
     time::SystemTime,
 };
 use uuid::Uuid;
@@ -27,6 +28,8 @@ fn append_file(file: &mut File, bytes: &[u8]) -> io::Result<()> {
 const MAX_SEGMENT: usize = 64 << 20;
 const MAX_SNAPSHOT: usize = 16 << 20;
 const MAX_PAGE: usize = 8 << 20;
+const FULL_INTERVAL: u64 = 64;
+const MAX_ANCHORS: usize = 80;
 fn corrupt() -> ApiError {
     err(500, "journal_corrupt")
 }
@@ -77,7 +80,59 @@ pub(super) struct Checkpoint {
     index: usize,
     bytes: u64,
     head: String,
+    verified: Arc<Mutex<Verified>>,
     pub healthy: bool,
+}
+
+// Cache only verification metadata, never a decoded world or a file handle.
+// Each cache belongs to one live journal and one exact committed boundary.
+#[derive(Default)]
+struct Verified {
+    head: String,
+    frames: BTreeMap<u64, EventPrefix>,
+}
+
+#[derive(Clone)]
+struct EventPrefix {
+    count: usize,
+    digest: Option<String>,
+}
+impl EventPrefix {
+    fn from_world(world: &Value) -> Self {
+        let count = array(&world["events"]).len();
+        Self {
+            count,
+            digest: (count > 0).then(|| hash(canonical(&world["events"]))),
+        }
+    }
+}
+impl Checkpoint {
+    fn anchor(&self, target: u64) -> Option<(u64, EventPrefix)> {
+        let cache = self.verified.lock().unwrap();
+        if cache.head != self.head {
+            return None;
+        }
+        cache
+            .frames
+            .range(..=target)
+            .next_back()
+            .map(|(&rev, prior)| (rev, prior.clone()))
+    }
+
+    fn remember(&self, frames: BTreeMap<u64, EventPrefix>) {
+        if frames.is_empty() {
+            return;
+        }
+        let mut cache = self.verified.lock().unwrap();
+        if cache.head != self.head {
+            cache.frames.clear();
+            cache.head.clone_from(&self.head);
+        }
+        cache.frames.extend(frames);
+        while cache.frames.len() > MAX_ANCHORS {
+            cache.frames.pop_first();
+        }
+    }
 }
 
 pub struct Journal {
@@ -86,6 +141,7 @@ pub struct Journal {
     index: usize,
     file: Option<File>,
     head: String,
+    verified: Arc<Mutex<Verified>>,
     bytes: usize,
     pub count: usize,
     pub snapshots: bool,
@@ -102,6 +158,7 @@ impl Journal {
             index: 0,
             file: None,
             head: "0".repeat(64),
+            verified: Arc::default(),
             bytes: 0,
             count: 0,
             snapshots,
@@ -117,6 +174,7 @@ impl Journal {
             index: self.index,
             bytes: self.bytes as u64,
             head: self.head.clone(),
+            verified: self.verified.clone(),
             healthy: self.failure.is_none(),
         }
     }
@@ -187,7 +245,7 @@ impl Journal {
                 if full.len() > MAX_SNAPSHOT {
                     return Err(err(413, "snapshot_too_large"));
                 }
-                let patch = patch.filter(|_| revision % 64 != 0).map(encode);
+                let patch = patch.filter(|_| revision % FULL_INTERVAL != 0).map(encode);
                 let (encoding, raw) = match patch.as_deref() {
                     Some(delta) if delta.len() < full.len() => ("delta", delta),
                     _ => ("full", full),
@@ -223,7 +281,7 @@ impl Journal {
     }
 }
 
-fn decode_frame(p: &Value, w: &mut Value) -> Api<usize> {
+fn decode_frame(p: &Value, w: &mut Value, prior: &EventPrefix) -> Api<usize> {
     let n = p["rawBytes"]
         .as_u64()
         .filter(|n| (1..=MAX_SNAPSHOT as u64).contains(n))
@@ -238,23 +296,17 @@ fn decode_frame(p: &Value, w: &mut Value) -> Api<usize> {
         return Err(corrupt());
     }
     let value: Value = crate::unicode::decode(&buf).map_err(|_| corrupt())?;
-    let before = array(&w["events"]).len();
-    let old_hash = if before > 0 {
-        Some(hash(canonical(&w["events"])))
-    } else {
-        None
-    };
     match p["encoding"].as_str() {
         Some("full") => *w = value,
         Some("delta") if w.is_object() => delta::apply(w, &value).ok_or_else(corrupt)?,
         _ => return Err(corrupt()),
     }
     let events = w["events"].as_array().ok_or_else(corrupt)?;
-    if events.get(before..) != p["events"].as_array().map(Vec::as_slice) {
+    if events.get(prior.count..) != p["events"].as_array().map(Vec::as_slice) {
         return Err(corrupt());
     }
-    if let Some(prior) = old_hash {
-        if prior != hash(canonical(&Value::Array(events[..before].to_vec()))) {
+    if let Some(expected) = &prior.digest {
+        if *expected != hash(canonical(&Value::Array(events[..prior.count].to_vec()))) {
             return Err(corrupt());
         }
     }
@@ -327,12 +379,17 @@ fn open_read(path: &Path, index: usize) -> Api<File> {
         }
     })
 }
+pub(super) type FrameSink<'a> = dyn FnMut(u64, &Value) -> Api<()> + 'a;
+
+// Both random pages and complete downloads pass through the same reader.
+// A sink must keep its output private until this function verifies the tail.
 pub(super) fn page(
     dir: &Path,
     id: &str,
     admin: &str,
     request: Page,
     committed: Option<&Checkpoint>,
+    mut sink: Option<&mut FrameSink<'_>>,
 ) -> Api<Value> {
     if !uuid(id) {
         return Err(bad("invalid_journal_id"));
@@ -368,6 +425,10 @@ pub(super) fn page(
     let mut page = Vec::new();
     let mut bytes = 0;
     let mut full = false;
+    let resume = committed
+        .filter(|_| request.replay && request.after >= 0 && sink.is_none())
+        .and_then(|end| end.anchor(request.after as u64 + 1));
+    let mut verified = BTreeMap::new();
     for i in 0..=segments {
         if reason.is_some() || partial {
             return Err(corrupt());
@@ -462,11 +523,40 @@ pub(super) fn page(
             if request.replay
                 && version == 2
                 && !full
-                && page.len() < request.limit
+                && (sink.is_some() || page.len() < request.limit)
                 && request.through.is_none_or(|t| revision <= t)
             {
-                let size = decode_frame(p, &mut world)?;
+                // Even on a warm seek every row, event sequence and segment
+                // link above is checked, and the final head must still match.
+                if resume.as_ref().is_some_and(|(rev, _)| revision < *rev) {
+                    continue;
+                }
+                let prior = match &resume {
+                    Some((rev, prefix)) if *rev == revision => {
+                        if p["encoding"] != "full" || prefix.count + events.len() != count as usize
+                        {
+                            return Err(corrupt());
+                        }
+                        prefix.clone()
+                    }
+                    _ => EventPrefix::from_world(&world),
+                };
+                let size = decode_frame(p, &mut world, &prior)?;
+                if committed.is_some()
+                    && revision > 0
+                    && revision % FULL_INTERVAL == 0
+                    && p["encoding"] == "full"
+                {
+                    verified.insert(revision, prior);
+                    if verified.len() > MAX_ANCHORS {
+                        verified.pop_first();
+                    }
+                }
                 if frame <= request.after {
+                    continue;
+                }
+                if let Some(emit) = sink.as_mut() {
+                    emit(revision, &world)?;
                     continue;
                 }
                 if size > MAX_PAGE {
@@ -499,10 +589,18 @@ pub(super) fn page(
         if end > revision || request.after > end as i64 {
             return Err(bad("invalid_replay_revision"));
         }
+        if let Some(boundary) = committed {
+            boundary.remember(verified);
+        }
+        result["through"] = end.into();
+        if sink.is_some() {
+            result["frameCount"] = (end + 1).into();
+            result["type"] = "end".into();
+            return Ok(result);
+        }
         let last = page
             .last()
             .map_or(request.after, |v| u(&v["revision"]) as i64);
-        result["through"] = end.into();
         result["nextAfter"] = json!((last < end as i64).then_some(last));
         result["frames"] = Value::Array(page);
     } else {
@@ -549,6 +647,66 @@ pub fn sweep(dir: &Path, cutoff: SystemTime, active: &HashSet<String>) -> io::Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn warm_seek_keeps_prefix_validation_and_is_scoped_to_one_commit() {
+        let temp = tempfile::tempdir().unwrap();
+        let id = Uuid::new_v4().to_string();
+        let admin = hash("admin");
+        let mut j = Journal::open(temp.path(), &id, &admin, json!({}), true).unwrap();
+        j.segment_bytes = 4096;
+        let mut w = json!({"tick":0,"events":[],"data":"test".repeat(256)});
+        for revision in 0..=130 {
+            let old = w.clone();
+            w["tick"] = revision.into();
+            if revision % 32 == 0 {
+                w["events"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!({"seq":revision/32+1,"tick":revision}));
+            }
+            j.append(revision, &w, &encode(&w), Some(&delta::diff(&old, &w)))
+                .unwrap();
+        }
+        let end = j.checkpoint();
+        assert!(end.index > 0);
+        assert!(end.anchor(130).is_none());
+        let read = |boundary: &Checkpoint, after| {
+            page(
+                temp.path(),
+                &id,
+                &admin,
+                Page {
+                    after,
+                    limit: 5,
+                    through: None,
+                    replay: true,
+                },
+                Some(boundary),
+                None,
+            )
+        };
+        let cold = read(&end, 125).unwrap();
+        assert_eq!(cold["frames"][4]["world"], w);
+        assert_eq!(end.anchor(126).unwrap().0, 64);
+        assert_eq!(end.anchor(128).unwrap().0, 128);
+        assert_eq!(read(&j.checkpoint(), 125).unwrap(), cold);
+        assert_eq!(read(&end, 127).unwrap()["frames"][0], cold["frames"][2]);
+        // The first segment remains covered even when no prior patches need decoding.
+        let path = segment(temp.path(), &id, 0);
+        let original = fs::read_to_string(&path).unwrap();
+        let damaged = original.replacen("\"revision\":0", "\"revision\":1", 1);
+        assert_ne!(damaged, original);
+        fs::write(&path, damaged).unwrap();
+        assert_eq!(read(&end, 127).unwrap_err().code(), "journal_corrupt");
+        fs::write(path, original).unwrap();
+        w["tick"] = 131.into();
+        j.append(131, &w, &encode(&w), None).unwrap();
+        assert!(j.checkpoint().anchor(130).is_none());
+        assert_eq!(read(&end, 125).unwrap(), cold);
+        assert_eq!(read(&j.checkpoint(), 130).unwrap()["frames"][0]["world"], w);
+    }
+
     #[test]
     fn checkpoint_reads_only_committed_bytes_across_appends_and_rotation() {
         let temp = tempfile::tempdir().unwrap();
@@ -567,6 +725,7 @@ mod tests {
                     replay: true,
                 },
                 Some(boundary),
+                None,
             )
         };
         let mut w = json!({"events":[],"tick":0});
@@ -622,6 +781,7 @@ mod tests {
                     through: None,
                     replay: true,
                 },
+                None,
                 None,
             )
         };

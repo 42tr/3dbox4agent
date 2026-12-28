@@ -292,12 +292,7 @@ impl Session {
     }
     fn retain_frame(&mut self, patch: Option<&Value>) -> Api<()> {
         let world: Bytes = encode(&self.world).into();
-        let refresh = self.frames.is_empty()
-            || array(&self.world["agents"]).iter().any(|a| {
-                a["camera"]["enabled"] == true
-                    && (self.sim.tick() as u64)
-                        .is_multiple_of(u(&a["camera"]["updateTicks"]).max(1))
-            });
+        let refresh = self.frames.is_empty() || camera::refresh_due(&self.world);
         let cameras: Bytes = if refresh {
             self.cameras = camera::capture(&self.world, &self.cameras);
             encode(&self.cameras).into()

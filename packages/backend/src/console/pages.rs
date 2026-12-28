@@ -110,7 +110,97 @@ fn page(info: &Value) -> Bytes {
 <h2>最近 3 次提交</h2>{list}<p>此页面显示生成部署镜像时的版本信息。<br><a href="/deployment.json">查看 JSON 数据</a> · <a href="/control/world/health">健康检查</a></p>
 </main></body></html>"#,escape(repo),link(sha)).into()
 }
-pub async fn plain_index(path: &std::path::Path) -> Api {
+// Weak validators allow a single build to be revalidated across transfer
+// encodings. Use the metadata of the opened file, never a second path lookup
+// after the build may already have been replaced.
+fn index_tag(source: &Metadata) -> String {
+    #[cfg(unix)]
+    let file_id = std::os::unix::fs::MetadataExt::ino(source);
+    #[cfg(not(unix))]
+    let file_id = 0;
+    let modified = source
+        .modified()
+        .ok()
+        .and_then(|v| v.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |v| v.as_nanos());
+    format!("W/\"{file_id:x}-{modified:x}-{:x}\"", source.len())
+}
+
+fn revalidate(
+    mut response: Response,
+    headers: &HeaderMap,
+    tag: &str,
+    cache: &'static str,
+) -> Response {
+    let matches = headers
+        .get_all(header::IF_NONE_MATCH)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .map(str::trim)
+        .any(|v| v == "*" || v.trim_start_matches("W/") == tag.trim_start_matches("W/"));
+    if matches {
+        response = Response::builder().status(304).body(Body::empty()).unwrap();
+    }
+    let h = response.headers_mut();
+    h.insert(header::ETAG, tag.parse().unwrap());
+    h.insert(header::CACHE_CONTROL, cache.parse().unwrap());
+    response
+}
+
+// The two public servers expose only the content-addressed files emitted by
+// the lunar loader, never a general-purpose directory or the Console data dir.
+pub async fn lunar_asset(index: &Path, name: &str, h: &HeaderMap) -> Api {
+    let (hash, ext) = name.split_once('.').ok_or_else(missing)?;
+    if hash.len() != 8
+        || !hash
+            .bytes()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+    {
+        return Err(missing());
+    }
+    let mime = match ext {
+        "glb" => "model/gltf-binary",
+        "png" => "image/png",
+        _ => return Err(missing()),
+    };
+    let directory = index.with_file_name("lunar");
+    if !tokio::fs::symlink_metadata(&directory)
+        .await
+        .is_ok_and(|v| v.is_dir())
+    {
+        return Err(missing());
+    }
+    let path = directory.join(name);
+    if !tokio::fs::symlink_metadata(&path)
+        .await
+        .is_ok_and(|v| v.is_file())
+    {
+        return Err(missing());
+    }
+    let mut options = tokio::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    let file = options.open(&path).await.map_err(|_| missing())?;
+    let info = file.metadata().await.map_err(|_| missing())?;
+    if !info.is_file() {
+        return Err(missing());
+    }
+    let out = Response::builder()
+        .header(header::CONTENT_TYPE, mime)
+        .header(header::CONTENT_LENGTH, info.len())
+        .body(Body::from_stream(ReaderStream::with_capacity(file, 65536)))
+        .unwrap();
+    Ok(revalidate(
+        out,
+        h,
+        &format!("\"{name}\""),
+        "public, max-age=31536000, immutable",
+    ))
+}
+
+pub async fn plain_index(path: &Path, h: &HeaderMap) -> Api {
     let file = tokio::fs::File::open(path).await.map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             err(503, "console_not_built")
@@ -118,11 +208,12 @@ pub async fn plain_index(path: &std::path::Path) -> Api {
             internal(e)
         }
     })?;
-    let len = file.metadata().await.map_err(internal)?.len();
-    Ok(html(
+    let source = file.metadata().await.map_err(internal)?;
+    let out = html(
         Body::from_stream(ReaderStream::with_capacity(file, 65536)),
-        len,
-    ))
+        source.len(),
+    );
+    Ok(revalidate(out, h, &index_tag(&source), "no-cache"))
 }
 struct Compressed {
     source: Metadata,
@@ -182,18 +273,21 @@ impl Pages {
             html(self.deploy.clone(), self.deploy.len() as u64)
         }
     }
-    async fn compressed(&self) -> Api<Bytes> {
+    pub async fn asset(&self, name: &str, h: &HeaderMap) -> Api {
+        lunar_asset(&self.path, name, h).await
+    }
+    async fn compressed(&self) -> Api<(Bytes, String)> {
         let current = tokio::fs::metadata(&self.path).await.map_err(internal)?;
         let mut cached = self.gzip.clone().lock_owned().await;
         if cached.matches(&current) {
-            return Ok(cached.bytes.clone());
+            return Ok((cached.bytes.clone(), index_tag(&cached.source)));
         }
         // The UI build replaces index.html atomically. Keep the lock inside
         // the blocking task even when the request that noticed it is cancelled.
         let path = self.path.clone();
         tokio::task::spawn_blocking(move || {
             *cached = Compressed::load(&path).map_err(internal)?;
-            Ok(cached.bytes.clone())
+            Ok((cached.bytes.clone(), index_tag(&cached.source)))
         })
         .await
         .map_err(internal)?
@@ -217,14 +311,14 @@ impl Pages {
                 })
             });
         let mut out = if gzip {
-            let bytes = self.compressed().await?;
+            let (bytes, tag) = self.compressed().await?;
             let length = bytes.len() as u64;
             let mut out = html(bytes, length);
             out.headers_mut()
                 .insert(header::CONTENT_ENCODING, "gzip".parse().unwrap());
-            out
+            revalidate(out, h, &tag, "no-cache")
         } else {
-            plain_index(&self.path).await?
+            plain_index(&self.path, h).await?
         };
         out.headers_mut()
             .insert(header::VARY, "accept-encoding".parse().unwrap());
@@ -250,25 +344,36 @@ mod tests {
             deploy: Bytes::new(),
             info: Bytes::new(),
         };
-        let old = pages.compressed().await.unwrap();
+        let (old, old_tag) = pages.compressed().await.unwrap();
         let replacement = dir.path().join("new.html");
         let expected = "updated page".repeat(8192);
         fs::write(&replacement, &expected).unwrap();
         fs::rename(replacement, path).unwrap();
         let readers = futures_util::future::join_all((0..16).map(|_| pages.compressed())).await;
-        let bytes = readers[0].as_ref().unwrap();
+        let (bytes, tag) = readers[0].as_ref().unwrap();
+        assert_ne!(tag, &old_tag);
         assert_ne!(bytes.as_ptr(), old.as_ptr());
         assert!(readers
             .iter()
-            .all(|v| v.as_ref().unwrap().as_ptr() == bytes.as_ptr()));
+            .all(|v| v.as_ref().unwrap().0.as_ptr() == bytes.as_ptr()));
         let mut data = String::new();
         GzDecoder::new(&bytes[..])
             .read_to_string(&mut data)
             .unwrap();
         assert_eq!(data, expected);
         let mut headers = HeaderMap::new();
+        headers.insert(header::IF_NONE_MATCH, tag.parse().unwrap());
+        headers.insert(header::ACCEPT_ENCODING, "gzip".parse().unwrap());
+        let unchanged = pages.index(&headers).await.unwrap();
+        assert_eq!(unchanged.status(), 304);
+        assert_eq!(unchanged.headers()[header::ETAG], tag.as_str());
+        assert_eq!(unchanged.headers()[header::VARY], "accept-encoding");
+        assert!(to_bytes(unchanged.into_body(), 0).await.unwrap().is_empty());
+        headers.insert(header::IF_NONE_MATCH, old_tag.parse().unwrap());
         headers.insert(header::ACCEPT_ENCODING, "gzip;q=0".parse().unwrap());
         let uncompressed = pages.index(&headers).await.unwrap();
+        assert_eq!(uncompressed.headers()[header::CACHE_CONTROL], "no-cache");
+        assert_eq!(uncompressed.headers()[header::ETAG], tag.as_str());
         assert!(!uncompressed
             .headers()
             .contains_key(header::CONTENT_ENCODING));

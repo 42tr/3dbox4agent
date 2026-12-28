@@ -2,7 +2,7 @@ import json
 import re
 import subprocess
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 
 CONSOLE = Path(__file__).resolve().parent
@@ -57,7 +57,7 @@ shared = ';\n'.join((
     scripts(WORLD, 'experiments reports/service-load-report recording-context'),
     scripts(ui, 'observer-access experiment-assets'),
     scripts(WORLD, 'replay reports/safety-report'),
-    scripts(ui, 'catalog-handoff'),
+    scripts(ui, 'catalog-handoff replay-files'),
     scripts(WORLD, 'delta reports/planner-report reports/policy-report reports/policy-trace reports/policy-rerun-report task-graph links'),
     scripts(WORLD / 'reports', 'system-report server-link-report server-risk-report roadblock-report'),
     scripts(ui, 'patrol-review'),
@@ -77,10 +77,19 @@ licenses = [MODULES / name / 'LICENSE' for name in (
 licenses.extend(sorted((MODULES / '@protobufjs').glob('*/LICENSE')))
 licenses.extend(CONSOLE / 'assets/mission-control' / kit / 'LICENSE.txt'
                 for kit in ('kenney-space-kit', 'kenney-pirate-kit'))
-bundle = subprocess.check_output([
-    *ESBUILD, ui / 'browser.js', '--bundle', '--format=iife', '--loader:.css=text',
-    '--loader:.glb=dataurl', '--loader:.png=dataurl', '--define:process.env.NODE_ENV="production"',
-], cwd=ROOT, text=True)
+dist = CONSOLE / 'dist'
+dist.mkdir(exist_ok=True)
+with TemporaryDirectory(dir=dist) as directory:
+    stage = Path(directory)
+    subprocess.run(['node', CONSOLE / 'bundle.mjs', stage], cwd=ROOT, check=True)
+    bundle = (stage / 'browser.js').read_text()
+    # Publish content-addressed assets before index.html. Previous pages can
+    # continue to fetch their own files during an atomic local rebuild.
+    (dist / 'lunar').mkdir(exist_ok=True)
+    for asset in (stage / 'lunar').iterdir():
+        if not re.fullmatch(r'[A-Z0-9]{8}\.(glb|png)', asset.name):
+            raise ValueError(f'Unexpected lunar asset: {asset.name}')
+        asset.replace(dist / 'lunar' / asset.name)
 
 policy = json.loads((EXAMPLES / 'policy-acceptance-public-codex.json').read_text())['example']
 replacements = {
@@ -106,8 +115,6 @@ html = re.sub(r'/\* ([A-Z0-9_]+) \*/', insert, (ui / 'app.html').read_text())
 if replacements:
     raise ValueError(f'Missing build markers: {", ".join(replacements)}')
 
-dist = CONSOLE / 'dist'
-dist.mkdir(exist_ok=True)
 with NamedTemporaryFile(mode='w', encoding='utf-8', dir=dist, delete=False) as output:
     temporary_path = Path(output.name)
     try:

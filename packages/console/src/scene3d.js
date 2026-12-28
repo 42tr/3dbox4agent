@@ -21,7 +21,7 @@ import surfaceDomain from '@42tr/3dbox4agent-world/surface-domain';
 // Visuals consume snapshots only; geometry is illustrative, not collision geometry.
 window.SandboxGraphics=graphics;
 window.SandboxIndustrialCampus=industrialCampusLayout;
-window.createParkView = function(canvas, onSelect, onUnavailable) {
+window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChanged) {
   const renderer = new THREE.WebGLRenderer({canvas, context:graphics.createContext(canvas), antialias:true, alpha:false});
   let graphicsLost=false;
   canvas.addEventListener('webglcontextlost',()=>{graphicsLost=true;onUnavailable?.({code:'WEBGL_CONTEXT_LOST'})});
@@ -117,7 +117,8 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
     updateCameraFocus();
   }
   const ambient=new THREE.HemisphereLight(0xd1e3fa,0x776957,2.05);scene.add(ambient);
-  const sun=new THREE.DirectionalLight(0xfff2df,3.6);sun.position.set(-50,60,-40);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-110,right:110,top:110,bottom:-110,near:1,far:250});sun.shadow.bias=-.0004;sun.shadow.normalBias=.085;sun.shadow.radius=2;scene.add(sun);const lunarEnvironment=createLunarEnvironment(scene,renderer,refreshAssets);
+  const sun=new THREE.DirectionalLight(0xfff2df,3.6);sun.position.set(-50,60,-40);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-110,right:110,top:110,bottom:-110,near:1,far:250});sun.shadow.bias=-.0004;sun.shadow.normalBias=.085;sun.shadow.radius=2;scene.add(sun);
+  let lunarEnvironment;
   const mat=(color,options={})=>new THREE.MeshStandardMaterial({color,roughness:.82,...options});
   const ground=mat(0xc7dbd1),road=mat(0x9db5aa),building=mat(0xf4f7f3),roof=mat(0xb1c9bf),dark=mat(0x587d70),windowMat=mat(0x86afa4),accent=mat(0x098b83),orange=mat(0xd8904d),red=mat(0xcf6650);
   const agentMetal=mat(0xc2c8c5,{roughness:.48,metalness:.18});
@@ -177,7 +178,7 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
   }
   const constructionOverlays=new Map(),constructionMaterial=new THREE.LineBasicMaterial({color:0xd8b479}),unknownConstructionMaterial=new THREE.LineBasicMaterial({color:0x929eae});
   function updateConstruction(state,plan){
-   lunarEnvironment.setConstruction(plan);const status=new Map(plan.map(s=>[s.obstacleId,s.state]));for(const g of buildingGroups)g.visible=!status.has(g.userData.obstacleId)||status.get(g.userData.obstacleId)==='built';
+   lunarEnvironment?.setConstruction(plan);const status=new Map(plan.map(s=>[s.obstacleId,s.state]));for(const g of buildingGroups)g.visible=!status.has(g.userData.obstacleId)||status.get(g.userData.obstacleId)==='built';
    const pending=plan.filter(s=>s.state!=='built');for(const [id,item]of constructionOverlays)if(!pending.some(s=>s.obstacleId===id)){scene.remove(item.line);item.line.geometry.dispose();constructionOverlays.delete(id)}
    for(const s of pending){const o=state.obstacles.find(o=>o.id===s.obstacleId);if(!o)continue;const top=elevation.bounds(state.heightfield,o)[1],key=JSON.stringify([o,top]);let item=constructionOverlays.get(o.id);if(!item||item.key!==key){if(item){scene.remove(item.line);item.line.geometry.dispose()}const box=new THREE.BoxGeometry(o.w,o.height,o.h),line=new THREE.LineSegments(new THREE.EdgesGeometry(box),constructionMaterial);box.dispose();line.position.set(o.x+o.w/2-center,top+o.height/2,o.y+o.h/2-center);line.name='construction-perimeter-'+o.id;scene.add(line);item={key,line};constructionOverlays.set(o.id,item)}item.line.material=s.state==='unknown'?unknownConstructionMaterial:constructionMaterial}
   }
@@ -294,10 +295,10 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
         agentMesh(visual,agentGeometry.box,agentMetal,.05,1.12,z*1.28,.28,.22,.18);
       }
     }
-    const hit=new THREE.Mesh(new THREE.BoxGeometry(5,5,5),new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false}));hit.position.y=window.SandboxSensors.isAir(a)?0:2;hit.userData.agentId=a.id;g.add(hit);pickables.push(hit);scene.add(g);if(lastState?.sceneId?.startsWith('lunar')&&model!=='air')lunarEnvironment.agentModel(visual,a.role);agents.set(a.id,{group:g,hit,visual,visualKey,industrialKind});if(!industrialKind&&!lastState?.sceneId?.startsWith('lunar'))fitAgentVisual(visual,hit);
+    const hit=new THREE.Mesh(new THREE.BoxGeometry(5,5,5),new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false}));hit.position.y=window.SandboxSensors.isAir(a)?0:2;hit.userData.agentId=a.id;g.add(hit);pickables.push(hit);scene.add(g);if(lunarEnvironment?.root.visible&&model!=='air')lunarEnvironment.agentModel(visual,a.role);agents.set(a.id,{group:g,hit,visual,visualKey,industrialKind});if(!industrialKind&&!lastState?.sceneId?.startsWith('lunar'))fitAgentVisual(visual,hit);
   }
   function focusTerrainEffects(state,selected){return state.agents.some(a=>a.id===selected)?[]:state.terrainEffects||[]}
-  let lastFrameHistory,lastFrameIndex=-1,lastMoving=false;
+  let lastFrameHistory,lastFrameIndex=-1,historyStart=0,lastMoving=false;
   function update(state,selected,showLinks=true,options={}){
     sceneRevision++;
     const previousDisplay=lastState;
@@ -305,7 +306,10 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
     const movingLive=options.running||options.liveObserver;
     // A display update can contain several ticks at higher playback speeds.
     // Only join frames from the same advancing history, never a seek or reset.
-    const advancing=lastMoving&&options.history===lastFrameHistory&&options.frameIndex>lastFrameIndex&&options.history?.[lastFrameIndex]===lastState;
+    historyStart=options.historyStart??0;
+    const priorIndex=lastMoving&&options.history===lastFrameHistory?
+      (options.history?.[lastFrameIndex]===lastState?lastFrameIndex:options.history?.lastIndexOf(lastState)):-1;
+    const advancing=priorIndex>=historyStart&&options.frameIndex>priorIndex;
     const smooth=motion.eligible(lastState,state,advancing?lastState:options.previous,selected,lastSelected,movingLive,reducedMotion?.matches);
     const same=state===lastState&&!selectionChanged,now=performance.now();
     lastFrameHistory=options.history;lastFrameIndex=options.frameIndex;lastMoving=movingLive;
@@ -325,7 +329,14 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
       park.updateYard(state.chargingStation,state.part?.site);
       park.setDetail(park.yard,quality.profile(qualityName).detail);
     }
-    lunarEnvironment.root.visible=lunar;parkGround.visible=!industrial&&!lunar&&!state.heightfield;parkGround.scale.set((state.worldSize??100)/100,1,(state.worldSize??100)/100);updateField(state,lunar);if(lunar)lunarEnvironment.mount(state.obstacles,state.heightfield);roads.visible=!authoredPresentation.matches(state)&&!industrial&&!lunar&&!shore&&!state.heightfield&&center===50;trees.visible=!authoredPresentation.matches(state)&&!industrial&&!lunar&&!shore&&quality.profile(qualityName).detail;shoreWater.visible=shore&&!state.surfaceDomain;surfacePresentation.update(state.surfaceDomain,state.terrain||[],focusTerrainEffects(state,selected));ground.color.setHex(lunar?0x8b8985:shore?0xd8c9a5:0xc7dbd1);building.color.setHex(lunar?0xbcbcb6:shore?0xc4b89b:0xf4f7f3);roof.color.setHex(lunar?0x8b8f8c:shore?0x938f7d:0xb1c9bf);const backdrop=lunar?0x756754:modern?0x354655:industrial?0x758a94:0xdce9e4;renderer.setClearColor(backdrop);scene.fog.color.setHex(backdrop);updateBuildings(lunar&&state.obstacles.some(o=>o.id==='habitat')?[]:state.obstacles);scene.fog.near=lunar?160:modern?475:industrial?345:230;scene.fog.far=lunar?330:modern?610:industrial?485:400;const focus=state.agents.find(a=>a.id===selected);updateFixedSensors(state.fixedSensors||[],!focus);updateRoadblocks(state.roadblocks||[],!focus);updateRisk(focus?[]:state.riskZones||[]);updateTerrain(lunar?[]:(state.terrain||[]).filter(z=>!state.surfaceDomain||surfaceDomain.regionKind(state.surfaceDomain,z)!=='water'),focus?[]:state.terrainEffects||[]);const observation=focus?window.SandboxEngine.observe(state,focus.id):null,visibleIds=new Set(observation?.nearby.map(a=>a.id)||[]);updateConstruction(state,window.SandboxConstruction.visualPlan(state.construction,!!focus));updateLinks(focus?[]:window.SandboxLinks.activeHops(state),!focus&&showLinks);
+    if(lunar&&!lunarEnvironment){
+      lunarEnvironment=createLunarEnvironment(scene,renderer,()=>{
+        refreshAssets();
+        if(lunarEnvironment.root.visible)onAssetsChanged?.();
+      });
+    }
+    if(lunarEnvironment)lunarEnvironment.root.visible=lunar;
+    parkGround.visible=!industrial&&!lunar&&!state.heightfield;parkGround.scale.set((state.worldSize??100)/100,1,(state.worldSize??100)/100);updateField(state,lunar);if(lunar)lunarEnvironment.mount(state.obstacles,state.heightfield);roads.visible=!authoredPresentation.matches(state)&&!industrial&&!lunar&&!shore&&!state.heightfield&&center===50;trees.visible=!authoredPresentation.matches(state)&&!industrial&&!lunar&&!shore&&quality.profile(qualityName).detail;shoreWater.visible=shore&&!state.surfaceDomain;surfacePresentation.update(state.surfaceDomain,state.terrain||[],focusTerrainEffects(state,selected));ground.color.setHex(lunar?0x8b8985:shore?0xd8c9a5:0xc7dbd1);building.color.setHex(lunar?0xbcbcb6:shore?0xc4b89b:0xf4f7f3);roof.color.setHex(lunar?0x8b8f8c:shore?0x938f7d:0xb1c9bf);const backdrop=lunar?0x756754:modern?0x354655:industrial?0x758a94:0xdce9e4;renderer.setClearColor(backdrop);scene.fog.color.setHex(backdrop);updateBuildings(lunar&&state.obstacles.some(o=>o.id==='habitat')?[]:state.obstacles);scene.fog.near=lunar?160:modern?475:industrial?345:230;scene.fog.far=lunar?330:modern?610:industrial?485:400;const focus=state.agents.find(a=>a.id===selected);updateFixedSensors(state.fixedSensors||[],!focus);updateRoadblocks(state.roadblocks||[],!focus);updateRisk(focus?[]:state.riskZones||[]);updateTerrain(lunar?[]:(state.terrain||[]).filter(z=>!state.surfaceDomain||surfaceDomain.regionKind(state.surfaceDomain,z)!=='water'),focus?[]:state.terrainEffects||[]);const observation=focus?window.SandboxEngine.observe(state,focus.id):null,visibleIds=new Set(observation?.nearby.map(a=>a.id)||[]);updateConstruction(state,window.SandboxConstruction.visualPlan(state.construction,!!focus));updateLinks(focus?[]:window.SandboxLinks.activeHops(state),!focus&&showLinks);
     for(const a of state.agents){
       const old=agents.get(a.id),air=window.SandboxSensors.isAir(a),model=window.SandboxAgentVisual.model(a,air);
       const industrialKind=industrialDeviceKind(a,model);
@@ -412,7 +423,6 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
   });
   window.addEventListener('pageshow',event=>{if(event.persisted)refreshThumbnails()});
   function refreshAssets(){refreshThumbnails();renderer.shadowMap.needsUpdate=true}
-  lunarEnvironment.ready.then(refreshAssets);
   surfacePresentation.ready.then(refreshAssets);
   function thumbnails(now){
     const elapsed=now-lastThumbnailAt;
@@ -648,7 +658,7 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
     if(w&&h&&(renderedRevision!==sceneRevision||!renderedCamera.equals(viewCamera.matrixWorld)||
         !renderedProjection.equals(viewCamera.projectionMatrix))){
       if(overlay&&!overlay.hidden&&lastSelected==='global'){
-        drawOverlay(viewCamera,w,h,lastState,agents,lastFrameHistory,lastFrameIndex,center,floor,overlay.dataset.agent);
+        drawOverlay(viewCamera,w,h,lastState,agents,lastFrameHistory,lastFrameIndex,center,floor,overlay.dataset.agent,historyStart);
       }
       renderViewport(h,loadedTruck);
       renderedRevision=sceneRevision;
@@ -659,5 +669,8 @@ window.createParkView = function(canvas, onSelect, onUnavailable) {
     thumbnails(now);
   }
   requestAnimationFrame(animate);
-  return {update,resetCamera,setQuality,setTrackedAgent,setPresentation:authoredPresentation.setRelease};
+  return {update,resetCamera,setQuality,setTrackedAgent,setPresentation:authoredPresentation.setRelease,
+    get lunarStatus(){return lunarEnvironment?.root.visible?canvas.dataset.assets:undefined},
+    retryLunarAssets(){if(lunarEnvironment?.root.visible)void lunarEnvironment.retry()}
+  };
 };

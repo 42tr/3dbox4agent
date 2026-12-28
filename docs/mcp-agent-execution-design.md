@@ -202,6 +202,8 @@ ObjectiveEvaluator 读取权威 World 状态，而不是 Agent 自述：
 | --- | --- |
 | `GET /runs/v1/capabilities` | 当前身份可用的场景、目标、工具参数和限制 |
 | `GET /runs/v1/runs`、`GET /runs/v1/runs/:runId` | 按调用者授权列出、读取运行 |
+| `GET /runs/v1/runs?view=summary&limit=50` | 按创建顺序倒序返回任务指令、运行 ID、可见的归属标签、状态、阶段和步数。每页 1–100 条，默认 50 条。将非空的 `next_before` 作为下一页的 `before` 传入。省略查询参数时保留原列表格式 |
+| `GET /runs/v1/runs/:runId?view=panel` | 仅供操作员读取当前面板详情。已结束的运输对照会查找同一实验、种子和 World 运行时的最近可比内置策略结果，不受列表页码限制 |
 | `POST /runs/v1/runs` | stdio 适配器和其他入口调用同一创建契约 |
 | `POST /runs/v1/runs/:runId/commands/:command` | 有类型的命令白名单，复用 MCP 校验与幂等规则 |
 | `GET /runs/v1/runs/:runId/observations` | 按身份和指定视角返回观察 |

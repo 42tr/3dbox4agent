@@ -8,7 +8,7 @@ export function createMapOverlay(stage){
  const ctx=surface.getContext('2d'),mini=footprint.getContext('2d');
  const point=new THREE.Vector3(),ray=new THREE.Raycaster(),ground=new THREE.Plane(new THREE.Vector3(0,1,0),0);
  const project=(x,y,z,camera)=>point.set(x,y,z).project(camera);
- return function draw(camera,w,h,state,agents,history,index,center,floor,id){
+ return function draw(camera,w,h,state,agents,history,index,center,floor,id,historyStart=0){
   if(!state||!w||!h)return;
   const ratio=Math.min(2,window.devicePixelRatio||1);
   if(surface.width!==Math.round(w*ratio)||surface.height!==Math.round(h*ratio)){
@@ -70,7 +70,7 @@ export function createMapOverlay(stage){
   }
   if(paths==='true'){
    const trail=[];
-   for(let i=Math.max(0,index-90);i<index;i++){
+   for(let i=Math.max(historyStart,index-90);i<index;i++){
     const prev=history?.[i]?.agents.find(v=>v.id===id);
     if(prev)trail.push(screen(prev.x-center,prev.flightZ??floor(prev.x,prev.y),prev.y-center));
    }

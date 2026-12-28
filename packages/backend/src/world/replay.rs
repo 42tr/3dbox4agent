@@ -15,6 +15,8 @@ use std::{
 };
 use tokio::sync::OwnedSemaphorePermit;
 
+mod download;
+
 impl World {
     pub(super) fn maintain_archives(&self, retention: Duration) {
         let Some(dir) = self.0.dir.clone() else {
@@ -84,6 +86,7 @@ impl World {
                 .filter(|t| t.len() == 43 && token_id(t, 43))
                 .ok_or_else(auth_error)?,
         );
+        let mut download = None;
         let (page, branch, include) = if method == Method::POST && op == "fork" {
             let revision = input["revision"]
                 .as_u64()
@@ -118,11 +121,24 @@ impl World {
             )
         } else if method == Method::GET && matches!(op, "" | "replay") {
             let q = query(uri);
-            (
-                journal::Page::parse(&q, op == "replay")?,
-                None,
-                q.get("camera").is_none_or(|v| v != "0"),
-            )
+            let page = journal::Page::parse(&q, op == "replay")?;
+            let include = q.get("camera").is_none_or(|v| v != "0");
+            if q.get("archive").is_some_and(|v| v == "1") {
+                if !page.replay || page.after != -1 || q.contains_key("limit") {
+                    return Err(bad("invalid_replay_cursor"));
+                }
+                let permit = self
+                    .0
+                    .archive_downloads
+                    .clone()
+                    .try_acquire_owned()
+                    .map_err(|_| err(429, "archive_busy"))?;
+                download = Some(download::Download::new(
+                    q.get("camera").map(String::as_str),
+                    permit,
+                ));
+            }
+            (page, None, include)
         } else {
             return Err(missing());
         };
@@ -133,8 +149,19 @@ impl World {
         self.0
             .archives
             .run(move || {
-                let mut saved = journal::page(&dir, &id, &admin, page, end.as_ref())?;
+                let read = |sink: Option<&mut journal::FrameSink<'_>>| {
+                    journal::page(&dir, &id, &admin, page, end.as_ref(), sink)
+                };
+                let mut saved = match &mut download {
+                    Some(writer) => read(Some(&mut |rev, w| writer.frame(rev, w)))?,
+                    None => read(None)?,
+                };
                 drop(lease);
+                saved["active"] = end.is_some().into();
+                saved["healthy"] = json!(end.map(|j| j.healthy));
+                if let Some(download) = download {
+                    return download.finish(saved);
+                }
                 if let Some((revision, restock, slot)) = branch {
                     return world.fork(saved, revision, restock, slot);
                 }
@@ -145,8 +172,6 @@ impl World {
                         }
                     }
                 }
-                saved["active"] = end.is_some().into();
-                saved["healthy"] = json!(end.map(|j| j.healthy));
                 Ok(ok(&saved))
             })
             .await

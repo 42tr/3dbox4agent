@@ -88,6 +88,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "src/world/mod.rs",
         "src/world/creations.rs",
         "src/world/replay.rs",
+        "src/world/replay",
         "src/world/device.rs",
         "src/world/camera.rs",
         "src/world/journal.rs",

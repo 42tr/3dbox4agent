@@ -739,7 +739,7 @@ async function verifyContentionResults(page,url,base,token) {
     for(const request of browserRequests)assert.equal(request.headers().authorization,undefined);
     await replayPage.getByRole('button',{name:'admin · 退出登录',exact:true}).click();
     await replayPage.waitForURL('**/login?**');
-    // The original tab detects revocation while polling, and returns to login too.
+    // The original tab must detect logout even if its run has stopped polling.
     await page.waitForURL('**/login?**');
     await page.close();
     const denied=await fetch(url+'/console-api/runs/v1/runs/'+run.run_id+'/report',{

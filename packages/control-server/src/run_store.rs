@@ -42,6 +42,11 @@ impl Store {
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
           CREATE TABLE IF NOT EXISTS control_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS task_runs(id TEXT PRIMARY KEY,owner TEXT NOT NULL,request TEXT NOT NULL,signature TEXT NOT NULL,body TEXT NOT NULL,UNIQUE(owner,request));
+          CREATE INDEX IF NOT EXISTS task_runs_owner ON task_runs(owner);
+          CREATE INDEX IF NOT EXISTS task_runs_baselines ON task_runs(json_extract(body,'$.config.experiment.id'))
+            WHERE json_extract(body,'$.config.experiment.controller')='nearest'
+              AND json_extract(body,'$.status')='completed'
+              AND json_extract(body,'$.experiment_score.interrupted')=1;
           CREATE INDEX IF NOT EXISTS task_runs_active_owner ON task_runs(owner) WHERE json_extract(body,'$.status') IN ('starting','running','stopping');
           CREATE UNIQUE INDEX IF NOT EXISTS task_runs_evaluation_attempt
             ON task_runs(json_extract(body,'$.evaluation.trial_id'),json_extract(body,'$.evaluation.attempt'))
@@ -106,6 +111,75 @@ impl Store {
     }
     pub(crate) fn runs_by_owner(&self, owner: &str) -> Result<Vec<Value>> {
         self.query_values("SELECT body FROM task_runs WHERE owner=? ORDER BY rowid DESC", [owner])
+    }
+    /// Cursor IDs are resolved in the caller's scope. Seek by insertion order
+    /// instead of skipping N rows, so concurrent inserts cannot shift a page.
+    pub(crate) fn run_page(
+        &self,
+        owner: Option<&str>,
+        before: Option<&str>,
+        count: usize,
+    ) -> Result<Vec<Value>> {
+        let db = self.0.lock().unwrap();
+        let boundary = match before {
+            None => i64::MAX,
+            Some(id) => db.query_row(
+                "SELECT rowid FROM task_runs WHERE id=?1 AND
+                 (?2 IS NULL OR (owner=?2 AND json_extract(body,'$.owner_id')=?2))",
+                params![id, owner], |r| r.get(0),
+            ).optional()?.context("invalid_run_cursor")?,
+        };
+        // Separate the two query plans so SQLite can seek on the owner index.
+        // Check the body ownership too, before LIMIT, including imported runs.
+        let scope = if owner.is_some() {
+            "AND owner=?3 AND json_extract(body,'$.owner_id')=?3"
+        } else {
+            ""
+        };
+        let mut q = db.prepare_cached(&format!(
+            "SELECT id, json_extract(body,'$.objective.instruction'),
+                CASE WHEN ?3 IS NOT NULL AND json_type(body,'$.assessment')='object'
+                     THEN NULL ELSE json_extract(body,'$.owner_label') END,
+                json_extract(body,'$.status'), json_extract(body,'$.phase'), json_extract(body,'$.tick')
+             FROM task_runs WHERE rowid < ?1 {scope} ORDER BY rowid DESC LIMIT ?2"
+        ))?;
+        let rows = q.query_map(params![boundary, count, owner], |r| {
+            let mut item = json!({
+                "run_id": r.get::<_, String>(0)?,
+                "objective": {"instruction": r.get::<_, Option<String>>(1)?},
+                "status": r.get::<_, String>(3)?,
+                "phase": r.get::<_, String>(4)?,
+                "tick": r.get::<_, Option<i64>>(5)?,
+            });
+            if let Some(label) = r.get::<_, Option<String>>(2)? {
+                item["owner_label"] = label.into();
+            }
+            Ok(item)
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+    pub(crate) fn latest_baseline(
+        &self,
+        experiment: &str,
+        matches: impl Fn(&Value) -> bool,
+    ) -> Result<Option<Value>> {
+        let db = self.0.lock().unwrap();
+        let mut query = db.prepare_cached(
+            "SELECT body FROM task_runs
+             WHERE json_extract(body,'$.config.experiment.id')=?1
+               AND json_extract(body,'$.config.experiment.controller')='nearest'
+               AND json_extract(body,'$.status')='completed'
+               AND json_extract(body,'$.experiment_score.interrupted')=1
+             ORDER BY rowid DESC",
+        )?;
+        let mut rows = query.query([experiment])?;
+        while let Some(row) = rows.next()? {
+            let run = serde_json::from_str(row.get_ref(0)?.as_str()?)?;
+            if matches(&run) {
+                return Ok(Some(run));
+            }
+        }
+        Ok(None)
     }
     pub fn active_runs(&self) -> Result<Vec<Value>> {
         // Without an index hint SQLite may prefer a rowid scan to sorting the few

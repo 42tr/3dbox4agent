@@ -7,9 +7,9 @@ export type ReplayFocus={kind:'issues'}|{kind:'task';id:string;name:string}|{kin
 type Props={
  active?:boolean;view?:ReplayView;focus?:ReplayFocus;clearFocus?:()=>void;returnToTask?:()=>void;
  unit?:'frame'|'tick';changeUnit?:(unit:'frame'|'tick')=>void;
- navigate:(request:ReplayRequest)=>void;diagnostics:()=>void;importFile?:()=>void;exportFile?:()=>void;
+ navigate:(request:ReplayRequest)=>void;diagnostics:()=>void;importFile?:()=>void;exportFile?:()=>void;exportWindow?:()=>void;
 };
-export function EventReplayPanel({active=true,view,focus,clearFocus,returnToTask,navigate,unit='frame',changeUnit,diagnostics,importFile,exportFile}:Props){
+export function EventReplayPanel({active=true,view,focus,clearFocus,returnToTask,navigate,unit='frame',changeUnit,diagnostics,importFile,exportFile,exportWindow}:Props){
  const [query,setQuery]=useState('');
  const [level,setLevel]=useState(focus?.kind==='issues'?'issues':'all');
  const [page,setPage]=useState(0);
@@ -48,11 +48,14 @@ export function EventReplayPanel({active=true,view,focus,clearFocus,returnToTask
      {global&&<>
       <button className="mc-pill" disabled={!view.canImport||disabled} title={view.canImport?'导入已有快照进行只读播放，不改变在线世界':'请返回全局视图并等待操作完成。'} onClick={importFile}>导入回放</button>
       <button className="mc-pill" disabled={!view.canExport||disabled} onClick={exportFile}>导出回放</button>
+      {view.windowFrames&&<button className="mc-pill" disabled={!view.canExport||disabled} onClick={exportWindow}>仅导出最近 {view.windowFrames} 帧</button>}
      </>}
     </div>
    </details>
    <p className="mc-chain-hint">{global&&view.frame<view.frames-1&&focus?.kind!=='event'&&'含当前快照之后的保留事件。'}{view.observer?'定位不会暂停服务端世界。':view.imported?'仅在导入的记录中定位。':'运行中定位历史快照会先暂停。'}</p>
   </div>
+  {view.historyNotice&&global&&<p className="mc-chain-hint">{view.historyNotice}</p>}
+  {view.exportNotice&&global&&<p className="mc-replay-notice" role="status">{view.exportNotice}</p>}
   {view.fileNotice&&global&&<p className="mc-chain-hint" role="status">{view.fileNotice}</p>}
   {view.offline&&<p className="mc-replay-notice">服务不可用，仅查看已收到的保留快照。</p>}
   {!global?<p className="mc-chain-empty">设备观察不提供全局事件记录，可逐快照查看本机历史，或返回全局观察。</p>:<>

@@ -110,12 +110,14 @@ impl Preview {
     }
     pub async fn handle(&self, req: Request) -> Api {
         let uri = req.uri().clone();
-        if req.method() == Method::GET && uri.path() == "/" {
-            return pages::plain_index(&data_path(
-                "BOX_CONSOLE_HTML",
-                "packages/console/dist/index.html",
-            ))
-            .await;
+        if matches!(*req.method(), Method::GET | Method::HEAD) {
+            let index = data_path("BOX_CONSOLE_HTML", "packages/console/dist/index.html");
+            if uri.path() == "/" {
+                return pages::plain_index(&index, req.headers()).await;
+            }
+            if let Some(name) = uri.path().strip_prefix("/lunar/") {
+                return pages::lunar_asset(&index, name, req.headers()).await;
+            }
         }
         let target = uri
             .path_and_query()
@@ -311,6 +313,9 @@ async fn handle(
     let read = matches!(method, &Method::GET | &Method::HEAD);
     let h = req.headers();
     if read {
+        if let Some(name) = path.strip_prefix("/lunar/") {
+            return app.pages.asset(name, h).await;
+        }
         match path {
             "/login" => return Ok(pages::login()),
             "/deployment" | "/deployment.json" => {

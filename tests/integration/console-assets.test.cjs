@@ -1,0 +1,83 @@
+'use strict';
+const assert = require('node:assert/strict');
+const {randomUUID} = require('node:crypto');
+const {chromium} = require(process.env.BOX_PLAYWRIGHT_MODULE || 'playwright');
+const {startEvaluationServer} = require('../../scripts/lib/evaluation-server');
+
+async function checkFiles(base, assetPaths) {
+  const index = await fetch(base);
+  assert.equal(index.status, 200);
+  assert.equal(index.headers.get('cache-control'), 'no-cache');
+  const etag = index.headers.get('etag');
+  assert(etag);
+  const html = await index.text();
+  assert(assetPaths.every(url=>html.includes(url.slice(1))));
+  const cached = await fetch(base, {headers:{'if-none-match':etag}});
+  assert.equal(cached.status, 304);
+  assert.equal((await cached.arrayBuffer()).byteLength, 0);
+  for (const url of assetPaths) {
+    const result = await fetch(base+url,{method:'HEAD'});
+    assert.equal(result.status, 200, url);
+    assert.match(result.headers.get('cache-control'), /immutable/);
+    assert.equal(result.headers.get('content-type'), url.endsWith('.glb')?'model/gltf-binary':'image/png');
+    assert(Number(result.headers.get('content-length'))>0);
+  }
+  for (const file of ['index.html','no.png','INVALID1.json','nested/AAAA1111.png','%2Findex.html']) {
+    const response = await fetch(base+'/lunar/'+file);
+    assert.equal(response.status,404,file);
+    assert.equal(response.headers.get('cache-control'),'no-store');
+  }
+}
+
+(async()=>{
+  const server = await startEvaluationServer({password:randomUUID()});
+  let browser;
+  try {
+    browser = await chromium.launch({headless:true,args:['--enable-unsafe-swiftshader']});
+    const page = await browser.newPage({viewport:{width:800,height:650}});
+    page.setDefaultTimeout(90000);
+    const errors=[], requests=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    page.on('request',r=>{
+      const path=new URL(r.url()).pathname;
+      if(path.startsWith('/lunar/'))requests.push(path);
+    });
+    await page.goto(server.consoleBase);
+    await page.waitForFunction(()=>remoteId&&streamReady&&!busy&&state.sceneId==='industrial-park-v2');
+    assert(await page.evaluate(()=>!!park),'WebGL must be available');
+    assert.equal(requests.length,0);
+    const size=await page.evaluate(()=>performance.getEntriesByType('navigation')[0].encodedBodySize);
+    assert(size>0&&size<3*1024*1024,'the gzip page should exclude the lunar models and texture');
+    async function change(id) {
+      assert(await page.evaluate(id=>connectRemote({...draftRunConfig(),sceneId:id}),id));
+      await page.waitForFunction(id=>remoteId&&streamReady&&!busy&&state.sceneId===id,id);
+    }
+    // Break only the texture. A retry must preserve the loaded models.
+    await page.route('**/lunar/*.png',route=>route.abort(),{times:1});
+    await change('lunar-outpost-v1');
+    const retry=page.getByRole('button',{name:'重新加载月面资源'});
+    await retry.waitFor();
+    assert.equal(await page.evaluate(()=>park.lunarStatus),'failed');
+    const assets=[...new Set(requests)];
+    assert.equal(assets.filter(url=>url.endsWith('.glb')).length,13);
+    assert.equal(assets.filter(url=>url.endsWith('.png')).length,1);
+    assert.equal(requests.length,assets.length);
+    await retry.click();
+    await page.waitForFunction(()=>park.lunarStatus==='ready');
+    assert.equal(requests.length,assets.length+1);
+    assert(requests.at(-1).endsWith('.png'));
+    await change('industrial-park-v2');
+    assert.equal(await page.evaluate(()=>park.lunarStatus),undefined);
+    await change('lunar-base-v1');
+    assert.equal(await page.evaluate(()=>park.lunarStatus),'ready');
+    assert.equal(requests.length,assets.length+1);
+    assert.deepEqual(errors,[]);
+    await checkFiles(server.consoleBase,assets);
+    await checkFiles(server.world.base,assets);
+    assert.equal((await fetch(server.consoleBase+'/auth/session')).headers.get('cache-control'),'no-store');
+    console.log(JSON.stringify({gzipBytes:size,lunarFiles:assets.length,retried:requests.length-assets.length}));
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+})().catch(e=>{console.error(e);process.exitCode=1});

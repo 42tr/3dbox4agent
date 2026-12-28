@@ -135,10 +135,17 @@ fn wire_len(msg: &Message) -> usize {
     }
 }
 type Queued = (Message, OwnedSemaphorePermit);
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CameraReuse {
+    Disabled,
+    AwaitingBase,
+    Active,
+}
 pub struct Subscriber {
     pub role: Role,
     encoding: Encoding,
     last: i64,
+    camera_reuse: CameraReuse,
     tx: mpsc::Sender<Queued>,
     buffer: Arc<Semaphore>,
     stop: CancellationToken,
@@ -188,6 +195,7 @@ enum Payload {
     Status,
     Frame,
     Delta,
+    DeltaReuseCameras,
     Events,
     Scoped(Role),
 }
@@ -213,11 +221,15 @@ fn payload(
             metadata["world"] = session.world.clone();
             metadata["cameraFrames"] = session.cameras.clone();
         }
-        Payload::Delta => {
+        Payload::Delta | Payload::DeltaReuseCameras => {
             metadata["type"] = "delta".into();
             metadata["baseRevision"] = (session.revision - 1).into();
             metadata["patch"] = patch.expect("selected delta").clone();
-            metadata["cameraFrames"] = session.cameras.clone();
+            if *kind == Payload::DeltaReuseCameras {
+                metadata["cameraFramesUnchanged"] = true.into();
+            } else {
+                metadata["cameraFrames"] = session.cameras.clone();
+            }
         }
         Payload::Scoped(role) => return observation(session, role),
     }
@@ -236,6 +248,17 @@ pub fn publish(session: &mut Session, status: bool, old_events: usize, patch: Op
         .filter(|_| !status && subs.iter().any(can_use_patch))
         .map(encode)
         .filter(|bytes| bytes.len() + 24 < session.frames.back().unwrap().world.len());
+    // Compare once for the entire fan-out. No reference to evicted history:
+    // an absent base or an empty camera set always sends explicit frames.
+    let same_cameras = encoded_patch.is_some()
+        && subs
+            .iter()
+            .any(|sub| sub.camera_reuse == CameraReuse::Active)
+        && session.cameras.as_object().is_some_and(|c| !c.is_empty())
+        && session.frames.iter().rev().nth(1).is_some_and(|previous| {
+            previous.revision + 1 == session.revision
+                && previous.cameras == session.frames.back().unwrap().cameras
+        });
     subs.retain_mut(|sub| {
         if !sub.alive() {
             return false;
@@ -254,7 +277,11 @@ pub fn publish(session: &mut Session, status: bool, old_events: usize, patch: Op
         } else if !sub.role.global() {
             Payload::Scoped(sub.role.clone())
         } else if encoded_patch.is_some() && can_use_patch(sub) {
-            Payload::Delta
+            if same_cameras && sub.camera_reuse == CameraReuse::Active {
+                Payload::DeltaReuseCameras
+            } else {
+                Payload::Delta
+            }
         } else {
             Payload::Frame
         };
@@ -301,6 +328,9 @@ pub fn publish(session: &mut Session, status: bool, old_events: usize, patch: Op
         }
         if !status {
             sub.last = session.revision as i64;
+            if sub.camera_reuse == CameraReuse::AwaitingBase {
+                sub.camera_reuse = CameraReuse::Active;
+            }
         }
         true
     });
@@ -337,10 +367,19 @@ fn subscribe(
         return Err(err(429, "stream_limit"));
     }
     let (tx, rx) = mpsc::channel(128);
+    // A declared afterRevision does not guarantee that a reconnecting client
+    // still holds derived camera data. Send it once on every new socket.
+    let reuse =
+        role.global() && encoding == Encoding::Protobuf(2) && input["reuseCameraFrames"] == true;
     let sub = Subscriber {
         role: role.clone(),
         encoding,
         last,
+        camera_reuse: if reuse {
+            CameraReuse::AwaitingBase
+        } else {
+            CameraReuse::Disabled
+        },
         tx,
         stop,
         buffer: Arc::new(Semaphore::new(2 << 20)),
@@ -352,6 +391,9 @@ fn subscribe(
     );
     if encoding == Encoding::Events {
         ready["eventCount"] = session.journal.as_ref().unwrap().info()["eventCount"].clone()
+    }
+    if reuse {
+        ready["reuseCameraFrames"] = true.into();
     }
     sub.send(encoding.message(&ready));
     if !role.global() {
