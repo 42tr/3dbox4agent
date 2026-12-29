@@ -6,11 +6,15 @@ import {gardenPaths} from './paths.mjs';
 import {pedestal,batchPlantings} from '../../packages/console/src/garden-display.js';
 
 const byId=id=>document.getElementById(id);
+const t=(en,zh)=>document.documentElement.lang==='en'?en:zh;
+if (location.protocol==='file:' && byId('site')) {
+  for (const id of ['warehouse','lang']) byId(id).href+='index.html';
+}
 const bytes=Uint8Array.from(atob(byId('project').textContent),c=>c.charCodeAt(0));
 byId('project').remove();
 byId('download').onclick=()=>{
   const a=document.createElement('a');
-  a.download='日晷花园迷宫.3dbox';
+  a.download=t('garden-maze.3dbox','日晷花园迷宫.3dbox');
   a.href=URL.createObjectURL(new Blob([bytes]));
   a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
@@ -74,12 +78,58 @@ function trailMaterial() {
   return new T.MeshBasicMaterial({map,toneMapped:false});
 }
 
+// Without WebGL, offer the same hedge layout and calculated route. No GLB
+// decoder, camera controls or device-specific extensions are needed.
+function floorPlan(world) {
+  document.body.classList.add('floor-plan');
+  for (const selector of ['#zoom','#help','#full','#bird','#over','#enter','#guide','nav .divider','#tools .divider']) {
+    document.querySelector(selector).hidden=true;
+  }
+  const canvas=byId('view');
+  canvas.setAttribute('aria-label',t('Garden map. Blue marks the start, orange the exit.','花园地图，蓝点为起点，橙点为出口。'));
+  canvas.width=canvas.height=1024;
+  const g=canvas.getContext('2d');
+  const {warehouse,site}=world.resource;
+  const path=gardenPaths(world).route({x:warehouse[0],z:warehouse[1]});
+  const button=byId('hint');
+  function draw() {
+    const scale=canvas.width/world.worldSize;
+    g.setTransform(scale,0,0,scale,0,0);
+    g.fillStyle='#faf6de';
+    g.fillRect(0,0,world.worldSize,world.worldSize);
+    g.fillStyle='#245b43';
+    for (const {x,y,w,h} of world.obstacles) g.fillRect(x,y,w,h);
+    if (button.getAttribute('aria-pressed')==='true') {
+      g.lineWidth=2.2;
+      g.lineJoin='round';
+      g.strokeStyle='#d3551b';
+      g.beginPath();
+      for (const point of path) g.lineTo(...point);
+      g.stroke();
+    }
+    for (const [start,color] of [[warehouse,'#005fe0'],[site,'#e35a10']]) {
+      g.fillStyle=color;
+      g.beginPath();
+      g.arc(...start,3.4,0,2*Math.PI);
+      g.fill();
+    }
+  }
+  button.onclick=()=>{
+    button.setAttribute('aria-pressed',String(button.getAttribute('aria-pressed')!=='true'));
+    draw();
+  };
+  draw();
+  byId('welcome').textContent=t('Map mode · Start at blue, exit at orange. Walk mode needs WebGL 2.',
+    '平面地图 · 蓝点出发，橙点离开。三维漫游需要 WebGL 2。');
+}
+
 async function open() {
   const files=unzipSync(bytes);
   const world=JSON.parse(strFromU8(files['compiled/world.json']));
+  const canvas=byId('view');
+  if (!canvas.getContext('webgl2',{antialias:true,alpha:true})) return floorPlan(world);
   const {scene:garden}=await new GLTFLoader().parseAsync(Object.entries(files).find(([name])=>name.endsWith('.glb'))[1].buffer,'');
   const paths=gardenPaths(world), size=world.worldSize, half=size/2;
-  const canvas=byId('view');
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true});
   renderer.toneMapping=T.ACESFilmicToneMapping;
   renderer.shadowMap.enabled=true;
@@ -170,7 +220,7 @@ async function open() {
     plan.beginPath();plan.moveTo(0,-12);plan.lineTo(8,8);plan.lineTo(0,5);plan.lineTo(-8,8);plan.closePath();
     plan.fillStyle='#0058c3';plan.fill();plan.lineWidth=2;plan.strokeStyle='#fff';plan.stroke();
   }
-  let panels=[];
+  let panels=[],bounds;
   const labelSizes=new Map();
   function measureHud() {
     // Measure only when the layout changes, including after a phone rotates.
@@ -184,19 +234,20 @@ async function open() {
   }
   function placeLabel(id,point,dy) {
     const p=point.project(aerial), mark=byId(id);
-    const x=(p.x+1)*innerWidth/2,y=(1-p.y)*innerHeight/2+dy;
+    const x=(p.x+1)*bounds.width/2, y=bounds.top+(1-p.y)*bounds.height/2+dy;
     const [pad,height]=labelSizes.get(id);
-    mark.hidden=x<pad||x>innerWidth-pad||y<0||y>innerHeight-height||
+    mark.hidden=x<pad||x>bounds.width-pad||y<bounds.top||y>bounds.bottom-height||
       panels.some(r=>x+pad+5>r.left&&x-pad-5<r.right&&y+height+5>r.top&&y-5<r.bottom);
     mark.style.transform='translate(-50%,0) translate('+x+'px,'+y+'px)';
   }
-  const portrait=()=>innerWidth<innerHeight*.82;
+  const portrait=()=>canvas.clientWidth<canvas.clientHeight*.82;
   const birdPosition=()=>portrait()?new T.Vector3(68,426,249):new T.Vector3(282,321,346);
   let defaultPosition;
   function resize() {
     renderer.setPixelRatio(pixelRatio(false));
-    renderer.setSize(innerWidth,innerHeight,false);
-    const w=innerWidth,h=innerHeight;
+    bounds=canvas.getBoundingClientRect();
+    const {width:w,height:h}=bounds;
+    renderer.setSize(w,h,false);
     eye.aspect=w/h;
     eye.fov=w<h?88:72;
     eye.updateProjectionMatrix();
@@ -220,7 +271,9 @@ async function open() {
     keys.clear();clearPad();
     const walking=next==='walk';
     document.body.classList.toggle('walking',walking);
-    byId('aerialGuide').textContent=next==='over'?'拖动平移 · 滚轮缩放':'拖动旋转 · 滚轮缩放';
+    byId('aerialGuide').textContent=next==='over'
+      ? t('Drag to pan · Scroll to zoom','拖动平移 · 滚轮缩放')
+      : t('Drag to orbit · Scroll to zoom','拖动旋转 · 滚轮缩放');
     for (const id of ['over','bird']) byId(id).setAttribute('aria-pressed',String(next===id));
     controls.enabled=!walking;
     controls.enableRotate=next==='bird';
@@ -240,10 +293,12 @@ async function open() {
       aerial.position.copy(defaultPosition);
       aerial.zoom=1;
       controls.update();
-      byId('enter').querySelector('span').textContent=visited?'继续漫游':'进入迷宫';
+      byId('enter').querySelector('span').textContent=visited?t('Resume','继续漫游'):t('Walk','进入迷宫');
     } else {
-      if (solved) notify('已抵达北门，走出迷宫',0);
-      else if (!visited) notify(matchMedia('(pointer:coarse)').matches?'左侧摇杆移动，滑动画面转向':'从南门出发，寻找橙色北门');
+      if (solved) notify(t('You reached the north exit!','已抵达北门，走出迷宫'),0);
+      else if (!visited) notify(matchMedia('(pointer:coarse)').matches
+        ? t('Use the joystick to move. Swipe to turn.','左侧摇杆移动，滑动画面转向')
+        : t('Walk north to the orange gate.','从南门出发，寻找橙色北门'));
       visited=true;
     }
     resize();
@@ -262,7 +317,7 @@ async function open() {
     eye.rotation.set(player.pitch,player.yaw,0,'YXZ');
     if (!solved&&Math.hypot(player.x-world.resource.site[0],player.z-world.resource.site[1])<4) {
       solved=true;
-      notify('已抵达北门，走出迷宫',0);
+      notify(t('You reached the north exit!','已抵达北门，走出迷宫'),0);
     }
     if (route.visible) refreshPath();
     drawMap();
@@ -299,7 +354,7 @@ async function open() {
   byId('start').onclick=()=>{
     Object.assign(player,initial);
     solved=false;
-    switchView('walk');notify('已回到南门');
+    switchView('walk');notify(t('Back at the south gate','已回到南门'));
   };
   byId('hint').onclick=()=>{
     route.visible=!route.visible;
@@ -362,11 +417,11 @@ async function open() {
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
       else await document.documentElement.requestFullscreen();
-    } catch {notify('浏览器未允许全屏显示')}
+    } catch {notify(t('Fullscreen is unavailable','浏览器未允许全屏显示'))}
   };
   document.addEventListener('fullscreenchange',()=>{
     const button=byId('full');
-    button.title=document.fullscreenElement?'退出全屏':'全屏';
+    button.title=document.fullscreenElement?t('Exit fullscreen','退出全屏'):t('Fullscreen','全屏');
     button.setAttribute('aria-label',button.title);
   });
   window.addEventListener('resize',resize);
@@ -377,5 +432,6 @@ async function open() {
 }
 open().catch(error=>{
   console.error(error);
-  byId('welcome').textContent='三维预览未能打开。请用支持 WebGL 2 的浏览器打开，或下载工程到 3DBox 查看。';
+  byId('welcome').textContent=t('Could not open the 3D view. Download the project to open it in 3DBox.',
+    '三维预览未能打开。请用支持 WebGL 2 的浏览器打开，或下载工程到 3DBox 查看。');
 });

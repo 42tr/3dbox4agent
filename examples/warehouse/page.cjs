@@ -1,21 +1,17 @@
 'use strict';
 
-const origin = 'https://42tr.github.io/3dbox4agent/';
-const repo = 'https://github.com/42tr/3dbox4agent';
+const {repo, icon, cube, metadata} = require('../demo-site.cjs');
 
 function page({zh, js, css}) {
   const t = (en, cn) => zh ? cn : en;
   const lang = t('en', 'zh-CN');
-  const canonical = origin + t('', 'zh/');
   const title = t('3DBox · Can you sync two warehouse robots?', '3DBox · 你能让两辆巡检车同时作业吗？');
   const description = t(
     'Try 13 recorded dispatch strategies in a 3D warehouse. See why two agents that finish in 43 ticks can get different scores, then run the same test over MCP.',
     '在三维仓库回放中切换 13 种派车时机，看看同样在第 43 步结束的两个 Agent 为什么得分不同，再用 MCP 在本机复跑。'
   );
-  const icon = (path, size = 18) => `<svg aria-hidden="true" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="${path}"/></svg>`;
   const copy = icon('M9 8h11v13H9z M15 5V3H4v13h2');
   const arrow = icon('M6 18 18 6 M6 6h12v12', 16);
-  const cube = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36"><path fill="#152033" d="M18 1 34 10v17l-16 9L2 27V10z"/><path fill="#ff7736" d="M18 1 34 10 18 19 2 10z"/><path fill="#3974ff" d="m18 19 16-9v17l-16 9z"/><path fill="#fff" d="m10 5.5 16 9v5l-4 2.25v-5L6 7.75z"/></svg>';
   const toggle = `<button id="view" class="square" type="button" aria-pressed="false">${icon('m3 7 9-5 9 5-9 5z M3 12l9 5 9-5 M3 17l9 5 9-5')}<span>${t('Top view', '俯视图')}</span></button>`;
   const commands = `git clone --depth 1 ${repo}.git
 cd 3dbox4agent
@@ -32,32 +28,17 @@ npm run demo`;
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f8f9fb">
-  <title>${title}</title>
-  <meta name="description" content="${description}">
-  <link rel="canonical" href="${canonical}">
-  <link rel="alternate" hreflang="en" href="${origin}">
-  <link rel="alternate" hreflang="zh-CN" href="${origin}zh/">
-  <link rel="alternate" hreflang="x-default" href="${origin}">
-  <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(cube)}">
-  <meta property="og:title" content="${title}">
-  <meta property="og:site_name" content="3DBox">
-  <meta property="og:type" content="website">
-  <meta property="og:locale" content="${t('en_US', 'zh_CN')}">
-  <meta property="og:description" content="${description}">
-  <meta property="og:url" content="${canonical}">
-  <meta property="og:image" content="${origin}warehouse.png">
-  <meta property="og:image:alt" content="${t('Warehouse dispatch replay with two robot scan windows', '仓库双车清点回放与工作时段')}">
-  <meta property="og:image:width" content="1280">
-  <meta property="og:image:height" content="640">
-  <meta name="twitter:card" content="summary_large_image">
+  ${metadata({zh, path:'', title, description, image:'warehouse.png',
+    alt:t('Two warehouse robots scanning separate aisles', '两辆巡检车在不同过道同时清点货物')})}
   <style>${css}</style>
 </head>
 <body>
 <header><nav class="wrap">
   <a class="brand" href="${repo}">${cube}3DBox</a>
-  <span class="category">${t('Multi-agent simulation', '多智能体仿真')}</span>
+  <span class="category">${t('Warehouse replay', '仓库回放')}</span>
+  <a id="garden" href="garden/"><span>${t('Garden maze', '花园迷宫')}</span><span>${t('Maze', '迷宫')}</span>${arrow}</a>
   <a class="lang" id="lang" lang="${t('zh-CN', 'en')}" href="${t('zh/', '../')}">${t('中文', 'English')}</a>
-  <a class="button dark github" href="${repo}">${icon('m12 2 3.1 6.4 7 .9-5.1 5 1.2 7L12 18l-6.2 3.3 1.2-7-5.1-5 7-.9z')}${t('Star on GitHub', '在 GitHub 加星')}</a>
+  <a class="button dark github" href="${repo}" aria-label="${t('Star on GitHub', '在 GitHub 加星')}">${icon('m12 2 3.1 6.4 7 .9-5.1 5 1.2 7L12 18l-6.2 3.3 1.2-7-5.1-5 7-.9z')}<span>${t('Star on GitHub', '在 GitHub 加星')}</span><span>GitHub</span></a>
 </nav></header>
 <main class="wrap">
   <section class="intro">
@@ -135,4 +116,4 @@ npm run demo`;
 `;
 }
 
-module.exports = {page, origin};
+module.exports = {page};

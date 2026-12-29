@@ -27,7 +27,9 @@ svg { flex:none }
 header { background:#fff; border-bottom:1px solid var(--line) }
 nav { height:73px }
 .brand { gap:10px; font-size:25px; font-weight:750; letter-spacing:-1px }
-.category { border-left:1px solid var(--line); padding-left:18px; margin-left:11px; font-size:14px; color:var(--muted) }
+.category { border-left:1px solid var(--line); padding-left:18px; margin:0 14px 0 11px; font-size:14px; color:var(--muted) }
+#garden { font-size:14px; gap:3px; color:#12674e }
+#garden span+span, .github span+span { display:none }
 .lang { margin:0 14px 0 auto; font-size:14px }
 .button, .square, .play { justify-content:center; font-size:14px; line-height:1.2; min-height:40px }
 .button { padding:0 16px; border-radius:9px; background:white; border:1px solid #cfd7e2 }
@@ -147,6 +149,8 @@ footer a { gap:3px }
   .brand svg { width:29px }
   .github { padding:0 11px; font-size:13px; min-height:37px; gap:6px }
   .lang { margin-right:6px; font-size:13px }
+  #garden { font-size:13px; margin-left:5px }
+  #garden svg { display:none }
   h1 { font-size:clamp(25px, 7.55vw, 38px) }
   .intro p { font-size:15px }
   .lab { border-radius:14px }
@@ -174,10 +178,18 @@ footer a { gap:3px }
   pre { padding:15px; font-size:12px }
   footer { gap:10px }
 }
+@media (max-width:440px) {
+  #garden span:first-child, .github span:first-of-type { display:none }
+  #garden span+span, .github span+span { display:inline }
+  .github { gap:5px; padding:0 10px }
+  .github svg { width:16px; height:16px }
+  #garden { margin-left:8px }
+}
 @media (max-width:360px) {
   .wrap { width:calc(100% - 22px) }
-  .github { padding-inline:8px; font-size:12px }
+  .github { padding-inline:8px }
   .lang { margin-right:2px }
+  #garden { margin-left:2px; font-size:12px }
   .actions button { font-size:13px }
 }
 @media (prefers-reduced-motion:reduce) {

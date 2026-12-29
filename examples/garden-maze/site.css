@@ -1,0 +1,55 @@
+/* Public demos share navigation. The downloaded tour uses the full screen. */
+.site { --bar:56px }
+#site { display:flex; align-items:center; gap:24px; height:var(--bar); padding:0 32px; background:#fffff9eb;
+  border-bottom:var(--border); color:#14372d; font:600 14px/1.25 system-ui,sans-serif }
+#site a { display:flex; align-items:center; color:inherit; text-decoration:none; min-height:36px }
+#site a:hover { text-decoration:underline }
+#site a:focus-visible { outline:3px solid #dd9335; outline-offset:2px }
+#site .brand { gap:9px; font-size:21px; letter-spacing:-.04em }
+#site .brand svg { width:29px; height:29px; stroke:none }
+#site .github { background:#154739; color:white; padding:0 14px; border-radius:10px }
+#lang { margin-left:auto }
+#info a { color:#135e4a; font-weight:600 }
+.site header, .site #tools, .site #notice { translate:0 var(--bar) }
+.site:fullscreen, :fullscreen .site { --bar:0px }
+:fullscreen #site { display:none }
+:lang(en) h1 { letter-spacing:-.025em }
+@media(max-width:930px) {
+  #site { padding:0 16px; gap:16px }
+  .site header { left:16px; top:18px; gap:10px }
+  .site #tools { right:14px; top:16px }
+  .site #download span { display:none }
+}
+@media(max-width:680px) {
+  .site { --bar:50px }
+  #site { gap:12px; font-size:13px }
+  #site .brand { font-size:19px; gap:6px }
+  #site .brand svg { width:26px; height:26px }
+  #site .github { padding:0 10px; min-height:32px }
+  :lang(en) h1 { font-size:clamp(15px,4.5vw,20px) }
+  #notice { white-space:normal; width:max-content }
+  :lang(en) nav button { padding-inline:8px; gap:3px }
+}
+@media(max-width:405px) {
+  #site { padding-inline:10px; gap:8px; font-size:12px }
+  #site .brand { font-size:17px }
+  #site .github { padding:0 7px }
+  .site header { left:12px; gap:7px }
+  :lang(en) nav svg { display:none }
+}
+@media(max-width:355px) {
+  #site .brand svg, .site:lang(en) .seal { display:none }
+}
+@media(max-height:580px) {
+  .site { --bar:40px }
+  #site { font-size:12px }
+  #site .brand { font-size:17px }
+  #site .brand svg { width:22px; height:22px }
+  #site .github { min-height:28px }
+  .site header, .site #tools { top:10px }
+  .walking #notice { top:12px }
+  .walking #map { bottom:80px }
+  .walking #map canvas { width:clamp(76px,27vh,122px) }
+  #pad { width:88px; height:88px; bottom:80px }
+  #pad i { inset:24px }
+}

@@ -37,6 +37,8 @@ npm run test:demo
 
 Open `.3dbox/demo/index.html` or `.3dbox/demo/zh/index.html` directly in a browser. These pages contain their own scripts and styles. Share links use the public GitHub Pages URL. The query parameters `delay` (0–12), `tick` (0 through the end of the run) and `view=top` identify a moment without sending session data.
 
+The same build creates the [garden tour](https://42tr.github.io/3dbox4agent/garden/) at `garden/index.html` in each language. It uses the checked-in [editable project](../../output/garden-maze.3dbox). The walk is manual. To run the built-in rover, use the [full console](../../README.md#explore-the-3d-console).
+
 ## 中文说明
 
 两车速度相同，西车走 22 米、清点 6 步，东车走 15 米、清点 4 步。两区都做完后才能派车复查发货台。种子 42 下，东车晚 3 至 11 步出发均通过，晚 6 至 8 步时重叠最多，均为 4 步。

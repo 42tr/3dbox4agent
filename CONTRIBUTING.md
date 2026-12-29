@@ -14,7 +14,7 @@ Use Node.js 22.13+ and `npm ci`. The interactive replay builds without Rust. Run
 
 | Area | Check |
 | --- | --- |
-| Interactive replay | `npx playwright install chromium` then `npm run test:demo` |
+| [Interactive replay](https://42tr.github.io/3dbox4agent/) and [garden tour](https://42tr.github.io/3dbox4agent/garden/) | `npx playwright install chromium` then `npm run test:demo` |
 | Warehouse policy | `npm run demo -- --candidate examples/evaluation/warehouse-delay.cjs` |
 | Report formatting | `node --test tests/survey-report.test.js` |
 | Evaluation service | `npm run test:survey` |

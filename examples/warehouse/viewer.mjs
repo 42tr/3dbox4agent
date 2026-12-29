@@ -18,7 +18,10 @@ const time = $('#time'), delay = $('#delay'), play = $('#play'), view = $('#view
 const labels = [$('.rover.west'), $('.rover.east')];
 const lang = $('#lang');
 const alt = new URL(lang.href, location.href);
-if (location.protocol === 'file:') alt.pathname += 'index.html';
+if (location.protocol === 'file:') {
+  alt.pathname += 'index.html';
+  $('#garden').href += 'index.html';
+}
 
 // A top-down view of exactly the same samples for browsers without WebGL 2.
 function plan(canvas) {

@@ -1,6 +1,6 @@
 # 3DBox · 在三维场景里评测 AI Agent
 
-**[直接体验交互回放](https://42tr.github.io/3dbox4agent/zh/)** · [English](README.md) · [本机评测](#第一次比较两个策略) · [接入自己的 Agent](#接入自己的-agent) · [Python SDK](sdk/python/SDK-README.md)
+**[体验双车调度](https://42tr.github.io/3dbox4agent/zh/)** · [漫游花园迷宫](https://42tr.github.io/3dbox4agent/zh/garden/) · [English](README.md) · [本机评测](#第一次比较两个策略) · [接入自己的 Agent](#接入自己的-agent) · [Python SDK](sdk/python/SDK-README.md)
 
 3DBox 用来测试 AI Agent 如何调度多台机器人。你可以搭建三维场景，用 MCP 接入两种策略，在相同条件下派车、完成任务，再逐步回放，找到改变结果的那次决策。
 
@@ -42,6 +42,8 @@ npm run demo -- --candidate examples/evaluation/warehouse-delay.cjs
 ```
 
 ## 打开三维控制台
+
+先在浏览器里[走一遍日晷花园迷宫](https://42tr.github.io/3dbox4agent/zh/garden/)。点击 **进入迷宫** 从南门出发，用 WASD 或手机摇杆移动，拖动画面转向，迷路时点 **路线**。你可以直接下载可编辑的工程，也可以按下方步骤让巡游车在同一个场景中执行任务。
 
 装有 Docker 的 AMD64 和 ARM64 电脑（包括 Apple Silicon Mac）可以直接运行已验收的镜像。
 

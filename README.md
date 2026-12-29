@@ -1,6 +1,6 @@
 # 3DBox · Test AI agents in 3D
 
-**[Try the interactive replay](https://42tr.github.io/3dbox4agent/)** · [简体中文](README.zh-CN.md) · [Run locally](#run-your-first-evaluation) · [Connect via MCP](#connect-an-agent) · [Python SDK](sdk/python/SDK-README.md)
+**[Sync two robots](https://42tr.github.io/3dbox4agent/)** · [Walk the maze](https://42tr.github.io/3dbox4agent/garden/) · [简体中文](README.zh-CN.md) · [Run locally](#run-your-first-evaluation) · [Connect via MCP](#connect-an-agent) · [Python SDK](sdk/python/SDK-README.md)
 
 3DBox is a multi-agent simulator for testing how AI agents coordinate robots. Build a scene, give two policies the same task, and replay the decisions that changed the outcome. A Rust simulation service runs the world. The Three.js console lets you inspect it one tick at a time.
 
@@ -42,6 +42,8 @@ npm run demo -- --candidate examples/evaluation/warehouse-delay.cjs
 ```
 
 ## Explore the 3D console
+
+[Walk the Sundial Garden Maze](https://42tr.github.io/3dbox4agent/garden/) in your browser. Choose **Walk** to start at the south gate. Use WASD or the touch joystick to move, drag to turn, and select **Route** for a hint. Download the editable project from the tour or run a rover in the same scene below.
 
 With Docker on **AMD64 or ARM64**, including Apple Silicon, run the verified standalone image.
 

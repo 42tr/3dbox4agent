@@ -1,6 +1,6 @@
 // Build the editable project, its GLB, a standalone tour and a bird's-eye
 // still from the same scene. Run from the repo root with Chromium installed.
-import {readFile,writeFile,mkdir} from 'node:fs/promises';
+import {writeFile,mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {build} from 'esbuild';
@@ -10,6 +10,8 @@ import Core from '../packages/scene-core/src/index.js';
 import Bundle from '../packages/scene-core/src/bundle.js';
 import Engine from '../packages/world/src/world-core.js';
 import maze from '../packages/world/scenes/garden-maze.json' with {type:'json'};
+import site from '../examples/demo-site.cjs';
+import viewer from '../examples/garden-maze/viewer.cjs';
 
 const output=process.argv[2] ?? 'output';
 const file=ext=>join(output,'garden-maze.'+ext);
@@ -51,11 +53,8 @@ async function buildProject(browser) {
 }
 
 async function buildViewer(bytes) {
-  const template=await readFile('examples/garden-maze/viewer.html','utf8');
-  const js=await bundle('examples/garden-maze/viewer.js');
-  const licenses=await Promise.all(['three','fflate'].map(pkg=>readFile('node_modules/'+pkg+'/LICENSE','utf8')));
-  const html=template.replace('<!-- PROJECT -->',()=>Buffer.from(bytes).toString('base64'))
-    .replace('/* VIEWER */',()=>('/*\n'+licenses.join('\n')+'*/\n'+js).replaceAll('</script','<\\/script'));
+  const js=await site.viewerScript('garden-maze/viewer.js',['three','fflate']);
+  const html=viewer.page({zh:true,project:Buffer.from(bytes).toString('base64'),js});
   await writeFile(file('html'),html);
 }
 
