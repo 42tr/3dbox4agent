@@ -1,7 +1,8 @@
 import {compareBoard,comparisonLabels,markdown,reasonText} from '../../control/src/evaluation-report';
 import React,{useEffect,useRef,useState} from 'react';
-import {ArrowClockwise,ArrowSquareOut,Plus,Trophy} from '@phosphor-icons/react';
+import {ArrowClockwise,ArrowSquareOut,ArrowUpRight,Plus,Trophy} from '@phosphor-icons/react';
 import {consoleFetch,loginUrl,useConsoleSession} from './console-session';
+import {AgentConnectGuide,type Integration} from './agent-connect';
 import {DroneLeaderboard} from './drone-leaderboard';
 import {Shell} from './evaluation/studio';
 import {BatchWorkspace} from './evaluation/batches';
@@ -17,7 +18,6 @@ type ScorePolicy={version:string;max_score:number;wall_budget_seconds:number;tic
 type Trial={execution_report?:{outcome:string;evidence_sha256:string;source:string};id:string;candidate_id:string;seed:number;repeat:number;attempt:number;status:string;score:Score;run_id?:string;success?:boolean;tick?:number;reason?:string;elapsed_seconds?:number;task_completed?:number;task_total?:number;tool_calls?:number;archive_status?:string;previous_attempts:{run_id:string;reason:string;attempt:number}[]};
 type Entry={execution_issue?:string|null;candidate:Candidate;rank:number|null;score:Score;expected:number;finished:number;successful:number;success_rate:number;completion_ticks:number|null;completion_samples:number;elapsed_seconds:number|null;tool_calls:number|null;tool_failures:number;usage_samples:number;input_tokens:number|null;output_tokens:number|null;cost_usd:number|null};
 type Board={batch:Batch;status:string;ranked:boolean;expected:number;finished:number;entries:Entry[];trials:Trial[];scoring:string;scoring_policy:ScorePolicy};
-type Integration={transport_demo?:boolean;id:string;label:string;revoked:boolean;expires_at:number};
 const statusLabels:Record<string,string>={pending:'待领取',running:'执行中',completed:'已通过',failed:'失败',timeout:'超时',cancelled:'已取消',infrastructure_error:'平台故障'};
 const reasonLabels:Record<string,string>={transport_interruption_missing:'未在故障时运输或缺少重新派车证据',execution_failed:'执行未完成',objective_satisfied:'目标验收通过',world_failed:'世界执行失败',spare_part_exhausted:'备件已耗尽',maintenance_evidence_incomplete:'维修或复核证据不完整',tick_budget_exhausted:'达到仿真步数上限',wall_budget_exhausted:'达到实际时间上限',budget_exhausted:'运行预算已用尽',operator_cancelled:'管理员已停止运行',agent_cancelled:'Agent 已停止运行',world_session_lost:'World 会话中断',session_limit:'World 并发会话已满',evaluation_runtime_mismatch:'运行环境与本批次不一致',evaluation_runtime_unavailable:'无法核验运行环境'};
 const reasonLabel=(reason?:string)=>reason?reasonLabels[reason]||statusLabels[reason]||reason:'—';
@@ -59,7 +59,10 @@ export function LeaderboardPanel({active,onDroneReplay}:{active:boolean;onDroneR
 function AgentLeaderboardPanel({active}:{active:boolean}){
   const [privateTests,setPrivateTests]=useState(false);
   const session=useConsoleSession();
-  const [suites,setSuites]=useState<Suite[]>([]),[candidates,setCandidates]=useState<Candidate[]>([]),[batches,setBatches]=useState<Batch[]>([]),[integrations,setIntegrations]=useState<Integration[]>([]);
+  const [suites,setSuites]=useState<Suite[]>([]),[candidates,setCandidates]=useState<Candidate[]>([]),[batches,setBatches]=useState<Batch[]>([]);
+  const [integrations,setIntegrations]=useState<Integration[]|null>();
+  const [issuing,setIssuing]=useState(false);
+  const credentialField=useRef<HTMLSelectElement>(null);
   const [suiteId,setSuiteId]=useState(()=>new URLSearchParams(location.search).get('evaluationSuite')||''),[batchId,setBatchId]=useState(''),[board,setBoard]=useState<Board|null>(null);
   const [tab,setTab]=useState<'ranking'|'matrix'|'batches'>('ranking'),[form,setForm]=useState<'candidate'|'batch'|null>(null);
   const [error,setError]=useState(''),[notice,setNotice]=useState(''),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[refresh,setRefresh]=useState(0);
@@ -85,14 +88,15 @@ function AgentLeaderboardPanel({active}:{active:boolean}){
     return()=>abort.abort();
   },[active,refresh]);
   useEffect(()=>{
-    if(!active||!session.authenticated){setCandidates([]);setIntegrations([]);setForm(null);return;}
+    setIntegrations(undefined);
+    if(!active||!session.authenticated){setCandidates([]);setForm(null);setIssuing(false);return;}
     if(!form&&!detailId)return;
     const abort=new AbortController();
     void Promise.all([
       request<{candidates:Candidate[]}>('/candidates',{signal:abort.signal}),
       consoleFetch('/runs/v1/integrations',{signal:abort.signal}).then(async response=>{if(!response.ok)throw Error('无法读取 Agent 接入凭据。');return response.json() as Promise<{integrations:Integration[]}>}),
     ]).then(([c,i])=>{if(!abort.signal.aborted){setCandidates(c.candidates);setIntegrations(i.integrations.filter(x=>!x.transport_demo&&!x.revoked&&x.expires_at>Date.now()/1000))}})
-      .catch(e=>{if(!abort.signal.aborted)setError(e instanceof Error?e.message:'无法读取管理配置。')});
+      .catch(e=>{if(!abort.signal.aborted){setIntegrations(null);setError(e instanceof Error?e.message:'无法读取管理配置。')}});
     return()=>abort.abort();
   },[active,session.authenticated,form,detailId,refresh]);
   useEffect(()=>{
@@ -135,9 +139,15 @@ function AgentLeaderboardPanel({active}:{active:boolean}){
   const detail=availableEntries.find(e=>e.candidate.id===detailId),detailTrials=board?.trials.filter(t=>t.candidate_id===detailId)||[];
   const compared=selected.map(id=>availableEntries.find(e=>e.candidate.id===id)).filter((e):e is Entry=>!!e);
   const caseKeys=[...new Set(board?.trials.map(t=>`${t.seed}:${t.repeat}`)||[])];
-  const activeCandidates=candidates.filter(c=>integrations.some(i=>i.id===c.integration_id));
+  const activeCandidates=candidates.filter(c=>integrations?.some(i=>i.id===c.integration_id));
+  const credentialId=integrations?.some(i=>i.id===candidateDraft.integration_id)?candidateDraft.integration_id:'';
+  function updateCredential(row:Integration){
+    setIntegrations(current=>row.revoked?current?.filter(i=>i.id!==row.id):[row,...(current??[])]);
+    setCandidateDraft(draft=>({...draft,integration_id:row.revoked?'':row.id}));
+  }
 
-  return <section className="lb-panel" aria-label="Agent 评测排行榜" aria-busy={loading||busy}>
+  return <>
+  <section className="lb-panel" aria-label="Agent 评测排行榜" aria-busy={loading||busy}>
     {active&&privateTests&&session.authenticated&&<Shell exit={()=>setPrivateTests(false)}>
       <div className="ev-head"><button onClick={()=>setPrivateTests(false)}>返回排行榜</button><strong>Agent 试题 · 批次与复盘</strong></div>
       <BatchWorkspace/>
@@ -154,13 +164,22 @@ function AgentLeaderboardPanel({active}:{active:boolean}){
     {session.authenticated&&form==='candidate'&&<form className="lb-form" onSubmit={saveCandidate}>
       <div className="lb-section-heading"><h3>登记执行组合</h3><button type="button" className="lb-text-button" onClick={()=>setForm(null)}>收起</button></div>
       <p className="lb-muted">每个组合固定 Agent、模型版本及执行配置。修改配置时登记新组合；身份与模型信息由登记方声明。</p>
-      {!integrations.length&&<p className="lb-message">请先在 <a href="#agent-connect">Agent 接入</a> 中签发接入凭据，再回来登记组合。</p>}
       <fieldset disabled={busy} className="lb-fields">
-        <label>Agent 接入凭据<select aria-label="Agent 接入凭据" required value={candidateDraft.integration_id} onChange={e=>setCandidateDraft({...candidateDraft,integration_id:e.target.value})}><option value="">选择接入身份</option>{integrations.map(i=><option key={i.id} value={i.id}>{i.label} · {i.id.slice(0,8)}</option>)}</select></label>
+        <div className="lb-credential">
+          <label>接入凭据
+            <select ref={credentialField} aria-label="Agent 接入凭据" required disabled={!integrations?.length} value={credentialId}
+              onChange={e=>setCandidateDraft({...candidateDraft,integration_id:e.target.value})}>
+              <option value="">{integrations===undefined?'正在加载凭据…':integrations===null?'无法读取凭据':integrations.length?'选择接入身份':'暂无可用凭据'}</option>
+              {integrations?.map(i=><option key={i.id} value={i.id}>{i.label} · {i.id.slice(0,8)}</option>)}
+            </select>
+          </label>
+          {integrations?.length===0&&<button type="button" className="lb-text-button" aria-haspopup="dialog"
+            onClick={()=>setIssuing(true)}>签发新凭据 <ArrowUpRight size={14} aria-hidden="true"/></button>}
+        </div>
         {([['agent_name','Agent 名称','例如：Planner Agent'],['agent_version','Agent 版本','例如：git commit 或发布版本'],['provider','模型提供方','例如：自建推理服务'],['model','模型名称','填写实际调用的模型'],['model_version','模型版本','填写固定快照或部署版本']] as const).map(([key,label,placeholder])=><label key={key}>{label}<input aria-label={label} required maxLength={160} value={candidateDraft[key]} placeholder={placeholder} onChange={e=>setCandidateDraft({...candidateDraft,[key]:e.target.value})}/></label>)}
         <label className="lb-field-wide">执行配置 JSON<textarea rows={3} value={settings} spellCheck={false} onChange={e=>setSettings(e.target.value)} aria-describedby="lb-settings-hint"/><small id="lb-settings-hint">记录推理强度、提示词摘要哈希、记忆策略和工具配置。配置用于标识组合，实际执行由 Agent 适配器负责。</small></label>
       </fieldset>
-      <button className="lb-button is-primary" disabled={busy||!integrations.length}>{busy?'正在登记…':'保存组合'}</button>
+      <button className="lb-button is-primary" disabled={busy||!integrations?.length}>{busy?'正在登记…':'保存组合'}</button>
     </form>}
     <div className="lb-filters">
       <label>评测套件<select aria-label="评测套件" value={suiteId} disabled={!suites.length||busy} onChange={e=>setSuiteId(e.target.value)}>{!suites.length&&<option value="">{loading?'正在加载…':'暂无套件'}</option>}{suites.map(s=><option key={s.id} value={s.id}>{s.name}{s.config.transport_route?' · '+s.digest.slice(0,8):''}</option>)}</select></label>
@@ -199,7 +218,14 @@ function AgentLeaderboardPanel({active}:{active:boolean}){
       {session.authenticated&&<details className="lb-connect"><summary>让 Agent 领取本批次试题</summary><p>批次 ID <code>{board.batch.id}</code>。将对应组合 ID 和批次 ID 分别设置到 BOX_EVALUATION_CANDIDATE 和 BOX_EVALUATION_BATCH。</p>{availableEntries.map(e=><p key={e.candidate.id}>{agentName(e.candidate)} · <code>{e.candidate.id}</code></p>)}<p>使用登记组合对应的接入凭据连接现有 MCP，调用 <code>box_list_evaluation_trials</code>，再用 <code>box_start_evaluation_trial</code> 领取。返回运行后沿用观察、分配、动作和推进工具，服务端会自动验收。</p><p>先恢复执行中的试题；网络中断后使用原试题 ID 重试。任务失败和超时保留在成绩中。</p></details>}
     </>}
     </div>
-  </section>;
+  </section>
+  {active&&session.authenticated&&form==='candidate'&&issuing&&<AgentConnectGuide modal
+    registration={{onChange:updateCredential,selected:!!credentialId}}
+    close={()=>{
+      setIssuing(false);
+      if(credentialId)requestAnimationFrame(()=>credentialField.current?.focus({preventScroll:true}));
+    }}/>}
+  </>;
 }
 
 function Matrix({entries,open}:{entries:Entry[];open:(id:string)=>void}){

@@ -20,3 +20,21 @@
 .lb-diff p,.lb-connect code{overflow-wrap:anywhere}
 .lb-diff p{margin:8px 0;color:var(--lb-muted)}
 .lb-diff p[role=status]{color:#dbe5ff;font-variant-numeric:tabular-nums}
+
+.lb-fields:has(.lb-credential) { align-items: start; }
+.lb-credential { min-width: 0; }
+.lb-credential select:disabled { opacity: .72; }
+.lb-credential select:valid:enabled { border-color: #709e93; }
+.lb-credential .lb-text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 28px;
+  padding: 1px 0;
+  font-size: 13px;
+  text-decoration: none;
+}
+.lb-credential .lb-text-button:hover { text-decoration: underline; }
+@media (max-width: 760px) {
+  .lb-credential .lb-text-button { min-height: 36px; }
+}

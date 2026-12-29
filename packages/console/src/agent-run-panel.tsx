@@ -333,7 +333,7 @@ function useRunPage(enabled:boolean){
   };
 }
 
-export function AgentRunPanel({active,canObserve,observerRunId,openObserver,openReplay,openConnect}:{active:boolean;openConnect:()=>void;canObserve:boolean;observerRunId?:string;openObserver:(access:Access,runId:string)=>Promise<void>;openReplay:(load:()=>Promise<unknown>)=>Promise<void>}){
+export function AgentRunPanel({active,canObserve,observerRunId,openObserver,openReplay}:{active:boolean;canObserve:boolean;observerRunId?:string;openObserver:(access:Access,runId:string)=>Promise<void>;openReplay:(load:()=>Promise<unknown>)=>Promise<void>}){
   const [selected,setSelected]=useState(readRunLink),[actionError,setActionError]=useState(''),[busy,setBusy]=useState(false);
   const session=useConsoleSession(active||!!selected),authenticated=session.authenticated;
   const page=useRunPage(authenticated&&active);
@@ -364,10 +364,7 @@ export function AgentRunPanel({active,canObserve,observerRunId,openObserver,open
     selectedRun.refresh();
   }
   return <section className="mc-runner-panel mc-agent-panel" aria-label="Agent 任务">
-    <div className="mc-agent-intro">
-      <p>通过 MCP 接入外部 Agent，在这里查看任务的三维状态、工具记录和验收结果。</p>
-      <button className="mc-connect-action" type="button" onClick={openConnect}>Agent 接入配置</button>
-    </div>
+    <p className="mc-agent-intro">选择一次运行，查看三维状态、工具记录与验收结果。</p>
     {!authenticated&&<p role="status">{session.loading?'正在检查登录状态…':session.error||'请联系管理员配置 Console 登录账号。'}</p>}
     {!!(error||actionError)&&<p role="alert">{error||actionError}</p>}
     {authenticated&&<TransportDemo active={active}/>}
@@ -389,7 +386,7 @@ export function AgentRunPanel({active,canObserve,observerRunId,openObserver,open
       <button className="mc-pill" disabled={!page.more} onClick={page.next}>下一页</button>
     </nav>}
     {authenticated&&page.loading&&<p role="status">正在读取运行列表…</p>}
-    {authenticated&&!page.loading&&!page.error&&!page.runs.length&&<p>暂无运行。签发接入凭据后，让外部 Agent 创建任务。</p>}
+    {authenticated&&!page.loading&&!page.error&&!page.runs.length&&<p>暂无运行。外部 Agent 创建任务后，运行记录会显示在这里。</p>}
     {selected&&!current&&authenticated&&!selectedRun.error&&<p>正在查找链接中的运行。</p>}
     {current&&<div className="mc-agent-detail"><h2>{current.objective.instruction}</h2><div className="mc-runner-actions">
       <button className="mc-pill violet" disabled={busy||!current.can_observe||!canObserve} onClick={()=>void perform(async()=>openObserver(await request<Access>(`/runs/${selected}/observer`,{method:'POST',body:'{}'}),selected))}>打开三维观察与执行记录</button>

@@ -9,7 +9,7 @@ import {RunnerPanel,RunnerReplayLink} from './runner-panel';
 import {LeaderboardPanel} from './leaderboard-panel';
 import leaderboardStyles from './leaderboard.css';
 import {AgentRunLink,AgentRunPanel,AgentRunTimeline,readRunLink,readRunEvent,useRunOperationAgent} from './agent-run-panel';
-import {AgentConnectGuide,AgentConnectHint} from './agent-connect';
+import {AgentConnectGuide} from './agent-connect';
 import connectStyles from './agent-connect.css';
 import {ConsoleAccount} from './console-session';
 import {createPlanReviewController,type PlanView} from './plan-review';
@@ -23,7 +23,7 @@ import {MaterialPanel} from './material-panel';
 import React, {useState,useRef,useEffect,useLayoutEffect,useSyncExternalStore} from 'react';
 import {createRoot} from 'react-dom/client';
 import {createPortal,flushSync} from 'react-dom';
-import {Planet, Cube, Play, Pause, Crosshair, CaretDown, ArrowUp, X, SlidersHorizontal, DotsThree, Drone, Robot, Truck, Check, Broadcast, PushPin, ClockCounterClockwise, ArrowsOutSimple, ArrowsInSimple, ListBullets, MagnifyingGlass, MapPin, PlugsConnected} from '@phosphor-icons/react';
+import {Planet, Cube, Play, Pause, Crosshair, CaretDown, ArrowUp, X, SlidersHorizontal, DotsThree, Drone, Robot, Truck, Check, Broadcast, PushPin, ClockCounterClockwise, ArrowsOutSimple, ArrowsInSimple, ListBullets, MagnifyingGlass, MapPin, PlugsConnected, ListChecks, Trophy} from '@phosphor-icons/react';
 import styles from './mission-control.css';
 import {renderCameraFrame} from '../../world/server/camera-renderer.js';
 import {deviceSnapshot,fixedSensorSnapshots} from '../../world/src/device-telemetry.js';
@@ -382,9 +382,11 @@ function App(){
  const [autoFollow,setAutoFollow]=useState(true);
  const [runChange,setRunChange]=useState<'reset'|'connect'|'retry'>('reset');
  const [assignmentRequest,setAssignmentRequest]=useState<AssignmentRequest|null>(null);
- const ready=!!s.settings,toolsOpen=!!toolRoute,toolTitle=toolRoute?.title??'实验与世界设置';
+ const ready=!!s.settings,toolTitle=toolRoute?.title??'实验与世界设置';
  const worldSettingsOpen=toolTitle==='场景与世界设置';
  const connectOpen=toolTitle==='Agent 接入';
+ const toolsOpen=!!toolRoute&&!connectOpen;
+ const agentTool=toolTitle==='Agent 任务'||toolTitle==='排行榜';
  const stage=useRef<HTMLDivElement>(null),legacy=useRef<HTMLDivElement>(null),dialog=useRef<HTMLDialogElement>(null),feed=useRef<HTMLDivElement>(null);
  const restartDialog=useRef<HTMLDialogElement>(null);
  const restartOrigin=useRef<HTMLElement|null>(null);
@@ -442,14 +444,14 @@ function App(){
  useLayoutEffect(()=>{
   const modal=dialog.current;
   if(!modal||!ready)return;
-  if(!toolRoute){
+  if(!toolRoute||connectOpen){
    if(modal.open)modal.close();
    positionedTool.current=null;
    return;
   }
   if(positionedTool.current===toolRoute.hash)return;
   if(!modal.open)modal.showModal();
-  const body=modal.querySelector<HTMLElement>(connectOpen?'.mc-connect-guide':toolTitle==='排行榜'?'.mc-leaderboard-tools':toolTitle==='Agent 任务'?'.mc-agent-tools':toolTitle==='Runner 实验'?'.mc-runner-tools':'.mc-tools-body');
+  const body=modal.querySelector<HTMLElement>(toolTitle==='排行榜'?'.mc-leaderboard-tools':toolTitle==='Agent 任务'?'.mc-agent-tools':toolTitle==='Runner 实验'?'.mc-runner-tools':'.mc-tools-body');
   if(!body)return;
   const id=disturbancePanels[toolTitle];
   const section=toolSections.get(toolTitle);
@@ -752,6 +754,11 @@ function App(){
   onChange={event=>select('speed',event.target.value)} title="影响推进速度，固定步长保持不变">
   <option value="1">1×</option><option value="2">2×</option><option value="5">5×</option>
  </select>;
+ const connectButton=<button type="button" className="mc-connect-nav" aria-haspopup="dialog"
+  aria-expanded={connectOpen} aria-controls={connectOpen?'mc-connect-panel':undefined}
+  onClick={()=>connectOpen?closeTools():openTools('Agent 接入')}>
+  <PlugsConnected size={18} aria-hidden="true"/>Agent 接入
+ </button>;
  return <div className={'mission-control'+(!toolsOpen&&serviceFeedback?' has-service-feedback':'')}>
   {sceneEditorOpen&&<SceneEditor initialTraining={trainingOpen||editTaskScene?.kind==='training'} covered={trainingOpen}
    initialTaskScene={editTaskScene}
@@ -770,10 +777,7 @@ function App(){
    <nav className="mc-navigation" aria-label="主导航">
     <button type="button" aria-current={!toolsOpen?'page':undefined} onClick={()=>{closeTools();selectTrace('trace');setTab('devices');setMobileDevices(true)}}>工作台</button>
     <button type="button" onClick={()=>openTools('场景与世界设置')}>运行设置</button>
-    <button type="button" ref={sceneEditorTrigger} onClick={()=>setSceneEditorOpen(true)}>场景编辑器</button>
-    <button type="button" className="mc-connect-nav" aria-haspopup="dialog" onClick={()=>openTools('Agent 接入')}>
-     <PlugsConnected size={18} aria-hidden="true"/>Agent 接入
-    </button>
+    <button type="button" ref={sceneEditorTrigger} onClick={()=>{closeTools();setSceneEditorOpen(true)}}>场景编辑器</button>
     <WorkspaceMenu label="实验">
      <button type="button" onClick={()=>openTools('排行榜')}>排行榜</button>
      <button type="button" onClick={()=>openTools('Agent 任务')}>Agent 任务</button>
@@ -789,8 +793,10 @@ function App(){
      <button type="button" onClick={()=>openTools('完整记录与回放')}>完整记录与回放</button>
      <button type="button" disabled={!s.replay?.canImport} onClick={()=>act('importReplay')}>导入回放</button>
     </WorkspaceMenu>
+    {narrow&&connectButton}
    </nav>
    <div className="mc-header-actions">
+    {!narrow&&connectButton}
     <div className="mc-header-account"><ConsoleAccount/></div>
     <div className="mc-run-context">
      <span className="mc-source">{s.source}</span>
@@ -953,8 +959,6 @@ function App(){
     </section>
    </div>
    <aside className="mc-devices" aria-label="设备检查">
-    {(preparing||waitingForWorld)&&!focused&&!pinned&&!chosen&&!listExpanded&&tab==='devices'&&!linkedRun&&!runnerEvidence&&
-     <AgentConnectHint open={()=>openTools('Agent 接入')}/>}
     <div className="mc-device-header">
      <h2 className={showFilters?'mc-sr-only':undefined}>{inspectorTitle}</h2>
      {showFilters&&<div className="mc-groups" role="group" aria-label="设备状态筛选">
@@ -1059,11 +1063,13 @@ function App(){
       :<div className="mc-event-list">{s.events.length?s.events.slice(-40).reverse().map((e,i)=><div key={e.seq??i}><code>{formatTick(e.tick)}</code><p>{e.message}</p></div>):<p>{focused?'设备观察不显示全局事件。':'开始运行后显示世界事件。'}</p>}</div>}
     </div>
    </aside>
+   {ready&&connectOpen&&<AgentConnectGuide modal={narrow} close={closeTools} openRuns={()=>openTools('Agent 任务')}/>}
   </main>
-  <dialog className={'mc-tool-dialog'+(worldSettingsOpen?' mc-world-dialog':connectOpen?' mc-connect-dialog':'')} ref={dialog} aria-labelledby="mc-tool-title"
+  <dialog className={'mc-tool-dialog'+(worldSettingsOpen?' mc-world-dialog':agentTool?' mc-agent-dialog':'')} ref={dialog} aria-labelledby="mc-tool-title"
    onCancel={event=>{event.preventDefault();closeTools()}}>
    <div className="mc-dialog-head">
-    <div>{connectOpen?<PlugsConnected size={21} aria-hidden="true"/>:<SlidersHorizontal size={18}/>}{worldSettingsOpen||connectOpen
+    <div>{toolTitle==='Agent 任务'?<ListChecks size={21} aria-hidden="true"/>:toolTitle==='排行榜'?<Trophy size={20} aria-hidden="true"/>:<SlidersHorizontal size={18}/>}
+     {worldSettingsOpen||agentTool
      ?<h2 id="mc-tool-title">{toolTitle}</h2>
      :<strong id="mc-tool-title">{toolTitle}</strong>}</div>
     <div>
@@ -1071,10 +1077,9 @@ function App(){
      <IconButton label="关闭实验工具" onClick={closeTools}><X size={20}/></IconButton>
     </div>
    </div>
-   {toolsOpen&&!connectOpen&&serviceFeedback}
-   {connectOpen&&<AgentConnectGuide openRuns={()=>openTools('Agent 任务')}/>}
+   {toolsOpen&&serviceFeedback}
    <div className="mc-runner-tools" hidden={toolTitle!=='Runner 实验'}><RunnerPanel active={toolsOpen&&toolTitle==='Runner 实验'} canObserve={!s.remoteSession} separateTab={!!s.remoteSession&&!s.observer} openReplay={async (load,seq)=>{await actions.openRunnerReplay(load,undefined,seq);closeTools()}} openObserver={async (access,packet)=>{await actions.openRunnerObserver!(access,{sceneRuntime:packet});closeTools()}}/></div>
-   <div className="mc-agent-tools" hidden={toolTitle!=='Agent 任务'}><AgentRunPanel active={toolsOpen&&toolTitle==='Agent 任务'} openConnect={()=>openTools('Agent 接入')} canObserve={!s.remoteSession} observerRunId={s.observerRunId} openReplay={async load=>{await actions.openRunnerReplay(load);selectTrace('agent');closeTools()}} openObserver={async (access,id)=>{await actions.openRunnerObserver!(access,{runId:id});selectTrace('agent');closeTools()}}/></div>
+   <div className="mc-agent-tools" hidden={toolTitle!=='Agent 任务'}><AgentRunPanel active={toolsOpen&&toolTitle==='Agent 任务'} canObserve={!s.remoteSession} observerRunId={s.observerRunId} openReplay={async load=>{await actions.openRunnerReplay(load);selectTrace('agent');closeTools()}} openObserver={async (access,id)=>{await actions.openRunnerObserver!(access,{runId:id});selectTrace('agent');closeTools()}}/></div>
    <div className="mc-leaderboard-tools" hidden={toolTitle!=='排行榜'}><LeaderboardPanel active={toolsOpen&&toolTitle==='排行榜'} onDroneReplay={async id=>{writeTrainingPointer({id,mode:'replay',open:true});setTrainingLaunchDraft(null);closeTools();setTrainingOpen(true);return true}}/></div>
    <div className="mc-standard-tools" hidden={connectOpen||toolTitle==='排行榜'||toolTitle==='Runner 实验'||toolTitle==='Agent 任务'}>
     {!worldSettingsOpen&&<div className="mc-tools-quickbar">
