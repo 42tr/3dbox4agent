@@ -108,6 +108,7 @@ async function api(base, route, {method = 'GET', token, data, status = 200, pref
       return runners.find(item => item.runnerId === 'builtin' && item.online);
     });
     assert(registry.capabilities.scenes.includes(config.sceneId));
+    assert.equal(registry.capabilities.scenes[0], 'garden-maze-v1');
     const contentionScene = 'industrial-park-contention-v1';
     assert.deepEqual(registry.capabilities.equipmentCommandScenes, [config.sceneId, contentionScene]);
     assert.equal((await api(runner.base, '/health')).registered, true);
@@ -136,6 +137,24 @@ async function api(base, route, {method = 'GET', token, data, status = 200, pref
     assert.equal(completed.maintenance_order.status,'accepted');
     assert.equal(completed.maintenance_order.commands,undefined);
     assert.equal((await api(worldUrl,'/health')).worldProcesses.active,0);
+
+    const garden = await op('/runs', {method: 'POST', status: 202, data: {
+      requestId: randomUUID(), runnerId: 'builtin', config: {...config, sceneId: 'garden-maze-v1'},
+    }});
+    const gardenRoot = '/runs/' + garden.runId;
+    const tour = await until(async () => {
+      const job = await op(gardenRoot);
+      return ['completed','failed','timeout','cancelled'].includes(job.status) && job;
+    }, 60000);
+    assert.equal(tour.status, 'completed', tour.reason);
+    assert.equal(tour.progress.completedTasks, 6);
+    const arrival = unwrapArchive(await op(gardenRoot + '/report')).archive.frames.at(-1);
+    assert.deepEqual([arrival.sceneId, arrival.worldSize], ['garden-maze-v1', 256]);
+    const exit = arrival.tasks.find(t => t.id === 'exit');
+    assert.equal(exit.status, 'done');
+    assert.deepEqual(exit.target, [128, 8]);
+    // Rapier stops within the World interaction radius of the north gate.
+    assert(Math.hypot(arrival.agents[0].x - exit.target[0], arrival.agents[0].y - exit.target[1]) <= 4);
 
     const runEquipment = async (sceneId, fault, status) => {
       const queued = await op('/runs', {method:'POST', status:202, data:{runnerId:'builtin', requestId:randomUUID(),

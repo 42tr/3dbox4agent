@@ -311,9 +311,11 @@ const SHORE_SURFACE_SCENE=typeof module!=='undefined'?require('../scenes/shore-s
 const SHORE_SEA_STATE_SCENE=typeof module!=='undefined'?require('../scenes/shore-sea-state.json'):/* SHORE_SEA_STATE_SCENE */ null;
 const SHORE_ECHELONS_SCENE=typeof module!=='undefined'?require('../scenes/shore-echelons.json'):/* SHORE_ECHELONS_SCENE */ null;
 const SHORE_RESCUE_SCENE=typeof module!=='undefined'?require('../scenes/shore-rescue.json'):/* SHORE_RESCUE_SCENE */ null;
+const GARDEN_MAZE_SCENE=typeof module!=='undefined'?require('../scenes/garden-maze.json'):/* GARDEN_MAZE_SCENE */ null;
 const INDUSTRIAL_SCENE=typeof module!=='undefined'?require('../scenes/industrial-park-v2.json'):/* INDUSTRIAL_SCENE */ null;
 const CONTENTION_SCENE=typeof module!=='undefined'?require('../scenes/industrial-park-contention-v1.json'):/* CONTENTION_SCENE */ null;
 const builtInScenes=[
+ GARDEN_MAZE_SCENE,
  CONTENTION_SCENE,INDUSTRIAL_SCENE,SHORE_RESCUE_SCENE,SHORE_ECHELONS_SCENE,
  SHORE_SEA_STATE_SCENE,SHORE_SURFACE_SCENE,FIXED_SENSOR_SCENE,RISK_DETOUR_SCENE,
  RISK_SCENE,SCENE,PARALLEL_SCENE,DEADLINE_SCENE,

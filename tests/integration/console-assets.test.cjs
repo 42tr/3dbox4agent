@@ -43,11 +43,24 @@ async function checkFiles(base, assetPaths) {
       if(path.startsWith('/lunar/'))requests.push(path);
     });
     await page.goto(server.consoleBase);
-    await page.waitForFunction(()=>remoteId&&streamReady&&!busy&&state.sceneId==='industrial-park-v2');
+    await page.waitForFunction(()=>remoteId&&streamReady&&!busy&&state.sceneId==='garden-maze-v1');
     assert(await page.evaluate(()=>!!park),'WebGL must be available');
     assert.equal(requests.length,0);
     const size=await page.evaluate(()=>performance.getEntriesByType('navigation')[0].encodedBodySize);
     assert(size>0&&size<3*1024*1024,'the gzip page should exclude the lunar models and texture');
+    // The full-size default must be playable on first load, without a local
+    // project. Rendering at display speed must not drop replay revisions.
+    assert.deepEqual(await page.evaluate(()=>[is3d, running, state.tick, state.worldSize, state.tasks.length]),[true,false,0,256,6]);
+    const button=name=>page.getByRole('button',{name,exact:true});
+    await button('运行设置').click();
+    await page.getByRole('dialog',{name:'场景与世界设置'}).getByLabel('运行速度',{exact:true}).selectOption('5');
+    await button('关闭实验工具').click();
+    await button('开始运行').click();
+    await page.waitForFunction(()=>state.done&&!running&&!busy);
+    assert(await page.evaluate(()=>state.tasks.every(t=>t.status==='done')&&
+      frames.length===state.tick+1&&frames.every((frame,i)=>frame.tick===i)&&
+      state.agents[0].x===128&&state.agents[0].y===8));
+    assert.equal(requests.length,0);
     async function change(id) {
       assert(await page.evaluate(id=>connectRemote({...draftRunConfig(),sceneId:id}),id));
       await page.waitForFunction(id=>remoteId&&streamReady&&!busy&&state.sceneId===id,id);

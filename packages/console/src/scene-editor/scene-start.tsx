@@ -1,6 +1,6 @@
 import {useLayoutEffect,useRef,useState} from 'react';
 import {examples,type Example} from '../evaluation/examples';
-import {Robot,ArrowLeft,CopySimple,Cube,Drone,MapPin,Truck,UploadSimple,X} from '@phosphor-icons/react';
+import {Robot,ArrowLeft,CopySimple,Cube,Drone,MapPin,Path,Truck,UploadSimple,X} from '@phosphor-icons/react';
 
 type Props={
   dismiss:()=>void;
@@ -9,11 +9,12 @@ type Props={
   delivery:()=>void;
   training:()=>void;
   example:(key:Example)=>void;
+  maze:()=>void;
   open:(files:FileList)=>void;
   busy:boolean;
 };
 
-export function SceneStart({dismiss,draw,inspection,delivery,training,example,open,busy}:Props){
+export function SceneStart({dismiss,draw,inspection,delivery,training,maze,example,open,busy}:Props){
   const [templates,setTemplates]=useState(false);
   const file=useRef<HTMLInputElement>(null), first=useRef<HTMLButtonElement>(null);
   const switching=useRef(false);
@@ -23,6 +24,7 @@ export function SceneStart({dismiss,draw,inspection,delivery,training,example,op
     switching.current=false;
   },[templates]);
   const choices=templates?[
+    {title:'花园迷宫',description:'256 × 256 米 · 穿越绿篱',icon:Path,action:maze},
     {title:'巡检任务',description:'巡检车与仓储区',icon:MapPin,action:inspection},
     {title:'园区运输',description:'调整备件和维修点',icon:Truck,action:delivery},
     {title:'无人机训练',description:'布置航线和穿越环',icon:Drone,action:training},

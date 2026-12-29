@@ -123,6 +123,14 @@ async function exercise(page,base){
  await page.waitForFunction(()=>remoteId&&!busy);
  const original=await page.evaluate(()=>remoteId);
  await seedPreviousDatabase(page);
+ assert.deepEqual(await page.evaluate(()=>[currentScene.id,currentScene.name,currentCustom,state.worldSize,state.agents.length,state.tasks.length,running]),
+  ['garden-maze-v1','日晷花园迷宫',false,256,1,6,false]);
+ await click(page,'运行设置');
+ assert.equal(await scene.inputValue(),'garden-maze-v1');
+ assert.equal(await scene.locator('option').first().textContent(),'日晷花园迷宫');
+ assert.equal(await scene.locator('option[value=garden-maze-v1]').count(),1);
+ await settings.getByText('256 × 256 m · 1 台设备 · 6 项任务').waitFor();
+ await click(settings,'关闭实验工具');
  await click(page,'场景编辑器');
  await editor.getByText('已保存到此浏览器',{exact:true}).waitFor();
  assert.equal(await name.inputValue(),'升级前的空白工程');
@@ -237,10 +245,14 @@ async function exercise(page,base){
  await settings.getByText(/本机保存/).waitFor();
  await click(settings,'移除');
  await click(settings,'确认移除');
- await page.waitForFunction(()=>worldConfig.scenario==='industrial-park-v2');
+ await page.waitForFunction(()=>worldConfig.scenario==='garden-maze-v1');
+ assert.equal(await scene.locator('option:checked').textContent(),'日晷花园迷宫');
  assert.equal(await scene.locator('optgroup[label="我的任务场景"] option').count(),1);
  assert.equal(await page.evaluate(()=>remoteId),south);
  assert.equal(await page.evaluate(()=>currentScene.name),'南区巡检');
+ await apply('日晷花园迷宫');
+ assert.equal(await page.evaluate(()=>currentCustom||!!liveSceneRelease),false);
+ assert.equal(await page.evaluate(()=>state.obstacles.length),64);
  assert.deepEqual(errors,[]);
 }
 

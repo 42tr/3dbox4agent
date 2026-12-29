@@ -3,6 +3,11 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const scope={module:{exports:{}},exports:{}};vm.runInNewContext(transformSync(fs.readFileSync('src/world-settings.ts','utf8'),{loader:'ts',format:'cjs',target:'es2020'}).code,scope);const S=scope.module.exports,plain=x=>JSON.parse(JSON.stringify(x));
 const frame=()=>({key:'preview',values:{...S.defaultWorldSettings},customLabel:null,observer:false,busy:false,focused:false,latest:true,imported:false,failed:false,done:false,server:false,rays:false,current:{name:'月面基地设施协作',seed:42,policy:'nearest',executionMode:'auto',dispatchMode:'rule',physicsMode:'kinematic',tick:0}});
 (async()=>{
+ const initial=S.settingsSession(E,frame(),null);
+ assert.equal(initial.sceneId,'garden-maze-v1');
+ assert.equal(initial.scene,undefined,'a built-in task scene should be requested by ID');
+ assert.deepEqual(plain(S.settingsOptions.scenario[0]),[initial.sceneId,E.getScene(initial.sceneId).name]);
+ assert.equal(S.DEFAULT_SCENE_NAME,E.getScene(initial.sceneId).name);
  assert.equal(S.previewSettingsSeed('',713),713);assert.equal(S.previewSettingsSeed(' ',42),42);assert.equal(S.previewSettingsSeed('-1',713),713);assert.equal(S.previewSettingsSeed('0',713),0);assert.equal(S.previewSettingsSeed('4294967295',713),4294967295);assert.equal(S.previewSettingsSeed('',undefined),42);const c=frame();for(const value of ['', '-1','1.5','4294967296','Infinity','0x10','1e2',' 42 ']){c.values.seed=value;assert.equal(S.validateSettings(c),'invalid_seed',value)}for(const value of ['0','42','4294967295']){c.values.seed=value;assert.equal(S.validateSettings(c),null)}
  c.values.seed='';assert(S.settingsConnectionDisabled(c,false));assert(!S.settingsConnectionDisabled(c,true));assert(S.settingsConnectionDisabled({...c,busy:true},true));c.values.seed='42';for(const key of ['__proto__','constructor','toString','missing']){assert(!S.settingAllowed(c,key,'x'));assert.equal(typeof S.settingsMessage(key),'string')}
  assert(!S.settingAllowed(c,'scenario','_custom'));c.customLabel='自定义：test';assert(S.settingAllowed(c,'scenario','_custom'));c.server=true;c.values.sensorMode='rapier';assert.equal(S.validateSettings(c),'ray_requires_rapier');c.rays=true;assert.equal(S.validateSettings(c),'ray_requires_rapier');c.values.physicsMode='rapier';assert.equal(S.validateSettings(c),null);

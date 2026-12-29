@@ -14,6 +14,7 @@ import {createDeviceModels} from './device-models.mjs';
 import motion from './visual-motion.js';
 import quality from './render-quality.js';
 import graphics from './graphics-state.js';
+import {createGardenEnvironment,isGardenMaze,drawGardenWalls} from './garden-environment.js';
 import {createLunarEnvironment} from './lunar-environment.js';
 import {createIndustrialPark,industrialCampusLayout,isIndustrialPark} from './industrial-park.mjs';
 import {createIndustrialDeviceModels,industrialDeviceScale,truckCargo} from './industrial-devices.mjs';
@@ -24,6 +25,7 @@ import surfaceDomain from '@42tr/3dbox4agent-world/surface-domain';
 // Visuals consume snapshots only; geometry is illustrative, not collision geometry.
 window.SandboxGraphics=graphics;
 window.SandboxIndustrialCampus=industrialCampusLayout;
+window.SandboxGarden={matches:isGardenMaze,drawWalls:drawGardenWalls};
 window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChanged) {
   const renderer = new THREE.WebGLRenderer({canvas, context:graphics.createContext(canvas), antialias:true, alpha:false});
   let graphicsLost=false;
@@ -46,6 +48,7 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping=true;controls.dampingFactor=.08;controls.minDistance=18;controls.maxDistance=210;controls.zoomToCursor=true;
   controls.maxPolarAngle=Math.PI*.49;controls.target.set(0,0,0);
+  let garden=false,gardenEnvironment;
   let lunarCamera=false,industrial=false,modern=false,center=50,cameraFocus=null,overviewCamera=null;
   let trackedAgentId='';
   let authoredDoc=null,awaitingOverview=false;
@@ -54,7 +57,9 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
   const toWorld=p=>({x:p.x+center,y:p.z+center,z:p.y});
   function setViewportProjection(aspect) {
     camera.aspect=aspect;
-    camera.zoom=modern&&!cameraFocus?Math.min(1.14,aspect*.76):1;
+    // Reserve space for the floating controls on the compact workbench.
+    const gardenZoom=Math.min(1.17,aspect*.92,1.4*(1-96/Math.max(220,canvas.clientHeight)));
+    camera.zoom=cameraFocus?1:garden?gardenZoom:modern?Math.min(1.14,aspect*.76):1;
     camera.updateProjectionMatrix();
   }
   function setCameraLimits(following) {
@@ -62,8 +67,8 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
     camera.near=following ? .1 : authoredDoc ? .35 : 2;
     setViewportProjection(camera.aspect);
     controls.minDistance=following?4:18;
-    controls.maxDistance=authoredDoc?Math.max(210,center*9):industrial?410:210;
-    controls.maxTargetRadius=!following&&industrial?170:Infinity;
+    controls.maxDistance=authoredDoc?Math.max(210,center*9):garden?670:industrial?410:210;
+    controls.maxTargetRadius=following?Infinity:garden?186:industrial?170:Infinity;
     controls.enablePan=!following;
   }
   function resetCamera(){
@@ -74,7 +79,8 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
     awaitingOverview=false;
     setCameraLimits(!!object);
     if(object){
-      const offset=vehicleCamera.offset(toWorld(object.position),object.rotation.y,lastState.obstacles,1.6,lastState.heightfield);
+      // Look over the hedges from a stable angle, even at the narrow gates.
+      const offset=garden?{x:11,y:28,z:-4}:vehicleCamera.offset(toWorld(object.position),object.rotation.y,lastState.obstacles,1.6,lastState.heightfield);
       camera.position.copy(object.position).add(new THREE.Vector3(offset.x,offset.y,offset.z));
       controls.target.copy(object.position);
       controls.target.y+=1;
@@ -92,6 +98,9 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
         const fit=Math.max(1,Math.min(1.55,1.65/aspect));
         if(lunarCamera==='outpost'){camera.position.set(-12*fit,42*fit,2+68*fit);controls.target.set(4,0,2)}
         else{camera.position.set(-45*fit,40*fit,-6+56*fit);controls.target.set(0,0,-6)}
+      }else if(garden){
+        // Keep the two gates aligned and the near edge inside the viewport.
+        controls.target.set(0,0,20);camera.position.set(0,357,226);
       }else if(modern){
         // Center the projected perimeter, allowing for the perspective of the near corner.
         controls.target.set(25,0,46);camera.position.set(163,190,224);
@@ -148,11 +157,11 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
   scene.add(authoredLighting.root);
   let lightingCenter=0;
   function updateLighting(authored){
+    ambient.visible=sun.visible=!authored&&!garden;
     const next=authored?center:0;
     if(next===lightingCenter)return;
     lightingCenter=next;
     authoredLighting.root.visible=authored;
-    ambient.visible=sun.visible=!authored;
     if(authored)authoredLighting.fit(center);
     renderer.toneMappingExposure=authored?1:1.15;
     ground.roughness=authored?1:.82;
@@ -170,7 +179,7 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
   }
   let obstacleKey=null,buildingGroups=[];
   function updateBuildings(obstacles) {
-    const key=JSON.stringify([industrial,modern,center,obstacles,lastState?.heightfield]);
+    const key=JSON.stringify([garden,industrial,modern,center,obstacles,lastState?.heightfield]);
     if(key===obstacleKey)return;
     obstacleKey=key;
     for(const group of buildingGroups){
@@ -178,6 +187,7 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
       if(group.userData.industrial)park.dispose(group);
       else group.traverse(object=>{if(object.isMesh)object.geometry.dispose()});
     }
+    if(garden)obstacles=gardenEnvironment.mount(obstacles);
     buildingGroups=obstacles.map(obstacle=>{
       const {id,x,y,w,h,height}=obstacle;
       const group=(industrial?park.building(obstacle):null)??buildingAt(x+w/2-center,y+h/2-center,w,h,height);
@@ -270,13 +280,15 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
     return null;
   }
   function createAgent(a,model,industrialKind,visualKey){const g=new THREE.Group();g.userData.agentId=a.id;const visual=new THREE.Group();g.add(visual);
-    if(industrialKind)industrialModels[industrialKind](visual);
+    if(garden&&a.id===gardenEnvironment.rover.userData.threebox.entityId){
+      visual.add(gardenEnvironment.rover);
+    }else if(industrialKind)industrialModels[industrialKind](visual);
     else{
       const color=window.SandboxAgentVisual.color(a.role);
       if(model==='water')g.userData.releaseSurface=surfacePresentation.boat(visual,color);
       else devices.populate(visual,model,color);
     }
-    const hit=new THREE.Mesh(new THREE.BoxGeometry(5,5,5),new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false}));hit.position.y=window.SandboxSensors.isAir(a)?0:2;hit.userData.agentId=a.id;g.add(hit);pickables.push(hit);scene.add(g);if(lunarEnvironment?.root.visible&&model!=='air')lunarEnvironment.agentModel(visual,a.role);agents.set(a.id,{group:g,hit,visual,visualKey,industrialKind});if(!industrialKind&&!lastState?.sceneId?.startsWith('lunar'))fitAgentVisual(visual,hit);
+    const hit=new THREE.Mesh(new THREE.BoxGeometry(5,5,5),new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false}));hit.position.y=window.SandboxSensors.isAir(a)?0:2;hit.userData.agentId=a.id;g.add(hit);pickables.push(hit);scene.add(g);if(lunarEnvironment?.root.visible&&model!=='air')lunarEnvironment.agentModel(visual,a.role);agents.set(a.id,{group:g,hit,visual,visualKey,industrialKind});if(!garden&&!industrialKind&&!lastState?.sceneId?.startsWith('lunar'))fitAgentVisual(visual,hit);
   }
   function focusTerrainEffects(state,selected){return state.agents.some(a=>a.id===selected)?[]:state.terrainEffects||[]}
   let lastFrameHistory,lastFrameIndex=-1,historyStart=0,lastMoving=false;
@@ -302,11 +314,14 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
       lunarCamera!==cameraLayout||doc!==authoredDoc;
     authoredDoc=doc;
     lunarCamera=cameraLayout;
+    garden=isGardenMaze(state)&&!authoredDoc;
+    if(garden&&!gardenEnvironment)gardenEnvironment=createGardenEnvironment(scene,renderer);
+    if(gardenEnvironment)gardenEnvironment.root.visible=garden;
     modern=['industrial-park-v2','industrial-park-contention-v1'].includes(state.sceneId)&&state.worldSize===224;
     industrial=isIndustrialPark(state.sceneId)&&!state.heightfield&&!shore&&((state.worldSize??100)===100||modern);
     if(sceneChanged)overviewCamera=null;
     center=(state.worldSize??100)/2;
-    if(sceneChanged){camera.far=authoredDoc?Math.max(2000,center*16):modern?1100:500;camera.updateProjectionMatrix()}
+    if(sceneChanged){camera.far=authoredDoc?Math.max(2000,center*16):modern||garden?1100:500;camera.updateProjectionMatrix()}
     park=modern?modernPark:legacyPark;
     legacyPark.ground.visible=legacyPark.yard.visible=industrial&&!modern&&center===50;
     modernPark.ground.visible=modernPark.yard.visible=modern;
@@ -323,27 +338,27 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
     if(lunarEnvironment)lunarEnvironment.root.visible=lunar;
     const authored=!!authoredDoc;
     updateLighting(authored);
-    parkGround.visible=!industrial&&!lunar&&!state.heightfield;
+    parkGround.visible=!garden&&!industrial&&!lunar&&!state.heightfield;
     parkGround.scale.set((state.worldSize??100)/100,1,(state.worldSize??100)/100);
     updateField(state,lunar);
     if(lunar)lunarEnvironment.mount(state.obstacles,state.heightfield);
-    roads.visible=!authored&&!industrial&&!lunar&&!shore&&!state.heightfield&&center===50;
-    trees.visible=!authored&&!industrial&&!lunar&&!shore&&quality.profile(qualityName).detail;
+    roads.visible=!garden&&!authored&&!industrial&&!lunar&&!shore&&!state.heightfield&&center===50;
+    trees.visible=!garden&&!authored&&!industrial&&!lunar&&!shore&&quality.profile(qualityName).detail;
     shoreWater.visible=shore&&!state.surfaceDomain;
     surfacePresentation.update(state.surfaceDomain,state.terrain||[],focusTerrainEffects(state,selected));
     ground.color.setHex(authored?sceneColors.ground:lunar?0x8b8985:shore?0xd8c9a5:0xc7dbd1);
     building.color.setHex(lunar?0xbcbcb6:shore?0xc4b89b:0xf4f7f3);
     roof.color.setHex(lunar?0x8b8f8c:shore?0x938f7d:0xb1c9bf);
-    const backdrop=authored?sceneColors.sky:lunar?0x756754:modern?0x354655:industrial?0x758a94:0xdce9e4;
+    const backdrop=authored?sceneColors.sky:garden?0x253e42:lunar?0x756754:modern?0x354655:industrial?0x758a94:0xdce9e4;
     renderer.setClearColor(backdrop);scene.fog.color.setHex(backdrop);
     updateBuildings(lunar&&state.obstacles.some(o=>o.id==='habitat')?[]:state.obstacles);
-    scene.fog.near=authored?camera.far:lunar?160:modern?475:industrial?345:230;
-    scene.fog.far=authored?camera.far+1:lunar?330:modern?610:industrial?485:400;
+    scene.fog.near=authored?camera.far:garden?615:lunar?160:modern?475:industrial?345:230;
+    scene.fog.far=authored?camera.far+1:garden?1050:lunar?330:modern?610:industrial?485:400;
     const focus=state.agents.find(a=>a.id===selected);updateFixedSensors(state.fixedSensors||[]);updateRoadblocks(state.roadblocks||[],!focus);updateRisk(focus?[]:state.riskZones||[]);updateTerrain(lunar?[]:(state.terrain||[]).filter(z=>!state.surfaceDomain||surfaceDomain.regionKind(state.surfaceDomain,z)!=='water'),focus?[]:state.terrainEffects||[]);const observation=focus?window.SandboxEngine.observe(state,focus.id):null,visibleIds=new Set(observation?.nearby.map(a=>a.id)||[]);updateConstruction(state,window.SandboxConstruction.visualPlan(state.construction,!!focus));updateLinks(focus?[]:window.SandboxLinks.activeHops(state),!focus&&showLinks);
     for(const a of state.agents){
       const old=agents.get(a.id),air=window.SandboxSensors.isAir(a),model=window.SandboxAgentVisual.model(a,air);
       const industrialKind=industrialDeviceKind(a,model);
-      const style=industrialKind||(state.sceneId?.startsWith('lunar')?'lunar':'other');
+      const style=industrialKind||(garden?'garden':state.sceneId?.startsWith('lunar')?'lunar':'other');
       const key=a.role+'|'+model+'|'+style;
       if(old&&old.visualKey!==key){old.group.userData.releaseSurface?.();scene.remove(old.group);pickables.splice(pickables.indexOf(old.hit),1);old.group.traverse(o=>{if(o.isMesh&&!o.geometry.userData.sharedAgentAsset&&!o.geometry.userData.sharedLunarAsset&&!o.geometry.userData.sharedSurfaceAsset&&!o.geometry.userData.sharedSceneAsset)o.geometry.dispose()});old.hit.material.dispose();agents.delete(a.id)}
       if(!agents.has(a.id))createAgent(a,model,industrialKind,key);
@@ -354,9 +369,9 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
         else transitions.delete(a.id);
       }else if(!same||!movingLive){transitions.delete(a.id);group.position.set(target.x,target.y,target.z)}
       group.visible=visible;
-      if((lunar||modern)&&model!=='air'){
+      if((garden||lunar||modern)&&model!=='air'){
         const previous=previousDisplay&&state.tick===previousDisplay.tick+1&&state.sceneId===previousDisplay.sceneId?previousDisplay.agents.find(p=>p.id===a.id):null;
-        group.rotation.y=vehicleHeading.yaw(a,previous,group.rotation.y);
+        group.rotation.y=vehicleHeading.yaw(a,previous,garden&&state.tick===0?a.initialHeading:group.rotation.y);
       }else if(authoredPresentation.matches(state)){const base=model==='wheeled'?Math.PI/2:0,previous=previousDisplay&&state.tick===previousDisplay.tick+1?previousDisplay.agents.find(p=>p.id===a.id):null;group.rotation.y=base+vehicleHeading.yaw(a,previous,state.tick===0?(a.initialHeading??0):group.rotation.y-base)}else group.rotation.y=model==='wheeled'?Math.PI/2:0;
       group.traverse(o=>{if(o.isMesh&&o!==hit)o.material=a.disabled?disabledMaterial(o.material):restoreMaterial(o.material)});
     }
@@ -369,7 +384,7 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
     }
     const part=state.part,carrier=state.agents.find(a=>a.id===part.carrierId),p=carrier?[carrier.x,carrier.y]:part.position;
     carriedBy=carrier?.id||null;
-    partMesh.visible=!focus&&!!p&&part.location!=='consumed';
+    partMesh.visible=!garden&&!focus&&!!p&&part.location!=='consumed';
     partMesh.castShadow=agents.get(carriedBy)?.industrialKind!=='truck';
     partMesh.rotation.y=0;
     partMesh.scale.setScalar(lunar ? .6 : 1);
@@ -405,7 +420,7 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
     const hit=ray.intersectObjects(pickables,false).find(h=>h.object.parent.visible);
     if(hit&&lastState)onSelect(hit.object.userData.agentId);
   });
-  function setQuality(name){quality.profile(name);qualityName=name;renderer.setPixelRatio(quality.pixelRatio(name,window.devicePixelRatio));for(const g of buildingGroups)g.traverse(o=>{if(o.userData.decorative)o.visible=quality.profile(name).detail});const lunar=['lunar-base-v1','lunar-terrain-v1','lunar-sampling-v1','lunar-outpost-v1','lunar-heightfield-v1','lunar-thermal-v1','lunar-materials-v1','lunar-relay-v1','lunar-construction-v1','lunar-rescue-v1','lunar-power-v1'].includes(lastState?.sceneId),shore=lastState?.sceneId==='shore-coordination-v1'||!!lastState?.surfaceDomain;park.setDetail(park.yard,quality.profile(name).detail);trees.visible=!!lastState&&!authoredPresentation.matches(lastState)&&!industrial&&!lunar&&!shore&&quality.profile(name).detail;nextRenderAt=-Infinity;renderer.shadowMap.needsUpdate=true;refreshThumbnails()}
+  function setQuality(name){quality.profile(name);qualityName=name;renderer.setPixelRatio(quality.pixelRatio(name,window.devicePixelRatio));for(const g of buildingGroups)g.traverse(o=>{if(o.userData.decorative)o.visible=quality.profile(name).detail});const lunar=['lunar-base-v1','lunar-terrain-v1','lunar-sampling-v1','lunar-outpost-v1','lunar-heightfield-v1','lunar-thermal-v1','lunar-materials-v1','lunar-relay-v1','lunar-construction-v1','lunar-rescue-v1','lunar-power-v1'].includes(lastState?.sceneId),shore=lastState?.sceneId==='shore-coordination-v1'||!!lastState?.surfaceDomain;park.setDetail(park.yard,quality.profile(name).detail);trees.visible=!!lastState&&!garden&&!authoredPresentation.matches(lastState)&&!industrial&&!lunar&&!shore&&quality.profile(name).detail;nextRenderAt=-Infinity;renderer.shadowMap.needsUpdate=true;refreshThumbnails()}
   const gl=renderer.getContext(),thumbnailFloat=renderer.extensions.has('EXT_color_buffer_float');
   const thumbnailColorSamples=gl.getInternalformatParameter(gl.RENDERBUFFER,thumbnailFloat?gl.RGBA16F:gl.RGBA8,gl.SAMPLES);
   const thumbnailDepthSamples=gl.getInternalformatParameter(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,gl.SAMPLES);

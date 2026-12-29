@@ -26,6 +26,7 @@ type Props = {
 };
 
 const sceneGroups = [
+  ['花园迷宫', 'garden-'],
   ['工业园区', 'industrial-park-'],
   ['月球基地', 'lunar-'],
   ['海岸演练', 'shore-'],

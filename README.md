@@ -62,9 +62,11 @@ docker run --rm -p 127.0.0.1:8787:8787 -v 3dbox-data:/var/lib/3dbox 3dbox4agent:
 
 </details>
 
-Open [the console](http://127.0.0.1:8787/) and select **开始运行** (Start). Follow the industrial park mission from inspection to repair and verification. The full console and most detailed guides are currently in Chinese.
+Open [the console](http://127.0.0.1:8787/) and select **开始运行** (Start). A new workspace opens in the [Sundial Garden Maze](docs/scene-builder.md#日晷花园迷宫). Follow the rover from the south gate through six tasks to the north gate.
 
-![The 3DBox console follows a repair robot during an industrial park mission. The event timeline appears below the map.](docs/images/console.jpg)
+![The default 256 × 256 metre garden maze, with the six tasks below the map and rover controls on the right.](output/garden-maze-workbench.png)
+
+For the [industrial park mission](docs/images/console.jpg), open **运行设置 → 任务场景**, select **现代工业园区**, then choose **应用并重新开始**. The full console and most detailed guides are currently in Chinese.
 
 Only the World service advances a simulation. Disconnecting the viewer can leave a world running. Opening a replay leaves the live world untouched. Keep the preview on localhost. See the [deployment guide](deploy/README.md) before exposing a service remotely.
 

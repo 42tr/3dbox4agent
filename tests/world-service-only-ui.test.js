@@ -45,6 +45,8 @@ const close=s=>new Promise(r=>{s.closeAllConnections();s.close(r)});
     await page.evaluate(id=>$(id).click(),id);await chooser;
    }
   }
+  assert.equal(await page.evaluate(()=>state.sceneId),'garden-maze-v1');
+  await require('./fixtures/task-scenes').openIndustrialPark(page);
   const session=await page.evaluate(()=>({id:remoteId,token:remoteToken}));
   assert.equal(await page.evaluate(()=>running),false,'creation must stay paused');
   await page.getByRole('button',{name:'展开全部 15 台设备'}).click();

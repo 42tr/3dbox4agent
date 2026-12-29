@@ -541,7 +541,7 @@ async function verifyContentionResults(page,url,base,token) {
       observer.observe(panel, {subtree: true, childList: true, attributes: true, attributeFilter: ['value']});
     });
     const progress = feed.getByRole('progressbar');
-    const advance = await mcpTool('box_advance', {...args, request_id: 'advance',
+    let advance = await mcpTool('box_advance', {...args, request_id: 'advance',
       expected_revision: action.world_revision, max_ticks: 25, until: []});
     await progress.waitFor({state: 'detached'});
     await feed.getByText(new RegExp(`^已推进 ${advance.executed} 步`)).waitFor();
@@ -550,6 +550,16 @@ async function verifyContentionResults(page,url,base,token) {
     assert(observed.value > 0 && observed.value <= advance.executed);
     assert.doesNotMatch(await feed.locator('.mc-agent-run-heading').innerText(), /世界正在推进/);
     assert.match(await feed.locator('.mc-agent-events li').first().innerText(), /推进世界/);
+    // Control may return early after two seconds. Complete the same 25-tick
+    // interval before checking the task count and the final camera frame.
+    let remaining = 25 - advance.executed;
+    while (remaining > 0) {
+      assert.equal(advance.stop_reason, 'wall_budget');
+      advance = await mcpTool('box_advance', {...args, request_id: 'advance-' + remaining,
+        expected_revision: advance.world_revision, max_ticks: remaining, until: []});
+      assert(advance.executed > 0 && advance.executed <= remaining);
+      remaining -= advance.executed;
+    }
     await page.waitForFunction(() => document.querySelector('.mc-feed .mc-agent-meta')?.textContent.includes('1/5'));
     await page.locator('.mc-feed').getByText('World 变化', {exact: true}).first().waitFor();
     const latestCamera = `${cameraSelector}[data-rendered-tick="${advance.end_tick}"]`;
@@ -755,6 +765,8 @@ async function verifyContentionResults(page,url,base,token) {
     await replayPage.waitForFunction(()=>remoteId&&!busy);
     await replayPage.getByRole('button', {name: '运行设置', exact: true}).click();
     const settings = replayPage.getByRole('dialog', {name: '场景与世界设置'});
+    assert.equal(await settings.locator('select[name=scenario]').inputValue(), 'garden-maze-v1');
+    await settings.locator('select[name=scenario]').selectOption('industrial-park-v2');
     await settings.getByLabel('随机种子').fill('77');
     const [receipt] = await Promise.all([
       replayPage.waitForResponse(response => response.request().method()==='POST' &&
@@ -764,6 +776,7 @@ async function verifyContentionResults(page,url,base,token) {
     assert.equal(receipt.status(), 201);
     const editableSession = await receipt.json();
     assert.equal(receipt.request().postDataJSON().seed, 77);
+    assert.equal(receipt.request().postDataJSON().sceneId, 'industrial-park-v2');
     // POST succeeds before history is loaded and the old world is replaced.
     // Both worlds have the same heading and source badge.
     const attached = () => replayPage.waitForFunction(id => remoteId === id && !busy, editableSession.sessionId);
@@ -880,6 +893,7 @@ async function verifyContentionResults(page,url,base,token) {
     await local.locator('.mc-source').filter({hasText:/^世界服务$/}).waitFor();
     assert.equal(await local.evaluate(()=>running),false);
     await verifyIdleViewport(local);
+    await require('../fixtures/task-scenes').openIndustrialPark(local);
     await local.getByRole('region',{name:'无人机 1 详情',exact:true}).waitFor();
     const localDrone=(await openDeviceList(local)).getByRole('button',{name:/^无人机 1\b/});
     assert.equal(await localDrone.getAttribute('aria-pressed'),'true');

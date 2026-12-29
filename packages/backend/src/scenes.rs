@@ -7,6 +7,7 @@ pub static BUILTINS: LazyLock<Vec<Value>> = LazyLock::new(|| {
     let mut scenes: Vec<Value> =
         serde_json::from_str(include_str!("../../world/scenes/builtins.json")).unwrap();
     for file in [
+        include_str!("../../world/scenes/garden-maze.json"),
         include_str!("../../world/scenes/industrial-park-v2.json"),
         include_str!("../../world/scenes/industrial-park-contention-v1.json"),
         include_str!("../../world/scenes/shore-rescue.json"),
@@ -238,7 +239,7 @@ mod tests {
     use box_physics::Simulation;
     #[test]
     fn all_scenarios_step_observe_and_restore() {
-        assert_eq!(BUILTINS.len(), 24);
+        assert_eq!(BUILTINS.len(), 25);
         for template in BUILTINS.iter() {
             let scene = scene(&json!({"sceneId":template["id"]})).unwrap();
             for config in [

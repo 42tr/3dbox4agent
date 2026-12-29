@@ -30,6 +30,7 @@ engine = scripts(WORLD, '''
     rover-survey flight echelons world-core
 ''')
 for key, scene in {
+    'GARDEN_MAZE': 'garden-maze',
     'CONTENTION': 'industrial-park-contention-v1', 'INDUSTRIAL': 'industrial-park-v2',
     'SHORE_RESCUE': 'shore-rescue', 'SHORE_ECHELONS': 'shore-echelons',
     'SHORE_SEA_STATE': 'shore-sea-state', 'SHORE_SURFACE': 'shore-surface',

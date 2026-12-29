@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const engine = require('../packages/world/src/world-core');
 const domain = require('../packages/world/src/industrial-park-domain');
 const dir = path.resolve(__dirname, '../packages/world/scenes');
-const published = ['industrial-park-v2', 'industrial-park-contention-v1', 'shore-rescue',
+const published = ['garden-maze', 'industrial-park-v2', 'industrial-park-contention-v1', 'shore-rescue',
   'shore-echelons', 'shore-sea-state', 'shore-surface'].map(name => {
   const scene = JSON.parse(fs.readFileSync(path.join(dir, name + '.json'), 'utf8'));
   assert.deepEqual(engine.getScene(scene.id), scene);

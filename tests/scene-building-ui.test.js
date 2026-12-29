@@ -376,6 +376,27 @@ async function exerciseGuide(page,editor,worldUrl,launches){
   await click(imported,'添加首项任务');
   assert(await button(imported,'试运行').isEnabled());
   assert.deepEqual(launches,[]);
+  // The largest template must be fully editable even without a World service
+  // or a network request for its textures and repeated models.
+  await imported.getByRole('tab',{name:'本地',exact:true}).click();
+  await click(imported,'新建空白场景');
+  await click(imported,'从模板创建');
+  await click(imported,'花园迷宫');
+  const garden=imported.locator('canvas[data-scene-preview=on][data-scene-assets=ready]');
+  await garden.waitFor({timeout:30000});
+  const visible=Number(await garden.getAttribute('data-scene-visible-models'));
+  await click(imported,'退出预览');
+  assert(await button(imported,'试运行').isEnabled());
+  await click(imported,'俯视');
+  const gardenDownload=other.waitForEvent('download');
+  await click(imported,'导出工程包');
+  const {document:maze}=await importBundle(fs.readFileSync(await (await gardenDownload).path()));
+  assert.equal(maze.world.worldSize,256);
+  assert.equal(maze.entities.filter(e=>e.kind==='obstacle').length,64);
+  assert.equal(visible,maze.entities.filter(e=>e.assetId).length);
+  assert.equal(maze.tasks.length,6);
+  assert.deepEqual(launches,[]);
+  await other.close();
   const practice=await browser.newPage({viewport:{width:1280,height:720},acceptDownloads:true});
   await exerciseGuide(practice,await openEditor(practice),worldUrl,launches);
   await practice.close();

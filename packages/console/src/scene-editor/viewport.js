@@ -262,6 +262,7 @@ export function createEditorViewport(canvas,onSelect,onTransform,onError,createL
   invalidate();
  }
  function update(next,id,world=null,mapping={},canEdit=true,showTraining=false,issues=[],options={}){
+  const previousId=doc?.id;
   cutaway=!!options.cutaway;
   trainingPreview=showTraining;canvas.dataset.sceneTraining=showTraining?'preview':'off';
   if(doc!==next)hierarchy=core.buildHierarchyIndex(next);doc=next;run=!!world;editEnabled=canEdit;const oldCenter=center;center=doc.world.worldSize/2;ground.scale.set(doc.world.worldSize,doc.world.worldSize,1);
@@ -277,10 +278,13 @@ export function createEditorViewport(canvas,onSelect,onTransform,onError,createL
   }
   layer?.setup(doc);
   if(options.preview&&!previewPose){
-   previewPose={position:camera.position.clone(),target:orbit.target.clone()};
+   previewPose={id:previousId,position:camera.position.clone(),target:orbit.target.clone()};
    frameScene();
   }else if(!options.preview&&previewPose){
-   camera.position.copy(previewPose.position);orbit.target.copy(previewPose.target);
+   // A template may open directly in preview. Never restore another
+   // project's camera (especially a close-up in a much smaller world).
+   if(previewPose.id!==doc.id)fitView(resetCamera);
+   else{camera.position.copy(previewPose.position);orbit.target.copy(previewPose.target)}
    previewPose=null;orbit.update();
   }
   grid.visible=!fieldKey&&!options.preview&&(trainingPreview||options.grid!==false);
@@ -406,7 +410,8 @@ export function createEditorViewport(canvas,onSelect,onTransform,onError,createL
   orbit.update();
   // Use the same depth precision in all views. Allow close inspection of
   // small imported models without cutting off the front of the object.
-  const near=doc.droneTraining ? .1 : Math.min(.35,Math.max(.01,orbit.getDistance()*.09));
+  const distance=orbit.getDistance();
+  const near=doc.droneTraining ? .1 : Math.min(distance>140?1:.35,Math.max(.01,distance*.09));
   const far=Math.max(2000,center*16);
   if(camera.near!==near||camera.far!==far){
    camera.near=near;camera.far=far;camera.updateProjectionMatrix();
@@ -420,7 +425,21 @@ export function createEditorViewport(canvas,onSelect,onTransform,onError,createL
  control.addEventListener('change',invalidate);
  canvas.addEventListener('webglcontextrestored',invalidate);
  invalidate();
- return {reset(){if(previewPose&&doc.entities.length){frameScene(true);return}orbit.target.set(0,0,0);camera.position.set(90,110,95).multiplyScalar(center/50/Math.min(1,camera.aspect));orbit.update()},update,select,trainingPoint,preview,overview(){fitView(()=>overlay.overview(orbit))},
+ function resetCamera(){
+  orbit.target.set(0,0,0);
+  camera.position.set(90,110,95).multiplyScalar(center/50/Math.min(1,camera.aspect));
+  orbit.update();
+ }
+ function topCamera(){
+  const halfFov=THREE.MathUtils.degToRad(camera.fov/2);
+  // Training uses a closer working view for placing gates around the
+  // start and finish. For scene layouts show the entire world boundary.
+  const distance=trainingPreview?center*2:center/(Math.tan(halfFov)*Math.min(1,camera.aspect)*.88);
+  camera.position.set(0,distance,.01);
+  orbit.target.set(0,0,0);
+  orbit.update();
+ }
+ return {reset(){if(previewPose&&doc.entities.length){frameScene(true);return}resetCamera()},update,select,trainingPoint,preview,overview(){fitView(()=>overlay.overview(orbit))},
   layer,present,fitSurvey(top=false){fitView(()=>layer.fit(top))},
   hallView(view){fitView(()=>frameHall(camera,orbit,view))},
   // The first click should leave room to place a few adjacent pieces.
@@ -459,7 +478,7 @@ export function createEditorViewport(canvas,onSelect,onTransform,onError,createL
    control.setRotationSnap(on?Math.PI/12:null);
    control.setScaleSnap(on ? .1 : null);
   },
-  focus(id){const object=objects.get(id)?.trainingVisual||objects.get(id)?.root;if(object){const position=object.getWorldPosition(new THREE.Vector3());orbit.target.copy(position);camera.position.copy(position).add(new THREE.Vector3(18,22,20));orbit.update()}},top(){camera.position.set(0,center*2,.01);orbit.target.set(0,0,0);orbit.update()},dispose(){disposed=true;cancelAnimationFrame(frame);observer.disconnect();cover.disconnect();
+  focus(id){const object=objects.get(id)?.trainingVisual||objects.get(id)?.root;if(object){const position=object.getWorldPosition(new THREE.Vector3());orbit.target.copy(position);camera.position.copy(position).add(new THREE.Vector3(18,22,20));orbit.update()}},top(){fitView(topCamera)},dispose(){disposed=true;cancelAnimationFrame(frame);observer.disconnect();cover.disconnect();
    canvas.removeEventListener('webglcontextlost',contextLost);
    canvas.removeEventListener('webglcontextrestored',invalidate);
    proxyRoot.clear();collisionEdges.dispose();collisionLine.dispose();regions.dispose();

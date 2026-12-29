@@ -1,0 +1,204 @@
+{
+  "id": "garden-maze-v1",
+  "name": "日晷花园迷宫",
+  "worldSize": 256,
+  "sensorRange": 25,
+  "communication": {
+    "range": 400,
+    "delay": 1,
+    "lossRate": 0,
+    "ttl": 30,
+    "maxPerTick": 8,
+    "maxBytes": 256,
+    "statusInterval": 5,
+    "statusMaxAge": 20,
+    "decisionMaxAge": 5
+  },
+  "resource": {
+    "warehouse": [
+      128,
+      248
+    ],
+    "site": [
+      128,
+      8
+    ]
+  },
+  "obstacles": [
+    {"id": "border-01", "x": 0, "y": 0, "w": 124, "h": 4, "height": 6},
+    {"id": "border-02", "x": 132, "y": 0, "w": 124, "h": 4, "height": 6},
+    {"id": "hedge-03", "x": 12, "y": 12, "w": 100, "h": 4, "height": 4.8},
+    {"id": "hedge-04", "x": 132, "y": 12, "w": 120, "h": 4, "height": 4.8},
+    {"id": "hedge-05", "x": 48, "y": 24, "w": 196, "h": 4, "height": 4.8},
+    {"id": "hedge-06", "x": 40, "y": 36, "w": 36, "h": 4, "height": 4.8},
+    {"id": "hedge-07", "x": 84, "y": 36, "w": 112, "h": 4, "height": 4.8},
+    {"id": "hedge-08", "x": 48, "y": 48, "w": 112, "h": 4, "height": 4.8},
+    {"id": "hedge-09", "x": 48, "y": 60, "w": 100, "h": 4, "height": 4.8},
+    {"id": "hedge-10", "x": 28, "y": 72, "w": 60, "h": 4, "height": 4.8},
+    {"id": "hedge-11", "x": 108, "y": 72, "w": 60, "h": 4, "height": 4.8},
+    {"id": "hedge-12", "x": 48, "y": 84, "w": 100, "h": 4, "height": 4.8},
+    {"id": "hedge-13", "x": 24, "y": 96, "w": 132, "h": 4, "height": 4.8},
+    {"id": "hedge-14", "x": 4, "y": 108, "w": 144, "h": 4, "height": 4.8},
+    {"id": "hedge-15", "x": 196, "y": 108, "w": 8, "h": 4, "height": 4.8},
+    {"id": "hedge-16", "x": 168, "y": 132, "w": 28, "h": 4, "height": 4.8},
+    {"id": "hedge-17", "x": 108, "y": 144, "w": 144, "h": 4, "height": 4.8},
+    {"id": "hedge-18", "x": 100, "y": 156, "w": 132, "h": 4, "height": 4.8},
+    {"id": "hedge-19", "x": 108, "y": 168, "w": 144, "h": 4, "height": 4.8},
+    {"id": "hedge-20", "x": 88, "y": 180, "w": 108, "h": 4, "height": 4.8},
+    {"id": "hedge-21", "x": 144, "y": 192, "w": 52, "h": 4, "height": 4.8},
+    {"id": "hedge-22", "x": 60, "y": 204, "w": 28, "h": 4, "height": 4.8},
+    {"id": "hedge-23", "x": 144, "y": 204, "w": 84, "h": 4, "height": 4.8},
+    {"id": "hedge-24", "x": 48, "y": 216, "w": 160, "h": 4, "height": 4.8},
+    {"id": "hedge-25", "x": 16, "y": 228, "w": 204, "h": 4, "height": 4.8},
+    {"id": "hedge-26", "x": 12, "y": 240, "w": 112, "h": 4, "height": 4.8},
+    {"id": "hedge-27", "x": 144, "y": 240, "w": 100, "h": 4, "height": 4.8},
+    {"id": "border-28", "x": 0, "y": 252, "w": 124, "h": 4, "height": 6},
+    {"id": "border-29", "x": 132, "y": 252, "w": 124, "h": 4, "height": 6},
+    {"id": "border-30", "x": 0, "y": 4, "w": 4, "h": 248, "height": 6},
+    {"id": "hedge-31", "x": 12, "y": 24, "w": 4, "h": 84, "height": 4.8},
+    {"id": "hedge-32", "x": 12, "y": 120, "w": 4, "h": 120, "height": 4.8},
+    {"id": "hedge-33", "x": 24, "y": 16, "w": 4, "h": 72, "height": 4.8},
+    {"id": "hedge-34", "x": 24, "y": 112, "w": 4, "h": 108, "height": 4.8},
+    {"id": "hedge-35", "x": 36, "y": 24, "w": 4, "h": 72, "height": 4.8},
+    {"id": "hedge-36", "x": 36, "y": 120, "w": 4, "h": 108, "height": 4.8},
+    {"id": "hedge-37", "x": 48, "y": 112, "w": 4, "h": 96, "height": 4.8},
+    {"id": "hedge-38", "x": 60, "y": 112, "w": 4, "h": 84, "height": 4.8},
+    {"id": "hedge-39", "x": 72, "y": 120, "w": 4, "h": 96, "height": 4.8},
+    {"id": "hedge-40", "x": 84, "y": 112, "w": 4, "h": 84, "height": 4.8},
+    {"id": "hedge-41", "x": 96, "y": 52, "w": 4, "h": 32, "height": 4.8},
+    {"id": "hedge-42", "x": 96, "y": 120, "w": 4, "h": 88, "height": 4.8},
+    {"id": "hedge-43", "x": 108, "y": 120, "w": 4, "h": 24, "height": 4.8},
+    {"id": "hedge-44", "x": 108, "y": 192, "w": 4, "h": 24, "height": 4.8},
+    {"id": "hedge-45", "x": 120, "y": 4, "w": 4, "h": 44, "height": 4.8},
+    {"id": "hedge-46", "x": 120, "y": 184, "w": 4, "h": 24, "height": 4.8},
+    {"id": "hedge-47", "x": 132, "y": 192, "w": 4, "h": 60, "height": 4.8},
+    {"id": "hedge-48", "x": 144, "y": 112, "w": 4, "h": 24, "height": 4.8},
+    {"id": "hedge-49", "x": 156, "y": 60, "w": 4, "h": 84, "height": 4.8},
+    {"id": "hedge-50", "x": 168, "y": 48, "w": 4, "h": 76, "height": 4.8},
+    {"id": "hedge-51", "x": 180, "y": 40, "w": 4, "h": 92, "height": 4.8},
+    {"id": "hedge-52", "x": 180, "y": 184, "w": 4, "h": 20, "height": 4.8},
+    {"id": "hedge-53", "x": 192, "y": 48, "w": 4, "h": 76, "height": 4.8},
+    {"id": "hedge-54", "x": 204, "y": 28, "w": 4, "h": 60, "height": 4.8},
+    {"id": "hedge-55", "x": 204, "y": 96, "w": 4, "h": 48, "height": 4.8},
+    {"id": "hedge-56", "x": 204, "y": 172, "w": 4, "h": 24, "height": 4.8},
+    {"id": "hedge-57", "x": 216, "y": 28, "w": 4, "h": 108, "height": 4.8},
+    {"id": "hedge-58", "x": 216, "y": 180, "w": 4, "h": 40, "height": 4.8},
+    {"id": "hedge-59", "x": 228, "y": 36, "w": 4, "h": 108, "height": 4.8},
+    {"id": "hedge-60", "x": 228, "y": 180, "w": 4, "h": 60, "height": 4.8},
+    {"id": "hedge-61", "x": 240, "y": 28, "w": 4, "h": 108, "height": 4.8},
+    {"id": "hedge-62", "x": 240, "y": 156, "w": 4, "h": 76, "height": 4.8},
+    {"id": "border-63", "x": 252, "y": 4, "w": 4, "h": 248, "height": 6},
+    {"id": "fountain", "x": 120, "y": 120, "w": 16, "h": 16, "height": 13}
+  ],
+  "agents": [
+    {
+      "role": "rover",
+      "label": "迷宫巡游车",
+      "count": 1,
+      "capabilities": [
+        "survey"
+      ],
+      "speed": 8,
+      "mobility": "ground",
+      "moveEnergyPerUnit": 0.008,
+      "spawns": [
+        {
+          "id": "rover-1",
+          "x": 128,
+          "y": 248,
+          "heading": 3.141592653589793
+        }
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "rose",
+      "behavior": "survey",
+      "name": "西南 · 玫瑰廊",
+      "role": "rover",
+      "capability": "survey",
+      "target": [
+        68,
+        176
+      ],
+      "duration": 3,
+      "dependsOn": []
+    },
+    {
+      "id": "amber",
+      "behavior": "survey",
+      "name": "东南 · 琥珀廊",
+      "role": "rover",
+      "capability": "survey",
+      "target": [
+        188,
+        176
+      ],
+      "duration": 3,
+      "dependsOn": [
+        "rose"
+      ]
+    },
+    {
+      "id": "sundial",
+      "behavior": "survey",
+      "name": "中央 · 日晷泉",
+      "role": "rover",
+      "capability": "survey",
+      "target": [
+        116,
+        116
+      ],
+      "duration": 3,
+      "dependsOn": [
+        "amber"
+      ]
+    },
+    {
+      "id": "wisteria",
+      "behavior": "survey",
+      "name": "西北 · 紫藤廊",
+      "role": "rover",
+      "capability": "survey",
+      "target": [
+        68,
+        80
+      ],
+      "duration": 3,
+      "dependsOn": [
+        "sundial"
+      ]
+    },
+    {
+      "id": "jade",
+      "behavior": "survey",
+      "name": "东北 · 松石廊",
+      "role": "rover",
+      "capability": "survey",
+      "target": [
+        188,
+        80
+      ],
+      "duration": 3,
+      "dependsOn": [
+        "wisteria"
+      ]
+    },
+    {
+      "id": "exit",
+      "behavior": "survey",
+      "name": "走出北门",
+      "role": "rover",
+      "capability": "survey",
+      "target": [
+        128,
+        8
+      ],
+      "duration": 3,
+      "dependsOn": [
+        "jade"
+      ]
+    }
+  ]
+}
