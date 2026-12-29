@@ -71,17 +71,81 @@ export function TaskChainPanel({active=true,showEvents,view,replay,navigateRepla
   setSelected(id);setExpanded(true);onChoose?.(id);
   if(expanded)requestAnimationFrame(()=>detail.current?.scrollIntoView({block:'nearest'}));
  },navigate=(id:string)=>{setEchelonId('');setQuery('');setFilter('all');choose(id)};
- return <section className="mc-task-chain" aria-label="任务依赖与详情"><div className="mc-chain-header"><span>{view.scope?'本机已分配任务':'任务依赖'} <code>T+{view.tick}</code></span><small>{history?'历史快照':source} · {completed}/{jobs.length} 完成{skipped?' · '+skipped+' 跳过':''}</small></div>
+ const summary=[history?'历史快照':source,'T+'+view.tick,completed+'/'+jobs.length+' 完成',skipped&&skipped+' 跳过'].filter(Boolean).join(' · ');
+ const hint=view.kind==='scoped'?'设备观察未提供完整依赖，仅显示本机任务。':
+  view.kind==='unavailable'?'任务观察不可用。':view.kind==='list'?'依赖不完整，按列表显示。':'';
+ return <section className="mc-task-chain" aria-label="任务依赖与详情" aria-description={summary}>
+  {hint&&<div className="mc-chain-header"><span>{hint}</span><small>{summary}</small></div>}
   {view.maintenanceOrder&&<MaintenanceRecord order={view.maintenanceOrder} replay={replay} navigateReplay={navigateReplay}/>}
   {view.maintenanceContention&&<section className="mc-contention" aria-label="两张工单的备件分配">
    <p>共享备件 · 可分配 {view.maintenanceContention.availableKits} 件 · 已消耗 {view.maintenanceContention.consumedQuantity} 件</p>
    {view.maintenanceContention.replenishment&&<p>T+{view.maintenanceContention.replenishment.tick} 仓库补入 1 件备件 · 批次 <code>{view.maintenanceContention.replenishment.batchId}</code></p>}
    {view.maintenanceContention.orders.map(order=><MaintenanceRecord key={order.id} order={order} replay={replay} navigateReplay={navigateReplay}/>)}
   </section>}
-  <p className="mc-chain-hint">{view.kind==='scoped'?'设备观察未提供完整依赖关系；这里只显示本机已分配任务。':view.kind==='unavailable'?'当前设备的任务观察不可用。':view.kind==='list'?'当前快照的依赖关系不完整，以下按列表显示。':'列按前置层级排列；同列不表示同时执行。依赖就绪后仍由世界校验设备、资源与路线。'}</p>
-  {view.echelons&&<div className="mc-echelon-overview" aria-label="梯队协同"><div className="mc-echelon-title"><strong>梯队协同</strong><button className="mc-pill" aria-pressed={!echelonId} onClick={()=>setEchelonId('')}>全部梯队</button>{!!view.echelons.unclassified.length&&<button className="mc-pill" aria-pressed={echelonId==='*'} onClick={()=>{setSelected('');setEchelonId('*')}}>新增／未分组 · {view.echelons.unclassified.length}</button>}</div><p className="mc-chain-hint">分组按场景配置；执行以任务前置条件为准。以下进度与执行设备来自当前显示快照。</p><div className="mc-echelon-grid">{view.echelons.groups.map(g=><button type="button" key={g.id} className={'mc-echelon-card'+(echelonId===g.id?' selected':'')} aria-pressed={echelonId===g.id} onClick={()=>{setSelected('');setEchelonId(echelonId===g.id?'':g.id)}}><strong>{g.name}</strong><span>完成 {g.done}/{g.taskIds.length} · 活动／待启动 {g.active} · 可开始 {g.ready} · 指令在途 {g.queued}</span><progress value={g.done} max={g.taskIds.length} aria-label={g.name+'完成进度'}/><small>{g.incoming.length?'跨梯队前置：'+g.incoming.map(p=>p.name).join('、'):'无跨梯队前置'}</small><small>{g.participants.length?'已记录执行设备：'+g.participants.map(p=>p.name).join('、'):'执行设备尚未记录'}</small></button>)}</div></div>}
-  {!!view.nodes.length&&<div className="mc-chain-filters"><label>查找<input aria-label="查找任务" value={query} placeholder="名称、任务或设备ID" onChange={e=>setQuery(e.target.value)}/></label><label>状态<select aria-label="任务状态筛选" value={filter} onChange={e=>setFilter(e.target.value as TaskFilter)}><option value="all">全部任务</option><option value="ready">依赖就绪</option><option value="pending">待处理</option><option value="active">执行中／待启动</option><option value="done">已完成</option>{view.nodes.some(n=>n.status==='skipped')&&<option value="skipped">已跳过</option>}</select></label><small>{visible.length}/{view.nodes.length} 条</small>{(query||filter!=='all'||!!echelonId)&&<button className="mc-pill" onClick={()=>{setEchelonId('');setQuery('');setFilter('all')}}>清除筛选</button>}</div>}
-  <div className="mc-chain-scroll" ref={root} tabIndex={visible.length?0:undefined} aria-label={view.kind==='graph'?'任务依赖分层，可横向滚动':'当前可见任务'}><div className="mc-chain-columns">{columns.map(({level,nodes})=><section className="mc-chain-column" aria-label={view.kind==='graph'?'依赖层 '+(level+1):'任务列表'} key={level}><h3>{view.kind==='graph'?'依赖层 '+(level+1):view.scope?'本机任务':'任务列表'}<span>{nodes.length}</span>{view.kind==='graph'&&<ArrowRight size={11}/>}</h3>{nodes.map(n=><button type="button" data-task-card={n.id} key={n.id} className={'mc-chain-node '+n.readiness+(task?.id===n.id?' selected':'')} aria-label={(n.flowLabel?'流程节点 ':'任务 ')+n.name+' · '+(n.flowLabel??readinessLabels[n.readiness])} aria-pressed={task?.id===n.id} onClick={()=>choose(n.id)}><span className="mc-chain-node-top">{n.status==='done'?<CheckCircle size={12}/>:n.readiness==='queued'?<Clock size={12}/>:<CircleDashed size={12}/>}<code>{n.id}</code></span><strong>{n.name}</strong><span>{n.flowLabel??readinessLabels[n.readiness]}</span><small>{n.dependencies===null?'前置关系未提供':n.dependencies.length?'前置：'+n.dependencies.map(d=>d.name).join('、'):'无前置任务'}</small>{n.assignee&&<small className="mc-chain-owner">{n.assignee.name} · {n.assignee.id}</small>}</button>)}</section>)}</div></div>
+  {view.echelons&&<section className="mc-echelon-overview" aria-label="梯队协同">
+   <div className="mc-echelon-title">
+    <strong title="按场景分组，执行顺序以任务依赖为准">梯队协同</strong>
+    <button className="mc-pill" aria-pressed={!echelonId} onClick={()=>setEchelonId('')}>全部梯队</button>
+    {!!view.echelons.unclassified.length&&<button className="mc-pill" aria-pressed={echelonId==='*'}
+     onClick={()=>{setSelected('');setEchelonId('*')}}>未分组 {view.echelons.unclassified.length}</button>}
+   </div>
+   <div className="mc-echelon-grid">{view.echelons.groups.map(g=>{
+    const counts=[g.active&&'活动／待启动 '+g.active,g.ready&&'可开始 '+g.ready,g.queued&&'指令在途 '+g.queued]
+     .filter(Boolean).join(' · ');
+    const dependencies=g.incoming.map(p=>p.name).join('、');
+    const participants=g.participants.map(p=>p.name).join('、');
+    const description=[dependencies?'跨梯队前置 '+dependencies:'无跨梯队前置',
+     participants?'已记录执行设备 '+participants:'执行设备尚未记录'].join(' · ');
+    return <button type="button" key={g.id} className={'mc-echelon-card'+(echelonId===g.id?' selected':'')}
+     aria-pressed={echelonId===g.id} title={description} aria-description={description}
+     onClick={()=>{setSelected('');setEchelonId(echelonId===g.id?'':g.id)}}>
+     <strong>{g.name}</strong><span>完成 {g.done}/{g.taskIds.length}</span>
+     <progress value={g.done} max={g.taskIds.length} aria-label={g.name+'完成进度'}/>
+     {counts&&<small>{counts}</small>}
+     {dependencies&&<small>前置 {dependencies}</small>}
+     {participants&&<small>{participants}</small>}
+    </button>;
+   })}</div>
+  </section>}
+  {!!view.nodes.length&&<div className="mc-chain-filters">
+   <input aria-label="查找任务" value={query} placeholder="任务名称、ID 或设备" onChange={e=>setQuery(e.target.value)}/>
+   <select aria-label="任务状态筛选" value={filter} onChange={e=>setFilter(e.target.value as TaskFilter)}>
+    <option value="all">全部任务</option><option value="ready">依赖就绪</option><option value="pending">待处理</option>
+    <option value="active">执行中／待启动</option><option value="done">已完成</option>
+    {view.nodes.some(n=>n.status==='skipped')&&<option value="skipped">已跳过</option>}
+   </select>
+   {(query||filter!=='all'||!!echelonId)&&<>
+    <small>{visible.length}/{view.nodes.length} 条</small>
+    <button className="mc-pill" onClick={()=>{setEchelonId('');setQuery('');setFilter('all')}}>清除筛选</button>
+   </>}
+  </div>}
+  <div className="mc-chain-scroll" ref={root} tabIndex={visible.length?0:undefined}
+   aria-label={view.kind==='graph'?'任务依赖分层，可横向滚动':'当前可见任务'}>
+   <div className="mc-chain-columns">{columns.map(({level,nodes})=>{
+    const label=view.kind==='graph'?'依赖层 '+(level+1):view.scope?'本机任务':'任务列表';
+    return <section className="mc-chain-column" aria-label={label} key={level}>
+     <h3 title={view.kind==='graph'?'按前置依赖分层，同层任务不一定同时执行。':undefined}>
+      {label}{nodes.length>1&&<span>{nodes.length}</span>}{view.kind==='graph'&&<ArrowRight size={12}/>}
+     </h3>
+     {nodes.map(n=>{
+      const status=n.flowLabel??readinessLabels[n.readiness];
+      const dependencies=n.dependencies===null?'前置关系未提供':n.dependencies.length?'前置任务 '+n.dependencies.map(d=>d.name).join('、'):'无前置任务';
+      return <button type="button" data-task-card={n.id} key={n.id}
+       className={'mc-chain-node '+n.readiness+(task?.id===n.id?' selected':'')}
+       title={[n.id,dependencies,n.assignee?.id].filter(Boolean).join(' · ')}
+       aria-label={(n.flowLabel?'流程节点 ':'任务 ')+n.name+' · '+status}
+       aria-pressed={task?.id===n.id} onClick={()=>choose(n.id)}>
+       <strong>{n.name}</strong>
+       <span className="mc-chain-node-top">
+        {n.status==='done'?<CheckCircle size={14}/>:n.readiness==='queued'?<Clock size={14}/>:<CircleDashed size={14}/>}
+        {status}
+       </span>
+       {n.assignee&&<small className="mc-chain-owner">{n.assignee.name}</small>}
+      </button>;
+     })}
+    </section>;
+   })}</div>
+  </div>
   {!visible.length&&<p className="mc-chain-empty">{view.nodes.length?'当前筛选下暂无任务。':view.kind==='unavailable'?'任务观察尚未就绪。':view.scope?'当前快照暂无本机已分配任务。':'当前快照没有任务。'}</p>}
   {task&&<details ref={detail} className="mc-chain-detail" open={expanded} onToggle={e=>setExpanded(e.currentTarget.open)}><summary>{task.flowLabel?'节点详情':'任务详情'} · {task.name}<code>{task.id}</code></summary><div className="mc-chain-detail-body"><div className="mc-chain-detail-heading"><strong>{task.flowLabel??readinessLabels[task.readiness]}</strong>
     {!task.flowLabel&&!view.scope&&replay?.scope==='global'&&showEvents&&<button className="mc-pill" onClick={()=>showEvents(task.id,task.name)}>查看任务事件</button>}

@@ -17,9 +17,15 @@ export function TaskStrip({steps,selected,recording,disabled,choose}:StepProps) 
   useLayoutEffect(()=>{
     const root=list.current, current=root?.querySelector<HTMLElement>('[aria-pressed=true]');
     if (!root || !current) return;
-    const bounds=root.getBoundingClientRect(), box=current.getBoundingClientRect();
-    if (box.left<bounds.left) root.scrollLeft+=box.left-bounds.left;
-    else if (box.right>bounds.right) root.scrollLeft+=box.right-bounds.right;
+    const reveal=()=>{
+      const bounds=root.getBoundingClientRect(), box=current.getBoundingClientRect();
+      if (box.left<bounds.left) root.scrollLeft+=box.left-bounds.left;
+      else if (box.right>bounds.right) root.scrollLeft+=box.right-bounds.right;
+    };
+    reveal();
+    const resize=new ResizeObserver(reveal);
+    resize.observe(root);
+    return ()=>resize.disconnect();
   },[selected,steps.length]);
   if (!steps.length) return null;
   const serial=steps.every(({task},i)=>task.level!==null&&(!i||task.level!==steps[i-1].task.level));
@@ -29,17 +35,17 @@ export function TaskStrip({steps,selected,recording,disabled,choose}:StepProps) 
       const {task,label,start,finish,bookmark}=step;
       const status=readinessLabels[task.readiness];
       const begin=start??finish;
-      const caption=begin?<><span className="mc-time-prefix">T+</span>{begin.tick}{start&&finish?'–'+finish.tick:''}</>:
-        task.assignee?.name??(task.readiness==='ready'?'待执行':status);
+      const range=begin?'T+'+begin.tick+(start&&finish?'–'+finish.tick:''):'';
       const action=bookmark?'回看 '+formatTick(bookmark.tick):'查看任务';
+      const details=[task.name,status,task.assignee?.name,range].filter(Boolean).join(' · ');
       return <button type="button" className="mc-step" data-step={task.id} data-status={task.readiness}
         key={task.id} aria-pressed={selected===task.id} disabled={disabled&&!!bookmark}
-        title={task.name+' · '+status+' · '+action} aria-label={action+' '+task.name+' · '+status}
+        title={details+' · '+action} aria-label={action+' '+details}
         onClick={()=>choose(step)}>
         <span className="mc-step-name"><i aria-hidden="true">{task.status==='done'?<Check size={15} weight="bold"/>:
           task.status==='skipped'?<SkipForward size={14}/>:serial?String(index+1).padStart(2,'0'):<span className="mc-step-dot"/>}</i>
           <strong>{label}</strong></span>
-        <span className="mc-step-caption">{caption}</span>
+        {range&&<span className="mc-step-caption">{range}</span>}
       </button>;
     })}
   </div>;
@@ -49,9 +55,10 @@ export function ReviewList({steps,disabled,choose}:StepProps) {
   return <section className="mc-review-list" aria-label="任务复盘">
     {steps.map(step=>{
       const {task,bookmark}=step;
-      return <button type="button" key={task.id} disabled={disabled&&!!bookmark} onClick={()=>choose(step)}>
+      return <button type="button" key={task.id} disabled={disabled&&!!bookmark} onClick={()=>choose(step)}
+        title={bookmark?'回看 '+formatTick(bookmark.tick):'查看详情'}>
         <span><strong>{task.name}</strong><small>{task.assignee?.name??readinessLabels[task.readiness]}</small></span>
-        <time>{bookmark?'回看 '+formatTick(bookmark.tick):'查看详情'}</time>
+        <time>{bookmark?<><span className="mc-sr-only">回看 </span>{formatTick(bookmark.tick)}</>:'详情'}</time>
         <CaretRight size={15}/>
       </button>;
     })}

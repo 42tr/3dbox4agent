@@ -11,13 +11,14 @@ type Props = {
   failed: boolean;
   replay?: ReplayView;
   activeDevice?: string;
+  detailedTaskId?: string;
   setup?: string;
   showTasks: () => void;
   showIssues?: () => void;
   navigate: (request: ReplayRequest) => void;
 };
 
-export function RunSummary({scene, chain, failed, replay, activeDevice, setup, showTasks, showIssues, navigate}: Props) {
+export function RunSummary({scene, chain, failed, replay, activeDevice, detailedTaskId, setup, showTasks, showIssues, navigate}: Props) {
   if (chain.scope !== null || chain.kind === 'unavailable') return null;
   const {done, tick, maintenanceOrder: order} = chain;
   const {nodes, completed, skipped} = taskProgress(chain);
@@ -35,30 +36,44 @@ export function RunSummary({scene, chain, failed, replay, activeDevice, setup, s
   const state = failed ? '任务失败' : order ? orderStatus[order.status] :
     skipped && completed + skipped === nodes.length ? '流程结束' :
     completed === nodes.length && nodes.length ? '全部完成' : '运行结束';
+  const inProgress = active.length > 0 && current?.readiness !== 'assigned';
   const taskLabel = current?.readiness === 'assigned' ? '等待启动' :
-    current?.readiness === 'queued' ? '指令在途' : active.length ? '当前' : '待执行';
-  const description = done ? [objective, state].filter(Boolean).join(' · ') :
-    current ? [taskLabel + ' · ' + current.name, activeDevice, active.length > 1 ? '另有 ' + (active.length - 1) + ' 项进行中' : ''].filter(Boolean).join(' · ') :
-    waiting ? waiting.name + ' · 等待中' : nodes.length ? '等待更新任务状态' : '当前场景未配置任务';
-  return <section className="mc-run-summary" aria-label="任务概览">
-    <button className="mc-progress-link" type="button" onClick={showTasks} title="查看任务链">
+    current?.readiness === 'queued' ? '指令在途' : inProgress ? '当前' : '待执行';
+  const heading = done ? objective || state : current?.name || waiting?.name || (nodes.length ? '等待任务更新' : '暂无任务');
+  const detail = done ? (objective ? state : '') : current ?
+    (inProgress ? activeDevice || '执行中' : taskLabel) : waiting ? '等待中' : '';
+  const more = !done && active.length > 1 ? active.length - 1 : 0;
+  const showingCurrent = !done && !more && detailedTaskId && current?.id === detailedTaskId;
+  const count = nodes.length ? completed + ' / ' + nodes.length : '任务链';
+  const progress = count + (nodes.length ? ' 已完成' : '') + (skipped ? ' · ' + skipped + ' 跳过' : '');
+  const description = [scene, progress, objective, done ? state : current ? taskLabel + ' · ' + heading : heading,
+    !done && activeDevice, more && '另有 ' + more + ' 项进行中', history ? '历史快照' : !done && setup]
+    .filter(Boolean).join(' · ');
+  const issueCount = [warnings.length && warnings.length + ' 警告', errors.length && errors.length + ' 错误']
+    .filter(Boolean).join(' · ');
+  return <section className="mc-run-summary" aria-label="任务概览" data-failed={failed}>
+    <button className="mc-progress-link" type="button" onClick={showTasks}
+      aria-label={'查看任务链 · ' + description} title={'查看任务链\n' + description}>
       <span className="mc-progress-title">
-        <strong title={scene}>{scene}</strong>
-        <span>{nodes.length ? completed + ' / ' + nodes.length + ' 已完成' + (skipped ? ' · ' + skipped + ' 跳过' : '') : '任务链'} <CaretRight size={14}/></span>
+        <span className="mc-scene-name">{scene}</span>
+        {history && <span className="mc-history" title="可在时间轴返回最新快照">历史快照</span>}
+        {nodes.length > 0 && <progress aria-label={skipped ? '已处理任务进度' : '任务完成进度'}
+          max={nodes.length} value={completed + skipped} aria-valuetext={progress}/>}
+        <span className="mc-progress-count">{count}{skipped ? ' · ' + skipped + ' 跳过' : ''}</span>
+        <CaretRight size={14} aria-hidden="true"/>
       </span>
-      {nodes.length > 0 && <progress aria-label={skipped ? '已处理任务进度' : '任务完成进度'} max={nodes.length} value={completed + skipped}/>}
-      {!done && (objective || history) && <span className="mc-objective">{objective}
-        {history && <small title="可在时间轴返回最新快照">历史快照</small>}
+      {!showingCurrent && <span className="mc-current-task">
+        <strong>{heading}</strong>
+        {detail && <span>{detail}</span>}
+        {!!more && <span>+{more}</span>}
       </span>}
-      <span className="mc-current-task" title={description}>{description}</span>
-      {setup&&!done&&!history&&<span className="mc-setup">{setup}</span>}
-      {history&&done&&<span className="mc-objective" title="可在时间轴返回最新快照">历史快照</span>}
     </button>
     {records && <div className="mc-result-counts">
-      <span>{tick} 步</span><span>{records.length} 条保留事件</span>
-      {issue && showIssues ? <button type="button" className="has-issue" onClick={showIssues} title="查看所有警告和错误">
-        {warnings.length} 警告 · {errors.length} 错误 <CaretRight size={13}/>
-      </button> : <span>{warnings.length} 警告 · {errors.length} 错误</span>}
+      <span>{tick} 步</span><span title={records.length + ' 条保留事件'}>{records.length} 条事件</span>
+      {issue && (showIssues ? <button type="button" className="has-issue" onClick={showIssues}
+        title={'查看所有警告和错误\n' + tick + ' 步 · ' + records.length + ' 条保留事件'}>
+        {issueCount} <CaretRight size={13}/>
+      </button> : <span>{issueCount}</span>)}
     </div>}
     {issue && replay && <button type="button" className="mc-review-issue"
       disabled={replay.busy || replay.pending}

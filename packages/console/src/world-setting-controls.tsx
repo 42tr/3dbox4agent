@@ -52,10 +52,10 @@ function ScenarioPreview({scene}:{scene:SceneLayout}) {
         fill="#ffd484" stroke="#40372c" strokeWidth={size*.009}/>)}
     </svg>
     <div>
-      <strong>{size} × {size} m　·　{count} 台设备　·　{scene.tasks.length} 项任务</strong>
-      <p>{scene.agents.map(group => (group.label || group.role) + ' × ' + group.count).join('　')}</p>
+      <strong>{size} × {size} m · {count} 台设备 · {scene.tasks.length} 项任务</strong>
+      <p>{scene.agents.map((group,i)=><span key={i}>{group.label || group.role}×{group.count}</span>)}</p>
       <details>
-        <summary>任务目标 · {scene.tasks[0]?.name}{scene.tasks.length>1?'等':''}</summary>
+        <summary>任务目标</summary>
         <ul>{scene.tasks.map((t,i)=><li key={i}>{t.name}</li>)}</ul>
       </details>
     </div>
@@ -149,11 +149,10 @@ export function WorldSettingControls({context,menu,standalone,runtimeControls,pr
         {!standalone && <h2 className="mc-settings-title" tabIndex={-1}>场景与世界设置</h2>}
         <section className="mc-settings-current" aria-labelledby="world-current-title">
           <div className="mc-settings-current-head">
-            <div>
-              <h3 id="world-current-title">当前查看的世界</h3>
-              <p>{current?.name ?? '尚未连接世界服务'}</p>
-            </div>
+            <h3 id="world-current-title" aria-label="当前查看的世界">当前</h3>
+            <p>{current?.name ?? '尚未连接世界服务'}</p>
             {current && <code>T+{current.tick}</code>}
+            {runtimeControls}
           </div>
           {current ? <dl>
             <div><dt>种子</dt><dd>{current.seed}</dd></div>
@@ -161,21 +160,19 @@ export function WorldSettingControls({context,menu,standalone,runtimeControls,pr
             <div><dt>指挥</dt><dd>{settingsLabel('dispatchMode',current.dispatchMode)}</dd></div>
             <div><dt>分配</dt><dd>{settingsLabel('policy',current.policy)}</dd></div>
             <div><dt>物理</dt><dd>{settingsLabel('physicsMode',current.physicsMode)}</dd></div>
-          </dl> : <p className="mc-settings-note">无当前世界。下方设置为下次连接使用的草稿，不代表正在运行的配置。</p>}
+          </dl> : <p className="mc-settings-note">仅编辑下次连接配置。</p>}
           {context.networkSummary && <p className="mc-settings-note">{context.networkSummary}</p>}
-          {runtimeControls}
         </section>
 
         <div className="mc-settings-next">
-          <h3 id="world-next-title" tabIndex={-1}>{flight?'无人机训练配置':'下次连接配置'}</h3>
-          <p className="mc-settings-note">{flight?'选择保存的训练路线，进入后可手动飞行或观看基准飞行。':'这些设置在下次连接或重新开始时生效。自建场景可在场景编辑器中通过「文件 → 保存为任务场景」加入列表。'}</p>
+          <h3 id="world-next-title" tabIndex={-1}>{flight?'无人机训练配置':'下次连接或重开时生效'}</h3>
           {block && block !== 'busy' && <p className="mc-settings-notice">
             {settingsMessage(block)}
             {block === 'agent_view' && <button type="button" className="mc-pill" onClick={global}>返回全局视图</button>}
           </p>}
           <fieldset className="mc-settings-grid mc-settings-basic" disabled={disabled} aria-labelledby="world-next-title">
             <label>任务场景
-              <select name="scenario" value={menu.value} onChange={event => change('scenario',event.target.value)}>
+              <select name="scenario" title="在场景编辑器中选择「文件 → 保存为任务场景」可添加自建场景" value={menu.value} onChange={event => change('scenario',event.target.value)}>
                 {!!menu.rows.length&&<optgroup label="我的任务场景">
                   {menu.rows.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}
                 </optgroup>}
@@ -242,7 +239,7 @@ export function WorldSettingControls({context,menu,standalone,runtimeControls,pr
               aria-describedby="world-dispatch-note" onClick={() => void send('dispatch')}>仅切换当前指挥方式</button>}
         </div>}
         <div className="mc-settings-restart">
-          <p id="world-restart-note">{flight?'训练在独立会话中进行，当前世界保持原状。':'在世界服务创建新的暂停会话，准备成功后才替换当前会话。保留过程请先导出回放。'}</p>
+          <p id="world-restart-note">{flight?'独立训练，不影响当前世界。':'就绪后替换当前会话并暂停。回放请先导出。'}</p>
           {restartBlock && <p role="note">{settingsMessage(restartBlock)}</p>}
           <button className="mc-pill violet" type="submit" disabled={disabled || !!restartBlock || menu.removing || (flight ? !menu.route?.draft || !!menu.error : !!invalid)} aria-describedby="world-restart-note">
             {flight?'进入训练':pending === 'restart' ? '正在重新开始…' : '应用并重新开始'}

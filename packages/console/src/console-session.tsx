@@ -58,12 +58,13 @@ export function ConsoleAccount(){
     return()=>{window.removeEventListener('focus',check);bus?.close();channel.current=null};
   },[value.authenticated]);
   if(value.loading||!value.configured)return null;
-  return value.authenticated?<button className="mc-pill" title={'当前账号：'+value.username} onClick={()=>{
+  return value.authenticated?<button className="mc-pill" title={'当前账号：'+value.username}
+    aria-label={value.username+' · 退出登录'} onClick={()=>{
     void fetch('/auth/logout',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:'{}'})
       .then(response=>{
         if(!response.ok){alert('退出失败，请重试。');return}
         channel.current?.postMessage('logout');
         requireLogin();
       }).catch(()=>alert('无法连接登录服务，请重试。'));
-  }}>{value.username} · 退出登录</button>:<a className="mc-pill" href={loginUrl()}>登录</a>;
+  }}><span>{value.username} · </span>退出登录</button>:<a className="mc-pill" href={loginUrl()}>登录</a>;
 }

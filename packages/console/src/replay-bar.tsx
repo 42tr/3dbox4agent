@@ -69,8 +69,8 @@ export function ReplayBar({view,controls,showResults,play,changeRate,seek,review
         </select>}
       </div>
       {(playable||!last||showResults)&&<button type="button" className="mc-latest" disabled={disabled||(last&&!showResults)}
-        onClick={()=>seek({...origin,kind:'latest'})} title={end+' '+formatTick(view.lastTick)}>
-        <SkipForward size={15}/>{end}</button>}
+        onClick={()=>seek({...origin,kind:'latest'})} title={end+' '+formatTick(view.lastTick)} aria-label={end}>
+        <SkipForward size={16}/><span>{end}</span></button>}
     </>,timeline)}
   </>;
 }

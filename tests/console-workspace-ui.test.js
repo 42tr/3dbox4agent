@@ -36,6 +36,17 @@ const close=server=>new Promise(resolve=>{server.closeAllConnections();server.cl
   const stage=page.locator('.mc-stage');
   const delivery=page.locator('[data-step="deliver"]');
   assert.equal(await page.locator('.mc-step').count(),5);
+  const summary=page.getByRole('region',{name:'任务概览'});
+  const progress=summary.locator('progress');
+  assert.deepEqual(await progress.evaluate(p=>[p.value,p.max]),[0,5]);
+  assert((await summary.boundingBox()).height<=80,'the initial task summary should fit in two rows');
+  assert((await page.locator('.mc-task-strip').boundingBox()).height<=40,'task segments should fit in a single row');
+  for(const menu of ['任务工具','记录视图']){
+   await page.locator(`.mc-menu summary[aria-label="${menu}"]`).click();
+   const items=await page.locator('.mc-menu[open] .mc-menu-items').boundingBox();
+   assert(items.y>=0&&items.y+items.height<=page.viewportSize().height,`${menu} is clipped`);
+   await page.keyboard.press('Escape');
+  }
   assert(!await page.locator('.mc-device-list').isVisible());
   assert(!await page.locator('#timeline').isVisible());
   await delivery.click();
@@ -113,10 +124,20 @@ const close=server=>new Promise(resolve=>{server.closeAllConnections();server.cl
   await capture('workbench-final');
   assert.equal(await page.locator('#clock').textContent(),await page.locator('.mc-tick').textContent());
   await click('返回最新');
+  await page.setViewportSize({width:390,height:844});
+  const timeline=stage.locator('#timeline');
+  const liveTrack=await timeline.boundingBox();
+  assert((await stage.locator('.timeline').boundingBox()).height<=52,'live controls should fit in one row');
+  await timeline.press('Home');
+  await button('返回最新').waitFor();
+  assert.deepEqual(await timeline.boundingBox(),liveTrack,'the track should not move when the live shortcut appears');
+  await click('返回最新');
+  await page.setViewportSize({width:1280,height:800});
   await click('开始运行');
   const results=page.getByRole('region',{name:'任务复盘'});
   await results.waitFor({timeout:45000});
   assert.equal(await results.getByRole('button').count(),5);
+  assert.deepEqual(await progress.evaluate(p=>[p.value,p.max]),[5,5]);
   assert(!await page.locator('.mc-device-detail').isVisible());
   await capture('result');
   await delivery.click();
@@ -160,8 +181,10 @@ const close=server=>new Promise(resolve=>{server.closeAllConnections();server.cl
    await page.waitForFunction(()=>{
     const bar=document.querySelector('.mc-task-strip');
     const bounds=document.querySelector('#mc-marks').getBoundingClientRect();
+    const slider=document.querySelector('#timeline').getBoundingClientRect();
     const marks=[...document.querySelectorAll('#mc-marks button')].map(el=>el.getBoundingClientRect());
     return document.documentElement.scrollWidth<=innerWidth&&bar.scrollWidth<=bar.clientWidth+1&&marks.length>0&&
+     slider.height>=20&&bounds.bottom<=slider.top+1&&
      marks.every((b,i)=>b.width>=24&&b.height>=24&&b.left>=(i?marks[i-1].right:bounds.left)-1&&b.right<=bounds.right+1);
    });
    const controls=await page.locator('.mc-transport button,.mc-transport select,.mc-latest').evaluateAll(elements=>

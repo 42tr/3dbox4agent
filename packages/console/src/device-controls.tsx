@@ -56,15 +56,15 @@ function actionDetails(action:DeviceAction,actor?:Device){
 
 function actionHint(reason:string,actor?:Device,task?:DeviceTask) {
  if(reason!=='agent_unavailable'||!actor)return deviceReason(reason);
- if(actor.disabled)return '设备已退出运行，请选择其他设备。';
+ if(actor.disabled)return '设备已退出，请切换设备。';
  switch(actor.status){
-  case 'working':return (task?'正在执行「'+task.name+'」':'设备正在作业')+'，请等待作业结束或选择空闲设备。';
-  case 'assigned':return '设备已分配任务，请查看任务链或选择空闲设备。';
-  case 'returning':return '设备正在返站，请等待返站结束。';
-  case 'charging':return '设备正在充电，请等待充电结束。';
-  case 'manual':return '设备正在执行手动指令，请查看动作记录。';
-  case 'fault':return '设备发生故障，请查看设备状态或选择其他设备。';
-  case 'deployed':return '设备正在中继驻留，请选择其他设备。';
+  case 'working':return (task?'正在执行「'+task.name+'」':'作业中')+'，可切换空闲设备。';
+  case 'assigned':return '已有任务，可切换空闲设备。';
+  case 'returning':return '请等待设备返站。';
+  case 'charging':return '请等待充电完成。';
+  case 'manual':return '手动操作中，详见动作记录。';
+  case 'fault':return '设备故障，请切换设备。';
+  case 'deployed':return '中继驻留中，请切换设备。';
   default:return deviceReason(reason);
  }
 }
@@ -220,10 +220,9 @@ export function DeviceControls({context:c,submit,reportSubmit,credentialIssue,se
   </li>)}</ul>:<p className="mc-device-action-empty">当前快照中没有该设备的动作记录。</p>}
   {active.length>limit&&<button className="mc-pill" onClick={()=>setLimit(n=>n+20)}>显示更多待处理动作</button>}
  </>;
- return <section className={inline?'mc-inline-device-actions':'mc-device-actions'} aria-label="设备操作">
+ return <section className={inline?'mc-inline-device-actions':'mc-device-actions'} aria-label="设备操作" aria-description={inspectorName}>
   {!(inline&&c.done)&&<>
-  {inline?<div className="mc-inspector-heading"><h4>设备操作</h4><span>{inspectorName}</span></div>
-   :<div className="mc-assignment-heading"><Robot size={16}/><h2>设备操作</h2><span>移动、扫描、补能与任务执行</span></div>}
+  {!inline&&<div className="mc-assignment-heading"><Robot size={16}/><h2>设备操作</h2></div>}
   {block&&!(block==='busy'&&(pending||c.executing))&&<p className={inline?'mc-inspector-note':'mc-assignment-notice'}>{deviceMessage(block)} {!inline&&block==='history_view'&&<button type="button" className="mc-pill" onClick={live}>返回最新</button>}</p>}
   {!inline&&select&&<div className="mc-device-action-select"><label>操作设备<select aria-label="操作设备" value={c.selected} disabled={pending||c.busy||!c.agents.length} onChange={e=>{select(e.target.value);setFeedback(null);setTaskId('');setZ('');setLimit(20)}}>{c.agents.length?c.agents.map(a=><option key={a.id} value={a.id}>{a.name} · {a.id}{a.disabled?' · 已退出':''}</option>):<option value="">暂无可见设备</option>}</select></label>{actor&&<span>{actor.status}{c.flight&&` · ${flightStates[c.flight.state]}`}{actor.mobility==='water'?' · 水面设备':''} · 电量{Math.round(actor.battery)}% · 位置 {actor.x.toFixed(1)} / {actor.y.toFixed(1)}{actor.flightZ!==undefined&&` / ${actor.flightZ.toFixed(1)}`} m{actor.maxSpeedMPerTick!==undefined&&` · 上限 ${actor.maxSpeedMPerTick} m/步`}</span>}</div>}
   {inline&&<>
