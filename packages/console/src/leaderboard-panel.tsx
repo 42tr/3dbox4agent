@@ -95,7 +95,7 @@ function AgentLeaderboardPanel({active}:{active:boolean}){
     void Promise.all([
       request<{candidates:Candidate[]}>('/candidates',{signal:abort.signal}),
       consoleFetch('/runs/v1/integrations',{signal:abort.signal}).then(async response=>{if(!response.ok)throw Error('无法读取 Agent 接入凭据。');return response.json() as Promise<{integrations:Integration[]}>}),
-    ]).then(([c,i])=>{if(!abort.signal.aborted){setCandidates(c.candidates);setIntegrations(i.integrations.filter(x=>!x.transport_demo&&!x.revoked&&x.expires_at>Date.now()/1000))}})
+    ]).then(([c,i])=>{if(!abort.signal.aborted){setCandidates(c.candidates);setIntegrations(i.integrations.filter(x=>!x.transport_demo&&!x.evaluation_demo&&!x.revoked&&x.expires_at>Date.now()/1000))}})
       .catch(e=>{if(!abort.signal.aborted){setIntegrations(null);setError(e instanceof Error?e.message:'无法读取管理配置。')}});
     return()=>abort.abort();
   },[active,session.authenticated,form,detailId,refresh]);

@@ -794,11 +794,18 @@ function indexReplayEvents(){const select=$('replayeventselect'),events=frames.a
 $('replayeventjump').onclick=()=>{if(!importedArchive||!$('replayeventselect').options.length)return;try{const found=SandboxReplay.locateEvent(frames,Number($('replayeventselect').value));stopReplayPlayback();viewIndex=found.index;render();$('replayeventstatus').textContent=found.earliestRetained?'已定位到最早保留快照；事件可能更早发生。':'已定位到首个包含该事件的保留快照。'}catch(error){$('replayeventstatus').textContent='无法定位事件：'+error.message}};
 let activeSceneRuntime=null,draftSceneRelease=null,liveSceneRelease=null;
 async function loadSceneReplay(input,eventSeq,leaveObserver=false){
- const started=epoch,packet=input?.format==='3dbox-scene-run-report-v1'?input.sceneRuntime:null;
+ const started=epoch,wrapped=input?.format==='3dbox-scene-run-report-v1';
+ const trial=input?.format==='3dbox-prototype-v1'&&input.sceneRuntime;
+ const packet=wrapped||trial?input.sceneRuntime:null;
  const release=packet?await window.SandboxSceneReleases.verify(packet):null;
  if(started!==epoch)throw Error('当前世界已切换，请重新打开回放。');
- if(packet)SandboxReplay.unwrapArchive(input);
- loadReplay(packet?input.report:input,eventSeq,leaveObserver);park?.setPresentation(release);activeSceneRuntime=packet;render();
+ if(wrapped)SandboxReplay.unwrapArchive(input);
+ let report=wrapped?input.report:input;
+ if(trial){
+  if(packet.sceneId!==input.config?.sceneId)throw Error('回放与场景版本不匹配');
+  report={...input};delete report.sceneRuntime;
+ }
+ loadReplay(report,eventSeq,leaveObserver);park?.setPresentation(release);activeSceneRuntime=packet;render();
 }
 function loadReplay(...args){
  loadReplayContent(...args);

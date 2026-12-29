@@ -118,12 +118,12 @@ async function openRunnerEvidence(load:()=>Promise<unknown>,signal:AbortSignal,s
  if(snapshot.remoteSession)throw Error('请在新标签页打开此回放链接。');
  await actions.openRunnerReplay(load,signal,seq);
 }
-async function openLinkedRun(kind:'observer'|'report',load:()=>Promise<unknown>,signal:AbortSignal,runId:string,eventSeq?:number){
+async function openLinkedRun(kind:'observer'|'report',load:()=>Promise<unknown>,signal:AbortSignal,runId:string,eventSeq?:number,sceneRuntime?:unknown){
  if(snapshot.remoteSession&&!snapshot.observer)throw Error('请先断开当前世界会话，或在新标签页打开观察链接。');
  if(kind==='observer'){
   const access=await load();
   if(signal.aborted)return;
-  await actions.openRunnerObserver!(access,{signal,runId});
+  await actions.openRunnerObserver!(access,{signal,runId,sceneRuntime});
  }else{
   await actions.openRunnerReplay(load,signal);
  }
@@ -1079,7 +1079,7 @@ function App(){
    </div>
    {toolsOpen&&serviceFeedback}
    <div className="mc-runner-tools" hidden={toolTitle!=='Runner 实验'}><RunnerPanel active={toolsOpen&&toolTitle==='Runner 实验'} canObserve={!s.remoteSession} separateTab={!!s.remoteSession&&!s.observer} openReplay={async (load,seq)=>{await actions.openRunnerReplay(load,undefined,seq);closeTools()}} openObserver={async (access,packet)=>{await actions.openRunnerObserver!(access,{sceneRuntime:packet});closeTools()}}/></div>
-   <div className="mc-agent-tools" hidden={toolTitle!=='Agent 任务'}><AgentRunPanel active={toolsOpen&&toolTitle==='Agent 任务'} canObserve={!s.remoteSession} observerRunId={s.observerRunId} openReplay={async load=>{await actions.openRunnerReplay(load);selectTrace('agent');closeTools()}} openObserver={async (access,id)=>{await actions.openRunnerObserver!(access,{runId:id});selectTrace('agent');closeTools()}}/></div>
+   <div className="mc-agent-tools" hidden={toolTitle!=='Agent 任务'}><AgentRunPanel active={toolsOpen&&toolTitle==='Agent 任务'} canObserve={!s.remoteSession} observerRunId={s.observerRunId} openReplay={async load=>{await actions.openRunnerReplay(load);selectTrace('agent');closeTools()}} openObserver={async (access,id,sceneRuntime)=>{await actions.openRunnerObserver!(access,{runId:id,sceneRuntime});selectTrace('agent');closeTools()}}/></div>
    <div className="mc-leaderboard-tools" hidden={toolTitle!=='排行榜'}><LeaderboardPanel active={toolsOpen&&toolTitle==='排行榜'} onDroneReplay={async id=>{writeTrainingPointer({id,mode:'replay',open:true});setTrainingLaunchDraft(null);closeTools();setTrainingOpen(true);return true}}/></div>
    <div className="mc-standard-tools" hidden={connectOpen||toolTitle==='排行榜'||toolTitle==='Runner 实验'||toolTitle==='Agent 任务'}>
     {!worldSettingsOpen&&<div className="mc-tools-quickbar">

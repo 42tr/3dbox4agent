@@ -12,6 +12,15 @@ const validLink=(row:any,seq?:number)=>{
   const href=replayHref({...row,href:location.origin+'/#run='+row.run_id},seq);
   return href?<a href={href} target="_blank" rel="noopener noreferrer">三维回放 <ArrowSquareOut/></a>:null;
 };
+export function TrialSummary({trial}:{trial:any}){
+  const failed=trial.conditions?.find((condition:any)=>!condition.done);
+  const replay=replayHref({...trial,href:location.origin+'/#run='+trial.run_id});
+  return <>
+    <strong data-grade={trial.verdict}>{result(trial)}{trial.tick!=null&&' · '+trial.tick+' 步'}</strong>
+    {trial.verdict!=='pass'&&<span>{explain(trial.reason)}{failed&&' · '+failed.label}</span>}
+    {replay&&<a href={replay} target="_blank" rel="noopener noreferrer">回放本轮 <ArrowSquareOut/></a>}
+  </>;
+}
 function Timeline({row,who,evidence,step,retry,highlight}:{row:any;who:any;evidence:any;step:number;retry:(t:any)=>void;highlight?:number}){
   const p=evidence?.progress;
   const current=p?.claims[step];

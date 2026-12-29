@@ -11,7 +11,7 @@ import type {EditorProps} from './graph';
 import {PublicView} from './inspector';
 import {AccessPanel,type Access} from './access';
 
-type Props={editor:EditorProps;doc:any;save:(signal:AbortSignal)=>Promise<string>;published:(id:string)=>void;setBusy:(b:boolean)=>void};
+type Props={editor:EditorProps;doc:any;save:(signal:AbortSignal)=>Promise<string>;published:(id:string,calibration:any)=>void;compact?:boolean;setBusy:(b:boolean)=>void};
 function TrialMatrix({job,name}:{job:any;name:(id:string)=>string}){
   const [selected,setSelected]=useState(0);
   const chosen=job.results[selected];
@@ -71,7 +71,7 @@ function Changes({changes,doc,name}:{changes:any;doc:any;name:(id:string)=>strin
   </>;
 }
 
-export function Publication({doc,save,editor,published,setBusy}:Props){
+export function Publication({doc,save,editor,published,setBusy,compact=false}:Props){
   const {d,lib,errors,select}=editor;
   const {name}=describe(d,lib);
   const [origin,setOrigin]=useState<Source>();
@@ -94,9 +94,10 @@ export function Publication({doc,save,editor,published,setBusy}:Props){
     catch(e:any){if(!abort.signal.aborted)fail(e.message)}
     finally{if(!abort.signal.aborted){controller.current=undefined;working(false);setBusy(false)}}
   }
-  async function preflight(s:Source,signal:AbortSignal){
+  async function preflight(s:Source,signal:AbortSignal,launch=false){
     const result=await api(prefix+'preflight',{draft:compile(d,s)},signal);
     preview(result);
+    if(launch){await start(s,result.digest,signal);return}
     let id:string|null=null;
     try{id=localStorage.getItem('ev-check-'+result.digest)}catch{return}
     if(id&&/^[a-f0-9-]{36}$/.test(id)){
@@ -132,7 +133,7 @@ export function Publication({doc,save,editor,published,setBusy}:Props){
     void run(async signal=>{
       const id=origin.copy?await publishCopy(origin,signal):await save(signal);
       if(id!==origin.release)throw Error('服务端场景与当前工程摘要不同，请检查保存的版本。');
-      setReady(true);await preflight(origin,signal);
+      setReady(true);await preflight(origin,signal,compact);
     });
   }
   const file=origin?'practice-'+short(origin.release):'';
@@ -144,23 +145,25 @@ export function Publication({doc,save,editor,published,setBusy}:Props){
       saveFile(file+'.3dbox',new Blob([bytes as BlobPart],{type:'application/zip'}));
     });
   }
-  function calibrate(){
-    if(!check||!origin)return;
+  async function start(s:Source,digest:string,signal:AbortSignal){
     accept(false);publishing.current=randomUUID();
-    void run(async signal=>{
-      const next=await api(prefix+'calibrations',{draft:compile(d,origin),digest:check.digest,request_id:randomUUID()},signal);
-      report(next);
-      try{localStorage.setItem('ev-check-'+check.digest,next.id)}catch{/* A live report still works without persistent storage. */}
-    });
+    const next=await api(prefix+'calibrations',{draft:compile(d,s),digest,request_id:randomUUID()},signal);
+    report(next);
+    try{localStorage.setItem('ev-check-'+digest,next.id)}catch{/* The live report still works without storage. */}
+  }
+  function calibrate(){
+    if(check&&origin)void run(signal=>start(origin,check.digest,signal));
   }
   function publish(){
     if(!confirm||job?.status!=='passed'||!check||!origin)return;
     void run(async signal=>{
       const release=await api(prefix+'releases',{draft:compile(d,origin),digest:check.digest,calibration_id:job.id,confirm_changes:true,request_id:publishing.current},signal);
-      published(release.id);
+      published(release.id,job);
     });
   }
-  return <div className="ev-content">
+  const matrix=job&&<TrialMatrix key={job.id} job={job} name={name}/>;
+  const changes=check&&<Changes changes={check.changes} doc={origin?.document||doc} name={name}/>;
+  return <div className={compact?'wb-publish wb-scroll':'ev-content'}>
     <div className="ev-grid">
       <section className="ev-card">
         <div className="ev-line"><h2>确认场景与作业</h2><span className="ev-grow"/><span>{count} 个用例</span></div>
@@ -171,11 +174,11 @@ export function Publication({doc,save,editor,published,setBusy}:Props){
           {access&&!access.publish&&<p>本机可继续编排和校题。正式发布前，请先开启“发布新题”。</p>}
           {!ready&&origin&&<>
             <p>{origin.copy?'原工程还没有作业。将所选题内作业和场景另存为独立副本，生成可运行版本。当前工程保持原样。':'当前场景尚无对应的已发布版本。将本地工程及模型保存至服务器，发布后用它生成独立试题。'}</p>
-            <button disabled={busy} className="ev-primary" onClick={pin}><UploadSimple/>{origin.copy?'发布试题场景副本':'保存并发布场景版本'}</button>
+            <button disabled={busy} className="ev-primary" onClick={pin}><UploadSimple/>{compact?(origin.copy?'发布场景副本并校题':'保存发布场景并校题'):origin.copy?'发布试题场景副本':'保存并发布场景版本'}</button>
           </>}
           {ready&&check&&<>
             <p>试题派生版本 · <code title={check.derived.releaseId}>{short(check.derived.releaseId)}</code> · 下列调整仅在本题生效。</p>
-            <Changes changes={check.changes} doc={origin?.document||doc} name={name}/>
+            {compact?<details><summary>核对场景变更</summary>{changes}</details>:changes}
             <div className="ev-divider"/>
             <h3>真实仿真校题</h3>
             <p>{count} 个用例 × {check.policies.length} 种策略，共 {check.total} 轮。校题不调用模型，也不计入成绩。</p>
@@ -195,8 +198,13 @@ export function Publication({doc,save,editor,published,setBusy}:Props){
         {error&&<div className="ev-alert" role="alert">{error}
           {origin&&ready&&!check&&<button onClick={()=>void run(s=>preflight(origin,s))}>重试预检</button>}</div>}
       </section>
-      <section className="ev-card ev-preview"><h2>{check?'正式题面':'题面预览'}</h2><PublicView props={editor} objective={check?.objective}/></section>
-      {job&&<section className="ev-card ev-wide"><TrialMatrix key={job.id} job={job} name={name}/>
+      {compact?<div className="ev-brief"><strong>Agent 可见 · {d.name}</strong><p>{check?.objective?.instruction||describe(d,lib).instruction}</p></div>:
+      <section className="ev-card ev-preview"><h2>{check?'正式题面':'题面预览'}</h2><PublicView props={editor} objective={check?.objective}/></section>}
+      {job&&<section className="ev-card ev-wide">
+        {compact&&job.status==='passed'?<>
+          <strong data-grade="passed">{statuses[job.status]}</strong>
+          <details><summary>基线对照 · {job.completed} / {job.total} 轮</summary>{matrix}</details>
+        </>:matrix}
         {job.status==='failed'&&(['session_limit','evaluation_calibration_interrupted'].includes(job.error)
           ? <button disabled={busy||!access?.publish} onClick={calibrate}><Play/>重试当前校题</button>
           : <button onClick={()=>select(job.error==='evaluation_unbalanced_cases'?'rule':'cases')}><Flask/>返回调整</button>)}

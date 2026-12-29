@@ -23,7 +23,29 @@ function noSecrets(payload) {
   }
   inspect(payload);
 }
+async function demoCredential(f){
+  const endpoint='/runs/v1/integrations';
+  const enroll=(input,status)=>f.request(endpoint,f.operator,{label:'demo',...input},status);
+  for(const invalid of [{evaluation_demo:true},{evaluation_demo:'yes',evaluation_only:true},
+    {transport_demo:true,evaluation_demo:true,evaluation_only:true}]){
+    assert.equal((await enroll(invalid,409)).code,'invalid_arguments');
+  }
+  const before=Math.floor(Date.now()/1000);
+  const {integration,token}=await enroll({evaluation_demo:true,evaluation_only:true,max_concurrency:4});
+  assert(integration.evaluation_demo&&integration.evaluation_only);
+  assert.equal(integration.max_concurrency,1);
+  assert(integration.expires_at>=before+3600&&integration.expires_at<=Math.floor(Date.now()/1000)+3600);
+  assert.deepEqual(integration.scenes,[]);
+  assert.deepEqual(integration.roles,[]);
+  await f.request(endpoint,token,undefined,403);
+  const response=await fetch(f.controlBase+endpoint+'/'+integration.id,{method:'DELETE',headers:{authorization:'Bearer '+f.operator}});
+  assert.equal(response.status,200);
+  await f.request(endpoint,token,undefined,401);
+  console.log('Temporary evaluation credentials: scope, expiry, concurrency and revocation passed.');
+}
+
 async function tests(f){
+  await demoCredential(f);
   const {operator,request}=f;
   const admin=(route,body,status)=>request(endpoint+route,operator,body,status);
   assert.deepEqual(await admin('access'),{publish:false,claim:false,reports:false});

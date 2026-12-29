@@ -33,6 +33,8 @@ test('every default command has a single release group, including construction a
     'integration/live-history.test.cjs','photo-modeling-ui.test.js','task-scenes-ui.test.js','console-workspace-ui.test.js','integration/task-runs-browser.test.cjs'])
     assert(byName['task-browser'].commands.includes('node tests/'+script),script);
   assert(byName['agent-evaluation'].commands.includes('node tests/integration/comparison-cli.test.js'));
+  assert(byName['agent-evaluation'].commands.includes('node tests/integration/first-survey-browser.test.cjs'));
+  assert(byName['agent-evaluation'].commands.includes('node --test tests/survey-review.test.js'));
   assert(byName['control'].commands.includes('npm run typecheck:ui'));
   const plan=JSON.parse(execFileSync(process.execPath,['scripts/run-release-checks.js','--matrix'],{encoding:'utf8'}));
   assert.deepEqual(plan.include,groups.filter(g=>g.name!=='container').map(({name,chromium})=>({name,chromium})));

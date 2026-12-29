@@ -7,7 +7,7 @@ export const operators={gte:'≥',gt:'>',lte:'≤',lt:'<'};
 type Comparison=keyof typeof operators;
 export type Survey={id:string;name:string;role:string;duration:number;target_entity_id?:string;target?:[number,number]};
 export type Gate={id:string;name:string;conditions:any[];timeout:number;match:string};
-export type Entity={id:string;kind:string;name:string;position:number[];config:any;randomSpawn?:boolean};
+export type Entity={id:string;kind:string;name:string;position:number[];size?:number[];config:any;randomSpawn?:boolean};
 export type Library={devices:Entity[];targets:Entity[];gates:Gate[];tasks:Survey[];width:number;document:any};
 export type Draft={
   id:string;name:string;context:string;mode:Mode;devices:string[];extra:Survey[];jobs:string[];
@@ -18,7 +18,7 @@ export type Draft={
 };
 export type Pin='overview'|'start'|'rule'|'pool'|'proof'|'cases'|'public'|`job-${number}`|`edit-${string}`;
 export type Modify=(edit:(draft:Draft)=>void)=>void;
-export type Issue={pin:Pin;text:string};
+export type Issue={pin:Pin;text:string;entityId?:string;jobId?:string};
 export const jobPin=(i:number):Pin=>`job-${i}`;
 export const jobIndex=(pin:Pin)=>pin.startsWith('job-')?Number(pin.slice(4)):-1;
 export const cases=(d:Draft)=>d.seeds.trim().split(/[,，、\s]+/).filter(Boolean).map(Number);
@@ -147,13 +147,19 @@ export function describe(d:Draft,lib:Library) {
 
 export function issues(d:Draft,lib:Library):Issue[] {
   const out:Issue[]=[];
-  const add=(pin:Pin,text:string)=>out.push({pin,text});
+  const add=(pin:Pin,text:string,entityId?:string,jobId?:string)=>out.push({pin,text,entityId,jobId});
   const {jobs,name}=describe(d,lib);
   const between=(n:number,min:number,max:number)=>Number.isInteger(n)&&n>=min&&n<=max;
   const chosen=lib.devices.filter(e=>d.devices.includes(e.id));
-  const obstacles=lib.targets.filter(e=>e.kind==='obstacle').map(e=>({...Core.bounds(e),name:e.name}));
+  const obstacles=lib.targets.filter(e=>e.kind==='obstacle').map(e=>({...Core.bounds(e),name:e.name,id:e.id}));
   if(!d.name.trim()||d.name.length>60||d.context.length>500)add('overview','填写题名，限 60 字。背景说明限 500 字。');
   if(!chosen.length||chosen.length!==d.devices.length)add('overview','请选择支持巡检的地面设备。设备须有固定出生点。');
+  for(const a of chosen){
+    const [x,,z]=a.position;
+    const wall=obstacles.find(o=>x>o.x&&x<o.x+o.w&&z>o.y&&z<o.y+o.h);
+    if(wall)add('overview','「'+a.name+'」的出生点位于障碍物「'+wall.name+'」内。',a.id);
+    else if(x<0||x>lib.width||z<0||z>lib.width)add('overview','「'+a.name+'」的出生点超出场景。',a.id);
+  }
   if(d.devices.length>(d.mode==='decision'?1:8))add('overview',d.mode==='decision'?'决策题只授权一台设备。':'最多授权 8 台设备。');
   if(d.gate&&!lib.gates.some(g=>g.id===d.gate))add('start','原出发节点已删除或新增了输入，请重新绑定。');
   if(!d.gate&&!d.when&&!between(d.start,0,d.ticks-1))add('start','开放步数应从 0 开始并小于总步数。');
@@ -178,7 +184,9 @@ export function issues(d:Draft,lib:Library):Issue[] {
     if(point){
       const [x,z]=point;
       const wall=obstacles.find(o=>x>o.x&&x<o.x+o.w&&z>o.y&&z<o.y+o.h);
-      if(wall)add(d.extra.includes(t)?`edit-${t.id}`:pin,'「'+t.name+'」的目标落在障碍物「'+wall.name+'」内，请改绑目标或移动点位。');
+      const edit=d.extra.includes(t)?`edit-${t.id}` as const:pin;
+      if(wall)add(edit,'「'+t.name+'」的目标落在障碍物「'+wall.name+'」内，请改绑目标或移动点位。',t.target_entity_id||wall.id,t.id);
+      if(x<0||x>lib.width||z<0||z>lib.width)add(edit,'「'+t.name+'」的目标超出场景。',t.target_entity_id,t.id);
     }
     if(d.extra.includes(t)){
       const edit:Pin=`edit-${t.id}`;
@@ -194,7 +202,7 @@ export function issues(d:Draft,lib:Library):Issue[] {
     if(d.threshold<0||d.threshold>100||Math.abs(d.threshold*1000-Math.round(d.threshold*1000))>1e-6)add('rule','电量在 0 到 100 之间，最多三位小数。');
     if(!between(d.timeout,1,d.wall))add('rule','等待决策至少 1 秒，不能超过总时限。');
   }else{
-    if(!between(d.minimum,1,d.jobs.length))add('proof','完成数量需在已选作业范围内。');
+    if(d.jobs.length&&!between(d.minimum,1,d.jobs.length))add('proof','完成数量需在已选作业范围内。');
     if(d.last&&(!d.jobs.includes(d.last)||d.minimum<2))add('proof','收尾作业必须已选，且至少完成两项。');
     if(d.exclusion){
       const zone=zoneOf(d,lib);
@@ -212,23 +220,42 @@ export function issues(d:Draft,lib:Library):Issue[] {
     }
   }
   if(seeds.length*d.ticks*(d.mode==='decision'?8:2+Number(!!d.last)+Number(!!d.pair.length))>10000)add('cases','校题总量超过 10000 步，请减少用例或每轮步数。');
+  // Validate the same source that will be published, including jobs authored
+  // only in this draft. A scene without tasks cannot be checked on its own.
+  if(!out.length){
+    try{
+      const document=sourceDocument(lib.document,d);
+      const result=Core.compileDocument(document,(window as any).SandboxEngine,{staticOnly:true});
+      for(const issue of result.issues){
+        if(issue.severity!=='error')continue;
+        const entity=lib.document.entities.find((e:Entity)=>e.id===issue.entityId);
+        add('overview',(entity?entity.name+' · ':'')+issue.message,entity?.id);
+      }
+    }catch(e:any){add('overview',e.message)}
+  }
   return out;
+}
+
+function sourceDocument(doc:any,d:Draft){
+  if(doc.tasks.length)return doc;
+
+  const tasks=d.extra.filter(t=>d.jobs.includes(t.id)).map(({target_entity_id,...t})=>({
+    ...t,...(target_entity_id?{targetEntityId:target_entity_id}:{}),behavior:'survey',capability:'survey',dependsOn:[]
+  }));
+  if(!tasks.length)throw Error('先加入巡检作业，再生成试题场景副本。');
+  const document=Core.clone(doc);
+  delete document.world.taskFlow;
+  delete document.taskLayout;
+  document.tasks=tasks;
+  return document;
 }
 
 // Only an explicit scene action can publish. When the scene itself has no
 // tasks, use a reproducible copy containing the authored jobs for compilation.
 export async function source(doc:any,d:Draft) {
-  const copy=!doc.tasks.length;
-  let document=doc;
-  if(copy) {
-    const tasks=d.extra.filter(t=>d.jobs.includes(t.id)).map(({target_entity_id,...t})=>({
-      ...t,...(target_entity_id?{targetEntityId:target_entity_id}:{}),behavior:'survey',capability:'survey',dependsOn:[]
-    }));
-    if(!tasks.length)throw Error('先加入巡检作业，再生成试题场景副本。');
-    document=Core.clone(doc);
-    delete document.world.taskFlow;
-    delete document.taskLayout;
-    document.tasks=tasks;
+  const document=sourceDocument(doc,d);
+  const copy=document!==doc;
+  if(copy){
     document.id='exam-'+(await Core.digest(document)).slice(0,32);
     document.name=doc.name.slice(0,42)+' · 试题场景';
   }

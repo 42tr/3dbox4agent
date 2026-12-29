@@ -1,9 +1,12 @@
 import {useState,useRef,useEffect,useMemo} from 'react';
 import {SceneStart} from './scene-start';
+import Runtime from '../../../scene-core/src/runtime.js';
 import {useEditHistory} from '../edit-history';
 import {TaskFlowEditor} from './task-flow-editor';
 import {TaskSceneDialog} from './task-scene-dialog';
 import type {TaskScene,TaskSceneInfo} from './task-scenes';
+import {loadExample,type Example} from '../evaluation/examples';
+import type {Draft} from '../evaluation/model';
 import {EvaluationStudio} from '../evaluation/studio';
 import {Robot} from '@phosphor-icons/react';
 import {behaviorHint,behaviors,connect,deleteBlock,makeTask,status as taskStatus} from './task-flow-model';
@@ -83,7 +86,8 @@ export function SceneEditor({initialTraining,initialTaskScene,onTaskScene,onClos
  multiSelectRef.current=multiSelect;
  const closeProject=()=>{setProjectOpen(false);projectTrigger.current?.focus()};
  const [flowOpen,setFlowOpen]=useState(false);
- const [exam,setExam]=useState<'scene'|'flow'|null>(null);
+ const [exam,setExam]=useState<'scene'|'flow'|'quick'|null>(null);
+ const [preset,setPreset]=useState<Draft>();
  const [taskId,setTaskId]=useState<string|null>(null),[notice,setNotice]=useState('');
  const [saved,setSaved]=useState('正在准备本地存储'),[persistenceError,setPersistenceError]=useState(false),[busy,setBusy]=useState(false),[panel,setPanel]=useState(initialTraining?'training':'objects');
  const [cutaway,setCutaway]=useState(true),[showCollision,setShowCollision]=useState(false);
@@ -249,7 +253,16 @@ export function SceneEditor({initialTraining,initialTaskScene,onTaskScene,onClos
   return t.behavior+' · '+t.dependsOn.length+' 项依赖'+(controls?' · '+controls+' 路触发':'')+(state?' · '+labels[state]:'');
  }
  function openFlow(){setNotice('');setStampId('');setPlacing('');setFlowOpen(true)}
- function openExam(from:'scene'|'flow'){
+ function newExample(key:Example){
+  void perform(async signal=>{
+   const example=await loadExample(key);
+   await saveBeforeSwitch(signal);
+   openDocument(example.document);
+   setPreset(example.draft);
+   openExam('quick');
+  });
+ }
+ function openExam(from:'scene'|'flow'|'quick'){
    setPlaying(false);setStampId('');setPlacing('');setFlowOpen(false);setExam(from);
  }
  async function saveExamSource(signal:AbortSignal){
@@ -272,7 +285,7 @@ export function SceneEditor({initialTraining,initialTaskScene,onTaskScene,onClos
  }
  function openDocument(next:Document,revision?:number,nextPanel:string|null='objects'){
   Core.validateDocument(next);
-  setDismissedStart(false);
+  setPreset(undefined);setDismissedStart(false);
   setFlightLesson(null);setSceneLesson(null);setHallKit(null);setPlacing('');setStampId('');if(nextPanel)setPanel(nextPanel);
   changeDocument(copy(next));setSeed(next.runtimeDefaults?.seed??42);setServerRevision(revision);
   setSelected([]);setTaskId(null);setCollapsed([]);setQuery('');setKindFilter('');setCompare([]);setMultiSelect(false);
@@ -426,7 +439,8 @@ export function SceneEditor({initialTraining,initialTaskScene,onTaskScene,onClos
   const asset=shape??(assetId?current.assets[assetId]:null);
   if(assetId&&!asset)return;
   if(asset?.size)size=asset.size;
-  let name=asset?.name?.replace(/\.glb$/i,'').slice(0,100)||labels[kind]+' '+(index+1);
+  const label=kind==='agent'&&exam==='quick'?config.label:labels[kind];
+  let name=asset?.name?.replace(/\.glb$/i,'').slice(0,100)||label+' '+(index+1);
   if(shape){
    const names=new Set(current.entities.map((e:any)=>e.name));
    let number=1;
@@ -447,6 +461,7 @@ export function SceneEditor({initialTraining,initialTaskScene,onTaskScene,onClos
   })){
    select(id);
    if(shape&&!at&&!current.entities.length)viewport.current?.frameFirstShape(position,size);
+   return id;
   }
  }
  function addShape(key:string,at?:number[]){
@@ -705,8 +720,18 @@ export function SceneEditor({initialTraining,initialTaskScene,onTaskScene,onClos
   });
  }
  function exportDraft(){download(doc.id+'.scene.json',JSON.stringify(doc,null,2),'application/json');setNotice('已导出草稿配置；模型请使用完整工程包导出。')}
- function exportReplay(){if(!trial)return;const archive={format:'3dbox-prototype-v1',config:{sceneId:trial.release.world.id,scene:trial.release.world,seed:trial.seed,policy:trialPolicy},frames:trial.frames};(window as any).SandboxReplay.validateArchive(archive,{createWorld:()=>trial.frames[0]});download(doc.id+'-trial.json',JSON.stringify(archive),'application/json');setNotice('已导出仿真回放；外观资源保留在场景工程包中')}
+ async function exportReplay(){
+  if(!trial)return;
+  // Trial readers expect a flat World archive. Embed the verified presentation
+  // alongside the frames, keeping the existing format and frame access intact.
+  const archive={format:'3dbox-prototype-v1',config:{sceneId:trial.release.world.id,scene:trial.release.world,seed:trial.seed,policy:trialPolicy},
+   frames:trial.frames,sceneRuntime:await Runtime.createRuntime(trial.release)};
+  (window as any).SandboxReplay.validateArchive(archive,{createWorld:()=>trial.frames[0]});
+  download(doc.id+'-trial.json',JSON.stringify(archive),'application/json');
+  setNotice('已导出含场景布局的仿真回放。自定义 GLB 文件保留在工程包中。');
+ }
  const currentSelected=selectedEntity;
+ const collisionToggle=<label className="se-check"><input type="checkbox" checked={showCollision} onChange={e=>setShowCollision(e.target.checked)}/>显示碰撞范围</label>;
  const basicAsset=selected.length===1&&currentSelected?.assetId&&isBasicShape(doc.assets[currentSelected.assetId]?.shape)?doc.assets[currentSelected.assetId]:null;
  const stamp=stampId?hierarchy.byId.get(stampId):undefined;
  const canStamp=currentSelected&&selected.length===1&&!hierarchy.isHidden(currentSelected.id)&&
@@ -851,10 +876,11 @@ export function SceneEditor({initialTraining,initialTaskScene,onTaskScene,onClos
  return <div className="scene-editor" data-preview={preview} inert={covered} ref={root} tabIndex={-1} role="region" aria-label="场景搭建" onKeyDown={e=>{if(e.key==='Tab'){const fields=Array.from(root.current?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled):not([type=hidden]),select:not(:disabled),textarea:not(:disabled),a[href]')??[]).filter(el=>el.getClientRects().length>0);const first=fields[0],last=fields[fields.length-1];if(first&&last&&(e.shiftKey&&document.activeElement===first||!e.shiftKey&&document.activeElement===last||document.activeElement===root.current)){e.preventDefault();(e.shiftKey?last:first).focus()}return}if(preview){if(e.key==='Escape')leavePreview();return}if(e.key==='Escape'&&(placing||stampId)){setPlacing('');setStampId('');return}if((e.target as HTMLElement).closest('input,textarea,select'))return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo()}else if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();if(!trial)remove()}else if(e.key==='Escape'){setSelected([]);setTaskId(null)}}}>
   <style>{css}</style>
   {saveSceneOpen&&<TaskSceneDialog doc={doc} training={training} close={()=>setSaveSceneOpen(false)} open={onTaskScene?selectSaved:undefined}/>}
-  {exam&&<EvaluationStudio doc={doc} selected={selected[0]} viaFlow={exam==='flow'} save={saveExamSource}
+  {exam&&<EvaluationStudio doc={doc} preset={preset} quick={exam==='quick'}
+    insertVehicle={editLocked?undefined:()=>addEntity('agent')} selected={selected[0]} viaFlow={exam==='flow'} save={saveExamSource}
     addDevice={editLocked?undefined:()=>{setExam(null);addEntity('agent')}}
     back={()=>{setExam(null);if(exam==='flow')openFlow()}} flow={()=>{setExam(null);openFlow()}}
-    locate={id=>{setExam(null);select(id);viewport.current?.focus(id)}}/>}
+    locate={id=>{setExam(null);select(id);revealProperties();viewport.current?.focus(id)}}/>}
   {flowOpen&&<TaskFlowEditor doc={doc} initialId={taskId} change={commit} saved={saved} notice={notice} busy={busy} issues={issues}
     evaluate={()=>openExam('flow')}
     undo={undo} redo={redo} canUndo={history.canUndo} canRedo={history.canRedo}
@@ -888,7 +914,10 @@ export function SceneEditor({initialTraining,initialTaskScene,onTaskScene,onClos
      </ActionMenu>
     </div>{training&&!locked?<><button title={flyHint||"登录后验证当前路线"} disabled={!canFly||editLocked||checking} onClick={()=>void checkBaseline()}>{checking?'验证中…':'验证航线'}</button><button className="se-primary" title={flyHint||"使用当前路线试飞"} disabled={!canFly||editLocked||!onTrain} onClick={launchTraining}><Play size={16}/>试飞</button></>:<>
      {!training&&!sceneImport&&!preview&&<button type="button" className="se-flow-entry" disabled={busy} onClick={openFlow}><FlowArrow size={17}/>任务编排</button>}
-     {!training&&!sceneImport&&!preview&&<button type="button" className="se-flow-entry" disabled={busy} onClick={()=>openExam('scene')}><Robot size={17}/>Agent 试题</button>}
+     {!training&&!sceneImport&&!preview&&<>
+      <button type="button" className="se-flow-entry" disabled={busy} onClick={()=>openExam('scene')}>Agent 试题</button>
+      <button type="button" className="se-primary" disabled={editLocked} onClick={()=>openExam('quick')}><Robot size={17}/>测试我的 Agent</button>
+     </>}
      {!locked&&<button type="button" className={needsSetup&&!empty?'se-primary':''} ref={previewTrigger} disabled={previewUnavailable} onClick={enterPreview}><Eye size={16}/>预览场景</button>}
      {onApply&&<button type="button" className="se-apply" aria-describedby="se-apply-note" title={runHint} disabled={busy||blocking||locked} onClick={()=>perform(async()=>onApply(await Core.createRelease(docRef.current,engine(),staticOnly)))}>应用场景到工作台</button>}<button type="button" className={needsSetup?'se-trial-disabled':'se-primary'} title={runHint} disabled={busy||blocking||locked} onClick={()=>startTrial()}><Play size={16}/>试运行</button></>}</div></header>
   <input type="file" hidden multiple data-import="asset" ref={fileInput} accept=".glb,.3dbox,.3dobject,.3dtraining,.json,.yaml,.yml" onChange={e=>{void importFiles(e.target.files);e.target.value=''}}/>
@@ -972,7 +1001,7 @@ export function SceneEditor({initialTraining,initialTaskScene,onTaskScene,onClos
     {offerStart&&<SceneStart busy={busy}
      dismiss={()=>{setDismissedStart(true);root.current?.focus({preventScroll:true})}}
      draw={()=>{setDismissedStart(true);showLibrary('shapes')}}
-     inspection={()=>newScene(false)} delivery={newTransport} training={()=>newTraining()}
+     example={newExample} inspection={()=>newScene(false)} delivery={newTransport} training={()=>newTraining()}
      open={files=>{
       const file=files[0];
       if(/\.glb$/i.test(file.name))void beginSceneImport(file,null);
@@ -987,7 +1016,7 @@ export function SceneEditor({initialTraining,initialTaskScene,onTaskScene,onClos
     {stamp&&<div className="se-placement"><span>连续放置「{stamp.name}」</span><button onClick={()=>setStampId('')}>退出放置</button></div>}
     {suggestedPoint&&!editLocked&&<button className="se-suggest" ref={suggestion} aria-label="在此放置圆环" title="在此放置圆环" onClick={()=>placeTraining('circle',suggestedPoint)}><Plus size={20} weight="bold"/></button>}
     {placing&&<div className="se-placement">点击放置{({...shapes,start:'起点',finish:'终点',obstacle:'障碍'} as Record<string,string>)[placing]} <button onClick={()=>setPlacing('')}>退出放置</button></div>}
-    {graphicsError&&<p className="se-graphics-warning"  role="status">{graphicsError}</p>}<p className="se-canvas-help"><span className="se-pointer-help">拖动旋转 · 滚轮缩放 · Ctrl / ⌘ 多选</span><span className="se-touch-help">单指拖动旋转 · 双指捏合缩放 · 点「多选」选择多个对象</span> · {training?'虚线表示顺序，箭头表示穿越方向，红色标记冲突或方向问题':hasSimulation?'黄色线框为实际障碍范围':'双击列表中的对象可定位'}</p>{trial&&<div className="se-trial"><b>独立试运行 · T+{trial.world.tick}</b><span>{trial.world.tasks.filter((t:any)=>t.status==='done').length}/{trial.world.tasks.length} 项任务完成{trial.world.taskFlowState&&' · '+trial.world.taskFlowState.skipped.length+' 项跳过'}</span><button type="button" onClick={()=>setPlaying(v=>!v)} disabled={busy||trial.world.done||trialLimit(trial)}>{playing?<Pause size={15}/>:<Play size={15}/>} {playing?'暂停':'继续'}</button><button type="button" disabled={busy} onClick={()=>perform(async()=>{await endTrial();setNotice('已结束试运行并返回编辑，出生配置保持不变')})}><Stop size={15}/>返回编辑</button><button type="button" onClick={()=>{try{exportReplay()}catch(e:any){setNotice(e.message)}}}>导出回放</button></div>}</div>
+    {graphicsError&&<p className="se-graphics-warning"  role="status">{graphicsError}</p>}<p className="se-canvas-help"><span className="se-pointer-help">拖动旋转 · 滚轮缩放 · Ctrl / ⌘ 多选</span><span className="se-touch-help">单指拖动旋转 · 双指捏合缩放 · 点「多选」选择多个对象</span> · {training?'虚线表示顺序，箭头表示穿越方向，红色标记冲突或方向问题':showCollision&&!trial?'黄色线框为实际障碍范围':'双击列表中的对象可定位'}</p>{trial&&<div className="se-trial"><b>独立试运行 · T+{trial.world.tick}</b><span>{trial.world.tasks.filter((t:any)=>t.status==='done').length}/{trial.world.tasks.length} 项任务完成{trial.world.taskFlowState&&' · '+trial.world.taskFlowState.skipped.length+' 项跳过'}</span><button type="button" onClick={()=>setPlaying(v=>!v)} disabled={busy||trial.world.done||trialLimit(trial)}>{playing?<Pause size={15}/>:<Play size={15}/>} {playing?'暂停':'继续'}</button><button type="button" disabled={busy} onClick={()=>perform(async()=>{await endTrial();setNotice('已结束试运行并返回编辑，出生配置保持不变')})}><Stop size={15}/>返回编辑</button><button type="button" disabled={busy} onClick={()=>void perform(exportReplay)}>导出回放</button></div>}</div>
     {sceneImport&&sceneImportPreview&&<SceneImportPanel pending={sceneImport} preview={sceneImportPreview} sources={doc.importSources} busy={busy} onChoice={importChoice} onLayout={layout=>setSceneImport((current:any)=>current?{...current,layout}:current)} onSource={changeImportSource} onMapping={loadSceneMap} onFocus={id=>{setSelected([id]);setTaskId(null);viewport.current?.focus(id)}} onCancel={cancelSceneImport} onApply={applySceneImport}/>}
     <section className="se-validation" data-open={checkExpanded} aria-label={panel==='training'?'训练检查':'场景检查'}><div className="se-section-head"><h2>{panel==='training'?'训练检查':'场景检查'} <span>{displayedIssues.filter((i:any)=>i.severity==='error').length} 个阻断项 · {displayedIssues.filter((i:any)=>i.severity==='warning').length} 条提示</span></h2>{!hasErrors&&<button aria-expanded={checkExpanded} onClick={()=>setCheckOpen(!checkOpen)}>{checkExpanded?'收起详情':'检查详情'}</button>}<span>{releaseId?'已保存版本 '+releaseId.slice(0,12):'草稿'}</span></div>
      {!locked&&!training&&<div className="se-readiness" data-blocked={hasErrors}>
@@ -1034,7 +1063,10 @@ export function SceneEditor({initialTraining,initialTaskScene,onTaskScene,onClos
     <label>仿真类型<select aria-label="仿真类型" value={currentSelected.kind} onChange={e=>patchEntity(v=>{v.kind=e.target.value;if(v.kind==='agent'&&!v.config.role)v.config={role:'rover',label:'巡检车',capabilities:['survey'],speed:1.2,mobility:'ground'}})}>{Object.entries(labels).map(([kind,label])=><option value={kind} key={kind}>{label}</option>)}</select></label><label className="se-parent-label">父级对象<select aria-label="父级对象" value={currentSelected.parentId??''} onChange={e=>patchEntity(v=>{if(e.target.value)v.parentId=e.target.value;else delete v.parentId})}><option value="">无父级</option>{doc.entities.filter((e:any)=>e.id!==currentSelected.id&&!hierarchy.descendants(currentSelected.id).includes(e.id)).map((e:any)=><option key={e.id} value={e.id}>{e.name}</option>)}</select></label>{hierarchy.descendants(currentSelected.id).length>0&&<p className="se-group-hint">有 {hierarchy.descendants(currentSelected.id).length} 个子对象。移动、旋转与等比缩放会作用于整组。</p>}<button type="button" className="se-template-shortcut" onClick={()=>setPanel('templates')}>保存为对象模板</button><details open><summary>位置（米）</summary><div className="se-fields">{['东向 X','高度','南向 Z'].map((label,i)=><NumberField key={label} label={label} value={currentSelected.position[i]} onChange={n=>patchEntity(v=>{v.position[i]=n;v.randomSpawn=false})}/>)}</div></details><details open><summary>尺寸（米）</summary><div className="se-fields">{['宽','高','深'].map((label,i)=><NumberField key={label} label={label} min={.1} disabled={hierarchy.descendants(currentSelected.id).length>0} value={currentSelected.size[i]} onChange={n=>patchEntity(v=>{v.size[i]=n})}/>)}</div>{hierarchy.descendants(currentSelected.id).length>0&&<NumberField label="整体缩放倍数" value={1} min={.01} step={.1} onChange={n=>{if(n>0)patchEntity(v=>{v.size=v.size.map((size:number)=>size*n)})}}/>}</details><details open><summary>旋转</summary><NumberField label="朝向（度）" value={currentSelected.rotation*180/Math.PI} min={-360} max={360} step={15} onChange={n=>patchEntity(v=>{v.rotation=n*Math.PI/180;v.randomSpawn=false})}/></details><div className="se-inline"><button type="button" onClick={()=>commit(d=>{for(const id of selected)if(!Core.ancestors(d,id).some((e:any)=>selected.includes(e.id))){const entity=d.entities.find((e:any)=>e.id===id);Core.transformEntity(d,id,{position:[entity.position[0],0,entity.position[2]]})}})}>贴地</button><button type="button" onClick={()=>viewport.current?.focus(currentSelected.id)}>定位对象</button></div>
     <details open={training||hasSimulation||!!currentModel||!['decoration','group'].includes(currentSelected.kind)}><summary>模型与仿真属性</summary>
     {currentSelected.assetId&&<label>模型资产<select aria-label="模型资产" value={currentSelected.assetId} onChange={e=>patchEntity(v=>{v.assetId=e.target.value;delete v.visual})}>{Object.entries(doc.assets).map(([hash,a]:any)=><option value={hash} key={hash}>{a.name}</option>)}</select></label>}
-    {training&&<label className="se-check"><input type="checkbox" checked={!!currentSelected.config?.trainingRoof} onChange={e=>patchEntity(v=>{v.config??={};v.config.trainingRoof=e.target.checked})}/>训练总览中剖开此对象</label>}{currentSelected.kind==='obstacle'&&<p className="se-hint">{panel==='training'?'训练使用支持悬空、随对象水平旋转的三维矩形代理；黄色线框显示碰撞范围。':'使用贴地的矩形障碍代理。旋转时按外接矩形阻挡通行。'}</p>}
+    {training&&<label className="se-check"><input type="checkbox" checked={!!currentSelected.config?.trainingRoof} onChange={e=>patchEntity(v=>{v.config??={};v.config.trainingRoof=e.target.checked})}/>训练总览中剖开此对象</label>}{currentSelected.kind==='obstacle'&&<>
+     {!training&&collisionToggle}
+     <p className="se-hint">{panel==='training'?'训练使用支持悬空、随对象水平旋转的三维矩形代理；黄色线框显示碰撞范围。':'使用贴地的矩形障碍代理。旋转时按外接矩形阻挡通行。'}</p>
+    </>}
     {currentSelected.kind==='agent'&&<><h3>设备参数</h3><label>类型标识<input value={currentSelected.config.role??''} onChange={e=>patchEntity(v=>{v.config.role=e.target.value;v.randomSpawn=false})}/></label><label>显示名称<input value={currentSelected.config.label??''} onChange={e=>patchEntity(v=>{v.config.label=e.target.value})}/></label><label>能力（逗号分隔）<input value={(currentSelected.config.capabilities??[]).join(',')} onChange={e=>patchEntity(v=>{v.config.capabilities=e.target.value.split(/[,，]/).map((x:string)=>x.trim()).filter(Boolean)})}/></label><NumberField label="速度" value={currentSelected.config.speed??1.2} min={.1} max={100} onChange={n=>patchEntity(v=>{v.config.speed=n})}/><label>移动方式<select aria-label="移动方式" value={currentSelected.config.mobility??'ground'} onChange={e=>patchEntity(v=>{v.config.mobility=e.target.value})}><option value="ground">地面</option><option value="air">空中</option><option value="water">水面（需要水域场景）</option></select></label><p className="se-hint">同一类型的设备共享参数。缩放外观不会改变仿真运动代理。</p></>}
     {currentSelected.kind==='sensor'&&<><NumberField label="感知范围" value={currentSelected.config.range??30} min={1} onChange={n=>patchEntity(v=>{v.config.range=n})}/><NumberField label="上报间隔（步）" value={currentSelected.config.interval??10} min={1} step={1} onChange={n=>patchEntity(v=>{v.config.interval=n})}/></>}
     {currentSelected.kind==='terrain'&&<><NumberField label="速度系数" value={currentSelected.config.speedFactor??.7} min={.2} max={1} onChange={n=>patchEntity(v=>{v.config.speedFactor=n})}/><NumberField label="耗能系数" value={currentSelected.config.energyFactor??1.2} min={1} max={5} onChange={n=>patchEntity(v=>{v.config.energyFactor=n})}/></>}
@@ -1050,6 +1082,7 @@ export function SceneEditor({initialTraining,initialTaskScene,onTaskScene,onClos
        {[0.1,0.5,1,5].map(step=><option key={step} value={step}>{step} 米</option>)}
       </select></label>
       <label className="se-check"><input type="checkbox" checked={grid} onChange={e=>setGrid(e.target.checked)}/>显示地面网格</label>
+      {collisionToggle}
      </>}
      <details open={!needsSetup}><summary>任务仿真参数</summary>
      <NumberField label="默认感知范围" value={doc.world.sensorRange} min={1} onChange={n=>commit(d=>{d.world.sensorRange=n})}/><NumberField label="通信范围" value={doc.world.communication.range} min={1} onChange={n=>commit(d=>{d.world.communication.range=n})}/><NumberField label="通信延迟（步）" value={doc.world.communication.delay} min={1} step={1} onChange={n=>commit(d=>{d.world.communication.delay=n})}/><NumberField label="试运行种子" value={seed} min={0} max={4294967295} step={1} onChange={n=>{if(Number.isInteger(n)&&n>=0&&n<=4294967295){setSeed(n);commit(d=>{d.runtimeDefaults={...d.runtimeDefaults,seed:n}})}}}/></details></>}</fieldset>}

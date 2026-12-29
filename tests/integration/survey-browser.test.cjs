@@ -161,6 +161,10 @@ const password='survey-browser-test-password';
     const [replay]=await Promise.all([context.waitForEvent('page'),work.getByRole('link',{name:'三维回放'}).first().click()]);
     await replay.waitForFunction(()=>document.querySelector('.mc-source')?.textContent.includes('导入回放')&&
       document.querySelector('.mc-tick')?.textContent==='T+0023',null,{timeout:45000});
+    const linkedRun=new URLSearchParams(new URL(replay.url()).hash.slice(1)).get('run');
+    const proof=await f.request('/evaluations/v1/runs/'+linkedRun+'/evidence');
+    assert.notEqual(proof.source_id,proof.derived.releaseId,'the decision exam changes the source task flow');
+    assert.equal(await replay.evaluate(()=>activeSceneRuntime?.releaseId),proof.derived.releaseId,'replay restores the derived version');
     await replay.close();
     await work.getByText('核对版本和公开题面',{exact:true}).click();
     const [savedDefinition]=await Promise.all([page.waitForEvent('download'),action('下载已发布定义')]);

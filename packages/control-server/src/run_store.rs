@@ -375,7 +375,8 @@ impl Store {
             // Demo identities are disposable. Run ownership and archives live on
             // the run itself. Keep normal integrations, including revoked ones.
             tx.execute(
-                "DELETE FROM integrations WHERE json_extract(body,'$.transport_demo') = 1
+                "DELETE FROM integrations WHERE (json_extract(body,'$.transport_demo') = 1
+                 OR json_extract(body,'$.evaluation_demo') = 1)
                  AND (json_extract(body,'$.revoked') = 1 OR json_extract(body,'$.expires_at') <= ?)",
                 [now],
             )?;

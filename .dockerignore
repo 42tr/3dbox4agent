@@ -44,6 +44,8 @@ packages/console/dist/
 !sdk/
 !sdk/python/
 !sdk/python/**
+!docs/agent-evaluation/example/*.3dbox
+!docs/agent-evaluation/example/*.draft.json
 !examples/
 !examples/evaluation/
 !examples/evaluation/**

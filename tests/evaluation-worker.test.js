@@ -114,3 +114,23 @@ test('unfiltered worker follows cursors and resumes an older running trial befor
   assert.equal(result.executed,2);
   assert.deepEqual(order,['t1','t0']);
 });
+
+test('preflight reads every page without launching, invoking the adapter or flushing usage',async t=>{
+  const {checkWorker}=require('../scripts/leaderboard-worker');
+  const {worker,trial,files}=await fixture(t);
+  const adapter=async()=>assert.fail('must not run adapter');
+  adapter.supportedProtocols=['survey-evaluation-v1'];
+  const calls=[];
+  const call=async (tool,args)=>{
+    assert.equal(tool,'list_evaluation_trials');
+    calls.push(args.cursor);
+    return {candidates:[{id:'worker'}],next_cursor:args.cursor?null:4,
+      trials:[{...trial,status:args.cursor?'running':'pending',protocol:'survey-evaluation-v1'}]};
+  };
+  assert.deepEqual(await checkWorker({...worker,adapter,call}),{pending:1,running:1,other:0});
+  assert.deepEqual(calls,[undefined,4]);
+  assert.deepEqual(await files(),[]);
+  await assert.rejects(checkWorker({...worker,call}),{code:'protocol'});
+  await assert.rejects(checkWorker({...worker,call:async()=>({candidates:[],trials:[]})}),{code:'candidate'});
+  await assert.rejects(checkWorker({...worker,call:async()=>({candidates:[{id:'worker'}],trials:[]})}),{code:'batch'});
+});

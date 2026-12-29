@@ -31,6 +31,9 @@ async function until(check,label,timeout=15000){const end=Date.now()+timeout;whi
   await editor.getByRole('button',{name:'导出回放',exact:true}).click();
   const replay=JSON.parse(fs.readFileSync(await (await replayDownload).path(),'utf8'));
   assert.ok(replay.frames.length>1);
+  const runtime=await require('../packages/scene-core/src/runtime').verifyRuntime(replay.sceneRuntime,require('../src/engine'),{staticOnly:true});
+  assert.equal(runtime.document.id,replay.config.sceneId);
+  assert(runtime.document.entities.some(e=>e.assetId),'trial replay retains authored model references');
   await editor.getByRole('button',{name:'返回编辑',exact:true}).click();
   await until(()=>editor.getByRole('button',{name:'试运行',exact:true}).isEnabled(),'confirmed trial deletion restores editing');
   const creation=trialRequests.filter(([method,url])=>method==='POST'&&url==='/control/sessions');

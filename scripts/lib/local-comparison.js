@@ -34,7 +34,8 @@ async function localComparison({baseline, candidate, suite, repetitions, manifes
     throw Error('unsupported_comparison_suite');
   candidate ??= require.resolve('../../examples/evaluation/nearest');
   const driver = createHash('sha256');
-  for (const module of ['../leaderboard-worker','./evaluation-usage','../../packages/control/src/transport-agent'])
+  for (const module of ['../leaderboard-worker','./evaluation-usage','../../packages/control/src/transport-agent',
+    '../../packages/control/src/mcp-client'])
     driver.update(await fs.readFile(require.resolve(module),{signal}));
   const driverSha = driver.digest('hex');
   const adapters = await Promise.all([baseline,candidate].map(async file => {

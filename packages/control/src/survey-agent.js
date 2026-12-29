@@ -2,7 +2,6 @@
 
 // Reference MCP client. No access to release data, case keys, admin endpoints
 // or replay logs. The same code can run in another process on another machine.
-const {randomUUID} = require('node:crypto');
 const protocol = 'survey-evaluation-v1';
 const policies = ['adaptive', 'first', 'always_true', 'always_false', 'immediate', 'serial', 'serial_reverse', 'early'];
 
@@ -76,7 +75,7 @@ function selectSurvey({objective,view},policy='adaptive') {
     : chooseGoal(view,objective.requirements,policy);
 }
 
-async function driveSurvey(call, run, policy = 'adaptive') {
+async function driveSurvey(call, run, policy = 'adaptive', randomUUID = () => String(globalThis.crypto.randomUUID())) {
   const custom=typeof policy==='function';
   if (run.protocol !== protocol || (!custom&&!policies.includes(policy))) throw Error('Unsupported survey protocol or policy');
   if (run.phase==='paused') run=await call('resume_run',{

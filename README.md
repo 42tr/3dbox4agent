@@ -36,6 +36,8 @@ npm run eval:compare -- --local --candidate examples/evaluation/nearest.js --gat
 
 ## 从自己的场景出题
 
+第一次跑自建场景，打开 **场景编辑器 → 测试我的 Agent**，在三维场景中点选车辆与目标。校题发布后可直接体验内置策略、接入自己的 MCP 客户端或运行本地 Worker。领题后可在原场景观察执行，点击派工记录定位回放。[观看四步实录](output/agent-workbench.mp4) · [下载同题练习包](output/agent-workbench.zip)
+
 在 **场景编辑器 → Agent 试题** 选择已有作业、创建题内作业或从自动流程提取。设置开放条件、授权设备、决策或目标约束，校题后向指定接入发布。原场景和自动流程仍可独立使用。见[可视化出题、接入和复盘指南](docs/agent-evaluation/guide.md)。
 
 安装依赖后可直接运行本机练习，不需要账号或模型密钥。庭院比较电量判断，仓库比较两车的实际共同作业，`routes` 比较目标覆盖与禁区违规。

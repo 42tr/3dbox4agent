@@ -1,11 +1,12 @@
 import {randomUUID} from '../../scene-core/src/browser-crypto.js';
 import React, {useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {TransportDemo} from './transport-demo';
+import {sceneReport,surveyRuntime} from './evaluation/scene-replay';
 import {consoleFetch,runRequest as request,useConsoleSession} from './console-session';
 
 type ExperimentMark = {seq:number; tick:number; agent_id:string};
 type ExperimentScore = {completed:boolean; total_ticks:number; interrupted:boolean; fault:ExperimentMark|null; reassignment:ExperimentMark|null; reassignment_delay:number|null};
-type RunRow = {run_id:string; owner_label:string; status:string; phase:string; tick:number; objective:{instruction:string}};
+type RunRow = {run_id:string; owner_label:string; status:string; phase:string; tick:number; objective:{instruction:string;type?:string}};
 type TransportRow = {run_id:string; archive_status:string; config?:{experiment?:{id:string;controller:'nearest'|'external'}}; experiment_score?:ExperimentScore};
 type Run = RunRow & TransportRow & {control_epoch:number; world_revision:number; event_cursor?:number; conditions?:{task_id:string;done:boolean}[]; can_observe:boolean; result?:{success:boolean;reason:string}; reason?:string; baseline?:TransportRow};
 type RunPage = {runs:RunRow[];next_before?:string|null};
@@ -49,7 +50,14 @@ export function readRunLink(){return runHash()?.[1]||''}
 export function readRunEvent(){const seq=runHash()?.[2];return seq?Number(seq):undefined}
 
 
-type OpenRunLink = (kind:'observer'|'report',load:()=>Promise<unknown>,signal:AbortSignal,runId:string,eventSeq?:number)=>Promise<void>;
+async function runReplay(run:Run,signal?:AbortSignal){
+  const [report,packet]=await Promise.all([
+    request('/runs/'+encodeURIComponent(run.run_id)+'/report',{signal}),
+    surveyRuntime(run,signal),
+  ]);
+  return sceneReport(report,packet);
+}
+type OpenRunLink = (kind:'observer'|'report',load:()=>Promise<unknown>,signal:AbortSignal,runId:string,eventSeq?:number,sceneRuntime?:unknown)=>Promise<void>;
 
 export function AgentRunLink({runId,eventSeq,open}:{runId:string;eventSeq?:number;open:OpenRunLink}){
   const session=useConsoleSession(!!runId),{authenticated}=session;
@@ -66,13 +74,15 @@ export function AgentRunLink({runId,eventSeq,open}:{runId:string;eventSeq?:numbe
         const run=await request<Run>(route+'?view=panel',{signal});
         if(signal.aborted)return;
         if(run.archive_status==='ready'){
-          await open('report',()=>request(route+'/report',{signal}),signal,runId,eventSeq);
+          await open('report',()=>runReplay(run,signal),signal,runId,eventSeq);
         }else if(run.status==='starting'||run.status==='stopping'&&run.archive_status==='pending'){
           timer=setTimeout(connect,1000);
           return;
         }else if(run.can_observe&&run.status!=='stopping'){
           try{
-            await open('observer',()=>request(route+'/observer',{method:'POST',body:'{}',signal}),signal,runId);
+            const packet=await surveyRuntime(run,signal);
+            if(signal.aborted)return;
+            await open('observer',()=>request(route+'/observer',{method:'POST',body:'{}',signal}),signal,runId,undefined,packet);
           }catch(e){
             if(signal.aborted)return;
             const latest=await request<Run>(route+'?view=panel',{signal});
@@ -333,7 +343,7 @@ function useRunPage(enabled:boolean){
   };
 }
 
-export function AgentRunPanel({active,canObserve,observerRunId,openObserver,openReplay}:{active:boolean;canObserve:boolean;observerRunId?:string;openObserver:(access:Access,runId:string)=>Promise<void>;openReplay:(load:()=>Promise<unknown>)=>Promise<void>}){
+export function AgentRunPanel({active,canObserve,observerRunId,openObserver,openReplay}:{active:boolean;canObserve:boolean;observerRunId?:string;openObserver:(access:Access,runId:string,sceneRuntime?:unknown)=>Promise<void>;openReplay:(load:()=>Promise<unknown>)=>Promise<void>}){
   const [selected,setSelected]=useState(readRunLink),[actionError,setActionError]=useState(''),[busy,setBusy]=useState(false);
   const session=useConsoleSession(active||!!selected),authenticated=session.authenticated;
   const page=useRunPage(authenticated&&active);
@@ -389,8 +399,8 @@ export function AgentRunPanel({active,canObserve,observerRunId,openObserver,open
     {authenticated&&!page.loading&&!page.error&&!page.runs.length&&<p>暂无运行。外部 Agent 创建任务后，运行记录会显示在这里。</p>}
     {selected&&!current&&authenticated&&!selectedRun.error&&<p>正在查找链接中的运行。</p>}
     {current&&<div className="mc-agent-detail"><h2>{current.objective.instruction}</h2><div className="mc-runner-actions">
-      <button className="mc-pill violet" disabled={busy||!current.can_observe||!canObserve} onClick={()=>void perform(async()=>openObserver(await request<Access>(`/runs/${selected}/observer`,{method:'POST',body:'{}'}),selected))}>打开三维观察与执行记录</button>
-      <button className="mc-pill" disabled={busy||current.archive_status!=='ready'} onClick={()=>void perform(()=>openReplay(()=>request(`/runs/${selected}/report`)))}>打开回放</button>
+      <button className="mc-pill violet" disabled={busy||!current.can_observe||!canObserve} onClick={()=>void perform(async()=>openObserver(await request<Access>(`/runs/${selected}/observer`,{method:'POST',body:'{}'}),selected,await surveyRuntime(current)))}>打开三维观察与执行记录</button>
+      <button className="mc-pill" disabled={busy||current.archive_status!=='ready'} onClick={()=>void perform(()=>openReplay(()=>runReplay(current)))}>打开回放</button>
       <button className="mc-pill" disabled={busy||terminal(current)||current.status==='stopping'} onClick={()=>void perform(()=>command(current.phase==='paused'?'resume_run':'pause_run'))}>{current.phase==='paused'?'恢复':'暂停'}</button>
       <button className="mc-pill" disabled={busy||terminal(current)||current.status==='stopping'} onClick={()=>void perform(()=>command('cancel_run'))}>停止运行</button>
     </div><RunTimeline run={current} baseline={current.baseline} stream={selectedRun.stream}/></div>}

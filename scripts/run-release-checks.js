@@ -59,11 +59,13 @@ function releaseGroups({reuseImage=false}={}) {
     'node tests/integration/task-runs-browser.test.cjs',
   );
   agent.push(
+    'node --test tests/survey-review.test.js',
     'cargo test --locked --manifest-path packages/control-server/Cargo.toml',
     'node tests/integration/transport-evaluation.test.js',
     'node tests/integration/leaderboard.test.js',
     'node tests/integration/survey.test.js',
     'node tests/integration/survey-browser.test.cjs',
+    'node tests/integration/first-survey-browser.test.cjs',
     'node tests/integration/comparison-cli.test.js',
     'node tests/integration/transport-browser.test.cjs',
     'node tests/integration/leaderboard-browser.test.cjs',

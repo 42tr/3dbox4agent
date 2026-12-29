@@ -5,6 +5,7 @@ import {catalogue,fresh,issues,protocol,readDefinition,readPrivate,type Draft,ty
 import {Bindings,privateFile,refs,type Incoming} from './bindings';
 import {Graph,Sources,type EditorProps} from './graph';
 import {Inspector} from './inspector';
+import {Workbench,useWorkbenchSession} from './workbench';
 import {Publication} from './publish';
 import {BatchWorkspace} from './batches';
 import {saveFile} from './api';
@@ -27,7 +28,7 @@ export function Shell({children,exit,busy=false,history}:{children:React.ReactNo
   </dialog>;
 }
 
-function load(key:string,doc:any,lib:Library) {
+function load(key:string,doc:any,lib:Library,preset?:Draft) {
   try{
     const {active,items}=JSON.parse(localStorage.getItem(key)||'{}');
     if(Array.isArray(items)&&items.length){
@@ -43,22 +44,24 @@ function load(key:string,doc:any,lib:Library) {
     const d=fresh(doc,lib,'extract');
     return {entries:[d],current:d,error:'本地存储不可用或草稿无法解析。未覆盖已有数据，请导出私有草稿。'};
   }
-  const d=fresh(doc,lib,'extract');
+  const d=preset??fresh(doc,lib,'extract');
   return {entries:[d],current:d,error:''};
 }
-type Page='edit'|'check'|'runs';
+type Page='quick'|'edit'|'check'|'runs'|'history';
 type Pane='sources'|'graph'|'inspector';
-type Props={doc:any;selected?:string;save:(signal:AbortSignal)=>Promise<string>;back:()=>void;locate:(id:string)=>void;flow:()=>void;viaFlow:boolean;addDevice?:()=>void};
-export function EvaluationStudio({doc,save,back,locate,selected,flow,viaFlow,addDevice}:Props) {
+type Props={doc:any;quick?:boolean;preset?:Draft;insertVehicle?:()=>string|undefined;selected?:string;save:(signal:AbortSignal)=>Promise<string>;back:()=>void;locate:(id:string)=>void;flow:()=>void;viaFlow:boolean;addDevice?:()=>void};
+export function EvaluationStudio({doc,quick,preset,insertVehicle,save,back,locate,selected,flow,viaFlow,addDevice}:Props) {
   const lib=useMemo(()=>catalogue(doc),[doc]);
   const key='3dbox:survey-drafts:'+doc.id;
-  const [initial]=useState(()=>load(key,doc,lib));
+  const [initial]=useState(()=>load(key,doc,lib,preset));
   const [d,update]=useState(initial.current),[entries,setEntries]=useState(initial.entries);
-  const [page,setPage]=useState<Page>('edit'),[pane,show]=useState<Pane>('graph');
+  const [page,setPage]=useState<Page>(quick?'quick':'edit'),[pane,show]=useState<Pane>('graph');
   const [pin,setPin]=useState<Pin>('overview'),[busy,setBusy]=useState(false);
   const [saved,setSaved]=useState(initial.error);
   const [notice,setNotice]=useState(''),[allErrors,expand]=useState(false);
   const [release,setRelease]=useState('');
+  const workbench=useWorkbenchSession(release);
+  const lastPage=useRef<Page>('quick');
   const [incoming,review]=useState<Incoming>();
   const pending=initial.changes?.get(d.id);
   const [menu,showMenu]=useState(false);
@@ -76,7 +79,7 @@ export function EvaluationStudio({doc,save,back,locate,selected,flow,viaFlow,add
   },[d,entries,key]);
   const errors=useMemo(()=>issues(d,lib),[d,lib]);
   function replace(next:Draft){
-    update(next);setEntries(entries.map(v=>v.id===next.id?next:v));setNotice('');
+    setRelease('');update(next);setEntries(entries.map(v=>v.id===next.id?next:v));setNotice('');
   }
   const modify:Modify=edit=>{
     const next=structuredClone(d);
@@ -86,7 +89,7 @@ export function EvaluationStudio({doc,save,back,locate,selected,flow,viaFlow,add
     replace(next);
   };
   function travel(redo:boolean){
-    if(page!=='edit')return;
+    if(page!=='edit'&&page!=='quick')return;
     const next=history.move(d,redo);
     if(next)replace(next);
   }
@@ -95,7 +98,7 @@ export function EvaluationStudio({doc,save,back,locate,selected,flow,viaFlow,add
   }
   function change(item:Draft,list:Draft[]){
     history.clear();
-    update(item);setEntries(list);setPin('overview');setNotice('');show('graph');showMenu(false);expand(false);
+    setRelease('');update(item);setEntries(list);setPin('overview');setNotice('');show('graph');showMenu(false);expand(false);
   }
   function add(item:Draft){change(item,[item,...entries])}
   async function importDraft(f?:File){
@@ -118,6 +121,7 @@ export function EvaluationStudio({doc,save,back,locate,selected,flow,viaFlow,add
   const editor:EditorProps={lib,d,pin:activePin,select,modify,errors,locate,selected,addDevice};
   const open=(p:Page)=>{
     if(p==='check'&&pending){setPage('edit');review({...pending,draft:d});return}
+    if(p==='history'&&page!=='history')lastPage.current=page;
     setPage(p);showMenu(false);expand(false);setNotice('');
   };
   function rebind(item:Draft){
@@ -130,19 +134,23 @@ export function EvaluationStudio({doc,save,back,locate,selected,flow,viaFlow,add
     }
     setNotice('已保存引用。发布前请重新核对派生版本。');
   }
+  const spatial=quick&&!incoming&&page!=='edit'&&page!=='history';
   return <Shell busy={busy} exit={()=>incoming?review(undefined):menu?showMenu(false):back()} history={incoming?undefined:travel}>
-    <div className="ev-head">
+    {!spatial&&<div className="ev-head">
       <button disabled={busy} onClick={back}><ArrowLeft size={16}/>{viaFlow?'返回自动流程':'返回场景'}</button>
-      <div className="ev-title"><Robot weight="duotone" size={22}/><strong>Agent 试题</strong><small title={doc.name}>{doc.name}</small></div>
-      <div className="ev-steps">{([['edit','设计试题'],['check','校题与发布'],['runs','批次与复盘']] as const).map(([id,label],i)=>
-        <button key={id} aria-current={page===id?'step':undefined} disabled={busy||!!incoming} onClick={()=>open(id)}><span aria-hidden="true">{i+1}</span>{label}</button>)}</div>
+      <div className="ev-title"><Robot weight="duotone" size={22}/><strong>{quick?'测试我的 Agent':'Agent 试题'}</strong><small title={doc.name}>{doc.name}</small></div>
+      <div className="ev-steps">{([[quick?(page==='history'&&lastPage.current==='runs'&&release?'runs':'quick'):'edit',quick?'返回 3D 测试':'设计试题'],['check','校题与发布'],[quick?'history':'runs','批次与复盘']] as const).map(([id,label],i)=>
+        <button key={id} aria-current={page===id||id==='quick'&&page==='edit'?'step':undefined} disabled={busy||!!incoming} onClick={()=>open(id)}><span aria-hidden="true">{i+1}</span>{label}</button>)}</div>
       <span className="ev-grow"/><span className="ev-saved">{saved?'未保存':'本机草稿已保存'}</span>
-    </div>
+    </div>}
     {saved&&<div className="ev-alert" role="alert">{saved}</div>}
     {notice&&<div className="ev-note" role="status">{notice}<button onClick={()=>setNotice('')}>知道了</button></div>}
     {incoming&&<Bindings incoming={incoming} lib={lib} accept={rebind} cancel={()=>review(undefined)}/>}
+    {!incoming&&pending&&page!=='runs'&&<div className="ev-note">场景中引用的对象或作业有变更。<button onClick={()=>review({...pending,draft:d})}>核对变化</button></div>}
+    {spatial&&<Workbench session={workbench} editor={editor} insertVehicle={insertVehicle} busy={busy} setBusy={setBusy} saved={saved}
+      page={page} back={back} open={open} release={release} save={save} history={()=>open('history')}
+      published={id=>{setRelease(id);open('runs')}} advanced={()=>open('edit')} start={()=>add(fresh(doc,lib,'blank'))}/>}
     {!incoming&&page==='edit'&&<>
-      {pending&&<div className="ev-note">场景中引用的对象或作业有变更。<button onClick={()=>review({...pending,draft:d})}>核对变化</button></div>}
       <div className="ev-toolbar">
         <select aria-label="切换试题草稿" value={d.id} onChange={e=>change(entries.find(x=>x.id===e.target.value)!,entries)}>
           {entries.map(v=><option key={v.id} value={v.id}>{v.name||'未命名试题'}</option>)}
@@ -186,7 +194,7 @@ export function EvaluationStudio({doc,save,back,locate,selected,flow,viaFlow,add
         <span className="ev-grow"/><button className="ev-text" onClick={flow}><GitBranch/>自动流程</button>
       </div>
     </>}
-    {!incoming&&page==='check'&&<Publication editor={editor} doc={doc} save={save} setBusy={setBusy} published={id=>{setRelease(id);open('runs')}}/>}
-    {!incoming&&page==='runs'&&<BatchWorkspace initial={release}/>}
+    {!incoming&&!quick&&page==='check'&&<Publication editor={editor} doc={doc} save={save} setBusy={setBusy} published={id=>{setRelease(id);open('runs')}}/>}
+    {!incoming&&(page==='history'||(!quick&&page==='runs'))&&<BatchWorkspace initial={release} backToScene={viaFlow?undefined:back}/>}
   </Shell>;
 }

@@ -221,3 +221,33 @@ dialog.ev-studio .ev-node[aria-pressed=true]{border-color:var(--accent);box-shad
 .ev-map svg{width:min(100%,240px);aspect-ratio:1;cursor:crosshair;outline:1px solid var(--border);background:#121c2b;border-radius:6px}
 .ev-map small span:first-of-type{color:#5ee2bc}
 .ev-map small span:nth-of-type(2){color:#d4c1ff}
+
+.ev-quick .ev-map svg{width:min(100%,clamp(220px,36vh,350px))}
+.ev-quick .ev-pickers{max-height:190px;overflow:auto;gap:7px}
+.ev-quick .ev-pickers:empty{display:none}
+.ev-quick .ev-pickers :is(.ev-line,.ev-check){padding:9px 12px;background:var(--sub);border-radius:7px;overflow-wrap:anywhere}
+.ev-quick .ev-pickers .ev-line{flex:none}
+.ev-quick .ev-line select{flex:1}
+.ev-quick .ev-point>svg{color:var(--lilac)}
+.ev-quick .ev-point[data-conflict=true]>svg{color:var(--bad)}
+.ev-quick .ev-warning{color:var(--amber)}
+.ev-quick .ev-card>label{flex:none}
+.ev-quick .ev-rule svg{color:var(--amber)}
+.ev-studio .ev-retest{flex-direction:row;align-items:center}
+.ev-connect>.ev-stack{margin-top:12px;gap:9px}
+.ev-connect pre{margin:0}
+.ev-connect .mc-connect-transport{display:flex;gap:5px;flex-wrap:wrap}
+.ev-connect .mc-connect-transport [aria-pressed=true]{border-color:var(--lilac)}
+.ev-studio .mc-connect-line{flex-wrap:wrap}
+.ev-studio .mc-connect-code input{flex:1;min-width:0;width:0}
+dialog.ev-studio .mc-connect-icon{position:relative;padding:4px 6px;min-width:32px}
+.ev-studio .mc-connect-success{display:flex;align-items:center;gap:6px}
+.ev-studio .mc-connect-config-bar{margin:0}
+.ev-progress strong,.ev-retest span{overflow-wrap:anywhere}
+.ev-progress .ev-line:not(:first-child){border-top:1px solid var(--border);padding-top:10px;color:var(--muted)}
+.ev-progress strong{color:var(--ink)}
+@media(max-width:480px){
+  .ev-connect .ev-switch{width:100%}
+  .ev-studio .ev-connect .ev-switch button{font-size:12px}
+  .ev-studio .ev-card .mc-connect-line{gap:8px}
+}

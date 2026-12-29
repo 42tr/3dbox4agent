@@ -11,7 +11,7 @@ await build({
   entryPoints: [path.join(src, 'browser.js')],
   bundle: true, format: 'iife', target: 'es2020', minify: true, charset: 'utf8',
   define: {'process.env.NODE_ENV': '"production"'},
-  loader: {'.css': 'text', '.glb': 'dataurl', '.png': 'dataurl'},
+  loader: {'.3dbox': 'binary', '.css': 'text', '.glb': 'dataurl', '.png': 'dataurl'},
   outdir: process.argv[2],
   assetNames: 'lunar/[hash]',
   plugins: [{

@@ -1,13 +1,16 @@
 import {createMapOverlay} from './map-overlay';
 import {assignmentRows} from '@42tr/3dbox4agent-world/task-graph';
 import {createAuthoredPresentation} from './scene-editor/presentation.js';
+import {createRegionModels} from './scene-editor/region-models.mjs';
+import {createSceneLighting,sceneColors} from './scene-editor/scene-lighting.mjs';
+import {sceneBounds,frameOverview} from './scene-editor/scene-framing.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import vehicleCamera from './vehicle-camera.js';
 import vehicleHeading from './vehicle-heading.js';
 import {updateRouteGeometry} from './route-geometry.mjs';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import {createDeviceModels} from './device-models.mjs';
 import motion from './visual-motion.js';
 import quality from './render-quality.js';
 import graphics from './graphics-state.js';
@@ -45,6 +48,7 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
   controls.maxPolarAngle=Math.PI*.49;controls.target.set(0,0,0);
   let lunarCamera=false,industrial=false,modern=false,center=50,cameraFocus=null,overviewCamera=null;
   let trackedAgentId='';
+  let authoredDoc=null,awaitingOverview=false;
   let followRadius=Infinity,lastRequestedRadius=Infinity;
   const followTarget=new THREE.Vector3();
   const toWorld=p=>({x:p.x+center,y:p.z+center,z:p.y});
@@ -55,10 +59,10 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
   }
   function setCameraLimits(following) {
     // A farther near plane preserves depth precision for thin paint and roof details.
-    camera.near=following ? .1 : 2;
+    camera.near=following ? .1 : authoredDoc ? .35 : 2;
     setViewportProjection(camera.aspect);
     controls.minDistance=following?4:18;
-    controls.maxDistance=industrial?410:210;
+    controls.maxDistance=authoredDoc?Math.max(210,center*9):industrial?410:210;
     controls.maxTargetRadius=!following&&industrial?170:Infinity;
     controls.enablePan=!following;
   }
@@ -67,6 +71,7 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
     controls.update();
     followRadius=lastRequestedRadius=Infinity;
     const object=agents.get(cameraFocus)?.group;
+    awaitingOverview=false;
     setCameraLimits(!!object);
     if(object){
       const offset=vehicleCamera.offset(toWorld(object.position),object.rotation.y,lastState.obstacles,1.6,lastState.heightfield);
@@ -75,7 +80,15 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
       controls.target.y+=1;
     }else{
       const aspect=canvas.clientWidth/Math.max(1,canvas.clientHeight);
-      if(lunarCamera){
+      if(authoredDoc){
+        // Fit once on entry or reset. A hidden canvas receives its first real
+        // dimensions later, when the user switches from the map to 3D.
+        awaitingOverview=!canvas.clientWidth||!canvas.clientHeight;
+        const layout=sceneBounds(authoredDoc);
+        for(const agent of lastState.agents)layout.corner(agent.x,agent.flightZ??0,agent.y);
+        for(const task of lastState.tasks)if(task.target)layout.corner(task.target[0],0,task.target[1]);
+        frameOverview(camera,controls,layout,canvas.clientWidth,canvas.clientHeight);
+      }else if(lunarCamera){
         const fit=Math.max(1,Math.min(1.55,1.65/aspect));
         if(lunarCamera==='outpost'){camera.position.set(-12*fit,42*fit,2+68*fit);controls.target.set(4,0,2)}
         else{camera.position.set(-45*fit,40*fit,-6+56*fit);controls.target.set(0,0,-6)}
@@ -121,26 +134,8 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
   let lunarEnvironment;
   const mat=(color,options={})=>new THREE.MeshStandardMaterial({color,roughness:.82,...options});
   const ground=mat(0xc7dbd1),road=mat(0x9db5aa),building=mat(0xf4f7f3),roof=mat(0xb1c9bf),dark=mat(0x587d70),windowMat=mat(0x86afa4),accent=mat(0x098b83),orange=mat(0xd8904d),red=mat(0xcf6650);
-  const agentMetal=mat(0xc2c8c5,{roughness:.48,metalness:.18});
-  const agentPanel=mat(0x263d46,{roughness:.5,metalness:.12});
-  const agentGlass=mat(0x648d99,{roughness:.2,metalness:.28});
-  const agentLamp=mat(0xffe0a1,{roughness:.3,emissive:0x4a3210,emissiveIntensity:.22});
   function box(parent,w,h,d,material,x,y,z){const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;parent.add(mesh);return mesh}
-  // Device silhouettes are rebuilt often as snapshots change. Shared unit
-  // geometry avoids allocating and disposing the same primitives for every
-  // rover and robot while preserving per-device materials and transforms.
-  function sharedGeometry(geometry){geometry.userData.sharedAgentAsset=true;return geometry}
-  const agentGeometry={
-    box:sharedGeometry(new RoundedBoxGeometry(1,1,1,2,.065)),
-    cylinder:sharedGeometry(new THREE.CylinderGeometry(.5,.5,1,12)),
-    sphere:sharedGeometry(new THREE.SphereGeometry(.5,12,8)),
-    rotor:sharedGeometry(new THREE.TorusGeometry(.68,.055,6,20)),
-  };
-  function agentMesh(parent,geometry,material,x,y,z,sx=1,sy=1,sz=1,rx=0,ry=0,rz=0){
-    const mesh=new THREE.Mesh(geometry,material);
-    mesh.position.set(x,y,z);mesh.scale.set(sx,sy,sz);mesh.rotation.set(rx,ry,rz);
-    mesh.castShadow=true;mesh.receiveShadow=true;parent.add(mesh);return mesh;
-  }
+  const devices=createDeviceModels({building,dark,accent,red,orange});
   const authoredPresentation=createAuthoredPresentation(scene,renderer,refreshAssets);
   const surfacePresentation=createSurfacePresentation(scene);
   const legacyPark=createIndustrialPark(scene);
@@ -148,6 +143,22 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
   const industrialModels=createIndustrialDeviceModels();
   let park=legacyPark;
   const parkGround=box(scene,100,1,100,ground,0,-.5,0);
+  const authoredLighting=createSceneLighting();
+  authoredLighting.root.visible=false;
+  scene.add(authoredLighting.root);
+  let lightingCenter=0;
+  function updateLighting(authored){
+    const next=authored?center:0;
+    if(next===lightingCenter)return;
+    lightingCenter=next;
+    authoredLighting.root.visible=authored;
+    ambient.visible=sun.visible=!authored;
+    if(authored)authoredLighting.fit(center);
+    renderer.toneMappingExposure=authored?1:1.15;
+    ground.roughness=authored?1:.82;
+    parkGround.position.y=authored?-.55:-.5;
+    parkGround.castShadow=!authored;
+  }
   const shoreWater=box(scene,35,.04,100,mat(0x77acba),-32.5,.02,0);shoreWater.visible=false;
   const roads=new THREE.Group();scene.add(roads);box(roads,100,.08,12,road,0,.04,0);box(roads,9,.09,100,road,0,.05,0);
   const line=mat(0xe8eee9);for(let i=-45;i<=45;i+=9){box(roads,4,.1,.25,line,i,.12,0);box(roads,.25,.1,4,line,0,.13,i)}
@@ -195,19 +206,57 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
    if(!lunar){fieldFloor=new THREE.Mesh(surfaceGeometry({x:0,y:0,w:100,h:100}),fieldMaterial);fieldFloor.receiveShadow=true;scene.add(fieldFloor)}
    const vertices=[];for(const cell of elevation.profile(state.heightfield).filter(c=>c.blocked)){const geometry=surfaceGeometry(cell,.08),p=geometry.attributes.position,index=geometry.index;for(let i=0;i<index.count;i++){const n=index.getX(i);vertices.push(p.getX(n),p.getY(n),p.getZ(n))}geometry.dispose()}const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));slopeOverlay=new THREE.Mesh(geometry,slopeMaterial);scene.add(slopeOverlay);
   }
-  function surfacePatch(rect,material,offset){if(!lastState?.heightfield)return box(scene,rect.w,.06,rect.h,material,rect.x+rect.w/2-center,offset,rect.y+rect.h/2-center);const object=new THREE.Mesh(surfaceGeometry(rect,offset),material);scene.add(object);return object}
-  const terrainMaterial=new THREE.MeshStandardMaterial({color:0xbd9666,transparent:true,opacity:.54,roughness:1,depthWrite:false}),hazardMaterial=new THREE.MeshStandardMaterial({color:0xc75b3a,transparent:true,opacity:.66,roughness:1,depthWrite:false});let terrainKey=null,terrainMeshes=[];function updateTerrain(zones,effects){const key=JSON.stringify([zones,effects,lastState?.heightfield]);if(key===terrainKey)return;terrainKey=key;for(const mesh of terrainMeshes){scene.remove(mesh);mesh.geometry.dispose()}terrainMeshes=zones.map(z=>surfacePatch(z,effects.some(e=>e.zoneId===z.id)?hazardMaterial:terrainMaterial,.07))}
+  const regions=createRegionModels();
+  function surfacePatch(rect,kind,active=false){
+    const project=lastState?.heightfield?offset=>surfaceGeometry(rect,offset):null;
+    const mesh=regions.instantiate(kind,rect.w,rect.h,active,project);
+    if(!project){
+      mesh.position.x=rect.x+rect.w/2-center;
+      mesh.position.z=rect.y+rect.h/2-center;
+    }
+    scene.add(mesh);
+    return mesh;
+  }
+  let terrainKey=null,terrainMeshes=[];
+  function updateTerrain(zones,effects){
+    const key=JSON.stringify([zones,effects,lastState?.heightfield,center]);
+    if(key===terrainKey)return;
+    terrainKey=key;
+    terrainMeshes.forEach(regions.remove);
+    const active=new Set(effects.map(e=>e.zoneId));
+    terrainMeshes=zones.map(z=>surfacePatch(z,'terrain',active.has(z.id)));
+  }
   const roadblockMaterial=mat(0xc45237);let roadblockKey='',roadblockMeshes=[];function updateRoadblocks(blocks,visible){const key=JSON.stringify([visible?blocks:[],lastState?.heightfield]);if(key===roadblockKey)return;roadblockKey=key;for(const mesh of roadblockMeshes){scene.remove(mesh);mesh.geometry.dispose()}roadblockMeshes=(visible?blocks:[]).map(b=>(()=>{const p=elevation.prism(lastState?.heightfield,b),base=p.base||0;return box(scene,b.w,p.height-base,b.h,roadblockMaterial,b.x+b.w/2-center,(base+p.height)/2,b.y+b.h/2-center)})())}
   // Layered broadleaf trees add a natural silhouette without per-tree draw calls.
   const treeLocations=[[-45,-10],[-40,12],[-8,-36],[42,-8],[40,12],[-6,39]];
   const trees=createTreeModel(treeLocations,{scale:1.06,seed:7});
   scene.add(trees);
-  const fixedSensorMaterial=new THREE.MeshStandardMaterial({color:0x5f63ad,roughness:.5});let fixedSensorKey=null,fixedSensorMarkers=[];function updateFixedSensors(sensors,visible){const key=JSON.stringify([sensors,lastState?.heightfield]);if(key!==fixedSensorKey){fixedSensorKey=key;for(const g of fixedSensorMarkers){scene.remove(g);g.traverse(o=>{if(o.isMesh&&!o.geometry.userData.sharedLunarAsset&&!o.geometry.userData.sharedSurfaceAsset&&!o.geometry.userData.sharedSceneAsset)o.geometry.dispose()})}fixedSensorMarkers=sensors.map(f=>{const g=new THREE.Group(),pole=new THREE.Mesh(new THREE.CylinderGeometry(.18,.18,Math.max(f.height,.2),8),fixedSensorMaterial),head=new THREE.Mesh(new THREE.SphereGeometry(.7,12,8),fixedSensorMaterial);pole.position.y=Math.max(f.height,.2)/2;head.position.y=f.height;g.add(pole,head);g.position.set(f.x-center,floor(f.x,f.y),f.y-center);scene.add(g);return g})}for(const g of fixedSensorMarkers)g.visible=visible}
+  let fixedSensorKey=null,fixedSensorMarkers=[];
+  function updateFixedSensors(sensors){
+    const key=JSON.stringify([sensors,lastState?.heightfield,center]);
+    if(key===fixedSensorKey)return;
+    fixedSensorKey=key;
+    for(const g of fixedSensorMarkers)scene.remove(g);
+    fixedSensorMarkers=sensors.map(f=>{
+      const g=devices.sensor(f.height);
+      g.userData.sensorId=f.id;
+      g.position.set(f.x-center,floor(f.x,f.y),f.y-center);
+      scene.add(g);
+      return g;
+    });
+  }
   const markers=new Map();function createMarker(){const marker=new THREE.Group();const ring=new THREE.Mesh(new THREE.TorusGeometry(2.6,.25,8,32),red);ring.rotation.x=Math.PI/2;ring.position.y=.3;marker.add(ring);const pillar=new THREE.Mesh(new THREE.ConeGeometry(1,3.4,5),red);pillar.position.y=4;pillar.rotation.z=Math.PI;marker.add(pillar);scene.add(marker);return marker}
   const sampleMarkers=new Map(),sampleMaterial=new THREE.MeshBasicMaterial({color:0x9252bd});function createSampleMarker(){const marker=new THREE.Group(),ring=new THREE.Mesh(new THREE.TorusGeometry(3.2,.3,8,24),sampleMaterial),crystal=new THREE.Mesh(new THREE.OctahedronGeometry(1.25),sampleMaterial);ring.rotation.x=Math.PI/2;ring.position.y=.4;crystal.position.y=3.2;marker.add(ring,crystal);scene.add(marker);return marker}
-  const riskMaterial=new THREE.MeshBasicMaterial({color:0xb54555,transparent:true,opacity:.28,depthWrite:false,side:THREE.DoubleSide});let riskKey=null,riskMeshes=[];function updateRisk(zones){const key=JSON.stringify([zones,lastState?.heightfield]);if(key===riskKey)return;riskKey=key;for(const mesh of riskMeshes){scene.remove(mesh);mesh.geometry.dispose()}riskMeshes=zones.map(z=>surfacePatch(z,riskMaterial,.17))}
+  let riskKey=null,riskMeshes=[];
+  function updateRisk(zones){
+    const key=JSON.stringify([zones,lastState?.heightfield,center]);
+    if(key===riskKey)return;
+    riskKey=key;
+    riskMeshes.forEach(regions.remove);
+    riskMeshes=zones.map(z=>surfacePatch(z,'risk'));
+  }
   const partMesh=box(scene,1.8,1.8,1.8,orange,0,.9,0);
-  const agents=new Map(),pickables=[],transitions=new Map(),agentMaterials=new Map();let lastState=null,lastSelected=null,carriedBy=null;const reducedMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)');
+  const agents=new Map(),pickables=[],transitions=new Map();let lastState=null,lastSelected=null,carriedBy=null;const reducedMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)');
   const routeLine=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0x39ded2,transparent:true,opacity:.95}));scene.add(routeLine);
   const messageLines=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.9,depthTest:false}));messageLines.renderOrder=5;scene.add(messageLines);let linksKey='';
   const VISUAL_RADIUS=.78;
@@ -221,79 +270,11 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
     return null;
   }
   function createAgent(a,model,industrialKind,visualKey){const g=new THREE.Group();g.userData.agentId=a.id;const visual=new THREE.Group();g.add(visual);
-    const hex=window.SandboxAgentVisual.color(a.role);let color=agentMaterials.get(hex);if(!color){color=mat(hex);agentMaterials.set(hex,color)}
-    if(industrialKind){
-      industrialModels[industrialKind](visual);
-    }else if(model==='air'){
-      // Streamlined quad-rotor: enclosed battery, connected diagonal arms,
-      // protected rotors, navigation lights, landing skids and a camera gimbal.
-      agentMesh(visual,agentGeometry.sphere,color,0,.03,0,2.35,.74,1.9);
-      agentMesh(visual,agentGeometry.box,agentPanel,-.15,-.34,0,1.48,.30,1.28);
-      agentMesh(visual,agentGeometry.sphere,agentGlass,.72,.30,0,1.08,.38,1.12);
-      agentMesh(visual,agentGeometry.box,agentMetal,-.43,.38,0,.88,.10,1.04);
-      for(const [x,z] of [[-2.2,-2.2],[-2.2,2.2],[2.2,-2.2],[2.2,2.2]]){
-        const length=Math.hypot(x,z)*.9,yaw=-Math.atan2(z,x);
-        agentMesh(visual,agentGeometry.box,agentMetal,x*.5,0,z*.5,length,.16,.20,0,yaw);
-        agentMesh(visual,agentGeometry.cylinder,agentPanel,x,.16,z,.38,.34,.38);
-        agentMesh(visual,agentGeometry.rotor,dark,x,.35,z,1,1,1,Math.PI/2);
-        agentMesh(visual,agentGeometry.box,agentMetal,x,.35,z,1.15,.025,.09,0,x*z>0?Math.PI/4:-Math.PI/4);
-        agentMesh(visual,agentGeometry.sphere,agentLamp,x,.39,z,.14,.12,.14);
-        agentMesh(visual,agentGeometry.sphere,x>0?accent:red,x,.25,z,.13,.13,.13);
-      }
-      for(const z of [-.72,.72]){
-        agentMesh(visual,agentGeometry.box,agentMetal,0,-.82,z,1.8,.09,.10);
-        for(const x of [-.55,.55])agentMesh(visual,agentGeometry.box,agentMetal,x,-.52,z,.08,.55,.08);
-      }
-      agentMesh(visual,agentGeometry.sphere,agentPanel,.91,-.49,0,.46,.46,.46);
-      agentMesh(visual,agentGeometry.cylinder,agentGlass,1.13,-.49,0,.25,.16,.25,0,0,Math.PI/2);
-    } else if(model==='water'){g.userData.releaseSurface=surfacePresentation.boat(visual,hex);} else if(model==='wheeled'){
-      // Compact transport rover: lower chassis, protected cab, cargo deck,
-      // four shared low-poly wheels, and small front/rear lights.
-      agentMesh(visual,agentGeometry.box,dark,0,.58,0,4.15,.34,2.45);
-      agentMesh(visual,agentGeometry.box,color,0,1.08,0,3.75,1.02,2.25);
-      agentMesh(visual,agentGeometry.box,building,1.02,1.82,0,1.28,1.22,1.92);
-      agentMesh(visual,agentGeometry.box,agentGlass,1.66,1.88,0,.08,.62,1.52);
-      for(const z of [-.97,.97]){
-        agentMesh(visual,agentGeometry.box,agentGlass,1.03,1.89,z,.82,.54,.04);
-        agentMesh(visual,agentGeometry.box,agentMetal,-.95,1.66,z*1.16,1.56,.10,.08);
-      }
-      agentMesh(visual,agentGeometry.box,agentPanel,-.94,1.58,0,1.35,.55,1.92);
-      agentMesh(visual,agentGeometry.box,agentMetal,-1.02,1.92,0,1.46,.10,2.02);
-      for(const [x,z] of [[-1.25,-1.28],[-1.25,1.28],[1.25,-1.28],[1.25,1.28]]){
-        agentMesh(visual,agentGeometry.cylinder,dark,x,.56,z,1.08,.46,1.08,Math.PI/2);
-        agentMesh(visual,agentGeometry.cylinder,agentMetal,x,.56,z, .42,.48,.42,Math.PI/2);
-      }
-      for(const z of [-.72,.72]){
-        agentMesh(visual,agentGeometry.box,agentLamp,1.88,1.03,z,.08,.22,.24);
-        agentMesh(visual,agentGeometry.box,red, -1.88,1.02,z,.08,.18,.22);
-      }
-      for(const z of [-1.18,1.18])agentMesh(visual,agentGeometry.box,dark,1.12,2.42,z,.28,.12,.08);
-      agentMesh(visual,agentGeometry.box,agentMetal,2.04,.62,0,.18,.24,2.34);
-      agentMesh(visual,agentGeometry.box,agentMetal,-2.04,.62,0,.18,.24,2.34);
-      agentMesh(visual,agentGeometry.cylinder,agentPanel,1.0,2.57,0,.14,.28,.14);
-      agentMesh(visual,agentGeometry.sphere,accent,1.0,2.76,0,.22,.16,.22);
-    }else{
-      // Service robot: weighted base, reinforced body, sensor head, side arms
-      // and a front tool plate. All parts use shared primitives.
-      agentMesh(visual,agentGeometry.box,dark,0,.22,0,1.95,.34,1.65);
-      for(const x of [-.58,.58])for(const z of [-.86,.86]){
-        agentMesh(visual,agentGeometry.cylinder,agentPanel,x,.28,z,.56,.24,.56,Math.PI/2);
-        agentMesh(visual,agentGeometry.cylinder,agentMetal,x,.28,z*1.15,.24,.26,.24,Math.PI/2);
-      }
-      agentMesh(visual,agentGeometry.box,color,0,1.02,0,1.78,1.38,1.52);
-      agentMesh(visual,agentGeometry.box,agentPanel,.88,1.12,0,.08,.58,.82);
-      agentMesh(visual,agentGeometry.box,accent,.932,1.24,0,.025,.07,.48);
-      agentMesh(visual,agentGeometry.box,orange,.94,.77,0,.08,.14,.58);
-      agentMesh(visual,agentGeometry.box,agentPanel,-.94,1.06,0,.18,.82,1.08);
-      agentMesh(visual,agentGeometry.sphere,building,0,2.22,0,.72,.62,.68);
-      agentMesh(visual,agentGeometry.box,agentGlass,.58,2.24,0,.10,.30,.48);
-      agentMesh(visual,agentGeometry.cylinder,dark,0,2.86,0,.12,.34,.12);
-      agentMesh(visual,agentGeometry.sphere,orange,0,3.22,0,.18,.18,.18);
-      for(const z of [-.98,.98]){
-        agentMesh(visual,agentGeometry.sphere,agentMetal,0,1.38,z,.22,.22,.22);
-        agentMesh(visual,agentGeometry.cylinder,color,0,1.12,z, .16,.72,.16,Math.PI/2);
-        agentMesh(visual,agentGeometry.box,agentMetal,.05,1.12,z*1.28,.28,.22,.18);
-      }
+    if(industrialKind)industrialModels[industrialKind](visual);
+    else{
+      const color=window.SandboxAgentVisual.color(a.role);
+      if(model==='water')g.userData.releaseSurface=surfacePresentation.boat(visual,color);
+      else devices.populate(visual,model,color);
     }
     const hit=new THREE.Mesh(new THREE.BoxGeometry(5,5,5),new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false}));hit.position.y=window.SandboxSensors.isAir(a)?0:2;hit.userData.agentId=a.id;g.add(hit);pickables.push(hit);scene.add(g);if(lunarEnvironment?.root.visible&&model!=='air')lunarEnvironment.agentModel(visual,a.role);agents.set(a.id,{group:g,hit,visual,visualKey,industrialKind});if(!industrialKind&&!lastState?.sceneId?.startsWith('lunar'))fitAgentVisual(visual,hit);
   }
@@ -315,13 +296,17 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
     lastFrameHistory=options.history;lastFrameIndex=options.frameIndex;lastMoving=movingLive;
     lastState=state;
     lastSelected=selected;
-    const lunar=['lunar-base-v1','lunar-terrain-v1','lunar-sampling-v1','lunar-outpost-v1','lunar-heightfield-v1','lunar-thermal-v1','lunar-materials-v1','lunar-relay-v1','lunar-construction-v1','lunar-rescue-v1','lunar-power-v1'].includes(state.sceneId),shore=state.sceneId==='shore-coordination-v1'||!!state.surfaceDomain;const cameraLayout=lunar?(['lunar-outpost-v1','lunar-heightfield-v1','lunar-thermal-v1','lunar-materials-v1','lunar-relay-v1','lunar-construction-v1','lunar-rescue-v1','lunar-power-v1'].includes(state.sceneId)?'outpost':'lunar'):false;const sceneChanged=previousDisplay?.sceneId!==state.sceneId||previousDisplay?.worldSize!==state.worldSize||lunarCamera!==cameraLayout;
+    const lunar=['lunar-base-v1','lunar-terrain-v1','lunar-sampling-v1','lunar-outpost-v1','lunar-heightfield-v1','lunar-thermal-v1','lunar-materials-v1','lunar-relay-v1','lunar-construction-v1','lunar-rescue-v1','lunar-power-v1'].includes(state.sceneId),shore=state.sceneId==='shore-coordination-v1'||!!state.surfaceDomain;const cameraLayout=lunar?(['lunar-outpost-v1','lunar-heightfield-v1','lunar-thermal-v1','lunar-materials-v1','lunar-relay-v1','lunar-construction-v1','lunar-rescue-v1','lunar-power-v1'].includes(state.sceneId)?'outpost':'lunar'):false;
+    const doc=authoredPresentation.documentFor(state);
+    const sceneChanged=previousDisplay?.sceneId!==state.sceneId||previousDisplay?.worldSize!==state.worldSize||
+      lunarCamera!==cameraLayout||doc!==authoredDoc;
+    authoredDoc=doc;
     lunarCamera=cameraLayout;
     modern=['industrial-park-v2','industrial-park-contention-v1'].includes(state.sceneId)&&state.worldSize===224;
     industrial=isIndustrialPark(state.sceneId)&&!state.heightfield&&!shore&&((state.worldSize??100)===100||modern);
     if(sceneChanged)overviewCamera=null;
-    if(sceneChanged){camera.far=modern?1100:500;camera.updateProjectionMatrix()}
     center=(state.worldSize??100)/2;
+    if(sceneChanged){camera.far=authoredDoc?Math.max(2000,center*16):modern?1100:500;camera.updateProjectionMatrix()}
     park=modern?modernPark:legacyPark;
     legacyPark.ground.visible=legacyPark.yard.visible=industrial&&!modern&&center===50;
     modernPark.ground.visible=modernPark.yard.visible=modern;
@@ -336,7 +321,25 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
       });
     }
     if(lunarEnvironment)lunarEnvironment.root.visible=lunar;
-    parkGround.visible=!industrial&&!lunar&&!state.heightfield;parkGround.scale.set((state.worldSize??100)/100,1,(state.worldSize??100)/100);updateField(state,lunar);if(lunar)lunarEnvironment.mount(state.obstacles,state.heightfield);roads.visible=!authoredPresentation.matches(state)&&!industrial&&!lunar&&!shore&&!state.heightfield&&center===50;trees.visible=!authoredPresentation.matches(state)&&!industrial&&!lunar&&!shore&&quality.profile(qualityName).detail;shoreWater.visible=shore&&!state.surfaceDomain;surfacePresentation.update(state.surfaceDomain,state.terrain||[],focusTerrainEffects(state,selected));ground.color.setHex(lunar?0x8b8985:shore?0xd8c9a5:0xc7dbd1);building.color.setHex(lunar?0xbcbcb6:shore?0xc4b89b:0xf4f7f3);roof.color.setHex(lunar?0x8b8f8c:shore?0x938f7d:0xb1c9bf);const backdrop=lunar?0x756754:modern?0x354655:industrial?0x758a94:0xdce9e4;renderer.setClearColor(backdrop);scene.fog.color.setHex(backdrop);updateBuildings(lunar&&state.obstacles.some(o=>o.id==='habitat')?[]:state.obstacles);scene.fog.near=lunar?160:modern?475:industrial?345:230;scene.fog.far=lunar?330:modern?610:industrial?485:400;const focus=state.agents.find(a=>a.id===selected);updateFixedSensors(state.fixedSensors||[],!focus);updateRoadblocks(state.roadblocks||[],!focus);updateRisk(focus?[]:state.riskZones||[]);updateTerrain(lunar?[]:(state.terrain||[]).filter(z=>!state.surfaceDomain||surfaceDomain.regionKind(state.surfaceDomain,z)!=='water'),focus?[]:state.terrainEffects||[]);const observation=focus?window.SandboxEngine.observe(state,focus.id):null,visibleIds=new Set(observation?.nearby.map(a=>a.id)||[]);updateConstruction(state,window.SandboxConstruction.visualPlan(state.construction,!!focus));updateLinks(focus?[]:window.SandboxLinks.activeHops(state),!focus&&showLinks);
+    const authored=!!authoredDoc;
+    updateLighting(authored);
+    parkGround.visible=!industrial&&!lunar&&!state.heightfield;
+    parkGround.scale.set((state.worldSize??100)/100,1,(state.worldSize??100)/100);
+    updateField(state,lunar);
+    if(lunar)lunarEnvironment.mount(state.obstacles,state.heightfield);
+    roads.visible=!authored&&!industrial&&!lunar&&!shore&&!state.heightfield&&center===50;
+    trees.visible=!authored&&!industrial&&!lunar&&!shore&&quality.profile(qualityName).detail;
+    shoreWater.visible=shore&&!state.surfaceDomain;
+    surfacePresentation.update(state.surfaceDomain,state.terrain||[],focusTerrainEffects(state,selected));
+    ground.color.setHex(authored?sceneColors.ground:lunar?0x8b8985:shore?0xd8c9a5:0xc7dbd1);
+    building.color.setHex(lunar?0xbcbcb6:shore?0xc4b89b:0xf4f7f3);
+    roof.color.setHex(lunar?0x8b8f8c:shore?0x938f7d:0xb1c9bf);
+    const backdrop=authored?sceneColors.sky:lunar?0x756754:modern?0x354655:industrial?0x758a94:0xdce9e4;
+    renderer.setClearColor(backdrop);scene.fog.color.setHex(backdrop);
+    updateBuildings(lunar&&state.obstacles.some(o=>o.id==='habitat')?[]:state.obstacles);
+    scene.fog.near=authored?camera.far:lunar?160:modern?475:industrial?345:230;
+    scene.fog.far=authored?camera.far+1:lunar?330:modern?610:industrial?485:400;
+    const focus=state.agents.find(a=>a.id===selected);updateFixedSensors(state.fixedSensors||[]);updateRoadblocks(state.roadblocks||[],!focus);updateRisk(focus?[]:state.riskZones||[]);updateTerrain(lunar?[]:(state.terrain||[]).filter(z=>!state.surfaceDomain||surfaceDomain.regionKind(state.surfaceDomain,z)!=='water'),focus?[]:state.terrainEffects||[]);const observation=focus?window.SandboxEngine.observe(state,focus.id):null,visibleIds=new Set(observation?.nearby.map(a=>a.id)||[]);updateConstruction(state,window.SandboxConstruction.visualPlan(state.construction,!!focus));updateLinks(focus?[]:window.SandboxLinks.activeHops(state),!focus&&showLinks);
     for(const a of state.agents){
       const old=agents.get(a.id),air=window.SandboxSensors.isAir(a),model=window.SandboxAgentVisual.model(a,air);
       const industrialKind=industrialDeviceKind(a,model);
@@ -358,7 +361,7 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
       group.traverse(o=>{if(o.isMesh&&o!==hit)o.material=a.disabled?disabledMaterial(o.material):restoreMaterial(o.material)});
     }
     const ids=new Set(state.agents.map(a=>a.id));for(const [id,v] of agents)if(!ids.has(id)){v.group.userData.releaseSurface?.();scene.remove(v.group);v.group.traverse(o=>{if(o.isMesh&&!o.geometry.userData.sharedAgentAsset&&!o.geometry.userData.sharedLunarAsset&&!o.geometry.userData.sharedSurfaceAsset&&!o.geometry.userData.sharedSceneAsset)o.geometry.dispose()});v.hit.material.dispose();pickables.splice(pickables.indexOf(v.hit),1);agents.delete(id);transitions.delete(id)}
-    authoredPresentation.update(state,agents,buildingGroups);
+    authoredPresentation.update(state,agents,buildingGroups,fixedSensorMarkers,!focus);
     const cameraChanged=updateCameraFocus(sceneChanged);
     if(cameraChanged||selectionChanged||options.thumbnailContext!==thumbnailContext){
       thumbnailContext=options.thumbnailContext;
@@ -402,7 +405,7 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
     const hit=ray.intersectObjects(pickables,false).find(h=>h.object.parent.visible);
     if(hit&&lastState)onSelect(hit.object.userData.agentId);
   });
-  function setQuality(name){quality.profile(name);qualityName=name;renderer.setPixelRatio(quality.pixelRatio(name,window.devicePixelRatio));for(const g of buildingGroups)g.traverse(o=>{if(o.userData.decorative)o.visible=quality.profile(name).detail});const lunar=['lunar-base-v1','lunar-terrain-v1','lunar-sampling-v1','lunar-outpost-v1','lunar-heightfield-v1','lunar-thermal-v1','lunar-materials-v1','lunar-relay-v1','lunar-construction-v1','lunar-rescue-v1','lunar-power-v1'].includes(lastState?.sceneId),shore=lastState?.sceneId==='shore-coordination-v1'||!!lastState?.surfaceDomain;park.setDetail(park.yard,quality.profile(name).detail);trees.visible=!!lastState&&!industrial&&!lunar&&!shore&&quality.profile(name).detail;nextRenderAt=-Infinity;renderer.shadowMap.needsUpdate=true;refreshThumbnails()}
+  function setQuality(name){quality.profile(name);qualityName=name;renderer.setPixelRatio(quality.pixelRatio(name,window.devicePixelRatio));for(const g of buildingGroups)g.traverse(o=>{if(o.userData.decorative)o.visible=quality.profile(name).detail});const lunar=['lunar-base-v1','lunar-terrain-v1','lunar-sampling-v1','lunar-outpost-v1','lunar-heightfield-v1','lunar-thermal-v1','lunar-materials-v1','lunar-relay-v1','lunar-construction-v1','lunar-rescue-v1','lunar-power-v1'].includes(lastState?.sceneId),shore=lastState?.sceneId==='shore-coordination-v1'||!!lastState?.surfaceDomain;park.setDetail(park.yard,quality.profile(name).detail);trees.visible=!!lastState&&!authoredPresentation.matches(lastState)&&!industrial&&!lunar&&!shore&&quality.profile(name).detail;nextRenderAt=-Infinity;renderer.shadowMap.needsUpdate=true;refreshThumbnails()}
   const gl=renderer.getContext(),thumbnailFloat=renderer.extensions.has('EXT_color_buffer_float');
   const thumbnailColorSamples=gl.getInternalformatParameter(gl.RENDERBUFFER,thumbnailFloat?gl.RGBA16F:gl.RGBA8,gl.SAMPLES);
   const thumbnailDepthSamples=gl.getInternalformatParameter(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,gl.SAMPLES);
@@ -649,6 +652,7 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
       renderer.setSize(w,h,false);setViewportProjection(w/h);
       renderedRevision=-1;
     }
+    if(awaitingOverview&&w&&h)resetCamera();
     updateViewCamera(elapsed);
     viewCamera.updateMatrixWorld();
     // Keep the last composite while a replay is paused. Camera damping and

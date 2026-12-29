@@ -1,0 +1,197 @@
+/* The survey canvas stays mounted as the right-hand inspector changes. */
+.ev-studio .wb-header {
+  min-height:62px;background:#171f2d;border-color:#313e51;gap:12px;
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr);
+}
+.wb-header .ev-title svg {width:23px;height:23px}
+.wb-header .ev-steps {gap:12px}
+.wb-header .ev-steps button {min-height:36px}
+.wb-header .ev-steps button span svg {width:13px;height:13px}
+.wb-header .ev-steps [data-complete=true] span{background:#1e534d;color:#85f2d3}
+.wb-right,.wb-right .ev-saved {display:flex;align-items:center;justify-content:flex-end;gap:7px}
+.wb-right .ev-saved svg{color:var(--aqua)}
+.ev-studio .wb-layout {
+  display:grid;grid-template-columns:minmax(0,1fr) clamp(374px,30vw,458px);
+  min-height:0;overflow:hidden;padding:0;background:#111b2a;
+}
+.wb-scene,.wb-panel {display:flex;flex-direction:column;min-height:0;min-width:0}
+.wb-panel {border-left:1px solid var(--border);background:#192331}
+.wb-scroll {flex:1;overflow:auto;display:flex;flex-direction:column;gap:14px;min-height:0;padding:20px}
+.wb-scroll>* {flex-shrink:0;min-width:0;max-width:100%}
+.wb-scroll>label {flex:none}
+.wb-scroll .ev-pickers {max-height:180px;overflow:auto}
+.wb-scroll .ev-pickers .ev-line {padding:7px 9px}
+.wb-scroll .ev-point>span {min-width:0}
+.wb-scroll .ev-rule {background:#392e27;border-color:#594537;color:#ffcf94}
+dialog.ev-studio .wb-scroll .wb-add {color:#cdc6ff;border:1px dashed #968ad3;background:#2c2f47;min-height:42px}
+dialog.ev-studio .wb-scroll .wb-index {background:#474269;color:#e4deff;width:25px;min-height:25px;border-radius:50%}
+dialog.ev-studio .wb-scroll [data-conflict=true] .wb-index {background:#724337;color:#ffded5}
+.wb-scroll .ev-primary,.wb-next .ev-primary {min-height:38px}
+.wb-next {flex:none;padding:14px 18px;background:#1d2838;border-top:1px solid var(--border);display:grid;gap:8px}
+.wb-next.ev-line {gap:4px;padding:12px 16px}
+.wb-next.ev-line button {padding-inline:8px}
+.wb-next .ev-warning {color:var(--amber);display:inline-flex;gap:6px;align-items:center}
+.wb-more {padding:12px 0;border-top:1px solid var(--border)}
+.wb-more p {white-space:pre-wrap}
+.wb-subhead {border-bottom:1px solid var(--border);padding:11px 18px}
+
+.wb-stage {position:relative;isolation:isolate;flex:1;min-height:0;overflow:hidden}
+.wb-stage canvas {position:absolute;inset:0;display:block;width:100%;height:100%;background:#101a29;touch-action:none;cursor:grab}
+.wb-stage[data-pick=true] canvas {cursor:crosshair}
+.wb-stage canvas:active {cursor:grabbing}
+.wb-stage[data-flat=true] canvas {visibility:hidden}
+.wb-stage .ev-map {position:absolute;inset:52px 14px 42px;align-content:center;justify-items:center}
+.wb-stage .ev-map svg {width:min(95%,53vh);max-height:100%;height:auto}
+.wb-scene-info,.wb-tools,.wb-zone,.wb-scene-foot {position:absolute;display:flex;align-items:center;gap:8px;z-index:2}
+.wb-scene-info,.wb-zone {
+  top:17px;left:18px;max-width:calc(100% - 182px);padding:8px 12px;
+  color:#dbeaf7;border:1px solid #3e5566;border-radius:8px;background:#122031e8;
+  box-shadow:0 3px 12px #0b14202e;pointer-events:none;
+}
+.wb-scene-info strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wb-scene-info svg{color:#8ddaca}
+.wb-scene-info span{color:#a7b7cc;font-size:12px;padding-left:9px;white-space:nowrap;border-left:1px solid #324355}
+.wb-tools{top:17px;right:18px;gap:3px;padding:3px;background:#142132e8;border:1px solid #3d5063;border-radius:8px}
+dialog.ev-studio .wb-tools button {border:0;background:none;border-radius:5px;min-height:30px;padding:5px 9px;color:#c8d7e9}
+dialog.ev-studio .wb-tools svg {width:18px;height:18px}
+dialog.ev-studio .wb-tools button[aria-pressed=true]{color:#ded7ff;background:#3d415e}
+.wb-zone{color:#ffa596;border-color:#885949;top:67px;max-width:100%}
+.wb-scene-foot{bottom:16px;left:10px;right:10px;justify-content:center;flex-wrap:wrap;pointer-events:none}
+.wb-scene-foot>*{display:block;max-width:90%;padding:6px 11px;border-radius:7px;background:#0f1d2be6;font-size:12px;text-align:center;overflow-wrap:anywhere;color:#cee0ee}
+.wb-scene-foot strong {color:var(--aqua)}
+.wb-labels {position:absolute;inset:0;pointer-events:none}
+.wb-stage .wb-labels[hidden],.wb-stage .wb-labels button[hidden]{display:none}
+dialog.ev-studio .wb-labels .wb-tag {
+  --accent:#b4cbd9;position:absolute;visibility:hidden;transform:translate(-50%,-100%);pointer-events:auto;
+  display:flex;align-items:center;gap:6px;padding:5px 8px 5px 5px;border-radius:8px;
+  border:1px solid color-mix(in srgb,var(--accent) 60%,#172537);color:#f3f8ff;
+  background:#101d2bf7;box-shadow:0 4px 12px #06101e44;min-height:29px;line-height:1;font-size:12px;
+}
+dialog.ev-studio .wb-labels .wb-tag:hover {border-color:var(--accent);background:#263349;z-index:1}
+.wb-tag::after {content:"";position:absolute;left:calc(50% + var(--dx));top:var(--dy,100%);transform:translateY(calc(var(--dy,100%) - 100%));height:var(--stem);width:1px;background:var(--accent);pointer-events:none}
+.wb-tag b {display:grid;place-items:center;font-size:11px;margin:0;color:#131a2e;background:var(--accent);width:18px;height:18px;border-radius:50%}
+.wb-tag b svg {width:13px;height:13px}
+.wb-tag span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:min(140px,15vw)}
+.wb-tag em {color:var(--accent);font-size:11px;font-style:normal}
+dialog.ev-studio .wb-tag[data-tone=agent]{--accent:#62e5ce}
+dialog.ev-studio .wb-tag[data-tone=job]{--accent:#bfafff}
+dialog.ev-studio .wb-tag[data-tone=done]{--accent:#76e5ad}
+dialog.ev-studio .wb-tag[data-tone=active]{--accent:#ffc47b}
+dialog.ev-studio .wb-tag[data-tone=conflict]{--accent:#ff8579}
+
+.wb-publish .ev-grid{display:flex;flex-direction:column;gap:12px;align-items:stretch}
+.wb-publish .ev-card{padding:15px;gap:11px;border-radius:9px}
+.wb-publish .ev-publish {display:grid;gap:12px}
+.wb-publish .ev-card .ev-primary{align-self:stretch}
+.wb-publish .ev-card .ev-check{align-items:flex-start}
+.wb-modes {display:grid;gap:9px}
+dialog.ev-studio .wb-modes button {
+ display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;justify-content:stretch;
+ text-align:left;gap:14px;white-space:normal;min-height:74px;background:#1d2a3b;padding:12px 15px;
+}
+dialog.ev-studio .wb-modes button>svg:first-child {width:26px;height:26px;color:#afc0d4}
+.wb-modes strong {font-size:14px}
+.wb-modes small {margin-top:3px}
+dialog.ev-studio .wb-modes button[aria-pressed=true]{background:#302f4c;border-color:#a79cec}
+dialog.ev-studio .wb-modes button[aria-pressed=true]>svg {color:#b9b2ff}
+.wb-radio {width:16px;height:16px;border:1px solid #73859e;border-radius:50%}
+.wb-status{display:flex;align-items:center;gap:8px;color:#bed1e8;overflow-wrap:anywhere}
+.wb-dot{display:block;flex:none;width:7px;height:7px;background:var(--aqua);box-shadow:0 0 0 4px #44ebda15;border-radius:50%}
+.wb-panel .wb-token .mc-connect-line {margin-top:10px}
+.wb-panel .wb-token .mc-connect-code {flex:1 1 100%}
+.wb-panel .ev-connect .ev-switch {width:100%}
+.wb-panel .ev-connect pre {max-height:210px}
+.wb-panel .ev-connect>.ev-stack{margin-top:0}
+.wb-panel .ev-connect .wb-token {margin-bottom:14px;border:1px solid #575a81}
+.wb-panel .wb-token p {color:#e4e8ff}
+
+.wb-player {padding:10px 18px 13px;border-top:1px solid var(--border);background:#182433;flex:none}
+.ev-studio .wb-player .wb-seek input[type=range]{display:block;width:100%;height:18px;min-height:0;padding:0;margin:0 0 6px;border:0;accent-color:var(--lilac);cursor:pointer}
+.ev-studio .wb-player select {width:75px;min-height:30px}
+.wb-player b,.wb-events small,.wb-insights strong{font-variant-numeric:tabular-nums}
+.wb-player>small {padding-top:6px}
+.wb-insights {display:grid;gap:10px;padding:14px;border:1px solid #3c5265;border-radius:9px;background:#1f2c3d}
+.wb-insights>.ev-line>strong {font-size:18px}
+.wb-measures {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:#38485c;overflow:hidden;border:1px solid #38485c;border-radius:7px}
+.wb-measures>div {background:#172332;padding:8px 12px}
+.wb-measures strong{font-size:16px}
+.wb-insight {border-left:2px solid #a194dd;padding-left:11px}
+.wb-insight p {margin:4px 0}
+.wb-insight strong{color:#cdc6ff}
+.wb-progress progress {margin-top:9px}
+.wb-events {display:grid;gap:2px}
+.wb-events>.ev-line{margin:0 0 5px}
+dialog.ev-studio .wb-events button {display:flex;justify-content:flex-start;white-space:normal;text-align:left;min-height:35px;line-height:1.4;width:100%;gap:8px;color:#d6ddea;overflow-wrap:anywhere}
+.wb-events button>small {width:46px;flex:none}
+.wb-events button span small {display:block;font-size:12px;color:#c8c5ee}
+.wb-events>.ev-line .ev-check {flex:0 0 auto;font-size:12px;color:#c6d4e2}
+.wb-events button[data-kind=done] svg{color:#57dcb3}
+.wb-events button[data-kind=error] svg{color:#ff8877}
+.wb-events button[data-kind=claim] svg{color:#c0b3ff}
+dialog.ev-studio .wb-events [aria-current=step] {background:#363a55;border-color:#565f87;color:white}
+.wb-events button:disabled {cursor:default}
+@media (max-width:1170px){
+  .wb-header .ev-steps {gap:3px}
+  .wb-right .ev-saved {display:none}
+  .ev-studio .wb-layout {grid-template-columns:minmax(0,1fr) 366px}
+  .wb-scroll {padding:16px}
+  .wb-panel .ev-inline {flex-wrap:wrap}
+}
+@media (max-width:940px){
+  .wb-header .ev-title {display:none}
+  .ev-studio .wb-header {grid-template-columns:auto minmax(0,1fr) auto;gap:4px;padding:0 12px}
+  .wb-header .ev-steps {justify-content:center}
+  .wb-scene-info span,.wb-player .ev-line small {display:none}
+  .wb-tag em {display:none}
+  .wb-player .ev-line{gap:5px}
+}
+@media (max-width:760px){
+  .ev-studio .wb-header {display:flex;flex-wrap:wrap;gap:5px;min-height:auto;padding:6px 9px 8px}
+  .wb-header .ev-title {display:flex}
+  .wb-header .ev-title strong {font-size:14px}
+  .wb-right {margin-left:auto}
+  .wb-header .ev-steps {order:5;width:100%;gap:0}
+  dialog.ev-studio .wb-header .ev-steps button {padding:4px 2px;font-size:12px;flex:1;min-height:33px;gap:4px}
+  .wb-header .ev-steps button span {display:none}
+  .ev-studio .wb-layout {grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,35%) minmax(0,1fr)}
+  .wb-layout[data-observing=true]{grid-template-rows:minmax(0,43%) minmax(0,1fr)}
+  .wb-scroll{padding:14px;gap:11px}
+  .wb-panel{border-left:0;border-top:1px solid var(--border)}
+  .wb-tools{top:6px;right:6px;padding:2px}
+  dialog.ev-studio .wb-tools button {min-height:28px;padding:4px 6px}
+  .wb-scene-info{top:6px;left:6px;padding:6px 8px;max-width:calc(100% - 126px)}
+  .wb-zone{top:45px;font-size:11px;padding:3px 6px;left:7px}
+  .wb-scene-foot {left:3px;right:3px;bottom:4px}
+  .wb-scene-foot>* {font-size:11px;padding:4px 7px}
+  .wb-scene-foot strong~span,.wb-layout[data-observing=true] .wb-scene-foot>span{display:none}
+  .wb-stage .ev-map {inset:42px 10px 28px}
+  .wb-stage .ev-map svg {width:auto;height:100%;max-height:21dvh}
+  .wb-stage .ev-map small {display:none}
+  .wb-player {padding:2px 10px 5px}
+  .ev-studio .wb-player .wb-seek input[type=range] {margin:0}
+  .wb-player>small {font-size:11px;line-height:1.3}
+  .wb-player .ev-line {gap:2px}
+  .wb-player .ev-line b {font-size:12px;margin-left:5px}
+  dialog.ev-studio .wb-labels .wb-tag {font-size:11px;min-height:24px;padding:2px 4px;gap:3px}
+  .wb-tag span {max-width:65px}
+  .wb-next.ev-line {padding:8px 10px;gap:4px}
+  .wb-next.ev-line button {padding-inline:6px;font-size:12px}
+  .wb-next {padding:8px 12px}
+}
+@media(max-height:560px) and (max-width:760px){
+  .ev-studio .wb-layout {display:flex;flex-direction:column;overflow:auto}
+  .wb-scene {min-height:265px}
+  .wb-panel {min-height:340px;flex:1}
+}
+.wb-reason p {float:left;max-width:calc(100% - 78px)}
+.wb-reason details summary {text-align:right;font-size:12px}
+.wb-filters{clear:both;display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:9px 0}
+.wb-filters .ev-check{font-size:12px}
+.wb-insight details small{margin-top:5px}
+.wb-measures>div:last-child:nth-child(odd){grid-column:1/-1}
+.wb-panel .wb-insight summary{font-size:12px;font-weight:400;color:#adbcd2}
+.wb-panel .wb-insight .ev-text {min-height:22px;padding:0 3px;font-size:12px}
+.wb-choice,.wb-evidence>.ev-line {margin-top:9px}
+.wb-choice .ev-line {font-size:12px}
+.wb-cursor:not([hidden]){position:absolute;top:65px;right:18px;max-width:70%;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;pointer-events:none;z-index:2;padding:5px 9px;color:#baf6e9;background:#0f1d2be6;border-radius:6px;font-size:12px;font-variant-numeric:tabular-nums}
+@media(max-width:760px){.wb-cursor:not([hidden]){top:43px;right:6px;font-size:11px}}

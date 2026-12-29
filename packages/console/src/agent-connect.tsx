@@ -10,11 +10,11 @@ const authorization = 'Bearer ' + tokenPlaceholder;
 const buildCommand = 'cargo build --locked --manifest-path packages/control-server/Cargo.toml --bin threebox-mcp-stdio';
 const task = '用 3DBox MCP 调用 box_get_capabilities，确认支持 industrial-park-v2 后创建独立运行。发回 Console 链接，分段推进仿真，完成巡检、异常确认、备件运输、维修和复核，再报告验收结果。';
 
-export type Integration = {transport_demo?:boolean; id:string; label:string; expires_at:number; revoked:boolean};
-type Issued = {token:string; integration:Integration};
+export type Integration = {transport_demo?:boolean; evaluation_demo?:boolean; id:string; label:string; expires_at:number; revoked:boolean};
+export type Issued = {token:string; integration:Integration};
 type Registration = {onChange:(integration:Integration)=>void; selected:boolean};
 
-function CopyButton({value, label, compact, onFailure}:{
+export function CopyButton({value, label, compact, onFailure}:{
   value:string; label:string; compact?:boolean; onFailure?:()=>string | void;
 }) {
   const [message, setMessage] = useState('');
@@ -38,14 +38,14 @@ function CopyButton({value, label, compact, onFailure}:{
   </button>;
 }
 
-function TokenField({issued, clear}:{issued:Issued; clear:()=>void}) {
+export function TokenField({issued, clear, evaluation=false}:{issued:Issued; clear:()=>void; evaluation?:boolean}) {
   const [visible, setVisible] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   return <>
     <p className="mc-connect-success" role="status"><CheckCircle size={16} weight="fill" aria-hidden="true"/>已签发，令牌仅显示一次。请先保存。</p>
     <div className="mc-connect-line">
       <div className="mc-connect-code">
-        <input ref={input} aria-label="接入令牌" autoComplete="off" type={visible?'text':'password'}
+        <input ref={input} aria-label={evaluation?'一次性显示的接入令牌':'接入令牌'} autoComplete="off" type={visible?'text':'password'}
           readOnly value={issued.token} onFocus={e=>e.target.select()}/>
         <button className="mc-connect-icon" type="button" aria-label={visible?'隐藏令牌':'显示令牌'}
           onClick={()=>setVisible(!visible)}>{visible?<EyeSlash size={18}/>:<Eye size={18}/>}</button>
@@ -54,7 +54,7 @@ function TokenField({issued, clear}:{issued:Issued; clear:()=>void}) {
           input.current?.select();
         }}/>
       </div>
-      <button type="button" className="mc-connect-action is-secondary" onClick={clear}>已保存</button>
+      <button type="button" className="mc-connect-action is-secondary" onClick={clear}>{evaluation?'已保存，隐藏令牌':'已保存'}</button>
     </div>
   </>;
 }
@@ -76,7 +76,7 @@ function Credentials({session, registration, close, skip}:{
     const abort = new AbortController();
     setFailed(false);
     runRequest<{integrations:Integration[]}>('/integrations', {signal:abort.signal}).then(result=>{
-      if (!abort.signal.aborted) setRows(result.integrations.filter(row=>!row.transport_demo));
+      if (!abort.signal.aborted) setRows(result.integrations.filter(row=>!row.transport_demo&&!row.evaluation_demo));
     }).catch(()=>{if (!abort.signal.aborted) setFailed(true)});
     return () => abort.abort();
   }, [session.authenticated, refresh]);
@@ -146,7 +146,7 @@ function Credentials({session, registration, close, skip}:{
   </li>;
 }
 
-function Configuration({selected}:{selected:React.Ref<HTMLButtonElement>}) {
+export function Configuration({selected}:{selected?:React.Ref<HTMLButtonElement>}) {
   const [stdio, setStdio] = useState(false);
   const [expanded, setExpanded] = useState(false);
   // Templates must remain safe to share, even immediately after issuing a token.
@@ -155,9 +155,9 @@ function Configuration({selected}:{selected:React.Ref<HTMLButtonElement>}) {
     env:{BOX_CONTROL_URL:origin+'/control', BOX_CONTROL_TOKEN:tokenPlaceholder}
   } : {type:'http', url:endpoint, headers:{Authorization:authorization}};
   const template = JSON.stringify({mcpServers:{'3dbox':server}}, null, 2);
-  return <li>
+  return <>
     <div className="mc-connect-row">
-      <h3><span>2</span>配置 MCP</h3>
+      <h3>{selected&&<span>2</span>}配置 MCP</h3>
       {endpoint&&<div className="mc-connect-transport" role="group" aria-label="MCP 传输方式">
         <button ref={stdio?null:selected} type="button" aria-pressed={!stdio} onClick={()=>setStdio(false)}>Streamable HTTP</button>
         <button ref={stdio?selected:null} type="button" aria-pressed={stdio} onClick={()=>setStdio(true)}>stdio</button>
@@ -191,7 +191,7 @@ function Configuration({selected}:{selected:React.Ref<HTMLButtonElement>}) {
       </div>
       {expanded&&<pre>{template}</pre>}
     </>}
-  </li>;
+  </>;
 }
 
 type GuideProps = {close:()=>void} & (
@@ -236,14 +236,14 @@ export function AgentConnectGuide({modal, close, openRuns, registration}:GuidePr
       </header>
       <ol>
         <Credentials session={session} registration={registration} close={close} skip={()=>transport.current?.focus()}/>
-        <Configuration selected={transport}/>
+        <li><Configuration selected={transport}/></li>
         <li>
           <div className="mc-connect-row">
             <h3><span>3</span>发送任务</h3>
             <CopyButton label="复制示例任务" value={task}/>
           </div>
           <blockquote>{task}</blockquote>
-          <p>将示例发给 Agent，通过返回的链接查看进度。</p>
+          <p>内置园区任务可通过 Agent 返回的链接查看进度。测试自己的场景，请打开「场景编辑器 → 测试我的 Agent」。</p>
         </li>
       </ol>
       <footer>

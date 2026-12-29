@@ -1988,6 +1988,7 @@ impl RunService {
                 "max_concurrency",
                 "max_wall_seconds",
                 "transport_demo",
+                "evaluation_demo",
                 "evaluation_only"
             ]
             .contains(&k.as_str()))),
@@ -2004,6 +2005,12 @@ impl RunService {
             .transpose()?
             .unwrap_or(false);
         ensure!(!evaluation_only || !demo, "invalid_arguments");
+        let evaluation_demo = input
+            .get("evaluation_demo")
+            .map(|v| v.as_bool().context("invalid_arguments"))
+            .transpose()?
+            .unwrap_or(false);
+        ensure!(!evaluation_demo || evaluation_only, "invalid_arguments");
         let max = input
             .get("max_concurrency")
             .map(|v| v.as_u64().context("invalid_limits"))
@@ -2032,6 +2039,13 @@ impl RunService {
             b["evaluation_only"] = json!(true);
             b["scenes"] = json!([]);
             b["roles"] = json!([]);
+        }
+        // Only the one-click, in-tab survey Agent uses this disposable identity.
+        // Limit its lifetime even when the tab closes without a revocation.
+        if evaluation_demo {
+            b["evaluation_demo"] = json!(true);
+            b["expires_at"] = json!(now() + 3600);
+            b["max_concurrency"] = json!(1);
         }
         self.store.enroll_integration(&id, &hash(&token), &b, now())?;
         Ok(json!({"integration":b,"token":token,"mcp_url":"/control/mcp/control"}))

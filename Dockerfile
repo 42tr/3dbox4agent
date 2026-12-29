@@ -27,6 +27,7 @@ COPY packages/world/scenes ./packages/world/scenes
 COPY packages/world/experiments ./packages/world/experiments
 COPY packages/scene-core ./packages/scene-core
 COPY examples ./examples
+COPY docs/agent-evaluation/example ./docs/agent-evaluation/example
 RUN npm run build
 
 # All production services link the same Rust implementation of World and Control.
