@@ -24,10 +24,10 @@ export function SceneStart({dismiss,draw,inspection,delivery,training,maze,examp
     switching.current=false;
   },[templates]);
   const choices=templates?[
+    {title:'花园迷宫',description:'256 × 256 米 · 穿越绿篱',icon:Path,action:maze},
     {title:'巡检任务',description:'巡检车与仓储区',icon:MapPin,action:inspection},
     {title:'园区运输',description:'调整备件和维修点',icon:Truck,action:delivery},
     {title:'无人机训练',description:'布置航线和穿越环',icon:Drone,action:training},
-    {title:'花园迷宫',description:'256 × 256 米 · 穿越绿篱',icon:Path,action:maze},
     ...Object.entries(examples).map(([key,{title,description}])=>({title,description,icon:Robot,action:()=>example(key as Example)})),
   ]:[
     {title:'从模板创建',description:'从示例开始修改',icon:CopySimple,action:()=>changePage(true)},

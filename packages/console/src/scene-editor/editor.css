@@ -249,18 +249,24 @@ dialog.se-task-scene-dialog {
 .scene-editor .se-start-title button {border:0; background:none; min-height:30px; width:30px; padding:0; color:#b7c0d1}
 .scene-editor .se-start-title button:last-child {margin-left:auto}
 .se-start-choices {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px}
-.se-start-choices[data-templates=true] {grid-template-columns:repeat(2,minmax(0,1fr))}
 .scene-editor .se-start-choices button {
  display:grid; grid-template-columns:auto 1fr; gap:5px 7px; align-items:center;
  padding:13px 10px; border-color:#404e65; border-radius:7px; background:#252e3f;
  text-align:left; font-size:14px; line-height:1.5;
 }
 .scene-editor .se-start-choices button:first-child {border-color:#888ecf;background:#333956}
+.scene-editor .se-start-choices[data-templates=true] button:first-child {
+ grid-column:1/-1; display:flex; justify-content:center; min-height:44px; padding-block:8px;
+}
+.se-start-choices[data-templates=true] button:first-child small {margin-left:auto}
 .se-start-choices svg {color:#c4c8ff}
 .se-start-choices small {grid-column:1/-1; font-size:12px; color:#bfcddd}
 .scene-editor .se-start-choices button:not(:disabled):hover {background:#3d4662; border-color:#acb3ff}
+@media (max-height:650px), (max-width:760px){
+ .scene-editor .se-start-choices[data-templates=true] button {padding-block:6px}
+}
 @container (max-width:650px){
- .se-start {left:14px; transform:none; width:calc(100% - 80px); top:12px; padding:8px 10px 11px}
+ .se-start {left:14px; transform:none; width:calc(100% - 80px); top:12px; max-height:calc(100% - 70px); padding:8px 10px 11px}
  .scene-editor .se-start-choices button {justify-items:center; grid-template-columns:1fr; padding:10px 3px; font-size:13px; text-align:center}
  .se-start-choices small {display:none}
  .se-start-title {margin-bottom:5px}
@@ -269,7 +275,7 @@ dialog.se-task-scene-dialog {
  .se-start {left:9px; width:calc(100% - 68px)}
  .se-start-choices {grid-template-columns:1fr; gap:6px}
  .scene-editor .se-start-choices[data-templates=false] button {grid-template-columns:auto 1fr; justify-items:start; padding:9px 12px; min-height:44px}
- .se-start-choices[data-templates=true] {grid-template-columns:repeat(2,minmax(0,1fr))}
- .scene-editor .se-start-choices[data-templates=true] button {padding-block:4px; gap:3px}
+ .se-start-choices[data-templates=true] {grid-template-columns:repeat(2,minmax(0,1fr)); row-gap:4px}
+ .scene-editor .se-start-choices[data-templates=true] button {display:flex; justify-content:center; min-height:44px; padding:4px; gap:4px}
  .scene-editor .se-start-title button {min-height:36px; width:36px}
 }
