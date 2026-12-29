@@ -163,7 +163,9 @@ function surveyMarkdown(report){
     if (!t) return '缺少记录';
     const replay=replayHref(t,seq);
     const evidence=/^evidence\/[a-f0-9-]{36}\.private\.json$/.test(t.evidence)?' [证据]('+t.evidence+')':'';
-    return label(t.verdict||t.status)+(t.reason?' · '+label(t.reason):'')+evidence+
+    const overlap=t.conditions?.find(condition=>condition.code==='overlap');
+    const work=overlap?' · 结束步 '+num(t.tick)+' · 共同作业 '+num(overlap.actual)+' 步（至少 '+num(overlap.expected)+' 步）':'';
+    return label(t.verdict||t.status)+(t.reason?' · '+label(t.reason):'')+work+evidence+
       (replay?' [回放]('+replay+')':valid(t)?' · 缺少回放':'');
   }
   function diff(r){

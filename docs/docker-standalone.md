@@ -6,6 +6,8 @@ Console 仅连接 World 执行仿真，不再包含浏览器本地仿真回退�
 
 ## 构建与启动
 
+已安装 Docker 时，可以直接使用 AMD64 和 ARM64 通用的[预构建镜像](development.md#amd64-与-arm64-预构建镜像)。在本文后续命令里，将 `3dbox4agent:latest` 换成 `ghcr.io/42tr/3dbox4agent:stable` 即可。需要本地改动时，在仓库根目录执行以下命令。
+
 在仓库根目录运行：
 
 ```sh

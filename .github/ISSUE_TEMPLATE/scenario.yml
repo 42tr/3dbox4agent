@@ -1,0 +1,27 @@
+name: Propose a scenario / 提出新场景
+description: What behavior should an agent evaluation catch? / 想用什么任务区分不同策略？
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A sketch is enough. You can use English or Chinese. Share public examples only.
+        用中文或英文简单描述即可。请只使用可公开的示例，不要附原始评测包、私有地图或凭据。
+  - type: textarea
+    id: task
+    attributes:
+      label: Task and constraints / 任务与约束
+      placeholder: Two rovers must scan separate aisles at the same time. / 两辆车需要在不同区域同时清点。
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: What should count as success? / 用什么证据判定成功？
+      placeholder: At least one tick of actual work overlaps. / 至少有一步两车都在实际作业。
+    validations:
+      required: true
+  - type: textarea
+    id: baseline
+    attributes:
+      label: A policy that might get it wrong / 容易出错的策略
+      description: An optional example, public replay link or minimal script. / 可附公开的回放链接或最小脚本。

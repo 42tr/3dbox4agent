@@ -8,7 +8,7 @@ Control 提供任务级 MCP：外部 Agent 创建运行、观察、分配任务�
 
 ## 启动与签发凭据
 
-按[项目启动指南](../README.md)启动 World、Rust Control 和 Console。Control 必须配置非空 `BOX_RUNNER_OPERATOR_TOKEN`。本地开发时可另设：
+按[项目启动指南](../README.zh-CN.md)启动 World、Rust Control 和 Console。Control 必须配置非空 `BOX_RUNNER_OPERATOR_TOKEN`。本地开发时可另设：
 
 ```sh
 export BOX_CONSOLE_URL=http://127.0.0.1:8780

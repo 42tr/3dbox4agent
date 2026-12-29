@@ -143,3 +143,28 @@ test('private reports use event links and portable practice paths without embedd
   row.href='javascript:alert(document.cookie)';
   assert(!surveyMarkdown(r).includes('javascript:'));
 });
+
+test('demo shows observed overlap and finish ticks even when only one policy passed',()=>{
+  const {parse,summaryText}=require('../scripts/evaluate-survey');
+  assert.ok(!parse([]).summary);
+  assert.equal(parse(['--example','warehouse','--summary']).summary,true);
+  const b=fixture();
+  for (const row of b.trials){
+    const success=row.candidate_id==='b';
+    Object.assign(row,{tick:43,success,verdict:success?'pass':'fail',
+      conditions:[{code:'overlap',actual:success?4:0,expected:1,done:success}]});
+  }
+  const report=compareSurvey(b,'a','b');
+  const text=summaryText(report,'out');
+  assert.match(text,/baseline .*fail.*end tick 43.*overlap 0 ticks/);
+  assert.match(text,/candidate .*pass.*end tick 43.*overlap 4 ticks/);
+  assert.match(surveyMarkdown(report),/结束步 43 · 共同作业 0 步（至少 1 步）/);
+  assert.match(surveyMarkdown(report),/结束步 43 · 共同作业 4 步/);
+  assert.equal(report.summary.mean_deltas.ticks,null);
+  report.cases[0].baseline.conditions[0].actual=null;
+  assert.match(summaryText(report,'out'),/overlap — ticks/);
+  assert.match(surveyMarkdown(report),/共同作业 — 步/);
+  report.cases[0].issues=['evidence_missing'];
+  assert.match(summaryText(report,'out'),/Incomplete: evidence_missing/);
+  assert(!text.includes('HIDDEN'));
+});

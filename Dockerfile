@@ -68,6 +68,10 @@ RUN --mount=type=cache,id=3dbox-backend-registry,target=/var/cache/box-cargo,sha
 
 FROM ${RUNTIME_IMAGE} AS runtime
 WORKDIR /app
+LABEL org.opencontainers.image.source="https://github.com/42tr/3dbox4agent" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.description="3DBox multi-agent simulator and MCP evaluation console"
+COPY LICENSE /usr/share/doc/threebox-backend/LICENSE
 COPY --from=backend-build /build/threebox-backend /usr/local/bin/threebox-backend
 COPY --from=backend-build /build/native-licenses /usr/share/doc/threebox-backend/crates
 RUN ln -s threebox-backend /usr/local/bin/threebox-control-server \

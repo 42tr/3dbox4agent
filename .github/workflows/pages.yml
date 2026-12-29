@@ -1,0 +1,56 @@
+name: Warehouse demo
+
+on:
+  push:
+    branches: [main]
+    paths: &demo-paths
+      - .github/workflows/pages.yml
+      - examples/warehouse/**
+      - examples/evaluation/warehouse-delay.cjs
+      - docs/images/warehouse.png
+      - packages/console/src/device-models.mjs
+      - tests/warehouse-demo.test.cjs
+      - package*.json
+      - LICENSE
+  pull_request:
+    paths: *demo-paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:demo
+      - uses: actions/upload-pages-artifact@v4
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          path: .3dbox/demo
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    permissions:
+      pages: write
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

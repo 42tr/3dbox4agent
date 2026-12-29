@@ -70,7 +70,7 @@ jobs:
           npm run test:release -- container --reuse-image
 
   promote:
-    name: Promote verified image
+    name: Promote verified images
     needs: [tests, arm64, standalone, build]
     if: success() && startsWith(github.ref, 'refs/heads/')
     runs-on: ubuntu-latest
@@ -83,6 +83,12 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v4
+      - name: Fetch the tested AMD64 image from this run
+        if: github.ref_name == github.event.repository.default_branch
+        uses: actions/download-artifact@v4
+        with:
+          name: 3dbox4agent-standalone-${{ github.sha }}
+          path: ${{ runner.temp }}/standalone
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
@@ -95,11 +101,18 @@ jobs:
           images: ghcr.io/${{ github.repository }}
           flavor: latest=false
           tags: type=ref,event=branch,prefix=branch-
-      - name: Check branch head and promote the same digest
+      - name: Assemble and check the two-platform candidate
+        id: stable
+        if: github.ref_name == github.event.repository.default_branch
+        env:
+          IMAGE_DIGEST: ${{ needs.arm64.outputs.digest }}
+        run: bash scripts/prepare-stable-image.sh "$RUNNER_TEMP/standalone"
+      - name: Check branch head and promote the verified digests
         env:
           GH_TOKEN: ${{ github.token }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           IMAGE_DIGEST: ${{ needs.arm64.outputs.digest }}
+          STABLE_DIGEST: ${{ steps.stable.outputs.digest }}
           BRANCH_TAG: ${{ steps.branch.outputs.tags }}
         run: bash scripts/promote-image.sh
 

@@ -1,7 +1,16 @@
 {
   "name": "3dbox4agent",
   "version": "1.0.0",
-  "description": "由 World 服务唯一执行仿真的多智能体工作台；浏览器提供配置、控制、静态场景编辑、渲染和已有快照回放，不运行本地世界仿真。",
+  "description": "Build 3D scenes, connect agents over MCP, and evaluate multi-robot policies with tick-by-tick replay.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/42tr/3dbox4agent.git"
+  },
+  "homepage": "https://42tr.github.io/3dbox4agent/",
+  "bugs": {
+    "url": "https://github.com/42tr/3dbox4agent/issues"
+  },
   "directories": {
     "test": "tests"
   },
@@ -29,6 +38,11 @@
     "eval:compare": "node scripts/evaluate-comparison.js",
     "preeval:survey": "npm run build:backend:debug",
     "eval:survey": "node scripts/evaluate-survey.js",
+    "demo": "npm run eval:survey -- --example warehouse --summary",
+    "build:demo": "node examples/warehouse/build.cjs",
+    "prerecord:demo": "npm run build:backend:debug",
+    "record:demo": "node examples/warehouse/record.cjs",
+    "test:demo": "npm run build:demo && node --test tests/warehouse-demo.test.cjs",
     "test:survey": "node --test tests/survey-report.test.js tests/survey-review.test.js && cargo test --locked --manifest-path packages/control-server/Cargo.toml evaluation && npm run build:backend:debug && npm run build && node tests/integration/survey.test.js",
     "test:survey:browser": "npm run build:backend:debug && npm run build && node tests/integration/survey-browser.test.cjs && node tests/integration/first-survey-browser.test.cjs",
     "eval:pilot": "node scripts/check-evaluation-pilot.js",
@@ -95,7 +109,14 @@
     "test:drone-maintenance": "node --test tests/drone-maintenance.test.js && python3 tests/data_backup_test.py",
     "test:drone-maintenance:ui": "npm run build && node tests/drone-maintenance-ui.test.js"
   },
-  "keywords": [],
+  "keywords": [
+    "multi-agent-systems",
+    "agent-evaluation",
+    "mcp",
+    "robotics-simulation",
+    "threejs",
+    "rust"
+  ],
   "author": "",
   "type": "commonjs",
   "dependencies": {

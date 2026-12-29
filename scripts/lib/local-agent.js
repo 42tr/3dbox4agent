@@ -12,6 +12,7 @@ async function execute() {
   if (typeof adapter !== 'function') throw Error('adapter_must_export_function');
   const log = line => {
     const event = JSON.parse(line);
+    if (workerData.quietProgress && event.run_id && event.remaining !== undefined) return;
     delete event.console_url;
     console.error(JSON.stringify(event));
   };

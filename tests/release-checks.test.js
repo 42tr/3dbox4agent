@@ -93,6 +93,13 @@ test('stable tags require all CI shards and the tested container digest',()=>{
   const publish=promote.steps.at(-1);
   assert.equal(publish.run,'bash scripts/promote-image.sh');
   assert.equal(publish.env.IMAGE_DIGEST,'${{ needs.arm64.outputs.digest }}');
+  const stable=promote.steps.find(s=>s.id==='stable');
+  assert.equal(stable.env.IMAGE_DIGEST,publish.env.IMAGE_DIGEST);
+  assert.equal(publish.env.STABLE_DIGEST,'${{ steps.stable.outputs.digest }}');
+  const archive=promote.steps.find(s=>s.uses?.startsWith('actions/download-artifact@'));
+  assert.equal(archive.with.name,standalone.steps.find(s=>s.uses?.startsWith('actions/upload-artifact@')).with.name);
+  assert.equal(stable.if,'github.ref_name == github.event.repository.default_branch');
+  assert.equal(archive.if,stable.if);
 });
 
 test('promotion skips superseded commits and verifies all tags against the original digest',t=>{
@@ -103,32 +110,99 @@ test('promotion skips superseded commits and verifies all tags against the origi
   stub('docker',`
     echo "$*" >> "$TRACE"
     if [[ "$3" == inspect ]]; then
-      echo "Digest: \${INSPECT_DIGEST:-$IMAGE_DIGEST}"
+      case "$4" in
+        *:stable) echo "Digest: \${INSPECT_STABLE:-$STABLE_DIGEST}" ;;
+        *) echo "Digest: \${INSPECT_DIGEST:-$IMAGE_DIGEST}" ;;
+      esac
     fi`);
   const sha='f'.repeat(40), digest='sha256:'+'d'.repeat(64), image='ghcr.io/owner/project';
+  const stable='sha256:'+'b'.repeat(64);
   const trace=path.join(dir,'trace');
   function simulate(branch,extra={},expected=0) {
     fs.writeFileSync(trace,'');
     const result=spawnSync('bash',['scripts/promote-image.sh'],{encoding:'utf8',env:{
       PATH:dir+path.delimiter+process.env.PATH,GITHUB_REPOSITORY:'Owner/Project',GITHUB_SHA:sha,
       GITHUB_REF_NAME:branch,DEFAULT_BRANCH:'main',HEAD_SHA:sha,TRACE:trace,
-      BRANCH_TAG:image+':branch-'+branch,IMAGE_DIGEST:digest,...extra,
+      BRANCH_TAG:image+':branch-'+branch,IMAGE_DIGEST:digest,STABLE_DIGEST:stable,...extra,
     }});
     assert.equal(result.status,expected,result.stderr);
     return fs.readFileSync(trace,'utf8');
   }
   assert.equal(simulate('main',{HEAD_SHA:'newer'}),'');
-  const branch=simulate('topic');
+  const branch=simulate('topic',{STABLE_DIGEST:''});
   assert(branch.includes(image+':branch-topic'));
-  assert.doesNotMatch(branch,/:latest|:arm64/);
+  assert.doesNotMatch(branch,/:latest|:arm64|:stable/);
   const published=simulate('main');
   assert(published.includes('--prefer-index=false'));
   assert(published.includes(image+'@'+digest));
+  assert(published.includes('--tag '+image+':stable '+image+'@'+stable));
+  assert(published.includes('inspect '+image+':stable'));
   for (const tag of ['latest','arm64','branch-main']) {
     assert(published.includes('--tag '+image+':'+tag));
     assert(published.includes('inspect '+image+':'+tag));
   }
   simulate('main',{INSPECT_DIGEST:'wrong'},1);
+  simulate('main',{INSPECT_STABLE:'wrong'},1);
+  assert.equal(simulate('main',{STABLE_DIGEST:''},1),'');
   assert.equal(simulate('main',{IMAGE_DIGEST:'wrong'},1),'');
   assert.equal(simulate('main',{BRANCH_TAG:image+':latest'},1),'');
+});
+
+test('the stable index includes exactly the tested ARM64 and AMD64 images',t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-index-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const write=(name,body)=>fs.writeFileSync(path.join(dir,name),body);
+  const hash=content=>require('node:crypto').createHash('sha256').update(content).digest('hex');
+  const archive='3dbox4agent-standalone-linux-amd64.tar.gz';
+  const digest=key=>'sha256:'+key.repeat(64);
+  const platform=(architecture,digest)=>({platform:{architecture,os:'linux'},digest});
+  const arm=platform('arm64',digest('a'));
+  const attestation={platform:{architecture:'unknown',os:'unknown'},digest:digest('c')};
+  const single=JSON.stringify({config:{digest:digest('e')}});
+  const amd=platform('amd64','sha256:'+hash(single));
+  write(archive,'tested');
+  write(archive+'.sha256',hash('tested')+'  '+archive+'\n');
+  write('source-arm',JSON.stringify({manifests:[arm,attestation]}));
+  write('source-amd',single);
+  write('docker',`#!/usr/bin/env bash
+set -eu
+echo "$*" >> trace
+case "$1" in
+  image) echo "\${PLATFORM:-linux/amd64}" ;;
+  buildx)
+    if [[ "$3" == inspect ]]; then
+      case "$5" in
+        *@*) cat source-arm ;;
+        *-amd64) cat source-amd ;;
+        *-multi) cat combined ;;
+        *) exit 2 ;;
+      esac
+    fi ;;
+esac
+`);
+  fs.chmodSync(path.join(dir,'docker'),0o755);
+  function assemble(manifests,success,extra={}){
+    const index=JSON.stringify({manifests});
+    write('combined',index);
+    write('trace','');
+    write('result','');
+    const child=spawnSync('bash',['scripts/prepare-stable-image.sh',dir],{encoding:'utf8',env:{
+      PATH:dir+path.delimiter+process.env.PATH,GITHUB_REPOSITORY:'Owner/Project',GITHUB_SHA:'f'.repeat(40),
+      GITHUB_OUTPUT:path.join(dir,'result'),IMAGE_DIGEST:digest('d'),...extra,
+    }});
+    assert.equal(child.status===0,success,child.stderr);
+    assert.equal(fs.readFileSync(path.join(dir,'result'),'utf8'),success?'digest=sha256:'+hash(index)+'\n':'');
+    return fs.readFileSync(path.join(dir,'trace'),'utf8');
+  }
+  const trace=assemble([arm,attestation,amd],true);
+  assert(trace.includes('ghcr.io/owner/project@'+amd.digest));
+  assert(!trace.includes(':stable'));
+  assemble([arm,platform('amd64',digest('f'))],false);
+  assemble([arm,amd,arm],false);
+  assemble([arm],false);
+  assert(!assemble([arm,amd],false,{PLATFORM:'linux/arm64'}).includes('push'));
+  write('source-amd',JSON.stringify({manifests:[amd,attestation]}));
+  assemble([arm,amd,attestation],true);
+  write(archive,'wrong archive');
+  assert.equal(assemble([arm,amd],false),'');
 });

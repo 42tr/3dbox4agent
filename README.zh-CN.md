@@ -1,0 +1,101 @@
+# 3DBox · 在三维场景里评测 AI Agent
+
+**[直接体验交互回放](https://42tr.github.io/3dbox4agent/zh/)** · [English](README.md) · [本机评测](#第一次比较两个策略) · [接入自己的 Agent](#接入自己的-agent) · [Python SDK](sdk/python/SDK-README.md)
+
+3DBox 用来测试 AI Agent 如何调度多台机器人。你可以搭建三维场景，用 MCP 接入两种策略，在相同条件下派车、完成任务，再逐步回放，找到改变结果的那次决策。
+
+**两次仓库盘点都在第 43 步结束，为什么只有一次通过？** 这道题要求两辆车至少有一步同时清点货物。点击下方动图，试试让路程较短的东车晚几步出发。
+
+[![两车一起出发时共同作业为零，东车晚六步出发后重叠四步。点击切换不同的派车时机。](docs/images/replay.gif)](https://42tr.github.io/3dbox4agent/zh/)
+
+| 派车策略 | 西车清点 | 东车清点 | 共同作业 | 结束步 | 验收 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| [同时派车](https://42tr.github.io/3dbox4agent/zh/?delay=0&tick=20) | 20–25 | 14–17 | 0 步 | 43 | 未通过 |
+| [东车晚 6 步](https://42tr.github.io/3dbox4agent/zh/?delay=6&tick=20) | 20–25 | 20–23 | 4 步 | 43 | 通过 |
+
+网页展示同一场景、固定种子 42 下的 [13 组实测回放](examples/warehouse/)，无需安装、登录或模型密钥。平台负责自动导航，这道题考查的是调度时机。
+
+## 第一次比较两个策略
+
+准备 Node.js 22.13+ 和稳定版 Rust（含 Cargo）。首次运行需要编译后端。
+
+```sh
+git clone --depth 1 https://github.com/42tr/3dbox4agent.git
+cd 3dbox4agent
+npm ci
+npm run demo
+```
+
+两个脚本 Agent 通过 MCP 向临时启动的本机服务领取同一道题。**基线未通过是预期结果。** 第二个策略会根据路程和速度估算到达时间。
+
+```text
+baseline (immediate)  ·  fail  ·  end tick 43  ·  overlap 0 ticks (minimum 1)
+candidate (adaptive)  ·  pass  ·  end tick 43  ·  overlap 4 ticks (minimum 1)
+```
+
+实验结束后临时服务会关闭。按终端打印的路径打开 `comparison.md`，查看每次派工的依据和回放。每次运行在 `.3dbox/survey/` 下创建独立目录，报告和原始回放可能含私有数据，请勿直接公开。
+
+想换自己的策略，可以先改[示例 Agent](examples/evaluation/warehouse-delay.cjs) 里的默认延迟，把 6 调成 12，再执行下方命令。你会看到结束时间变为第 47 步，且两车错过了共同作业的时间。
+
+```sh
+npm run demo -- --candidate examples/evaluation/warehouse-delay.cjs
+```
+
+## 打开三维控制台
+
+装有 Docker 的 AMD64 和 ARM64 电脑（包括 Apple Silicon Mac）可以直接运行已验收的镜像。
+
+```sh
+docker run --rm -p 127.0.0.1:8787:8787 -v 3dbox-data:/var/lib/3dbox \
+  ghcr.io/42tr/3dbox4agent:stable
+```
+
+<details>
+<summary>从源码构建</summary>
+
+在仓库根目录用 Docker 构建镜像，也可以按[本地开发](#本地开发)的步骤启动。
+
+```sh
+docker build -t 3dbox4agent:local .
+docker run --rm -p 127.0.0.1:8787:8787 -v 3dbox-data:/var/lib/3dbox 3dbox4agent:local
+```
+
+</details>
+
+打开[控制台](http://127.0.0.1:8787/)，待世界就绪后点击 **开始运行**。从工业园区的巡检、确认、运输一路跟到维修和复核。普通预览无需账号，签发令牌和一键评测需要先[配置登录](docs/docker-standalone.md#配置登录)。
+
+![工业园区正在执行维修任务，左侧是三维场景和事件时间线，右侧是维修机器人状态](docs/images/console.jpg)
+
+仿真由 Rust World 服务推进。浏览器负责配置、控制、编辑、渲染和只读回放。断开查看后世界可能继续运行，打开回放也不会暂停或删除在线世界。远程部署前请查看[端口与访问控制](deploy/README.md#端口与-https)。
+
+## 接入自己的 Agent
+
+1. 打开顶栏右侧的 **[Agent 接入](http://127.0.0.1:8787/#agent-connect)**。登录管理员账号，填写 Agent 名称，点击 **签发令牌**。令牌只显示一次，请及时保存。
+2. 在 MCP 客户端添加 3DBox，复制 Streamable HTTP 或 stdio 模板。单容器的 HTTP 地址为 `http://127.0.0.1:8787/control/mcp/control`。只在客户端配置接入令牌，避免把令牌放入提示词或提交到仓库。
+3. 试发下面的任务，打开 Agent 返回的 Console 链接查看三维执行过程和验收结果。它会新建一次运行，现有工作台不受影响。
+
+> 用 3DBox MCP 调用 `box_get_capabilities`，确认支持 `industrial-park-v2` 后创建独立运行。发回 Console 链接，分段推进仿真，完成巡检、异常确认、备件运输、维修和复核，再报告验收结果和对应事件。
+
+[外部 Agent 指南](docs/mcp-agent-guide.md) · [编写本地 Worker](examples/evaluation/survey.js) · [HTTP 和 gRPC](packages/control-server/README.md) · [Python SDK](sdk/python/SDK-README.md)
+
+## 还能测什么
+
+| 想验证的问题 | 入口 |
+| --- | --- |
+| Agent 会看电量，还是只选第一个选项？ | `npm run eval:survey -- --example courtyard` |
+| 能否在满足目标数量的同时避开禁区？ | `npm run eval:survey -- --example routes` |
+| 车辆中途退出后，要等几步才能重新派车？ | [三组种子的策略对照与回归检查](docs/agent-comparison.md) · [参考策略](examples/evaluation/nearest.js) |
+| 想用自己的场景出题？ | 打开 **场景编辑器 → 测试我的 Agent**。[四步实录](output/agent-workbench.mp4) · [同题练习包](output/agent-workbench.zip) · [出题指南](docs/agent-evaluation/guide.md) |
+| 无人机能否通过不同的穿环路线？ | [无人机训练和评测](docs/drone-agent-training.md) |
+
+## 本地开发
+
+安装 Rust、Node.js 22.13+ 和 Python 3.11+，在仓库根目录运行 `npm ci` 和 `npm start`。浏览器访问 [http://127.0.0.1:8787/](http://127.0.0.1:8787/)。已配置登录时，选择 **实验 → Agent 任务 → 运行两种策略**，点击「车辆接单」查看中断后的恢复时刻。
+
+[部署与测试命令](docs/development.md) · [架构和数据持久化](docs/architecture.md) · [并发与资源实测](docs/benchmarks/README.md) · [场景编辑器](docs/scene-builder.md) · [路线图](docs/roadmap-2027-h1.md)
+
+## 参与项目
+
+遇到过两种策略用时相同、结果却不同的任务？欢迎[提出一道新题](https://github.com/42tr/3dbox4agent/issues/new?template=scenario.yml)，或按[贡献指南](CONTRIBUTING.md)提交一个能复跑的例子。中英文都可以。如果这个工具帮助你找到了协作问题，欢迎在 GitHub 上点亮 Star，让更多开发者看到它。
+
+本项目采用 [MIT 许可证](LICENSE)。第三方代码和素材保留各自的许可声明。

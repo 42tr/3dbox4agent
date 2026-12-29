@@ -1,0 +1,27 @@
+name: Bug report / 问题反馈
+description: Help us reproduce a problem with a scene, an agent or the viewer. / 复现一个问题。
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English or 中文都可以。This is a public issue. Remove tokens, private scenes, logs with credentials and raw evaluation archives.
+        请勿公开令牌、私有场景、带凭据的日志或原始评测归档。
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 复现步骤
+      description: Include the command, public example, seed or demo link if applicable. / 可附命令、公开样题、种子或演示链接。
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected and actual behavior / 预期和实际结果
+      description: Which tick or action first looked wrong? / 最早在哪一步或哪个操作发现异常？
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment / 运行环境
+      placeholder: "Commit, OS, browser or Docker tag / 提交版本、系统、浏览器或镜像标签"

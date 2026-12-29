@@ -1,5 +1,6 @@
 *
 !Dockerfile
+!LICENSE
 !deployment-info.json
 !package.json
 !package-lock.json
