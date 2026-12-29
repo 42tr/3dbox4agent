@@ -43,6 +43,7 @@ impl Store {
           CREATE TABLE IF NOT EXISTS control_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS task_runs(id TEXT PRIMARY KEY,owner TEXT NOT NULL,request TEXT NOT NULL,signature TEXT NOT NULL,body TEXT NOT NULL,UNIQUE(owner,request));
           CREATE INDEX IF NOT EXISTS task_runs_owner ON task_runs(owner);
+          CREATE INDEX IF NOT EXISTS task_runs_request ON task_runs(request);
           CREATE INDEX IF NOT EXISTS task_runs_baselines ON task_runs(json_extract(body,'$.config.experiment.id'))
             WHERE json_extract(body,'$.config.experiment.controller')='nearest'
               AND json_extract(body,'$.status')='completed'
@@ -54,8 +55,14 @@ impl Store {
           CREATE TABLE IF NOT EXISTS run_events(run TEXT NOT NULL,seq INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(run,seq));
           CREATE TABLE IF NOT EXISTS run_commands(run TEXT NOT NULL,tool TEXT NOT NULL,request TEXT NOT NULL,signature TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(run,tool,request));
           CREATE TABLE IF NOT EXISTS integrations(id TEXT PRIMARY KEY,hash TEXT NOT NULL UNIQUE,body TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS task_invitations(
+            id TEXT PRIMARY KEY,code_hash TEXT NOT NULL UNIQUE,access_hash TEXT UNIQUE,
+            created_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,revoked INTEGER NOT NULL DEFAULT 0,
+            origin TEXT NOT NULL,scene_hash TEXT NOT NULL,input TEXT NOT NULL);
+          CREATE INDEX IF NOT EXISTS task_invitations_created ON task_invitations(created_at);
           CREATE TABLE IF NOT EXISTS evaluation_suites(id TEXT PRIMARY KEY,body TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS evaluation_releases(id TEXT PRIMARY KEY,body TEXT NOT NULL);
+          CREATE INDEX IF NOT EXISTS evaluation_releases_source ON evaluation_releases(json_extract(body,'$.draft.release_id'));
           CREATE INDEX IF NOT EXISTS evaluation_invalid_releases ON task_runs(json_extract(body,'$.assessment.release_id'))
             WHERE json_extract(body,'$.result.verdict')='invalid_case';
           CREATE TABLE IF NOT EXISTS evaluation_publications(request TEXT PRIMARY KEY,signature TEXT NOT NULL,release_id TEXT NOT NULL);
@@ -64,6 +71,7 @@ impl Store {
           CREATE TABLE IF NOT EXISTS evaluation_candidates(id TEXT PRIMARY KEY,body TEXT NOT NULL);
           CREATE INDEX IF NOT EXISTS evaluation_candidates_owner ON evaluation_candidates(json_extract(body,'$.integration_id'));
           CREATE TABLE IF NOT EXISTS evaluation_batches(id TEXT PRIMARY KEY,request TEXT NOT NULL UNIQUE,signature TEXT NOT NULL,body TEXT NOT NULL);
+          CREATE INDEX IF NOT EXISTS evaluation_batches_suite ON evaluation_batches(json_extract(body,'$.suite.id'));
           CREATE TABLE IF NOT EXISTS evaluation_trials(id TEXT PRIMARY KEY,batch TEXT NOT NULL,candidate TEXT NOT NULL,body TEXT NOT NULL);
           CREATE INDEX IF NOT EXISTS evaluation_trials_batch ON evaluation_trials(batch);
           CREATE INDEX IF NOT EXISTS evaluation_trials_batch_candidate ON evaluation_trials(batch,candidate);
@@ -204,14 +212,28 @@ impl Store {
     }
     pub fn create(
         &self,
-        mut run: Value,
+        run: Value,
         owner: &str,
         request: &str,
         signature: &str,
         max_concurrency: u64,
     ) -> Result<(Value, bool)> {
+        self.create_guarded(run, owner, request, signature, max_concurrency, |_| Ok(()))
+    }
+    /// Check a single-use authorization in the same transaction as the run
+    /// insert, including when replaying a previously accepted request.
+    pub(crate) fn create_guarded(
+        &self,
+        mut run: Value,
+        owner: &str,
+        request: &str,
+        signature: &str,
+        max_concurrency: u64,
+        authorize: impl FnOnce(&Transaction<'_>) -> Result<()>,
+    ) -> Result<(Value, bool)> {
         let mut db = self.0.lock().unwrap();
         let tx = db.transaction()?;
+        authorize(&tx)?;
         let old: Option<(String, String)> = tx
             .query_row(
                 "SELECT body,signature FROM task_runs WHERE owner=? AND request=?",

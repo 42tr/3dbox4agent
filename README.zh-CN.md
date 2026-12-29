@@ -74,11 +74,11 @@ docker run --rm -p 127.0.0.1:8787:8787 -v 3dbox-data:/var/lib/3dbox 3dbox4agent:
 
 ## 接入自己的 Agent
 
-1. 打开顶栏右侧的 **[Agent 接入](http://127.0.0.1:8787/#agent-connect)**。登录管理员账号，填写 Agent 名称，点击 **签发令牌**。令牌只显示一次，请及时保存。
-2. 在 MCP 客户端添加 3DBox，复制 Streamable HTTP 或 stdio 模板。单容器的 HTTP 地址为 `http://127.0.0.1:8787/control/mcp/control`。只在客户端配置接入令牌，避免把令牌放入提示词或提交到仓库。
-3. 试发下面的任务，打开 Agent 返回的 Console 链接查看三维执行过程和验收结果。它会新建一次运行，现有工作台不受影响。
+1. 打开 **运行设置 → 任务场景**，选择 **现代工业园区** 或 **园区双工单争用**，点击 **应用并重新开始**。默认的日晷花园迷宫暂未开放这项测试。
+2. 打开顶栏的 **[Agent 接入](http://127.0.0.1:8787/#agent-connect)**，登录管理员账号，点击 **复制接入提示词**。把整段发给能访问本站、能发 HTTP 请求的可信 Agent。邀请 5 分钟内限领一次，本机地址仅适合同机测试。
+3. Agent 领取后会启动独立运行。面板显示接入进度和[验收结果](output/agent-prompt/console-result.png)。点击 **查看运行** 或 **查看回放**，原工作台保持不变。
 
-> 用 3DBox MCP 调用 `box_get_capabilities`，确认支持 `industrial-park-v2` 后创建独立运行。发回 Console 链接，分段推进仿真，完成巡检、异常确认、备件运输、维修和复核，再报告验收结果和对应事件。
+已有本站 MCP 的 Agent 可以选 **已配置 MCP → 复制测试提示词**，这段指令不含凭据。自建场景按已发布的版本和分配批次领题。Streamable HTTP 和 stdio 配置见 **长期接入与手动配置**。单容器的 HTTP 地址为 `http://127.0.0.1:8787/control/mcp/control`。长期令牌只保存在客户端。
 
 [外部 Agent 指南](docs/mcp-agent-guide.md) · [编写本地 Worker](examples/evaluation/survey.js) · [HTTP 和 gRPC](packages/control-server/README.md) · [Python SDK](sdk/python/SDK-README.md)
 

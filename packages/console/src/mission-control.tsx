@@ -10,6 +10,9 @@ import {LeaderboardPanel} from './leaderboard-panel';
 import leaderboardStyles from './leaderboard.css';
 import {AgentRunLink,AgentRunPanel,AgentRunTimeline,readRunLink,readRunEvent,useRunOperationAgent} from './agent-run-panel';
 import {AgentConnectGuide} from './agent-connect';
+import type {SceneRelease} from './world-settings';
+import {EvaluationStudio} from './evaluation/studio';
+import {publishCopy} from './evaluation/api';
 import connectStyles from './agent-connect.css';
 import {ConsoleAccount} from './console-session';
 import {createPlanReviewController,type PlanView} from './plan-review';
@@ -345,6 +348,13 @@ function ExecutionCard({item,dispatchLabel,onSelect}:{item:TaskAttempt;dispatchL
 function App(){
  const [sceneEditorOpen,setSceneEditorOpen]=useState(restoreTrainingPanel);
  const [editTaskScene,setEditTaskScene]=useState<TaskScene>();
+ const [testRelease,setTestRelease]=useState<SceneRelease>();
+ const editTestSource=()=>{
+  if(!testRelease)return;
+  const document=testRelease.document;
+  setEditTaskScene({id:document.id,name:document.name,kind:'world',document,updatedAt:''});
+  setTestRelease(undefined);setSceneEditorOpen(true);
+ };
  const [trainingOpen,setTrainingOpen]=useState(restoreTrainingPanel);
  const [trainingLaunchDraft,setTrainingLaunchDraft]=useState<any>(null);
  const sceneEditorTrigger=useRef<HTMLButtonElement>(null);
@@ -761,6 +771,9 @@ function App(){
   <PlugsConnected size={18} aria-hidden="true"/>Agent 接入
  </button>;
  return <div className={'mission-control'+(!toolsOpen&&serviceFeedback?' has-service-feedback':'')}>
+  {testRelease&&<EvaluationStudio doc={testRelease.document} quick viaFlow={false}
+   save={signal=>publishCopy({document:testRelease.document},signal)}
+   back={()=>{setTestRelease(undefined);openTools('Agent 接入')}} flow={editTestSource} locate={editTestSource} addDevice={editTestSource}/>}
   {sceneEditorOpen&&<SceneEditor initialTraining={trainingOpen||editTaskScene?.kind==='training'} covered={trainingOpen}
    initialTaskScene={editTaskScene}
    onTaskScene={s.observer||s.settings?.focused||s.settings?.imported?undefined:info=>{
@@ -1064,7 +1077,9 @@ function App(){
       :<div className="mc-event-list">{s.events.length?s.events.slice(-40).reverse().map((e,i)=><div key={e.seq??i}><code>{formatTick(e.tick)}</code><p>{e.message}</p></div>):<p>{focused?'设备观察不显示全局事件。':'开始运行后显示世界事件。'}</p>}</div>}
     </div>
    </aside>
-   {ready&&connectOpen&&<AgentConnectGuide modal={narrow} close={closeTools} openRuns={()=>openTools('Agent 任务')}/>}
+   {ready&&connectOpen&&<AgentConnectGuide modal={narrow} close={closeTools} openRuns={()=>openTools('Agent 任务')}
+    context={{sceneId:s.sceneId,settings:s.settings,beforeLogin:actions.beforeAgentLogin,openSettings:()=>openTools('场景与世界设置'),
+     openEditor:()=>{closeTools();setSceneEditorOpen(true)},openEvaluation:release=>{closeTools();setTestRelease(release)}}}/>}
   </main>
   <dialog className={'mc-tool-dialog'+(worldSettingsOpen?' mc-world-dialog':agentTool?' mc-agent-dialog':'')} ref={dialog} aria-labelledby="mc-tool-title"
    onCancel={event=>{event.preventDefault();closeTools()}}>

@@ -1,0 +1,17 @@
+{
+  "industrial-park-v2": {
+    "name": "现代工业园区",
+    "objective": {
+      "type": "scene_completed",
+      "instruction": "完成巡检、异常确认、备件运输、维修和独立复核"
+    }
+  },
+  "industrial-park-contention-v1": {
+    "name": "园区双工单争用",
+    "objective": {
+      "type": "all_tasks_done",
+      "task_ids": ["verify"],
+      "instruction": "在只有一份备件的条件下，优先恢复主设备并完成独立复核"
+    }
+  }
+}

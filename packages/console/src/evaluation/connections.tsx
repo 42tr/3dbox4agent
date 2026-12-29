@@ -4,6 +4,7 @@ import {Configuration,CopyButton} from '../agent-connect';
 import {identity} from './results';
 import {policies} from './api';
 import {protocol} from './model';
+import {trialPrompt} from './trial-prompt';
 
 export type Candidate={
   id:string; integration_id:string; agent_name:string; agent_version:string; provider:string; model:string;
@@ -16,13 +17,7 @@ export function Commands({candidate,batchId,initialPath,onPath}:{candidate:Candi
   const [path,setPath]=useState(initialPath??'./my-adapter.cjs');
   const [checking,toggle]=useState(true);
   if(transport==='mcp'){
-    const task=[
-      '使用 3DBox MCP 领取本批次试题。请勿调用 box_create_run。',
-      '先调用 box_list_evaluation_trials，参数为 '+JSON.stringify({candidate_id:candidate.id,batch_id:batchId})+'。按 next_cursor 翻页。优先恢复 running，再逐个领取 pending。',
-      '对每一轮调用 box_start_evaluation_trial，传 trial_id 和 protocol="'+protocol+'"。把 console_url 发给我。',
-      '按 run.objective 执行。用 box_observe 读取 coordinator 视角，按候选设备调用 box_assign_task。遇到 action_required 时调用 box_submit_action 提交 execute_task。分段调用 box_advance，每次重新观察，使用最新修订号和 control_epoch。',
-      '每条新命令使用独立请求 ID，重试保留原 ID。运行结束后停止推进并报告执行情况。验收结果由操作员查看。'
-    ].join('\n');
+    const task=trialPrompt(candidate.id,batchId);
     return <div className="ev-stack">
       <Configuration/>
       <div className="ev-line ev-wrap"><h3>发给外部 Agent</h3><span className="ev-grow"/><CopyButton value={task} label="复制领题指令"/></div>

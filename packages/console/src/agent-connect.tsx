@@ -1,6 +1,7 @@
 import {useEffect, useEffectEvent, useLayoutEffect, useRef, useState} from 'react';
 import {ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CaretRight, Check, CheckCircle, CopySimple, Eye, EyeSlash, Key, ListChecks, PlugsConnected, X} from '@phosphor-icons/react';
 import {loginUrl, runRequest, useConsoleSession} from './console-session';
+import {QuickTest, type QuickContext} from './agent-quick-test';
 
 const origin = /^https?:$/.test(location.protocol) ? location.origin : '';
 const mcpPath = '/control/mcp/control';
@@ -8,8 +9,6 @@ const endpoint = origin && origin + mcpPath;
 const tokenPlaceholder = '<接入令牌>';
 const authorization = 'Bearer ' + tokenPlaceholder;
 const buildCommand = 'cargo build --locked --manifest-path packages/control-server/Cargo.toml --bin threebox-mcp-stdio';
-const task = '用 3DBox MCP 调用 box_get_capabilities，确认支持 industrial-park-v2 后创建独立运行。发回 Console 链接，分段推进仿真，完成巡检、异常确认、备件运输、维修和复核，再报告验收结果。';
-
 export type Integration = {transport_demo?:boolean; evaluation_demo?:boolean; id:string; label:string; expires_at:number; revoked:boolean};
 export type Issued = {token:string; integration:Integration};
 type Registration = {onChange:(integration:Integration)=>void; selected:boolean};
@@ -195,16 +194,24 @@ export function Configuration({selected}:{selected?:React.Ref<HTMLButtonElement>
 }
 
 type GuideProps = {close:()=>void} & (
-  {modal:boolean; openRuns:()=>void; registration?:never} |
-  {modal:true; registration:Registration; openRuns?:never}
+  {modal:boolean; openRuns:()=>void; context:QuickContext; registration?:never} |
+  {modal:true; registration:Registration; openRuns?:never; context?:never}
 );
 
-export function AgentConnectGuide({modal, close, openRuns, registration}:GuideProps) {
+export function AgentConnectGuide({modal, close, openRuns, registration, context}:GuideProps) {
   const session = useConsoleSession();
   const panel = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const transport = useRef<HTMLButtonElement>(null);
   const registering = !!registration;
+  const [advanced,showAdvanced]=useState(false);
+  const configuration=<ol className="mc-connect-steps">
+    <Credentials session={session} registration={registration} close={close} skip={()=>transport.current?.focus()}/>
+    <li><Configuration selected={transport}/></li>
+    <li><h3><span>3</span>{registering?'返回登记组合':'发送任务'}</h3>
+      <p>{registering?'保存令牌后，返回排行榜为这个接入登记 Agent 与模型。':'配置完成后，在上方选择「已配置 MCP」，将当前场景的测试提示词发给 Agent。'}</p>
+    </li>
+  </ol>;
   useLayoutEffect(()=>{
     const dialog = panel.current!;
     if (modal) dialog.showModal();
@@ -225,6 +232,11 @@ export function AgentConnectGuide({modal, close, openRuns, registration}:GuidePr
   },[modal]);
 
   return <dialog id="mc-connect-panel" ref={panel} className="mc-connect-panel" aria-label="Agent 接入"
+    onClickCapture={event=>{
+      if (!context||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey) return;
+      const link=(event.target as Element).closest('a');
+      if(link?.pathname==='/login')context.beforeLogin();
+    }}
     onCancel={e=>{e.preventDefault();e.stopPropagation();close()}}>
     <section className="mc-connect-guide" aria-label="Agent 接入指南">
       <header>
@@ -232,20 +244,15 @@ export function AgentConnectGuide({modal, close, openRuns, registration}:GuidePr
           <h2 ref={heading} tabIndex={-1}><PlugsConnected size={21} aria-hidden="true"/>接入外部 Agent</h2>
           <button className="mc-connect-icon" type="button" title="关闭面板（Esc）" aria-label="关闭接入面板" onClick={close}><X size={20}/></button>
         </div>
-        <p>通过 MCP 创建独立任务，不影响当前仿真。</p>
+        {registering&&<p>通过 MCP 创建独立任务，不影响当前仿真。</p>}
       </header>
-      <ol>
-        <Credentials session={session} registration={registration} close={close} skip={()=>transport.current?.focus()}/>
-        <li><Configuration selected={transport}/></li>
-        <li>
-          <div className="mc-connect-row">
-            <h3><span>3</span>发送任务</h3>
-            <CopyButton label="复制示例任务" value={task}/>
-          </div>
-          <blockquote>{task}</blockquote>
-          <p>内置园区任务可通过 Agent 返回的链接查看进度。测试自己的场景，请打开「场景编辑器 → 测试我的 Agent」。</p>
-        </li>
-      </ol>
+      <div className="mc-connect-scroll">
+        {context?<><QuickTest key={context.settings?.key} ctx={context} session={session}/>
+          <details className="mc-connect-advanced" onToggle={e=>{if(e.currentTarget.open)showAdvanced(true)}}>
+            <summary><CaretRight size={15}/>长期接入与手动配置</summary>
+            {advanced&&configuration}
+          </details></>:configuration}
+      </div>
       <footer>
         {registration?<button type="button" onClick={close}>
           <span><ArrowLeft size={16}/>返回登记组合</span>{registration.selected&&<small>已选择新凭据</small>}

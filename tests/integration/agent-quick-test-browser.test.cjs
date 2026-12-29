@@ -1,0 +1,342 @@
+'use strict';
+
+const assert=require('node:assert/strict');
+const {randomUUID}=require('node:crypto');
+const {chromium}=require(process.env.BOX_PLAYWRIGHT_MODULE||'playwright');
+const {startEvaluationServer}=require('../../scripts/lib/evaluation-server');
+const {driveRun,mcpClient}=require('../../packages/control/src/transport-agent');
+const {prepare,publish,register,batch,protocol}=require('../../scripts/lib/survey-examples');
+
+const park='industrial-park-v2',orders='industrial-park-contention-v1';
+const button=(root,name)=>root.getByRole('button',{name,exact:true});
+const click=(root,name)=>button(root,name).click();
+const copy=async(page,name)=>{
+  await page.evaluate(()=>window.copied=null);
+  await click(page,name);
+  await page.waitForFunction(()=>!!window.copied);
+  return page.evaluate(()=>window.copied);
+};
+async function post(url,token,body,expected=200){
+  const res=await fetch(url,{method:'POST',redirect:'error',signal:AbortSignal.timeout(35000),
+    headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(body)});
+  const data=await res.json();
+  assert.equal(res.status,expected,data.code||'unexpected response');
+  return data;
+}
+async function finish(call,run,aux=false){
+  const result=await driveRun(call,run,tasks=>run.scene_id===orders?
+    tasks.filter(t=>['inspect','confirm'].includes(t.id)||t.id.endsWith('-aux')===aux):tasks);
+  assert.equal(result.archive_status,'ready');
+  assert.equal(result.result.success,!aux);
+  assert.equal(result.result.reason,aux?'spare_part_exhausted':'objective_satisfied');
+  return result;
+}
+function invitation(value,server){
+  const url=value.match(/^POST (\S+)$/m)?.[1];
+  const code=value.match(/^Authorization: Bearer (\S+)$/m)?.[1];
+  assert.equal(url,server.consoleBase+'/control/runs/v1/invitations/claim');
+  assert(code?.startsWith('box_invite_')&&!value.includes(server.operator));
+  return {url,code};
+}
+const inputOf=text=>JSON.parse(text.split('\n').find(line=>line.startsWith('{"request_id"')));
+const capture=async(page,name)=>{
+  if(process.env.BOX_AGENT_SCREENSHOTS)await page.screenshot({path:process.env.BOX_AGENT_SCREENSHOTS+'/'+name+'.png'});
+};
+async function check(page,server){
+  const base=server.consoleBase;
+  const guide=page.getByRole('dialog',{name:'Agent 接入'});
+  const settings=page.getByRole('dialog',{name:'场景与世界设置'});
+  const open=async()=>{await click(page,'Agent 接入');await guide.waitFor()};
+  const close=async()=>{await click(guide,'关闭接入面板');await guide.waitFor({state:'hidden'});await page.waitForURL(base+'/')};
+  const live=()=>page.evaluate(()=>[remoteId,state.sceneId,state.seed,state.tick]);
+  async function choose(id,seed=42,apply=true){
+    await click(page,'运行设置');
+    const select=settings.locator('select[name=scenario]');
+    await select.selectOption(id);
+    await page.waitForFunction(id=>document.querySelector('select[name=scenario]')?.value===id,id);
+    await settings.getByLabel('随机种子').fill(String(seed));
+    if(apply){
+      const old=await page.evaluate(()=>remoteId);
+      await click(settings,'应用并重新开始');
+      await page.waitForFunction(({old,id})=>remoteId!==old&&state.sceneId===id&&!busy,{old,id});
+    }
+    await click(settings,'关闭实验工具');await page.waitForURL(base+'/');
+  }
+  let issued=0;
+  page.on('request',r=>{
+    if(r.url()===base+'/console-api/runs/v1/invitations'&&r.method()==='POST')issued++;
+  });
+  await page.goto(base);
+  await page.waitForFunction(()=>remoteId&&!busy);
+  // The default maze has no task template. Never issue a park invitation
+  // until the user has explicitly selected a supported scene.
+  await open();
+  await guide.getByText('日晷花园迷宫',{exact:true}).waitFor();
+  await guide.getByText('暂不支持直接测试',{exact:true}).waitFor();
+  assert.equal(await button(guide,'复制接入提示词').count(),0);
+  assert.equal(await button(guide,'已配置 MCP').count(),0);
+  assert.equal(issued,0);
+  await close();
+  await choose(park);
+  const original=await live();
+  await open();
+  await guide.getByText('现代工业园区',{exact:true}).waitFor();
+  for(const [width,height] of [[1440,900],[820,680],[390,844],[320,640]]){
+    await page.setViewportSize({width,height});
+    await page.waitForFunction(w=>document.querySelector('#mc-connect-panel').matches(':modal')===(w<=760),width);
+    const bounds=await button(guide,'复制接入提示词').boundingBox();
+    assert(bounds&&bounds.y+bounds.height<=height&&bounds.x+bounds.width<=width+1,'visible at '+width);
+    assert(await guide.locator('.mc-connect-scroll').evaluate(el=>el.clientWidth>=el.scrollWidth-1));
+  }
+  await page.setViewportSize({width:1280,height:800});
+  await guide.getByText('展开完整提示词',{exact:true}).click();
+  assert.match(await guide.innerText(),/复制时自动填入/);
+  assert.equal(issued,0);
+  await guide.getByText('收起完整提示词',{exact:true}).click();
+  await page.evaluate(()=>window.denyCopy=true);
+  await click(guide,'复制接入提示词');
+  const manual=guide.getByLabel('手动复制提示词');
+  await manual.waitFor();
+  assert(await manual.evaluate(el=>el.selectionStart===0&&el.selectionEnd===el.value.length));
+  const fallback=await manual.inputValue();
+  const blocked=invitation(fallback,server);
+  await page.evaluate(()=>window.denyCopy=false);
+  assert(await copy(page,'再次复制同一邀请')===fallback);
+  assert.equal(await manual.count(),0);
+  await close();
+  await open();
+  assert(await copy(page,'再次复制同一邀请')===fallback);
+  assert.equal(issued,1);
+  await page.reload();
+  await page.waitForFunction(()=>remoteId&&!busy);
+  await guide.getByText(/当前页面没有保留邀请码/).waitFor();
+  assert.equal(await button(guide,'再次复制同一邀请').count(),0);
+  assert.equal(issued,1);
+  await click(guide,'撤销邀请');
+  await guide.getByText('邀请已撤销',{exact:true}).waitFor();
+  await post(blocked.url,blocked.code,{request_id:randomUUID()},410);
+  await click(guide,'准备新邀请');
+  assert.deepEqual(await live(),original);
+  assert.equal((await server.request('/runs/v1/runs')).runs.length,0);
+
+  // Closing the panel before issuance completes must neither copy a stale
+  // prompt nor abandon a usable code. The browser cleans up the unused grant.
+  const delayed=Promise.withResolvers(),release=Promise.withResolvers();
+  await page.route('**/console-api/runs/v1/invitations',async route=>{
+    const response=await route.fetch();
+    delayed.resolve(await response.json());
+    await release.promise;
+    await route.fulfill({response});
+  },{times:1});
+  await page.evaluate(()=>window.copied=null);
+  await click(guide,'复制接入提示词');
+  const late=await delayed.promise;
+  await close();
+  const cleanup=page.waitForResponse(r=>r.url().endsWith('/invitations/'+late.id)&&r.request().method()==='DELETE');
+  release.resolve();
+  assert.equal((await (await cleanup).json()).status,'revoked');
+  assert.equal(await page.evaluate(()=>window.copied),null);
+  console.log('Preview, fallback, pending copy reuse, revocation and stale response passed');
+
+  await choose(orders,77,false);
+  await open();
+  assert.match(await guide.innerText(),/未应用.*园区双工单争用/);
+  await click(guide,'已配置 MCP');
+  const current=inputOf(await copy(page,'复制测试提示词'));
+  assert.equal(current.scene_id,park);assert.equal(current.config.seed,42);
+  await click(guide,'改用下次设置');
+  await click(guide,'已配置 MCP');
+  const staged=inputOf(await copy(page,'复制测试提示词'));
+  assert.equal(staged.scene_id,orders);assert.equal(staged.config.seed,77);
+  assert.deepEqual(staged.objective.task_ids,['verify']);
+  await close();
+  assert.deepEqual(await live(),original);
+  await choose(orders,77);
+  const {token}=await server.request('/runs/v1/integrations',server.operator,{label:'预配置 MCP'});
+  const mcp=mcpClient(base+'/control/mcp/control',token,AbortSignal.timeout(180000));
+  await open();
+  await guide.getByText('园区双工单争用',{exact:true}).waitFor();
+  await capture(page,'quick-test');
+  await click(guide,'已配置 MCP');
+  const text=await copy(page,'复制测试提示词');
+  assert(!text.includes(token)&&!text.includes('Bearer'));
+  const input=inputOf(text);
+  assert.deepEqual(input,staged);
+  assert.equal((await mcp('get_capabilities',{scene_id:orders})).scenes[0].id,orders);
+  const run=await mcp('create_run',input);
+  assert.equal((await mcp('create_run',input)).run_id,run.run_id);
+  await guide.getByText('Agent 已接入 · 第 0 步',{exact:true}).waitFor();
+  assert.equal(await guide.getByRole('link',{name:'查看运行'}).getAttribute('href'),'/#run='+run.run_id);
+  const mcpPass=await finish(mcp,run);
+  await guide.getByText('验收通过 · 第 '+mcpPass.tick+' 步',{exact:true}).waitFor();
+  await click(guide,'再测一次');
+  const next=inputOf(await copy(page,'复制测试提示词'));
+  assert.notEqual(next.request_id,input.request_id);
+  const mcpFail=await finish(mcp,await mcp('create_run',next),true);
+  await guide.getByText('验收未通过 · 第 '+mcpFail.tick+' 步',{exact:true}).waitFor();
+  await click(guide,'一次性邀请');
+  for(const aux of [false,true]){
+    const before=await live();
+    if(aux)await click(guide,'再测一次');
+    const text=await copy(page,'复制接入提示词');
+    const {url,code}=invitation(text,server);
+    assert(text.includes(orders)&&text.includes('77')&&!text.includes(token));
+    assert(!await page.evaluate(code=>JSON.stringify([location.href,sessionStorage,localStorage,document.body.textContent]).includes(code),code));
+    await guide.getByText('等待 Agent 领取',{exact:true}).waitFor();
+    const claim=await post(url,code,{request_id:randomUUID()});
+    assert.equal(claim.run.scene_id,orders);
+    assert.equal(claim.run.config.seed,77);
+    assert.deepEqual(claim.run.objective.task_ids,['verify']);
+    assert.equal(claim.run.tick,0);
+    const call=(name,body)=>post(claim.tools_url+'box_'+name,claim.access_token,body);
+    await guide.getByText('Agent 已接入 · 第 0 步',{exact:true}).waitFor();
+    if(!aux){
+      await capture(page,'quick-running');
+      const openTab=page.context().waitForEvent('page');
+      await guide.getByRole('link',{name:'查看运行'}).click();
+      const observer=await openTab;
+      await observer.locator('.mc-source').filter({hasText:/^只读世界服务$/}).waitFor();
+      assert.equal(observer.url(),claim.run.console_url);
+      await click(observer,'Agent 接入');
+      await observer.getByText(/当前是只读观察或历史画面/).waitFor();
+      assert.equal(await button(observer,'复制接入提示词').count(),0);
+      await observer.close();
+    }
+    const final=await finish(call,claim.run,aux);
+    await guide.getByText((aux?'验收未通过':'验收通过')+' · 第 '+final.tick+' 步',{exact:true}).waitFor();
+    if(aux)assert.match(await guide.innerText(),/备件已经耗尽/);
+    else{
+      await capture(page,'quick-passed');
+      const openTab=page.context().waitForEvent('page');
+      await guide.getByRole('link',{name:'查看回放'}).click();
+      const replay=await openTab;
+      await replay.waitForURL(claim.run.console_url);
+      await replay.waitForFunction(()=>typeof importedArchive!=='undefined'&&!!importedArchive);
+      await replay.close();
+    }
+    assert.deepEqual(await live(),before);
+    console.log('Contention · T+'+final.tick+' · '+final.result.reason+' · independent World');
+  }
+  await close();
+  // A non-default communication profile requires explicit opt-in, including
+  // after the new World is applied. It must not be reported as a clone.
+  await click(page,'运行设置');
+  await settings.locator('select[name=scenario]').selectOption(park);
+  await settings.getByLabel('随机种子').fill('123');
+  await settings.locator('.mc-settings-advanced > summary').click();
+  await settings.locator('select[name=linkProfile]').selectOption('long');
+  await click(settings,'应用并重新开始');
+  await page.waitForFunction(()=>state.sceneId==='industrial-park-v2'&&state.seed===123&&!busy);
+  await click(settings,'关闭实验工具');await page.waitForURL(base+'/');
+  await open();
+  assert.match(await guide.innerText(),/不保留通信/);
+  assert.doesNotMatch(await guide.innerText(),/未应用/);
+  assert(await button(guide,'复制接入提示词').isDisabled());
+  await guide.getByLabel('按标准模板测试').check();
+  assert(await button(guide,'复制接入提示词').isEnabled());
+  await close();
+  await click(page,'运行设置');
+  await settings.locator('.mc-settings-advanced > summary').click();
+  await settings.locator('select[name=linkProfile]').selectOption('default');
+  await click(settings,'关闭实验工具');await page.waitForURL(base+'/');
+  await choose('lunar-sampling-v1');
+  await open();
+  await guide.getByText('暂不支持直接测试').waitFor();
+  assert.equal(await button(page,'复制接入提示词').count(),0);
+  assert.equal(await button(page,'已配置 MCP').count(),0);
+  assert(!/验收未通过|已领取/.test(await guide.innerText()));
+  await close();
+
+  // Fixed published version and candidate binding, including already running
+  // trials when new claims are paused. No grading criteria enter the prompt.
+  const {draft,document,release:source}=await prepare(server);
+  await page.evaluate(doc=>new Promise((resolve,reject)=>{
+    const open=indexedDB.open('3dbox-scene-builder');
+    open.onerror=()=>reject(open.error);
+    open.onsuccess=()=>{
+      const db=open.result,tx=db.transaction('taskScenes','readwrite');
+      tx.objectStore('taskScenes').put({id:doc.id,name:doc.name,kind:'world',document:doc,updatedAt:new Date().toISOString()});
+      tx.oncomplete=()=>{db.close();resolve()};
+      tx.onabort=()=>reject(tx.error);
+    };
+  }),document);
+  await choose(document.id);
+  await open();
+  await guide.getByText(/当前版本还没有发布试题/).waitFor();
+  await click(guide,'测试我的 Agent');
+  const editor=page.getByRole('dialog',{name:'Agent 试题'});
+  await editor.waitFor();
+  await page.keyboard.press('Escape');await editor.waitFor({state:'hidden'});
+  await guide.waitFor();
+  await close();
+  const access=claim=>server.request('/evaluations/v1/access',server.operator,{publish:true,claim,reports:false});
+  await access(true);
+  const {published}=await publish(server,draft);
+  const owner=await register(server,'私有 MCP',{evaluation_protocol:protocol,transport:'mcp'},'v1',true);
+  const assigned=await batch(server,published,[owner]);
+  const route='/evaluations/v1/assignments/'+source.id;
+  await server.request(route,owner.owner.token,undefined,403);
+  const list=await server.request(route);
+  assert.equal(list.assignments.length,1);
+  await open();
+  const command=await copy(page,'复制领题指令');
+  assert(command.includes('box_list_evaluation_trials')&&command.includes(assigned.id)&&command.includes(owner.candidate.id));
+  assert(!command.includes(owner.owner.token)&&!command.includes(draft.release_id)&&!command.includes('threshold')&&!command.includes('case_id'));
+  await close();
+  const more=await batch(server,published,[owner]);
+  await open();
+  const choice=guide.getByRole('combobox');
+  await choice.waitFor();
+  assert.equal(await button(guide,'复制领题指令').count(),0);
+  await choice.selectOption(more.id+'/'+owner.candidate.id);
+  assert((await copy(page,'复制领题指令')).includes(more.id));
+  const trial=(await owner.call('list_evaluation_trials',{batch_id:more.id,candidate_id:owner.candidate.id})).trials[0];
+  await owner.call('start_evaluation_trial',{trial_id:trial.id,protocol});
+  await access(false);
+  await click(guide,'复制领题指令');
+  await guide.getByText(/领取状态已变化/).waitFor();
+  assert.match(await copy(page,'复制领题指令'),/只恢复本批次进行中的轮次/);
+  assert.equal((await server.request(route)).assignments.length,1);
+  await close();
+  const disconnected=await page.context().newPage();
+  try{
+    await disconnected.goto(base+'/#agent-connect');
+    const dialog=disconnected.getByRole('dialog',{name:'Agent 接入'});
+    await click(dialog,'打开场景设置');
+    const draft=disconnected.getByRole('dialog',{name:'场景与世界设置'});
+    await draft.locator('select[name=scenario]').selectOption(park);
+    await click(draft,'关闭实验工具');
+    await disconnected.waitForURL(base+'/');
+    await click(disconnected,'Agent 接入');
+    await dialog.getByLabel('按下次设置测试').waitFor();
+    assert(await button(dialog,'复制接入提示词').isDisabled());
+    await dialog.getByLabel('按下次设置测试').check();
+    assert(await button(dialog,'复制接入提示词').isEnabled());
+  }finally{await disconnected.close()}
+  console.log('No silent fallback; unpublished, single, multiple and paused private assignments passed');
+}
+(async()=>{
+  const password=randomUUID(),server=await startEvaluationServer({password,includeScene:true});
+  let browser;
+  try{
+    browser=await chromium.launch({args:['--disable-webgl']});
+    const context=await browser.newContext({viewport:{width:1280,height:800}});
+    assert((await context.request.post(server.consoleBase+'/auth/login',{headers:{origin:server.consoleBase},data:{username:'admin',password}})).ok());
+    await context.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{
+      if(window.denyCopy)throw Error('denied');
+      window.copied=text;
+    }}}));
+    const page=await context.newPage(),errors=[];
+    context.on('page',p=>p.on('pageerror',e=>errors.push(e.message)));
+    page.on('pageerror',e=>errors.push(e.message));
+    page.setDefaultTimeout(20000);
+    try{await check(page,server)}
+    catch(e){
+      const panel=page.locator('#mc-connect-panel');
+      if(await panel.count())console.error((await panel.innerText()).replace(/box_invite_[a-f0-9]+/g,'[redacted]').slice(0,650));
+      console.error(errors);
+      throw e;
+    }
+    assert.deepEqual(errors,[]);
+  }finally{await browser?.close();await server.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

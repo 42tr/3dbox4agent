@@ -92,12 +92,11 @@ Use `admin` and the password you entered. Keep the same credentials and data vol
 
 </details>
 
-1. [Configure a Console login](docs/docker-standalone.md#配置登录) to issue credentials or run managed evaluations. A preview alone does not enable these controls.
-2. Open [Agent 接入](http://127.0.0.1:8787/#agent-connect) (Connect agent). Sign in, name the integration and select **签发令牌** (Issue token). Save the token when it is shown.
-3. Copy the Streamable HTTP or stdio template into your MCP client. For the standalone server, the HTTP endpoint is `http://127.0.0.1:8787/control/mcp/control`. Store the integration token in the client. Keep it out of prompts and source control.
-4. Try this prompt and open the returned Console link to review the result.
+1. Open **运行设置 → 任务场景**, choose **现代工业园区** (Industrial Park) or **园区双工单争用** (Competing Work Orders) and select **应用并重新开始**. The default garden maze does not support this test yet.
+2. Open [Agent 接入](http://127.0.0.1:8787/#agent-connect) (Connect agent). [Sign in as an administrator](docs/docker-standalone.md#配置登录) and select **复制接入提示词** (Copy prompt). Send it to a trusted agent that can make HTTP requests to this Console. The invitation can be claimed once within five minutes. A localhost URL works only on the same machine.
+3. The agent starts a separate run. Follow its progress in the panel, check the [result](output/agent-prompt/console-result.png) and select **查看回放** (View replay). Your original simulation stays untouched.
 
-> Use 3DBox MCP to call `box_get_capabilities`. If `industrial-park-v2` is available, start a separate run and share the Console link. Complete the inspection, confirmation, parts delivery, repair and verification. Report which checks passed and link to the relevant events.
+Already connected via MCP? Select **已配置 MCP → 复制测试提示词** to copy a prompt without credentials. For a custom scene, choose an assigned batch for its published version. Find Streamable HTTP and stdio setup under **长期接入与手动配置**. The standalone HTTP endpoint is `http://127.0.0.1:8787/control/mcp/control`. Keep long-lived tokens in the client.
 
 [Agent guide](docs/mcp-agent-guide.md) · [Worker adapter](examples/evaluation/survey.js) · [HTTP and gRPC](packages/control-server/README.md) · [Python SDK](sdk/python/SDK-README.md)
 

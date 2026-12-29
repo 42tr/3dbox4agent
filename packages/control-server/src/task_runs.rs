@@ -28,6 +28,7 @@ use tokio::sync::Mutex as AsyncMutex;
 use uuid::Uuid;
 
 mod archive;
+mod invitations;
 #[path = "leaderboard.rs"]
 mod leaderboard;
 #[path = "evaluations/mod.rs"]
@@ -136,13 +137,15 @@ pub fn tool_definitions() -> Vec<Value> {
 const PARK_SCENE: &str = "industrial-park-v2";
 const CONTENTION_SCENE: &str = "industrial-park-contention-v1";
 
-fn scene(id: &str) -> Result<Value> {
-    let source = match id {
+fn scene_source(id: &str) -> Result<&'static str> {
+    Ok(match id {
         PARK_SCENE => include_str!("../../world/scenes/industrial-park-v2.json"),
         CONTENTION_SCENE => include_str!("../../world/scenes/industrial-park-contention-v1.json"),
         _ => bail!("scene_not_supported"),
-    };
-    Ok(serde_json::from_str(source)?)
+    })
+}
+fn scene(id: &str) -> Result<Value> {
+    Ok(serde_json::from_str(scene_source(id)?)?)
 }
 
 // Custom suites pin the two endpoints, all other park properties remain embedded.
@@ -601,16 +604,19 @@ impl RunService {
         Ok(false)
     }
 
-    pub async fn call(&self, p: &Principal, name: &str, input: Value) -> Result<Value> {
-        {
-            let mut windows = self.rate_windows.lock().unwrap();
-            let window = windows.entry(p.id.clone()).or_insert((now(), 0));
-            if window.0 != now() {
-                *window = (now(), 0)
-            };
-            ensure!(window.1 < 120, "rate_limited");
-            window.1 += 1;
+    fn rate_limit(&self, key: &str, limit: u32) -> Result<()> {
+        let mut windows = self.rate_windows.lock().unwrap();
+        let second = now();
+        let window = windows.entry(key.to_owned()).or_insert((second, 0));
+        if window.0 != second {
+            *window = (second, 0)
         }
+        ensure!(window.1 < limit, "rate_limited");
+        window.1 += 1;
+        Ok(())
+    }
+    pub async fn call(&self, p: &Principal, name: &str, input: Value) -> Result<Value> {
+        self.rate_limit(&p.id, 120)?;
         let schema = TOOL_DEFINITIONS
             .iter()
             .find(|t| t["name"] == name)
@@ -833,14 +839,15 @@ impl RunService {
         Ok(token)
     }
     async fn create(&self, p: &Principal, input: Value) -> Result<Value> {
-        self.create_with_evaluation(p, input, None, None).await
+        self.create_run(p, input, None, None, None).await
     }
-    async fn create_with_evaluation(
+    async fn create_run(
         &self,
         p: &Principal,
         input: Value,
         evaluation: Option<Value>,
         assessment: Option<(&Value, &Value)>,
+        claim: Option<invitations::Claim>,
     ) -> Result<Value> {
         ensure!(!p.operator, "integration_token_required");
         let _creation = self.create_lock.lock().await;
@@ -931,12 +938,16 @@ impl RunService {
             run["require_maintenance_evidence"] = json!(false);
         }
         if let Some(evaluation) = evaluation { run["evaluation"] = evaluation; }
-        let (r, _) = self.store.create(
+        let (r, _) = self.store.create_guarded(
             run,
             &p.id,
             request,
             &signature,
             p.scopes["max_concurrency"].as_u64().unwrap_or(1),
+            |tx| match claim {
+                Some(claim) => claim.accept(tx),
+                None => Ok(()),
+            },
         )?;
         let id = field(&r, "run_id")?;
         let _guard = self.lock(id).lock_owned().await;
@@ -1502,6 +1513,7 @@ impl RunService {
             // Re-check credential revocation during a long call.
             ensure!(
                 p.operator
+                    || invitations::owns_run(p, &r)
                     || self
                         .store
                         .integrations()?
@@ -1883,6 +1895,10 @@ impl RunService {
                         && now().saturating_sub(r["last_active"].as_u64().unwrap_or(now()))
                             >= r["config"]["idle_timeout_seconds"].as_u64().unwrap_or(300)
                     {
+                        if invitations::is_trial(&r) {
+                            let _ = svc.stop(id, "timeout", "idle_timeout");
+                            continue;
+                        }
                         let _ = svc.store.edit(
                             id,
                             |r| {
@@ -2087,7 +2103,10 @@ impl IntoResponse for ApiError {
         let code = self.0.to_string();
         let status = match code.as_str() {
             "unauthorized" => StatusCode::UNAUTHORIZED,
-            "rate_limited" => StatusCode::TOO_MANY_REQUESTS,
+            "rate_limited" | "invitation_limit" => StatusCode::TOO_MANY_REQUESTS,
+            "invitation_inactive" => StatusCode::GONE,
+            "invitation_not_found" => StatusCode::NOT_FOUND,
+            "random_uuid_required" | "invalid_invitation" | "secure_origin_required" => StatusCode::BAD_REQUEST,
             "invalid_run_limit" | "invalid_run_cursor" | "invalid_run_view" => StatusCode::BAD_REQUEST,
             "forbidden" | "integration_token_required" => StatusCode::FORBIDDEN,
             "run_not_found" | "integration_not_found" => StatusCode::NOT_FOUND,
@@ -2112,6 +2131,9 @@ pub async fn auth(State(s): State<RunService>, req: Request<Body>, next: Next) -
             return ApiError(e).into_response();
         }
     }
+    check_source(req, next).await
+}
+async fn check_source(req: Request<Body>, next: Next) -> Response {
     let host = req
         .headers()
         .get(header::HOST)
@@ -2156,6 +2178,7 @@ pub async fn auth(State(s): State<RunService>, req: Request<Body>, next: Next) -
 }
 pub fn router<S: Clone + Send + Sync + 'static>(svc: RunService) -> Router<S> {
     Router::new()
+        .merge(invitations::management())
         .merge(leaderboard::router())
         .merge(evaluations::router())
         .route("/runs/v1/capabilities", get(capabilities))
@@ -2171,8 +2194,9 @@ pub fn router<S: Clone + Send + Sync + 'static>(svc: RunService) -> Router<S> {
         .route("/runs/v1/runs/{id}/result", get(get_run))
         .route("/runs/v1/runs/{id}/report", get(report))
         .route("/runs/v1/tools/{tool}", post(tool_call))
-        .layer(DefaultBodyLimit::max(16384))
         .layer(middleware::from_fn_with_state(svc.clone(), auth))
+        .merge(invitations::agent().layer(middleware::from_fn(check_source)))
+        .layer(DefaultBodyLimit::max(16384))
         .with_state(svc)
 }
 async fn capabilities(State(s): State<RunService>, h: HeaderMap) -> ApiResult {
