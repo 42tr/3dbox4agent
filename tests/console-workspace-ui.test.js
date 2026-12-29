@@ -32,6 +32,7 @@ const close=server=>new Promise(resolve=>{server.closeAllConnections();server.cl
   await page.route('**/control/world/health',async route=>route.fulfill({response:await page.request.get(worldUrl+'/health')}));
   await click('重试世界服务');
   await button('开始运行').waitFor();
+  await require('./fixtures/task-scenes').openIndustrialPark(page);
   const picker=page.locator('.mc-view-toggle');
   const stage=page.locator('.mc-stage');
   const delivery=page.locator('[data-step="deliver"]');

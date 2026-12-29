@@ -14,6 +14,7 @@ node tests/photo-modeling.test.js
 node tests/scene-runtime.test.js
 node tests/scene-import.test.js
 node tests/scene-templates.test.js
+node tests/garden-maze.test.js
 node tests/scene-node-visuals.test.js
 node tests/scene-service.test.js
 node tests/scene-spawns.test.js

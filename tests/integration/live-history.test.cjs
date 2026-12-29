@@ -17,7 +17,9 @@ const Replay=require('../../src/replay');
   page.on('pageerror',e=>errors.push(e.message));
   await page.goto(server.consoleBase);
   await page.waitForFunction(()=>remoteId&&streamReady&&!busy);
-  assert(await page.evaluate(()=>connectRemote({...draftRunConfig(),dispatchMode:'external'})));
+  // The 15-device fleet rolls the history window and crosses 50 MiB by
+  // revision 1050. The default garden has only a single rover.
+  assert(await page.evaluate(()=>connectRemote({...draftRunConfig(),sceneId:'industrial-park-v2',dispatchMode:'external'})));
   await page.waitForFunction(()=>streamReady&&!busy&&revision===0);
   const {session,token}=await page.evaluate(()=>({session:remoteId,token:remoteToken}));
   const selectedTask=page.locator('.mc-task-strip button').last();

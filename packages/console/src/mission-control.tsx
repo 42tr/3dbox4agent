@@ -47,7 +47,7 @@ import {TaskCoordinationControls} from './task-coordination-controls';
 import {createCoordinatorController,projectCoordinator,coordinatorView,type CoordinatorContext} from './task-coordination';
 import {createCoordinatorCredentialController} from './coordinator-credentials';
 import {WorldSettingControls} from './world-setting-controls';
-import {createWorldSettingsController,settingsOptions,DEFAULT_SCENE_ID,defaultWorldSettings,previewSettingsSeed,validateSettings,settingsConnectionDisabled,configuredScene,customSettings,settingsSession,type SettingsContext} from './world-settings';
+import {createWorldSettingsController,settingsOptions,DEFAULT_SCENE_ID,DEFAULT_SCENE_NAME,defaultWorldSettings,previewSettingsSeed,validateSettings,settingsConnectionDisabled,configuredScene,customSettings,settingsSession,type SettingsContext} from './world-settings';
 import {WorldDisturbanceControls} from './world-disturbance-controls';
 import {createDisturbanceController,projectDisturbances,type DisturbanceContext} from './world-disturbances';
 import {createDeviceController,deviceBlock,type DeviceAvailability,type DeviceDraft,type DeviceResult,type DeviceTask,type DeviceContext} from './device-actions';
@@ -62,7 +62,7 @@ type CameraFrame={version?:number;agentId:string;tick:number;width:number;height
 type Agent={rescue?:{workTicks:number};camera?:CameraConfig;mobility?:string;sensorRange?:number;communicationRange?:number;speed?:number;deployableRelay?:true;relayState?:{deployed:boolean;deployedTick?:number;taskId?:string;position?:[number,number]};thermal?:{limitC:number;resumeC:number};thermalState?:ThermalState;id:string;name:string;role:string;battery:number;status:string;disabled:boolean;x:number;y:number;taskId?:string;capabilities?:string[]};
 type InspectorDevice={context:DeviceContext;telemetry:Parameters<typeof projectDeviceObservations>[0]&{availableActions:DeviceAvailability[]}};
 type Mission={playback?:ReplayControls;inspectDevice?:(id:string)=>InspectorDevice|undefined;fixedSensors?:FixedSensor[];cardTaskTypes?:Pick<DeviceTask,'capability'|'behavior'>[];cameraFrames?:Record<string,CameraFrame>;renderReplayCamera?:(agentId:string)=>CameraFrame|undefined;constructionConfigured?:boolean;construction?:ConstructionView|null;materials?:MaterialView|null;heightfield?:{rows:number;cols:number;heights:number[];maxSlopeDegrees:number};replay?:ReplayView;chain?:TaskChainView;messages?:MessageContext;flow?:FlowView;sceneId:string;worldSize?:number;sceneName:string;tick:number;running:boolean;manualExecuting?:boolean;speed?:number;speedDisabled?:boolean;faultDisabled?:boolean;physicsMode?:string;executionMode?:string;playLabel?:string;statusLabel?:string;dispatchMode?:string;done:boolean;failed:boolean;selected:string;agents:Agent[];tasks:ExecutionTask[];events:ExecutionEvent[];frame:number;frames:number;is3d:boolean;available3d:boolean;lunarStatus?:'loading'|'failed'|'ready';graphicsFailure?:{code:string;title:string;body:string;help:string}|null;obstacles?:any[];source:string;connectAvailable?:boolean;connectDisabled?:boolean;connectLabel?:string;playDisabled:boolean;resetDisabled:boolean;connectionError?:string;creationPending?:boolean;sessionCleanup?:{busy:boolean;mayBeRunning:boolean};lidarAvailable?:boolean;sceneDisabled:boolean;observer:boolean;observerRunId?:string;remoteSession?:boolean;manual?:AssignmentContext;device?:DeviceContext;disturbances?:DisturbanceContext;geometry?:GeometryContext;settings?:SettingsContext;coordination?:CoordinatorContext;commandNodes?:NodeView;planReview?:PlanView};
-let snapshot:Mission={sceneId:DEFAULT_SCENE_ID,sceneName:'现代工业园区',tick:0,running:false,done:false,failed:false,selected:'global',agents:[],tasks:[],events:[],frame:0,frames:0,is3d:false,available3d:false,source:'世界服务未连接',playDisabled:true,resetDisabled:true,sceneDisabled:true,observer:false};
+let snapshot:Mission={sceneId:DEFAULT_SCENE_ID,sceneName:DEFAULT_SCENE_NAME,tick:0,running:false,done:false,failed:false,selected:'global',agents:[],tasks:[],events:[],frame:0,frames:0,is3d:false,available3d:false,source:'世界服务未连接',playDisabled:true,resetDisabled:true,sceneDisabled:true,observer:false};
 type ObserverOptions={signal?:AbortSignal;runId?:string;sceneRuntime?:unknown};
 type ObserverAction=(access:unknown,options?:ObserverOptions)=>Promise<void>;
 let actions:{[key:string]:any;openRunnerObserver?:ObserverAction}={};const subscribers=new Set<()=>void>();
@@ -228,6 +228,7 @@ function devicePriority(agent:Agent, taskAgent?:Agent) {
 }
 
 function deviceTitle(agent:Agent) {
+ if(agent.role==='rover'&&agent.name)return agent.name;
  const type=agent.role==='robot'&&agent.capabilities?.includes('repair')?'维修机器人':deviceTypeNames.get(agent.role);
  const number=/-([0-9]+)$/.exec(agent.id)?.[1];
  if(type&&number)return type+' '+number;

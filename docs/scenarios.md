@@ -1,6 +1,8 @@
 # 场景、实验与回放
 
-在 Console 打开 **运行设置 → 任务场景**，选择场景、种子和执行方式。点击 **应用并重新开始** 后，World 服务会创建新世界，推进仿真并提供快照。
+新打开的 Console 工作台默认载入[日晷花园迷宫](../output/garden-maze-workbench.png)。点击 **开始运行**，即可观察巡游车穿过迷宫。刷新当前页面会优先恢复仍然有效的原会话。
+
+在 **运行设置 → 任务场景** 中可选择其他场景、种子和执行方式。点击 **应用并重新开始** 后，World 服务会创建新世界，推进仿真并提供快照。
 
 要把搭建好的场景加入下拉列表，在场景编辑器点 **文件 → 保存为任务场景**。可在 **我的任务场景** 中切换已保存的世界任务和无人机训练场。详见[保存和切换任务场景](scene-builder.md#保存和切换任务场景)。
 
@@ -8,7 +10,8 @@
 
 | 想验证的行为 | 场景或配置 |
 | --- | --- |
-| 北侧巡检、西侧领取备件、东侧维修 | `industrial-park-v2`（Console 与内置 Runner 默认，224 × 224） |
+| 从南门出发，依次探访五个地标并走出北门 | [日晷花园迷宫](scene-builder.md#日晷花园迷宫) · `garden-maze-v1`（工作台和内置 Runner 实验默认，256 × 256 米） |
+| 北侧巡检、西侧领取备件、东侧维修 | 现代工业园区 · `industrial-park-v2`（224 × 224 米） |
 | 两张维修工单同时争用一辆运输车和最后一件备件 | [园区双工单争用](industrial-park-domain.md#双工单争用) · `industrial-park-contention-v1` |
 | 从缺件记录补入一件备件，比较两张工单的等待和验收 | [缺件后补货续跑](industrial-park-domain.md#缺件后补货续跑) · 同一场景的补货分支 |
 | 旧园区及并行任务 | `industrial-park-v1`、`industrial-park-parallel-v1` |
@@ -41,11 +44,13 @@ python3 packages/agent/python/multi_agent_demo.py \
 
 启用 `--observe-stream` 时，可用 `--url` 或 `BOX_WORLD_URL` 指定 WebSocket 观察流的服务地址。
 
-使用 Compose 时，打开 Console 左侧的 **Runner 实验** 选择 Runner 和实验参数，启动后可查看进度、停止或打开回放。也可以在命令行运行一次实验：
+运行迷宫时，将上面的场景参数改成 `--scene garden-maze-v1` 并保留 `--fault none`。迷宫只有一台巡游车，无法由其他设备接替。
+
+使用 Compose 时，打开 Console 的 **实验 → Runner 实验** 选择 Runner 和实验参数，启动后可查看进度、停止或打开回放。命令行也可以直接运行迷宫。
 
 ```sh
 docker compose run --rm -T runner \
-  python3 packages/agent/python/multi_agent_demo.py --fault none --physics rapier --archive > agent-run.json
+  python3 packages/agent/python/multi_agent_demo.py --scene garden-maze-v1 --fault none --physics rapier --archive > agent-run.json
 ```
 
 - 使用 `--scene-file` 运行文件场景。使用 `--schedule-plan` 时，由计划提供场景、种子、物理模式、步数上限和扰动，并使用固定步推进。可从[园区扰动计划](../examples/experiments/park-disturbances.json)或[海岸恢复计划](../examples/experiments/shore-sea-recovery.json)开始。

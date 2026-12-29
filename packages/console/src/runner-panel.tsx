@@ -1,6 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {consoleFetch,useConsoleSession} from './console-session';
-import {DEFAULT_SCENE_ID} from './world-settings';
+import {DEFAULT_SCENE_ID, DEFAULT_SCENE_NAME} from './world-settings';
 import {releaseErrors} from './scene-editor/run-release';
 import {equipmentName, orderStatus} from './maintenance-labels';
 import type {MaintenanceContention} from '@42tr/3dbox4agent-world/maintenance-order';
@@ -60,6 +60,7 @@ const statuses: Record<string, string> = {
 };
 
 const optionLabels: Record<string, string> = {
+  [DEFAULT_SCENE_ID]: DEFAULT_SCENE_NAME,
   'industrial-park-v2': '现代工业园区',
   'industrial-park-contention-v1': '园区双工单争用',
   'industrial-park-v1': '经典工业园区',

@@ -7,7 +7,7 @@ const E = require('../src/engine');
 const Init = require('../server/rust-world-initialization');
 
 const requiredScenes = [
-  'industrial-park-v1', 'industrial-park-v2', 'industrial-park-contention-v1', 'industrial-park-parallel-v1',
+  'garden-maze-v1', 'industrial-park-v1', 'industrial-park-v2', 'industrial-park-contention-v1', 'industrial-park-parallel-v1',
   'industrial-park-fixed-sensor-v1', 'industrial-park-risk-detour-v1',
   'industrial-park-risk-v1', 'industrial-park-priority-v1',
   'lunar-base-v1', 'lunar-terrain-v1', 'lunar-sampling-v1', 'lunar-relay-v1',

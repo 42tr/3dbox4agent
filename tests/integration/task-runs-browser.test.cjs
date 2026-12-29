@@ -755,6 +755,8 @@ async function verifyContentionResults(page,url,base,token) {
     await replayPage.waitForFunction(()=>remoteId&&!busy);
     await replayPage.getByRole('button', {name: '运行设置', exact: true}).click();
     const settings = replayPage.getByRole('dialog', {name: '场景与世界设置'});
+    assert.equal(await settings.locator('select[name=scenario]').inputValue(), 'garden-maze-v1');
+    await settings.locator('select[name=scenario]').selectOption('industrial-park-v2');
     await settings.getByLabel('随机种子').fill('77');
     const [receipt] = await Promise.all([
       replayPage.waitForResponse(response => response.request().method()==='POST' &&
@@ -764,6 +766,7 @@ async function verifyContentionResults(page,url,base,token) {
     assert.equal(receipt.status(), 201);
     const editableSession = await receipt.json();
     assert.equal(receipt.request().postDataJSON().seed, 77);
+    assert.equal(receipt.request().postDataJSON().sceneId, 'industrial-park-v2');
     // POST succeeds before history is loaded and the old world is replaced.
     // Both worlds have the same heading and source badge.
     const attached = () => replayPage.waitForFunction(id => remoteId === id && !busy, editableSession.sessionId);
@@ -880,6 +883,7 @@ async function verifyContentionResults(page,url,base,token) {
     await local.locator('.mc-source').filter({hasText:/^世界服务$/}).waitFor();
     assert.equal(await local.evaluate(()=>running),false);
     await verifyIdleViewport(local);
+    await require('../fixtures/task-scenes').openIndustrialPark(local);
     await local.getByRole('region',{name:'无人机 1 详情',exact:true}).waitFor();
     const localDrone=(await openDeviceList(local)).getByRole('button',{name:/^无人机 1\b/});
     assert.equal(await localDrone.getAttribute('aria-pressed'),'true');

@@ -39,7 +39,8 @@ const MAX_ARCHIVE_FAILURES: u8 = 12;
 const RUNNER_ONLINE_SECONDS: u64 = 12;
 const RECENT_RUNS: usize = 128;
 const MAX_RUNNERS: usize = 32;
-pub const SCENES: [&str; 14] = [
+pub const SCENES: [&str; 15] = [
+    "garden-maze-v1",
     "industrial-park-v2",
     "industrial-park-contention-v1",
     "industrial-park-v1",

@@ -1,6 +1,7 @@
 import {useState,useRef,useEffect,useMemo} from 'react';
 import {SceneStart} from './scene-start';
 import Runtime from '../../../scene-core/src/runtime.js';
+import {createGardenMaze} from './garden-maze';
 import {useEditHistory} from '../edit-history';
 import {TaskFlowEditor} from './task-flow-editor';
 import {TaskSceneDialog} from './task-scene-dialog';
@@ -334,6 +335,20 @@ export function SceneEditor({initialTraining,initialTaskScene,onTaskScene,onClos
  }
  function newScene(empty:boolean,tutorial=false){
   newProject(()=>Core.createDocument(uid('scene'),empty?'未命名场景':'我的巡检场景',empty),tutorial?startSceneLesson:undefined);
+ }
+ function newMaze(){
+  void perform(async signal=>{
+   await saveBeforeSwitch(signal);
+   const {document:next,asset}=await createGardenMaze(engine(),uid('maze'));
+   signal.throwIfAborted();
+   await localScenes.putAsset(asset.digest,asset.bytes,asset.name,asset.metadata);
+   signal.throwIfAborted();
+   openDocument(next);
+   setLibraryOpen(false);
+   setCollapsed(next.entities.filter((e:any)=>e.kind==='group').map((e:any)=>e.id));
+   setNotice('从碧色南门出发，穿过花廊和中央日晷泉，抵达橙色北门。点「试运行」查看巡游车的路线。');
+   if(viewport.current)enterPreview();
+  });
  }
  function copyProject(){
   newProject(()=>{
@@ -944,7 +959,7 @@ export function SceneEditor({initialTraining,initialTaskScene,onTaskScene,onClos
      {tree.map((e:any)=><div className={'se-tree-row'+(selected.includes(e.id)?' selected':'')} key={e.id} data-inherited-hidden={hierarchy.isHidden(e.id)} style={{paddingLeft:Math.min(hierarchy.ancestors(e.id).length,8)*10}}>
       {parents.has(e.id)&&!query.trim()&&!kindFilter&&<button aria-label={'折叠或展开'+e.name} aria-expanded={!collapsed.includes(e.id)}
        onClick={()=>setCollapsed(v=>v.includes(e.id)?v.filter(id=>id!==e.id):[...v,e.id])}>{collapsed.includes(e.id)?'▸':'▾'}</button>}
-      <button type="button" className="se-object-name"  onClick={event=>select(e.id,multiSelect||event.ctrlKey||event.metaKey)} onDoubleClick={()=>viewport.current?.focus(e.id)}><Cube size={14}/><span>{e.name||'未命名对象'}</span></button><button type="button" aria-label={(e.hidden?'显示':'隐藏')+e.name} disabled={editLocked} onClick={()=>commit(d=>{const target=d.entities.find((v:any)=>v.id===e.id);target.hidden=!target.hidden})}>{e.hidden?<EyeSlash size={13}/>:<Eye size={13}/>}</button><button type="button" aria-label={(e.locked?'解锁':'锁定')+e.name} disabled={editLocked} onClick={()=>commit(d=>{const target=d.entities.find((v:any)=>v.id===e.id);target.locked=!target.locked})}>{e.locked?<Lock size={13}/>:<LockOpen size={13}/>}</button></div>)}</section></>:<section><h2>{panel==='local'?'此浏览器中的工程':'服务器共享场景'}</h2><button type="button" className="se-primary" disabled={editLocked} onClick={()=>newScene(true)}><Plus size={14}/>新建空白场景</button><button type="button" disabled={editLocked} onClick={()=>newScene(false)}>新建巡检场景</button><button type="button" disabled={editLocked} onClick={newTransport}>新建运输中断试题</button><button type="button" disabled={busy||locked} onClick={()=>newProject(()=>Core.fromScene(sourceScene(),engine(),42,staticOnly))}>复制工作台当前场景</button><button type="button" disabled={busy||locked} onClick={copyProject}>当前工程另存副本</button>{(panel==='local'?localList:serverList).map(row=><button type="button" className="se-document" key={row.id} disabled={busy||locked} onClick={()=>openStored(row.id)}><b>{row.document?.name??row.name}</b><small>{row.updatedAt??row.updated_at}</small></button>)}{panel==='server'&&!serverAvailable&&<p className="se-hint">登录并启动 Scene 服务后可使用服务器保存。本地搭建不需要连接服务。</p>}</section>}
+      <button type="button" className="se-object-name"  onClick={event=>select(e.id,multiSelect||event.ctrlKey||event.metaKey)} onDoubleClick={()=>viewport.current?.focus(e.id)}><Cube size={14}/><span>{e.name||'未命名对象'}</span></button><button type="button" aria-label={(e.hidden?'显示':'隐藏')+e.name} disabled={editLocked} onClick={()=>commit(d=>{const target=d.entities.find((v:any)=>v.id===e.id);target.hidden=!target.hidden})}>{e.hidden?<EyeSlash size={13}/>:<Eye size={13}/>}</button><button type="button" aria-label={(e.locked?'解锁':'锁定')+e.name} disabled={editLocked} onClick={()=>commit(d=>{const target=d.entities.find((v:any)=>v.id===e.id);target.locked=!target.locked})}>{e.locked?<Lock size={13}/>:<LockOpen size={13}/>}</button></div>)}</section></>:<section><h2>{panel==='local'?'此浏览器中的工程':'服务器共享场景'}</h2><button type="button" className="se-primary" disabled={editLocked} onClick={()=>newScene(true)}><Plus size={14}/>新建空白场景</button><button type="button" disabled={editLocked} onClick={()=>newScene(false)}>新建巡检场景</button><button type="button" disabled={editLocked} onClick={newMaze}>新建花园迷宫</button><button type="button" disabled={editLocked} onClick={newTransport}>新建运输中断试题</button><button type="button" disabled={busy||locked} onClick={()=>newProject(()=>Core.fromScene(sourceScene(),engine(),42,staticOnly))}>复制工作台当前场景</button><button type="button" disabled={busy||locked} onClick={copyProject}>当前工程另存副本</button>{(panel==='local'?localList:serverList).map(row=><button type="button" className="se-document" key={row.id} disabled={busy||locked} onClick={()=>openStored(row.id)}><b>{row.document?.name??row.name}</b><small>{row.updatedAt??row.updated_at}</small></button>)}{panel==='server'&&!serverAvailable&&<p className="se-hint">登录并启动 Scene 服务后可使用服务器保存。本地搭建不需要连接服务。</p>}</section>}
    </aside>
    <div className="se-workspace" role="main"><div className="se-view-tools">{panels.toggle("left")}
     {!training&&!sceneLesson&&!hallKit&&!locked&&<button type="button" ref={guideTrigger} className="se-tutorial-entry" aria-haspopup="dialog" disabled={editLocked} onClick={()=>setSceneLesson('intro')}><BookOpen size={15} weight="duotone"/>搭建教程</button>}
@@ -1001,7 +1016,7 @@ export function SceneEditor({initialTraining,initialTaskScene,onTaskScene,onClos
     {offerStart&&<SceneStart busy={busy}
      dismiss={()=>{setDismissedStart(true);root.current?.focus({preventScroll:true})}}
      draw={()=>{setDismissedStart(true);showLibrary('shapes')}}
-     example={newExample} inspection={()=>newScene(false)} delivery={newTransport} training={()=>newTraining()}
+     example={newExample} inspection={()=>newScene(false)} delivery={newTransport} training={()=>newTraining()} maze={newMaze}
      open={files=>{
       const file=files[0];
       if(/\.glb$/i.test(file.name))void beginSceneImport(file,null);
