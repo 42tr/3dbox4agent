@@ -1,0 +1,188 @@
+'use strict';
+// Exercise the public Console proxy, isolated Control DB and real World together.
+const assert = require('node:assert/strict');
+const {randomUUID} = require('node:crypto');
+const {DatabaseSync} = require('node:sqlite');
+const {setTimeout:delay} = require('node:timers/promises');
+const path = require('node:path');
+const {startEvaluationServer} = require('../../scripts/lib/evaluation-server');
+const {driveRun} = require('../../packages/control/src/transport-agent');
+const templates = require('../../packages/control/schemas/quick-tests.v1.json');
+
+(async()=>{
+  const password = randomUUID();
+  const server = await startEvaluationServer({password});
+  const base = server.consoleBase, root = '/runs/v1/invitations';
+  const manage = base+'/console-api'+root, agent = base+'/control'+root;
+  const park = {scene_id:'industrial-park-v2',seed:42,physics_mode:'kinematic'};
+  const db = new DatabaseSync(path.join(server.dir,'control','control.sqlite3'));
+  db.exec('PRAGMA busy_timeout=5000');
+  const count = table=>db.prepare('SELECT count(*) AS n FROM '+table).get().n;
+  async function request(url,{body,token,cookie,method=body?'POST':'GET',origin,expected=200}={}) {
+    const res=await fetch(url,{method,redirect:'error',signal:AbortSignal.timeout(35000),
+      headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{}),
+        ...(cookie?{cookie}:{}),...(origin?{origin}:{})},body:body&&JSON.stringify(body)});
+    const data=await res.json();
+    assert.equal(res.status,expected,[method,url,res.status,data.code].join(' '));
+    if(expected===200)assert.match(res.headers.get('cache-control'),/no-store/);
+    return data;
+  }
+  try{
+    const login = await fetch(base+'/auth/login',{method:'POST',headers:{'content-type':'application/json',origin:base},
+      body:JSON.stringify({username:'admin',password})});
+    assert.equal(login.status,200);
+    const cookie=login.headers.get('set-cookie').split(';')[0];
+    const admin=(suffix,options={})=>request(manage+suffix,{origin:base,cookie,...options});
+    const issue=(body=park,expected=200)=>admin('',{body,expected});
+    const claim=(token,body,expected=200)=>request(agent+'/claim',{body,token,expected});
+    const req={request_id:randomUUID()};
+    await request(manage,{body:park,origin:base,expected:401});
+    await request(manage,{body:park,cookie,expected:403});
+    await admin('/claim',{body:req,expected:404});
+    await admin('/tools/box_get_run',{body:{},expected:404});
+    await request(agent+'/claim',{cookie,body:req,expected:401});
+    await claim(server.operator,req,401);
+    const integration=await server.request('/runs/v1/integrations',server.operator,{label:'existing'});
+    await server.request(root,integration.token,park,403);
+    await issue({...park,objective:{type:'scene_completed'}},400);
+    await issue({...park,scene_id:'lunar-sampling-v1'},409);
+    const unused=await issue();
+    assert.equal(unused.expires_at-unused.server_time,300);
+    assert.equal((await admin('/'+unused.id,{method:'DELETE'})).status,'revoked');
+    await claim(unused.code,req,410);
+    const waiting=await issue();
+    const before=await admin('/'+waiting.id);
+    assert.equal(before.status,'waiting');
+    assert(!('code' in before));
+    assert.equal(count('task_runs'),0);
+    for(const body of [{request_id:'not-random'},{request_id:'00000000-0000-0000-0000-000000000000'},{...req,seed:9}]){
+      await claim(waiting.code,body,400);
+    }
+    await server.request(root+'/'+waiting.id,integration.token,undefined,403);
+    await server.request('/runs/v1/capabilities',waiting.code,undefined,401);
+    await server.restartControl();
+    const [first,retry]=await Promise.all([claim(waiting.code,req),claim(waiting.code,req)]);
+    assert.equal(first.run.run_id,retry.run.run_id);
+    assert(first.access_token===retry.access_token);
+    assert.equal(first.tools_url,agent+'/tools/');
+    const {run_id}=first.run;
+    assert.equal(first.run.console_url,base+'/#run='+run_id);
+    assert.equal(first.run.config.max_ticks,1000);
+    assert.equal(first.run.config.max_wall_seconds,900);
+    assert.equal(first.run.config.idle_timeout_seconds,300);
+    assert.equal(first.run.config.seed,42);
+    assert.equal(first.run.tick,0);
+    assert.equal(first.run.objective.type,'scene_completed');
+    assert.equal(count('task_runs'),1);
+    assert.equal(count('integrations'),1);
+    assert.equal((await claim(waiting.code,{request_id:randomUUID()},409)).code,'already_claimed');
+    await admin('/'+waiting.id,{method:'DELETE',expected:409});
+    const active=await admin('/'+waiting.id);
+    assert.equal(active.status,'running');
+    assert.equal(active.run_id,run_id);
+    assert.equal(active.tick,0);
+    assert.deepEqual(first.tools.map(t=>t.name).sort(),['box_advance','box_assign_task','box_get_run','box_observe','box_submit_action']);
+    const variants=first.tools.find(t=>t.name==='box_submit_action').inputSchema.properties.action.oneOf;
+    assert.deepEqual(variants.map(x=>x.properties.type.enum),[['execute_task']]);
+    const checkProjection=run=>{
+      assert(!JSON.stringify(run).match(/admin_token|observer_token|creation_key|credentials|recording_context|owner_id|owner_label|sourceSha256/));
+      assert.equal(run.run_id,run_id);
+      assert.equal(run.scene_id,park.scene_id);
+      assert(Number.isInteger(run.world_revision)&&Number.isInteger(run.control_epoch));
+    };
+    checkProjection(first.run);
+    for(const secret of [waiting.code,req.request_id,first.access_token]){
+      assert(!JSON.stringify(active).includes(secret));
+      const stored=['task_invitations','task_runs','run_events'].map(table=>db.prepare('SELECT * FROM '+table).all());
+      assert(!JSON.stringify(stored).includes(secret));
+    }
+    const call=(name,body,expected=200)=>request(first.tools_url+'box_'+name,{body,token:first.access_token,expected});
+    for(const tool of ['create_run','cancel_run','start_evaluation_trial','get_events','resume_run']){
+      await call(tool,{run_id},403);
+    }
+    await call('get_run',{run_id:randomUUID()},403);
+    await call('submit_action',{run_id,control_epoch:1,agent_id:'robot',
+      action:{type:'scan',requestId:randomUUID(),targetTick:1,expiresTick:40}},409);
+    await server.request('/runs/v1/runs/'+run_id,first.access_token,undefined,401);
+    await server.request('/runs/v1/integrations',first.access_token,undefined,401);
+    await server.request('/runs/v1/tools/box_get_run',first.access_token,{run_id},401);
+    await server.restartControl();
+    const replay=await claim(waiting.code,req);
+    assert(replay.access_token===first.access_token);
+    assert.equal(replay.run.run_id,run_id);
+    // Claim expiration must not invalidate the already bound run.
+    db.prepare('UPDATE task_invitations SET expires_at=0 WHERE id=?').run(waiting.id);
+    await claim(waiting.code,req,410);
+    const resumed=await call('get_run',{run_id});
+    checkProjection(resumed);
+    const done=await driveRun(call,resumed,tasks=>tasks,[],{onProgress:checkProjection});
+    checkProjection(done);
+    assert.equal(done.result.success,true);
+    assert.equal(done.tick,110);
+    assert.equal(done.archive_status,'ready');
+    assert.equal((await call('get_run',{run_id})).console_url,first.run.console_url);
+    assert.deepEqual((await admin('/'+waiting.id)).result,done.result);
+    await call('observe',{run_id,view:'coordinator'},403);
+    await call('advance',{run_id},403);
+    db.prepare("UPDATE task_runs SET body=json_set(body,'$.finished_at',0) WHERE id=?").run(run_id);
+    await call('get_run',{run_id},401);
+    const expired=await issue();
+    db.prepare('UPDATE task_invitations SET expires_at=0 WHERE id=?').run(expired.id);
+    assert.equal((await admin('/'+expired.id)).status,'expired');
+    await claim(expired.code,req,410);
+    const next=await issue({...park,seed:0,physics_mode:'rapier',scene_id:'industrial-park-contention-v1'});
+    const race=await Promise.all([randomUUID(),randomUUID()].map(request_id=>fetch(agent+'/claim',{
+      method:'POST',headers:{authorization:'Bearer '+next.code,'content-type':'application/json'},body:JSON.stringify({request_id})
+    })));
+    assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
+    const winner=await race.find(r=>r.ok).json();
+    assert.equal(winner.run.config.physics_mode,'rapier');
+    assert.equal(winner.run.config.seed,0);
+    assert.deepEqual(winner.run.objective.task_ids,['verify']);
+    assert.equal(count('task_runs'),2);
+    assert.equal(count('integrations'),1);
+    // The status panel is an observer. Polling it cannot renew the idle budget.
+    db.prepare("UPDATE task_runs SET body=json_set(body,'$.last_active',0) WHERE id=?").run(winner.run.run_id);
+    let idle;
+    for(let i=0;i<60;i++){
+      idle=await admin('/'+next.id);
+      if(idle.status==='timeout')break;
+      await delay(150);
+    }
+    assert.equal(idle.status,'timeout');
+    assert.equal(idle.reason,'idle_timeout');
+    assert.equal(idle.archive_status,'ready');
+    const settings={...park,physics_mode:'rapier',seed:4294967295};
+    const last=await issue(settings);
+    const receipt=await claim(last.code,{request_id:randomUUID()});
+    assert.equal(receipt.run.config.seed,settings.seed);
+    assert.equal(receipt.run.config.physics_mode,'rapier');
+    const stop={run_id:receipt.run.run_id,request_id:randomUUID(),control_epoch:receipt.run.control_epoch};
+    await server.request('/runs/v1/tools/box_cancel_run',server.operator,stop);
+    await request(receipt.tools_url+'box_advance',{body:{run_id:stop.run_id},token:receipt.access_token,expected:403});
+    assert(['stopping','cancelled'].includes((await admin('/'+last.id)).status));
+    // Authorization and template binding also hold on the MCP lookup route.
+    const lookup='/runs/v1/prompt-runs/'+last.id;
+    await server.request(lookup,integration.token,undefined,403);
+    await server.request(lookup,server.operator,undefined,400);
+    assert.equal((await server.request('/runs/v1/prompt-runs/'+randomUUID())).run,null);
+    // One request may be copied to more than one preconfigured Agent. Never
+    // mix their results or expose another identity's data in the projection.
+    const input={request_id:randomUUID(),scene_id:park.scene_id,objective:templates[park.scene_id].objective,
+      config:{seed:park.seed,physics_mode:park.physics_mode,execution_mode:'agent',dispatch_mode:'external'}};
+    const byRequest='/runs/v1/prompt-runs/'+input.request_id;
+    const create=token=>server.request('/runs/v1/tools/box_create_run',token,input);
+    const one=await create(integration.token);
+    const single=await server.request(byRequest);
+    assert.equal(single.run.run_id,one.run_id);
+    assert(!('owner_id' in single.run || 'credentials' in single.run));
+    const other=await server.request('/runs/v1/integrations',server.operator,{label:'other'});
+    const two=await create(other.token);
+    assert.notEqual(one.run_id,two.run_id);
+    assert.deepEqual(await server.request(byRequest),{ambiguous:true});
+    console.log('Single-use invitations, proxy isolation, retries, restart, expiry, scoped tools and real run passed');
+  }finally{
+    db.close();
+    await server.close();
+  }
+})().catch(error=>{console.error(error);process.exitCode=1});

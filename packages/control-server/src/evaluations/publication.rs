@@ -313,6 +313,80 @@ async fn release(State(s): State<RunService>, h: HeaderMap, Path(id): Path<Strin
     Ok(Json(record))
 }
 
+// Look up the exact scene release, never a display name. This is an operator
+// view of assignable work, independent of the private results switch. Do not
+// send drafts, case data, verdicts or integration credentials to the panel.
+async fn assignments(
+    State(s): State<RunService>,
+    h: HeaderMap,
+    Path(source): Path<String>,
+) -> ApiResult {
+    operator(&s, &h)?;
+    let enabled = access(&s)?.claim;
+    let data = s.store.transaction(|tx| {
+        let mut query = tx.prepare(
+            "SELECT body FROM evaluation_releases WHERE json_extract(body,'$.draft.release_id')=?"
+        )?;
+        let mut rows = query.query([&source])?;
+        let mut found = false;
+        let mut usable = false;
+        let mut items = Vec::new();
+        // Match the current attempt, just as in the Agent trial listing. A
+        // paused workspace still allows recovery of already running trials.
+        let mut choices = tx.prepare(
+            "SELECT b.id,json_extract(b.body,'$.name'),c.id,c.body,
+                    count(*) FILTER (WHERE r.id IS NULL),
+                    count(*) FILTER (WHERE json_extract(r.body,'$.status') IN ('starting','running','stopping'))
+             FROM evaluation_batches b
+             JOIN evaluation_trials t ON t.batch=b.id
+             JOIN evaluation_candidates c ON c.id=t.candidate
+             JOIN integrations i ON i.id=json_extract(c.body,'$.integration_id')
+             LEFT JOIN task_runs r ON json_extract(r.body,'$.evaluation.trial_id')=+t.id
+                 AND json_extract(r.body,'$.evaluation.attempt')=json_extract(t.body,'$.attempt')
+             WHERE json_extract(b.body,'$.suite.id')=?1
+               AND json_extract(c.body,'$.settings.evaluation_protocol')=?2
+               AND json_extract(c.body,'$.settings.transport')='mcp'
+               AND json_extract(i.body,'$.revoked')=0 AND json_extract(i.body,'$.expires_at')>?3
+               AND json_extract(i.body,'$.coordinator')=1 AND json_extract(i.body,'$.max_wall_seconds')>=?4
+               AND coalesce(json_extract(i.body,'$.evaluation_demo'),0)=0
+               AND coalesce(json_extract(i.body,'$.transport_demo'),0)=0
+             GROUP BY b.id,c.id ORDER BY b.rowid DESC,c.id"
+        )?;
+        while let Some(row) = rows.next()? {
+            found = true;
+            let release: Value = serde_json::from_str(row.get_ref(0)?.as_str()?)?;
+            if !available(&release) {
+                continue;
+            }
+            let manifest = manifest(&release);
+            let id = field(&manifest, "id")?;
+            let allowed = enabled && !Store::evaluation_blocked(tx, id)?;
+            usable |= allowed;
+            let mut work = choices.query(params![
+                id, PROTOCOL, now(), manifest["config"]["max_wall_seconds"].as_u64()
+            ])?;
+            while let Some(choice) = work.next()? {
+                let pending: u64 = choice.get(4)?;
+                let running: u64 = choice.get(5)?;
+                if running == 0 && (!allowed || pending == 0) {
+                    continue;
+                }
+                let c: Value = serde_json::from_str(choice.get_ref(3)?.as_str()?)?;
+                items.push(json!({
+                    "scene_id":manifest["scene_id"], "release_id":id, "name":manifest["name"],
+                    "batch_id":choice.get::<_,String>(0)?, "batch_name":choice.get::<_,String>(1)?,
+                    "candidate_id":choice.get::<_,String>(2)?, "agent_name":c["agent_name"],
+                    "agent_version":c["agent_version"], "model":c["model"],
+                    "pending":if allowed {pending} else {0}, "running":running, "claim":allowed
+                }));
+            }
+        }
+        Ok(json!({"source_release_id":source,"published":found,"claim":enabled,
+            "available":usable,"assignments":items}))
+    })?;
+    Ok(Json(data))
+}
+
 pub(in crate::task_runs) fn router() -> Router<RunService> {
     Router::new()
         .route(
@@ -323,6 +397,7 @@ pub(in crate::task_runs) fn router() -> Router<RunService> {
         .route("/evaluations/v1/calibrations", post(start_calibration))
         .route("/evaluations/v1/calibrations/{id}", get(get_calibration))
         .route("/evaluations/v1/releases", get(releases).post(publish))
+        .route("/evaluations/v1/assignments/{source}", get(assignments))
         .route("/evaluations/v1/releases/{id}", get(release))
         .route("/evaluations/v1/runs/{id}/evidence", get(reports::evidence))
 }

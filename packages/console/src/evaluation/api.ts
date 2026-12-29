@@ -61,7 +61,7 @@ export async function alreadyPublished(s:Source,signal:AbortSignal){
     return v.releases.some((r:any)=>r.id===s.release);
   }catch(e:any){if(e.status===404)return false;throw e}
 }
-export async function publishCopy(s:Source,signal:AbortSignal){
+export async function publishCopy(s:Pick<Source,'document'>,signal:AbortSignal){
   const doc=s.document;
   for(const id of Object.keys(doc.assets))await uploadAsset(id,doc.assets[id].name,signal);
   const saved=await sceneRequest('/scenes',{method:'POST',body:JSON.stringify(doc),signal});

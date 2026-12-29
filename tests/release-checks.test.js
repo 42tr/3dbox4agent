@@ -30,9 +30,10 @@ test('every default command has a single release group, including construction a
   assert(byName['rust-backend'].commands.includes('node tests/integration/camera-reuse.test.cjs'));
   assert(byName['rust-backend'].commands.includes('node tests/integration/journal-download.test.cjs'));
   for (const script of ['archive-integrity.test.js','integration/console-assets.test.cjs','integration/run-pages.test.cjs','integration/agent-connect-browser.test.cjs',
-    'integration/live-history.test.cjs','photo-modeling-ui.test.js','task-scenes-ui.test.js','console-workspace-ui.test.js','integration/task-runs-browser.test.cjs'])
+    'integration/agent-quick-test-browser.test.cjs','integration/live-history.test.cjs','photo-modeling-ui.test.js','task-scenes-ui.test.js','console-workspace-ui.test.js','integration/task-runs-browser.test.cjs'])
     assert(byName['task-browser'].commands.includes('node tests/'+script),script);
   assert(byName['agent-evaluation'].commands.includes('node tests/integration/comparison-cli.test.js'));
+  assert(byName['agent-evaluation'].commands.includes('node tests/integration/agent-invitations.test.cjs'));
   assert(byName['agent-evaluation'].commands.includes('node tests/integration/first-survey-browser.test.cjs'));
   assert(byName['agent-evaluation'].commands.includes('node --test tests/survey-review.test.js'));
   assert(byName['control'].commands.includes('npm run typecheck:ui'));

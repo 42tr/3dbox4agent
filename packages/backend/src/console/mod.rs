@@ -43,6 +43,9 @@ struct Console {
 // World and MCP calls must supply their own bearer token.
 static MANAGEMENT: LazyLock<RegexSet> = LazyLock::new(|| {
     RegexSet::new([
+    r"^/runs/v1/invitations(?:/[a-f0-9-]{36})?$",
+    r"^/runs/v1/prompt-runs/[a-f0-9-]{36}$",
+    r"^/evaluations/v1/assignments/[a-f0-9]{64}$",
     r"^/runs/v1/(?:integrations(?:/[a-zA-Z0-9-]+)?|runs(?:/[a-zA-Z0-9-]+(?:/(?:report|observer|events(?:/stream)?|commands/(?:pause_run|resume_run|cancel_run)))?)?)$",
     r"^/runners/v1/(?:runners(?:/[a-zA-Z0-9-]+)?|runs(?:/[a-zA-Z0-9-]+(?:/(?:report|scene|observer|cancel|restock|restock-comparison))?)?)$",
     r"^/leaderboard/v1/(?:suites|candidates|batches(?:/[a-zA-Z0-9-]+)?|trials/[a-zA-Z0-9-]+/retry)$",

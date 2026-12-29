@@ -72,6 +72,7 @@
     "pretest:parallel": "npm run build && npm run build:rust-physics && npm run build:backend:debug",
     "pretest:rust-physics": "npm run build:rust-physics",
     "test:console-artifact": "npm run build && node tests/remote-access-ui.test.js packages/console/dist/index.html && node tests/integration/live-server.test.js",
+    "test:agent-connect": "npm run build && npm run build:backend:debug && node tests/integration/agent-invitations.test.cjs && node tests/integration/agent-connect-browser.test.cjs && node tests/integration/agent-quick-test-browser.test.cjs",
     "test:task-runs": "npm run build:backend:debug && npm run build && cargo build --locked --manifest-path packages/control-server/Cargo.toml && node tests/integration/task-runs.test.js",
     "test:photo-modeling": "npm run build && npm run build:backend:debug && node tests/photo-modeling.test.js && node tests/photo-modeling-ui.test.js",
     "test:task-flow": "npm run build && node tests/task-flow.test.js && node tests/task-flow-ui.test.js",
