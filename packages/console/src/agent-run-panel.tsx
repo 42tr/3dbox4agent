@@ -1,7 +1,7 @@
 import {randomUUID} from '../../scene-core/src/browser-crypto.js';
 import React, {useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {TransportDemo} from './transport-demo';
-import {consoleFetch,useConsoleSession} from './console-session';
+import {consoleFetch,runRequest as request,useConsoleSession} from './console-session';
 
 type ExperimentMark = {seq:number; tick:number; agent_id:string};
 type ExperimentScore = {completed:boolean; total_ticks:number; interrupted:boolean; fault:ExperimentMark|null; reassignment:ExperimentMark|null; reassignment_delay:number|null};
@@ -10,7 +10,6 @@ type TransportRow = {run_id:string; archive_status:string; config?:{experiment?:
 type Run = RunRow & TransportRow & {control_epoch:number; world_revision:number; event_cursor?:number; conditions?:{task_id:string;done:boolean}[]; can_observe:boolean; result?:{success:boolean;reason:string}; reason?:string; baseline?:TransportRow};
 type RunPage = {runs:RunRow[];next_before?:string|null};
 type RunEvent = {seq:number;run_id:string;kind:string;tick:number;world_revision:number;occurred_at_ms:number;payload:Record<string,any>};
-type Integration = {transport_demo?:boolean;id:string;label:string;expires_at:number;revoked:boolean};
 type Access = {format:string;sessionId:string;observerToken:string};
 type Advance = {callId:string;startTick:number;maxTicks:number};
 type EventStream = {runId:string;events:RunEvent[];cursor:number;tick:number;connection:string;operationAgentId:string;advance?:Advance};
@@ -49,11 +48,6 @@ const runHash=()=>/^#run=([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(?:&event=
 export function readRunLink(){return runHash()?.[1]||''}
 export function readRunEvent(){const seq=runHash()?.[2];return seq?Number(seq):undefined}
 
-
-async function request<T>(route:string,options:RequestInit={}):Promise<T>{
-  const response=await consoleFetch('/runs/v1'+route,options);
-  const data=await response.json();if(!response.ok)throw Error(data.code||data.error||'请求失败');return data;
-}
 
 type OpenRunLink = (kind:'observer'|'report',load:()=>Promise<unknown>,signal:AbortSignal,runId:string,eventSeq?:number)=>Promise<void>;
 
@@ -145,7 +139,7 @@ function TransportResults({run,baseline}:{run:Run;baseline?:TransportRow}){
 
 function RunTimeline({run,baseline,stream,focusAgent,showEmpty=true}:{run:Run|null;baseline?:TransportRow;stream:EventStream;focusAgent?:(id:string)=>void;showEmpty?:boolean}){
   const {events,connection,advance}=stream;
-  if(!run)return showEmpty?<div className="mc-agent-empty">从左侧“Agent 任务”选择运行并打开实时观察，即可查看工具调用和任务进展。</div>:null;
+  if(!run)return showEmpty?<div className="mc-agent-empty">在「实验 → Agent 任务」中选择运行并打开三维观察，即可查看工具调用和任务进展。</div>:null;
   const tick=Math.max(run.tick,stream.tick);
   const advancing=advance&&!terminal(run)&&run.status!=='stopping';
   const steps=advance?Math.max(0,Math.min(advance.maxTicks,stream.tick-advance.startTick)):0;
@@ -339,8 +333,8 @@ function useRunPage(enabled:boolean){
   };
 }
 
-export function AgentRunPanel({active,canObserve,observerRunId,openObserver,openReplay}:{active:boolean;canObserve:boolean;observerRunId?:string;openObserver:(access:Access,runId:string)=>Promise<void>;openReplay:(load:()=>Promise<unknown>)=>Promise<void>}){
-  const [selected,setSelected]=useState(readRunLink),[integrations,setIntegrations]=useState<Integration[]>([]),[label,setLabel]=useState('我的 Agent'),[issued,setIssued]=useState<{token:string;integration:Integration}|null>(null),[actionError,setActionError]=useState(''),[busy,setBusy]=useState(false);
+export function AgentRunPanel({active,canObserve,observerRunId,openObserver,openReplay,openConnect}:{active:boolean;openConnect:()=>void;canObserve:boolean;observerRunId?:string;openObserver:(access:Access,runId:string)=>Promise<void>;openReplay:(load:()=>Promise<unknown>)=>Promise<void>}){
+  const [selected,setSelected]=useState(readRunLink),[actionError,setActionError]=useState(''),[busy,setBusy]=useState(false);
   const session=useConsoleSession(active||!!selected),authenticated=session.authenticated;
   const page=useRunPage(authenticated&&active);
   const workspaceRunId=observerRunId||selected;
@@ -356,9 +350,7 @@ export function AgentRunPanel({active,canObserve,observerRunId,openObserver,open
     publish({run:workspaceRun||null,stream,caughtUp,baseline:workspaceRun?.baseline});
   },[workspaceRun,stream]);
   const requests=useRef(new Map<string,string>());
-  const endpoint=location.protocol==='file:'?'请从在线 Console 打开':location.origin+'/control/mcp/control';
   useEffect(()=>{const change=()=>{const id=readRunLink();if(id)setSelected(id)};window.addEventListener('hashchange',change);return()=>window.removeEventListener('hashchange',change)},[]);
-  useEffect(()=>{if(active&&authenticated)void request<{integrations:Integration[]}>('/integrations').then(v=>setIntegrations(v.integrations.filter(i=>!i.transport_demo))).catch(()=>setIntegrations([]))},[active,authenticated]);
   async function perform(fn:()=>Promise<void>){setBusy(true);setActionError('');try{await fn()}catch(e){setActionError(e instanceof Error?e.message:'操作失败')}finally{setBusy(false)}}
   async function command(name:string){
     if(!current)return;
@@ -372,7 +364,10 @@ export function AgentRunPanel({active,canObserve,observerRunId,openObserver,open
     selectedRun.refresh();
   }
   return <section className="mc-runner-panel mc-agent-panel" aria-label="Agent 任务">
-    <p>将 Control 配置为 MCP 服务，在外部 Agent 中提出任务。这里查看同一次运行的三维状态、工具记录和验收结果。</p>
+    <div className="mc-agent-intro">
+      <p>通过 MCP 接入外部 Agent，在这里查看任务的三维状态、工具记录和验收结果。</p>
+      <button className="mc-connect-action" type="button" onClick={openConnect}>Agent 接入配置</button>
+    </div>
     {!authenticated&&<p role="status">{session.loading?'正在检查登录状态…':session.error||'请联系管理员配置 Console 登录账号。'}</p>}
     {!!(error||actionError)&&<p role="alert">{error||actionError}</p>}
     {authenticated&&<TransportDemo active={active}/>}
@@ -402,10 +397,5 @@ export function AgentRunPanel({active,canObserve,observerRunId,openObserver,open
       <button className="mc-pill" disabled={busy||terminal(current)||current.status==='stopping'} onClick={()=>void perform(()=>command(current.phase==='paused'?'resume_run':'pause_run'))}>{current.phase==='paused'?'恢复':'暂停'}</button>
       <button className="mc-pill" disabled={busy||terminal(current)||current.status==='stopping'} onClick={()=>void perform(()=>command('cancel_run'))}>停止运行</button>
     </div><RunTimeline run={current} baseline={current.baseline} stream={selectedRun.stream}/></div>}
-    <details><summary>Agent 接入配置</summary><label>MCP 地址<input readOnly value={endpoint}/></label><p>支持 Streamable HTTP，认证头为 Authorization: Bearer &lt;接入令牌&gt;。外部 Agent 使用独立接入凭据。</p>
-      <form className="mc-runner-form" onSubmit={e=>{e.preventDefault();void perform(async()=>{const value=await request<{token:string;integration:Integration}>('/integrations',{method:'POST',body:JSON.stringify({label})});setIssued(value);setIntegrations(rows=>[...rows,value.integration])})}}><label>Agent 名称<input value={label} maxLength={100} onChange={e=>setLabel(e.target.value)}/></label><button className="mc-pill violet" disabled={busy||!authenticated||!label.trim()}>签发接入凭据</button></form>
-      {issued&&<div><p>令牌仅在本次签发后显示，请保存到 Agent 的凭据配置。</p><label>接入令牌<input readOnly type="password" value={issued.token}/></label><button className="mc-pill" onClick={()=>void perform(()=>navigator.clipboard.writeText(issued.token))}>复制令牌</button><details><summary>stdio 配置示例</summary><pre>{JSON.stringify({mcpServers:{'3dbox':{command:'/absolute/path/threebox-mcp-stdio',env:{BOX_CONTROL_URL:location.origin+'/control',BOX_CONTROL_TOKEN:'<接入令牌>'}}}},null,2)}</pre></details></div>}
-      <ul className="mc-runner-runs">{integrations.map(i=><li key={i.id}><div>{i.label}<small>{i.revoked?'已撤销':'有效至 '+new Date(i.expires_at*1000).toLocaleDateString()}</small></div><button className="mc-pill" disabled={busy||i.revoked} onClick={()=>void perform(async()=>{await request('/integrations/'+i.id,{method:'DELETE'});setIntegrations(rows=>rows.map(r=>r.id===i.id?{...r,revoked:true}:r));if(issued?.integration.id===i.id)setIssued(null)})}>撤销接入</button></li>)}</ul>
-    </details>
   </section>;
 }

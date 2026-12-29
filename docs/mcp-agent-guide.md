@@ -20,7 +20,11 @@ Compose 的 Console 默认地址为 `http://127.0.0.1:8787`。修改外部地址
 
 Compose 会将公网白名单传给 Console、Control 和 World，并保留服务间访问需要的 `control`、`world` 主机名。MCP SDK 的 Host 校验也读取此白名单。修改部署环境后需重新创建相关容器，单纯重启不会更新环境变量。
 
-按 [Console 登录指南](console-login.md) 配置管理员账号后，在 Console 左侧打开 **Agent 任务**。未登录时自动跳转登录页，成功后返回原页面；已登录的浏览器可直接查看执行记录与回放，无需输入管理令牌。在 **Agent 接入配置** 中为 Agent 签发接入凭据。管理令牌只保存在服务器；接入令牌用于外部 Agent，绑定该接入身份创建的运行。当前接入凭据有效期 30 天，默认最多两个并发运行、单次运行 30 分钟；撤销接入同时停止该身份的活动运行。
+在 Console 首页点击 **Agent 接入**（`/#agent-connect`），也可以在仿真开始前点击 **接入你的 Agent → 开始配置**。无需登录即可复制当前站点的 MCP 地址、配置模板和示例任务。已有接入令牌可直接配置客户端。
+
+首次签发前，按 [Console 登录指南](console-login.md) 配置管理员账号。点击 **登录后签发**，登录后会回到接入指南。填写 Agent 名称，点击 **签发接入凭据**。模板只包含占位符，请在客户端替换令牌。发送示例任务后，登录 Console 打开 Agent 返回的链接，或从 **实验 → Agent 任务** 查看执行记录与回放。
+
+管理令牌只保存在服务器。外部 Agent 使用独立接入令牌，绑定该接入身份创建的运行。当前接入凭据有效期 30 天，默认最多两个并发运行、单次运行 30 分钟。在 **Agent 接入 → 管理已签发的凭据** 中撤销接入会同时停止该身份的活动运行。
 
 接入令牌只在签发后显示一次。不要把令牌写进用户目标、计划摘要、URL 或版本库。
 
@@ -127,7 +131,7 @@ box_get_capabilities
 配置已签发的 Agent 接入令牌后，可以从仓库根目录运行一组对照。脚本通过任务级 HTTP MCP 执行，先打印 Console 链接，归档完成后输出验收结果。默认端点为本机 Control，通过 `BOX_MCP_URL` 可指定部署的任务 MCP 地址。
 
 ```sh
-# BOX_CONTROL_TOKEN 取 Console「Agent 接入配置」中签发的令牌
+# BOX_CONTROL_TOKEN 取 Console「Agent 接入」中签发的令牌
 node scripts/run-transport-experiment.js nearest
 node scripts/run-transport-experiment.js external
 ```

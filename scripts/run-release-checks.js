@@ -52,6 +52,7 @@ function releaseGroups({reuseImage=false}={}) {
     'node tests/integration/console-assets.test.cjs',
     'node tests/integration/live-history.test.cjs',
     'node tests/integration/run-pages.test.cjs',
+    'node tests/integration/agent-connect-browser.test.cjs',
     'node tests/photo-modeling-ui.test.js',
     'node tests/task-scenes-ui.test.js',
     'node tests/console-workspace-ui.test.js',

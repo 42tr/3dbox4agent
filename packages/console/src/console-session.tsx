@@ -38,6 +38,13 @@ export async function consoleFetch(route:string,options:RequestInit={}){
   if(response.status===401){requireLogin();throw Error('登录已过期，正在跳转到登录页。');}
   return response;
 }
+export async function runRequest<T>(route:string,options:RequestInit={}):Promise<T>{
+  const response=await consoleFetch('/runs/v1'+route,options);
+  const data=await response.json();
+  if(!response.ok)throw Error(data.code||data.error||'请求失败');
+  return data;
+}
+
 export function ConsoleAccount(){
   const value=useConsoleSession();
   const channel=useRef<BroadcastChannel|null>(null);

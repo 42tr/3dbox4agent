@@ -154,7 +154,7 @@ function AgentLeaderboardPanel({active}:{active:boolean}){
     {session.authenticated&&form==='candidate'&&<form className="lb-form" onSubmit={saveCandidate}>
       <div className="lb-section-heading"><h3>登记执行组合</h3><button type="button" className="lb-text-button" onClick={()=>setForm(null)}>收起</button></div>
       <p className="lb-muted">每个组合固定 Agent、模型版本及执行配置。修改配置时登记新组合；身份与模型信息由登记方声明。</p>
-      {!integrations.length&&<p className="lb-message">请先在 <a href="#agent-runs">Agent 任务</a> 中签发接入凭据，再回来登记组合。</p>}
+      {!integrations.length&&<p className="lb-message">请先在 <a href="#agent-connect">Agent 接入</a> 中签发接入凭据，再回来登记组合。</p>}
       <fieldset disabled={busy} className="lb-fields">
         <label>Agent 接入凭据<select aria-label="Agent 接入凭据" required value={candidateDraft.integration_id} onChange={e=>setCandidateDraft({...candidateDraft,integration_id:e.target.value})}><option value="">选择接入身份</option>{integrations.map(i=><option key={i.id} value={i.id}>{i.label} · {i.id.slice(0,8)}</option>)}</select></label>
         {([['agent_name','Agent 名称','例如：Planner Agent'],['agent_version','Agent 版本','例如：git commit 或发布版本'],['provider','模型提供方','例如：自建推理服务'],['model','模型名称','填写实际调用的模型'],['model_version','模型版本','填写固定快照或部署版本']] as const).map(([key,label,placeholder])=><label key={key}>{label}<input aria-label={label} required maxLength={160} value={candidateDraft[key]} placeholder={placeholder} onChange={e=>setCandidateDraft({...candidateDraft,[key]:e.target.value})}/></label>)}
