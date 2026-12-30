@@ -1,6 +1,7 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {Copy,Trash} from '@phosphor-icons/react';
 import Routes from '../../scene-core/src/training-routes.js';
+import {TrainingAgentAccess} from './training-agent-access';
 import {DEFAULT_SCENE_ID,type SettingsContext,type SettingsResult} from './world-settings';
 import {
  listTaskScenes,readTaskScene,removeTaskScene,trainingSelection,worldRelease,
@@ -151,6 +152,7 @@ export function FlightSceneFields({menu}:{menu:TaskSceneMenu}){
     </details>
    </div>
   </section>}
+  {menu.route?.draft&&<TrainingAgentAccess key={scene.id+'/'+courseId} routeKey={scene.id+'/'+courseId} draft={menu.route.draft}/>}
  </>;
 }
 

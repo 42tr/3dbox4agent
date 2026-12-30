@@ -302,7 +302,8 @@ function beforeAgentLogin(){
  // Never put World access, the invitation, or a scene document in a return URL.
  if(importedArchive||remoteObserver)return;
  saveWorldSessionCache();
- try{sessionStorage.setItem(agentLoginKey,JSON.stringify({time:Date.now(),values:worldConfig}))}catch{}
+ const taskSceneId=worldConfig.scenario==='_custom'?draftSceneRelease?.taskSceneId:undefined;
+ try{sessionStorage.setItem(agentLoginKey,JSON.stringify({time:Date.now(),values:worldConfig,taskSceneId}))}catch{}
 }
 function saveWorldSessionCache(){
  try{
@@ -385,6 +386,15 @@ function attachServerSession(session,history,recording,scene){
  rememberServerSession();
  return token;
 }
+function restoreAgentSettings(login){
+ if(!login)return;
+ if(login.release){
+  draftSceneRelease=login.release;
+  customScene=E.normalizeScene(login.release.world);
+  customSceneLabel='自定义：'+customScene.name;
+ }
+ Object.assign(worldConfig,login.values);
+}
 async function resumeServerSession(loginSettings=null){
  if(!savedServerSession||remoteId||busy||remoteObserver)return;
  const session=savedServerSession;
@@ -400,7 +410,7 @@ async function resumeServerSession(loginSettings=null){
   let savedRelease=null;
   if(session.scene&&session.taskSceneId===scene.id){
    try{
-    const release=await window.SandboxSceneReleases.loadTaskRelease(scene.id);
+    const release=loginSettings?.release?.taskSceneId===scene.id?loginSettings.release:await window.SandboxSceneReleases.loadTaskRelease(scene.id);
     savedRelease={...release,taskSceneId:scene.id};
    }catch{worldSettingsNotice='本机任务场景或模型已不可用，已恢复服务器上的运行配置。'}
    if(token!==epoch)return;
@@ -413,7 +423,8 @@ async function resumeServerSession(loginSettings=null){
    scenario:currentCustom?'_custom':scene.id,seed:String(state.seed),policy:state.policy,
    physicsMode:state.physicsMode||'kinematic',sensorMode:state.sensorModel==='rapier-ray-v1'?'rapier':'geometry',
    dispatchMode:state.dispatchMode,executionMode:state.executionMode||'auto',
-  },loginSettings);
+  });
+  restoreAgentSettings(loginSettings);
   if([1,2,5].includes(history.speed))$('speed').value=String(history.speed);
  }catch(error){
   if(token!==epoch)return;
@@ -438,10 +449,11 @@ function restoreWorldSessionAfterReload(){
   sessionStorage.removeItem(agentLoginKey);
   const saved=raw&&JSON.parse(raw);
   fromLogin=location.hash==='#agent-connect'&&saved&&Number.isSafeInteger(saved.time)&&saved.time<=Date.now()&&Date.now()-saved.time<1800000;
-  if(fromLogin&&saved.values&&saved.values.scenario!=='_custom'&&
-     !window.SandboxWorldSettings.validateSettings({values:saved.values,server:false})){
-   loginSettings=saved.values;
-   Object.assign(worldConfig,loginSettings);
+  const taskSceneId=saved?.values?.scenario==='_custom'&&typeof saved.taskSceneId==='string'?saved.taskSceneId:undefined;
+  if(fromLogin&&saved.values&&
+     !window.SandboxWorldSettings.validateSettings({values:saved.values,server:false,customLabel:taskSceneId})){
+   loginSettings={values:saved.values,taskSceneId};
+   if(!taskSceneId)restoreAgentSettings(loginSettings);
   }
  }catch{}
  if(!fromLogin&&window.performance?.getEntriesByType('navigation')[0]?.type!=='reload'){
@@ -450,7 +462,7 @@ function restoreWorldSessionAfterReload(){
  }
  let cache;
  try{cache=JSON.parse(window.sessionStorage.getItem(worldSessionCacheKey))}catch{return}
- if(!cache)return;
+ if(!cache)return loginSettings;
  viewDisconnected=cache.disconnected===true;
  const active=cache.active;
  if(validSessionCredential(active?.id,active?.credential)&&typeof active.sceneId==='string')savedServerSession=active;
@@ -1199,6 +1211,7 @@ function worldSettingsContext(){
  const context=manualAssignmentContext(),s=frames[viewIndex]||state;
  return {key:context.key,values:{...worldConfig,seed:String(worldConfig.seed)},customLabel:customSceneLabel,
   taskSceneId:draftSceneRelease?.taskSceneId,draftRelease:worldConfig.scenario==='_custom'?draftSceneRelease:null,
+  draftScene:worldConfig.scenario==='_custom'?customScene:null,
   observer:remoteObserver,busy:busy||catalogBusy||journalBusy||planControlsBusy(),focused:context.focused,
   latest:context.latest,imported:!!importedArchive,failed:context.failed,done:!!s?.done,server:serverSettingsAvailable,rays:raySettingsAvailable,
   current:frames.length?{name:currentScene?.name||s.sceneId,seed:s.seed,policy:s.policy,
@@ -1278,10 +1291,25 @@ window.SandboxMissionUI?.setActions({
 
 reset();const catalogReplayHash=/^#catalog-replay=([0-9a-f]{32})(?:&event=([0-9]{1,16}))?$/.exec(location.hash);if(catalogReplayHash&&['http:','https:'].includes(location.protocol)&&window.opener){$('replaystatus').textContent='正在等待服务目录中的回放…';SandboxCatalogHandoff.receiver(window,location.origin,catalogReplayHash[1],async input=>{await loadSceneReplay(input,catalogReplayHash[2]===undefined?undefined:Number(catalogReplayHash[2]));history.replaceState(null,'',location.pathname+location.search)})}for(const id of ['relayCompare','relayBatch','relayReplayDirect','relayReplayRelay','batchrun','riskcompare','routecompare','resiliencerun','linkbatchrun','energyrun','terrainbatchrun']){const el=$(id);if(el){el.disabled=true;el.title='世界服务尚未提供此实验任务；可查看已有报告。';el.onclick=()=>{connectionError='世界服务尚未提供此实验任务，浏览器不会执行仿真。';render()}}}
 async function enterWorkbench(){
- const loginSettings=restoreWorldSessionAfterReload();
+ let loginSettings=restoreWorldSessionAfterReload();
  const generation=epoch,entryHash=location.hash;
  await checkWorldHealth();
- if(!serverSettingsAvailable||generation!==epoch||remoteId||importedArchive||viewDisconnected||entryHash!==location.hash)return;
+ // Reload only the selected local revision, never a same-named replacement.
+ if(loginSettings?.taskSceneId){
+  const {taskSceneId}=loginSettings;
+  try{
+   const release=await window.SandboxSceneReleases.loadTaskRelease(taskSceneId);
+   loginSettings.release={...release,taskSceneId};
+  }catch{
+   loginSettings=null;
+   worldSettingsNotice='上次选择的本机任务场景已不可用，请重新选择。';
+  }
+ }
+ if(generation!==epoch||remoteId||importedArchive||entryHash!==location.hash)return;
+ if(loginSettings?.release&&(!savedServerSession||!serverSettingsAvailable||viewDisconnected)){
+  restoreAgentSettings(loginSettings);render();
+ }
+ if(!serverSettingsAvailable||viewDisconnected)return;
  if(/^#(?:run=|catalog-replay=|runner-replay=)/.test(entryHash))return;
  if(savedServerSession)await resumeServerSession(loginSettings);
  else if(!entryHash&&!pendingWorldCreation)await connectFromWorkbench();

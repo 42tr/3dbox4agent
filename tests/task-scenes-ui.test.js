@@ -5,6 +5,8 @@ const {chromium}=require('playwright');
 const {createServer,createConsoleServer}=require('./service-fixtures');
 const {hashPassword}=require('../packages/console/server/console-auth');
 const Core=require('../packages/scene-core');
+const {DroneClient}=require('../packages/agent/src/drone-client');
+const {waypointInput}=require('../packages/world/src/drone-training/navigation');
 const listen=s=>new Promise((resolve,reject)=>{
  s.once('error',reject);
  s.listen(0,'127.0.0.1',()=>resolve('http://127.0.0.1:'+s.address().port));
@@ -86,6 +88,63 @@ async function storageErrors(page,editor,dialog,base){
  await click(dialog,'更新任务场景');
  await dialog.getByText(/已被更新或移除/).waitFor();
  await click(dialog,'取消');
+}
+
+async function flightAgent(page,settings,route,base){
+ await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+  writeText:async text=>{window.flightCopy=text}
+ }}));
+ const panel=settings.locator('.mc-flight-agent');
+ await panel.locator('summary').click();
+ await click(panel,'复制训练接入提示词');
+ await panel.getByText(/等待起飞/).waitFor();
+ const prompt=await page.evaluate(()=>window.flightCopy);
+ const url=new URL(prompt.match(/会话地址 (https?:\/\/\S+)/)[1]);
+ const token=prompt.match(/Authorization: Bearer (\S+)/)[1];
+ assert.equal(url.origin,base);
+ assert.match(url.pathname,/^\/training\/v1\/sessions\/[a-f0-9-]{36}$/);
+ assert(!prompt.includes('室内飞行训练'));
+ assert(!await page.evaluate(value=>[document.body.innerText,JSON.stringify(localStorage),JSON.stringify(sessionStorage)].some(t=>t.includes(value)),token));
+ const client=new DroneClient({baseUrl:base,token,sessionId:url.pathname.split('/').pop()});
+ const report=await client.report();
+ assert(prompt.includes(report.courseHash));
+ assert.equal(report.course.sequence.length,3);
+ assert.equal(report.course.sceneDocument?.trainingRoutes,undefined);
+ assert.match(report.course.name,/室内飞行训练.*室内三环入门/);
+ const started=await client.start();
+ assert.equal(started.clock,'manual');
+ assert.equal(started.history.enabled,false);
+ await client.step(report.course.countdownSeconds*20+1);
+ await client.action({up:.3});await client.step(4);
+ assert.equal(client.state.status,'running');
+ await client.observe();
+ await click(panel,'刷新进度');
+ await panel.getByText('飞行中 · 已通过 0/3 件器材 · 第 '+client.state.tick+' 步').waitFor();
+ await capture(page,'agent');
+ await route.selectOption({label:'十三器材全程'});
+ await panel.locator('summary').click();
+ assert.equal(await button(panel,'结束接入').count(),0);
+ await route.selectOption({label:'室内三环入门'});
+ await panel.locator('summary').click();
+ // Fly the remainder from external observations. No baseline command is
+ // sent to the server, and the original workbench clock stays independent.
+ const pilot={config:report.course};
+ while(client.state.status==='running'){
+  pilot.state=client.state;
+  await client.action(waypointInput(pilot));
+  await client.step(6);
+ }
+ const {result}=await client.report();
+ assert.equal(result.status,'completed');
+ assert.equal(result.next,3);
+ assert.equal(result.baseline,false);
+ await click(panel,'刷新进度');
+ await panel.getByText(/已完成 · 已通过 3\/3 件器材/).waitFor();
+ await click(panel,'结束接入');
+ await button(panel,'复制训练接入提示词').waitFor();
+ await assert.rejects(client.report(),e=>e.status===404||e.status===410);
+ await panel.locator('summary').click();
+ await page.evaluate(()=>{delete navigator.clipboard;delete window.flightCopy});
 }
 
 async function exercise(page,base){
@@ -210,6 +269,8 @@ async function exercise(page,base){
  assert.equal(await button(settings,'应用并重新开始').count(),0);
  await capture(page,'flight');
  await page.setViewportSize({width:390,height:844});
+ await flightAgent(page,settings,route,base);
+ assert.equal(await page.evaluate(()=>remoteId),beforeFlight);
  assert(await settings.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
  await capture(page,'mobile');
  const created=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/training/v1/sessions'));

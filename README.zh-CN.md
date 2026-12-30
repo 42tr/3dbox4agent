@@ -74,11 +74,13 @@ docker run --rm -p 127.0.0.1:8787:8787 -v 3dbox-data:/var/lib/3dbox 3dbox4agent:
 
 ## 接入自己的 Agent
 
-1. 打开 **运行设置 → 任务场景**，选择 **现代工业园区** 或 **园区双工单争用**，点击 **应用并重新开始**。默认的日晷花园迷宫暂未开放这项测试。
+1. 可以直接测试默认的 **日晷花园迷宫**，也可在 **运行设置 → 任务场景** 选择任一内置或自建世界。要切换工作台，点 **应用并重新开始**。要保留当前运行，在接入面板点 **改用下次设置**。
 2. 打开顶栏的 **[Agent 接入](http://127.0.0.1:8787/#agent-connect)**，登录管理员账号，点击 **复制接入提示词**。把整段发给能访问本站、能发 HTTP 请求的可信 Agent。邀请 5 分钟内限领一次，本机地址仅适合同机测试。
-3. Agent 领取后会启动独立运行。面板显示接入进度和[验收结果](output/agent-prompt/console-result.png)。点击 **查看运行** 或 **查看回放**，原工作台保持不变。
+3. Agent 领取后会启动独立运行。面板显示接入进度和[验收结果](output/agent-prompt/garden-maze-result.png)。点击 **查看运行** 或 **查看回放**，原工作台保持不变。
 
-已有本站 MCP 的 Agent 可以选 **已配置 MCP → 复制测试提示词**，这段指令不含凭据。自建场景按已发布的版本和分配批次领题。Streamable HTTP 和 stdio 配置见 **长期接入与手动配置**。单容器的 HTTP 地址为 `http://127.0.0.1:8787/control/mcp/control`。长期令牌只保存在客户端。
+已有本站 MCP 的 Agent 可以选 **已配置 MCP → 复制测试提示词**，这段指令不含凭据。旧令牌保留原授权范围。若只能访问两个园区，请在 **长期接入与手动配置** 签发新令牌并更新客户端配置。单容器的 HTTP 地址为 `http://127.0.0.1:8787/control/mcp/control`。
+
+自建世界无需发布即可测试。复制时只提交仿真配置，已发布试题仍可按批次领题。无人机训练场在选择路线后展开 **Agent 接入 · 无人机训练**，复制提示词即可创建独立练习。
 
 [外部 Agent 指南](docs/mcp-agent-guide.md) · [编写本地 Worker](examples/evaluation/survey.js) · [HTTP 和 gRPC](packages/control-server/README.md) · [Python SDK](sdk/python/SDK-README.md)
 

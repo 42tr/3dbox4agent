@@ -1,20 +1,18 @@
-import {useLayoutEffect, useState} from 'react';
+import {useLayoutEffect, useRef, useState} from 'react';
 import {ArrowClockwise, ArrowRight, ArrowSquareOut, CheckCircle, Clock, CopySimple, Cube, LockSimple, SignIn, WarningCircle} from '@phosphor-icons/react';
 import {randomUUID} from '../../scene-core/src/browser-crypto.js';
-import {loginUrl, type useConsoleSession} from './console-session';
-import {prompt, parameters, sceneKey, testScene, type Park, type TestScene} from './agent-prompt';
-import {readReceipt, useInvitation, usePromptRun, writeReceipt, type Progress} from './use-invitation';
+import {loginUrl, runRequest, type useConsoleSession} from './console-session';
+import {prompt, parameters, submission, sceneKey, testScene, type QuickScene, type TestScene} from './agent-prompt';
+import {message, readReceipt, useInvitation, usePromptRun, writeReceipt, type Progress} from './use-invitation';
 import type {SceneRelease, SettingsContext} from './world-settings';
-import {PromptPreview, usePromptCopy} from './agent-prompt-copy';
+import {local, secure, PromptPreview, usePromptCopy} from './agent-prompt-copy';
 import {AssignedTests} from './evaluation/assigned-tests';
 
 type Session=ReturnType<typeof useConsoleSession>;
 export type QuickContext={
   sceneId:string; settings?:SettingsContext; openSettings:()=>void; beforeLogin:()=>void;
-  openEvaluation:(release:SceneRelease)=>void; openEditor:()=>void;
+  openEvaluation:(release:SceneRelease)=>void;
 };
-const local=/^(localhost|127(?:\.\d+){3}|\[::1\])$/.test(location.hostname);
-const secure=location.protocol==='https:'||local&&location.protocol==='http:';
 const formatTime=(s:number)=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
 const reasons:Record<string,string>={
   objective_satisfied:'测试目标已达成。',spare_part_exhausted:'备件已经耗尽，主设备未能通过独立复核。',
@@ -60,13 +58,13 @@ function Status({state,remaining=0,reset,revoke,busy,canCopy}:{
   </div>;
 }
 
-function Login({session}:{session:Session}){
+function Login({session,custom}:{session:Session;custom:boolean}){
   if(session.loading)return <p role="status">正在检查登录状态…</p>;
   return session.configured?<a className="mc-connect-action" href={loginUrl()}><SignIn size={17}/>登录后接入</a>:
-    <p><LockSimple size={14}/> {session.error||'当前 Console 尚未配置管理员登录。'}已有 MCP 凭据可直接切换。</p>;
+    <p><LockSimple size={14}/> {session.error||'当前 Console 尚未配置管理员登录。'}{custom?'提交自建场景需要管理员登录。':'已有 MCP 凭据可直接切换。'}</p>;
 }
 
-function InviteTest({scene,session,disabled}:{scene:Park;session:Session;disabled:boolean}){
+function InviteTest({scene,session,disabled}:{scene:QuickScene;session:Session;disabled:boolean}){
   const invite=useInvitation(scene,session.authenticated?session.username||'admin':undefined);
   const {state,canCopy,busy}=invite;
   const clipboard=usePromptCopy();
@@ -80,7 +78,7 @@ function InviteTest({scene,session,disabled}:{scene:Park;session:Session;disable
       {!waiting&&<p>{local?'请发给这台电脑上能发送 HTTP 请求的 Agent。':'请发给能访问本站并发送 HTTP 请求的 Agent。'}</p>}
       <PromptPreview parts={prompt(scene,'invite','')}/>
       {!secure?<p role="alert">签发临时邀请需要 HTTPS 或本机地址。也可使用已配置的 MCP。</p>:
-        !session.authenticated?<Login session={session}/>:
+        !session.authenticated?<Login session={session} custom={scene.custom}/>:
         <button className="mc-connect-action" type="button" disabled={disabled||busy}
           onClick={()=>void invite.act(code=>clipboard.copy(prompt(scene,'invite','',code).join('\n\n')))}>
           <CopySimple size={17}/>{busy?'正在准备…':waiting?'再次复制同一邀请':'复制接入提示词'}
@@ -91,25 +89,53 @@ function InviteTest({scene,session,disabled}:{scene:Park;session:Session;disable
   </>;
 }
 
-function McpTest({scene,disabled,track}:{scene:Park;disabled:boolean;track:boolean}){
+function McpTest({scene,disabled,session}:{scene:QuickScene;disabled:boolean;session:Session}){
+  const track=session.authenticated;
   const key='3dbox:mcp-test:'+JSON.stringify(parameters(scene));
   const [requestId,update]=useState(()=>readReceipt(key)||randomUUID());
   const [sent,mark]=useState(()=>!!readReceipt(key));
   const clipboard=usePromptCopy();
   const parts=prompt(scene,'mcp',requestId);
   const view=usePromptRun(scene,sent&&track?requestId:'');
+  const pending=useRef<AbortController|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [error,fail]=useState('');
+  useLayoutEffect(()=>()=>pending.current?.abort(),[]);
   function reset(){
+    pending.current?.abort();setBusy(false);fail('');
     clipboard.clear();writeReceipt(key,'');update(randomUUID());mark(false);
+  }
+  async function copy(){
+    if(disabled||busy)return;
+    if(scene.snapshot){
+      const controller=pending.current=new AbortController();
+      setBusy(true);fail('');clipboard.clear();
+      try{
+        const response=await runRequest<{scene_id:string;scene_sha256:string;request_id:string}>('/prompt-runs/'+requestId,{
+          method:'POST',body:submission(scene),signal:controller.signal
+        });
+        if(controller.signal.aborted)return;
+        if(response.scene_id!==scene.id||response.scene_sha256!==scene.snapshot.digest||response.request_id!==requestId){
+          throw Error('scene_version_changed');
+        }
+      }catch(e){
+        if(!controller.signal.aborted)fail(message(e));
+        return;
+      }finally{if(!controller.signal.aborted)setBusy(false)}
+    }
+    writeReceipt(key,requestId);mark(true);void clipboard.copy(parts.join('\n\n'));
   }
   return <>
     {view?.run?<Status state={view.run} reset={reset}/>:<p>{view?.notice||
       (sent&&track?'等待 Agent 创建运行。':'直接发给已配置本站 3DBox MCP 的 Agent。')}</p>}
     <PromptPreview parts={parts}/>
-    <button className="mc-connect-action" type="button" disabled={disabled} onClick={()=>{
-      writeReceipt(key,requestId);mark(true);void clipboard.copy(parts.join('\n\n'));
-    }}><CopySimple size={17}/>复制测试提示词</button>
+    {scene.snapshot&&!secure?<p role="alert">提交自建场景需要 HTTPS 或本机地址。</p>:
+      scene.snapshot&&!track?<Login session={session} custom/>:
+      <button className="mc-connect-action" type="button" disabled={disabled||busy} onClick={()=>void copy()}>
+        <CopySimple size={17}/>{busy?'正在准备…':'复制测试提示词'}</button>}
+    {error&&<p role="alert">{error}</p>}
     {clipboard.feedback}
-    <p className="mc-test-hint">不含令牌。同一身份重发会继续同一轮，通过 Agent 返回的链接查看进度。</p>
+    <p className="mc-test-hint">不含令牌。{scene.snapshot&&'请在 1 小时内启动，只发给可信的 Agent。'}同一身份重发会继续同一轮，通过 Agent 返回的链接查看进度。</p>
     {sent&&!view?.run&&<button type="button" className="mc-connect-link" onClick={reset}>
       <ArrowClockwise size={15}/>再测一次</button>}
   </>;
@@ -121,34 +147,33 @@ function SceneTest({scene,ctx,session,chooseNext}:{scene:TestScene;ctx:QuickCont
   const {template,release,blocked,custom,differences}=scene;
   const needsConsent=scene.next&&!ctx.settings?.current||differences.length>0;
   const disabled=!!ctx.settings?.busy||needsConsent&&!agreed;
-  const park=template?{...scene,template}:undefined;
+  const quick=template?{...scene,template}:undefined;
   return <div className="mc-test">
     <div className="mc-test-scene">
       <div className="mc-connect-row"><span><Cube size={15}/>{scene.next?'下次运行':'当前场景'}</span>
         {chooseNext&&<button type="button" className="mc-connect-link" onClick={chooseNext}>{scene.next?'返回当前场景':'改用下次设置'}</button>}
       </div>
       <h3>{scene.name}</h3>
-      {park&&!blocked?<p>种子 {scene.seed} · {scene.physics==='rapier'?'Rapier 碰撞':'运动学'} · 从第 0 步开始<br/>外部指挥 · 设备执行 · 不影响工作台</p>:
-        release?<p>场景版本 {release.id.slice(0,10)} · 使用试题指定的种子和预算</p>:null}
+      {quick&&!blocked&&<p>种子 {scene.seed} · {scene.physics==='rapier'?'Rapier 碰撞':'运动学'} · 从第 0 步开始<br/>外部指挥 · 设备执行 · 不影响工作台</p>}
     </div>
-    {blocked?<p role="alert">{blocked}</p>:park||release?<>
+    {blocked?<p role="alert">{blocked}</p>:quick?<>
       {needsConsent&&<div className="mc-test-consent">
         {!!differences.length&&<p>本次测试不保留{differences.join('、')}。</p>}
         {scene.next&&!ctx.settings?.current&&<p>工作台尚未连接世界服务，以上为下次运行设置。</p>}
         <label><input type="checkbox" checked={agreed} onChange={e=>agree(e.target.checked)}/>
-          {differences.length?release?'按已发布版本测试':'按标准模板测试':'按下次设置测试'}</label>
+          {differences.length?custom?'按初始配置测试':'按标准模板测试':'按下次设置测试'}</label>
       </div>}
-      {park?<div className="mc-test-body">
+      <div className="mc-test-body">
         <div className="mc-connect-transport" role="group" aria-label="Agent 接入方式">
           <button type="button" aria-pressed={!mcp} onClick={()=>switchMode(false)}>一次性邀请</button>
           <button type="button" aria-pressed={mcp} onClick={()=>switchMode(true)}>已配置 MCP</button>
         </div>
-        {mcp?<McpTest scene={park} disabled={disabled} track={session.authenticated}/>:<InviteTest scene={park} session={session} disabled={disabled}/>}
-      </div>:release&&<AssignedTests release={release} disabled={disabled} open={()=>ctx.openEvaluation(release)}/>}
-    </>:custom?<><h3>先为这个场景出一道题</h3><p>当前场景没有可核对的固定版本。请在场景编辑器里打开原工程，选择「测试我的 Agent」，校题、发布并分配。</p>
-      <button type="button" className="mc-connect-link" onClick={ctx.openEditor}>打开场景编辑器 <ArrowRight/></button></>:
-      <><h3>暂不支持直接测试</h3><p>「{scene.name}」暂未开放任务级接入。可在场景设置中选择「现代工业园区」或「园区双工单争用」。</p></>}
-    {(blocked||!park&&!custom)&&<button type="button" className="mc-connect-link" onClick={ctx.openSettings}>打开场景设置 <ArrowRight/></button>}
+        {custom&&<p>复制时会将仿真配置提交到本站，工程文件和模型保留在本机。</p>}
+        {mcp?<McpTest scene={quick} disabled={disabled} session={session}/>:<InviteTest scene={quick} session={session} disabled={disabled}/>}
+      </div>
+      {release&&<AssignedTests release={release} disabled={disabled} open={()=>ctx.openEvaluation(release)}/>}
+    </>:<p role="alert">无法读取这个场景的任务配置，请重新选择场景。</p>}
+    {(blocked||!quick||!ctx.settings?.current)&&<button type="button" className="mc-connect-link" onClick={ctx.openSettings}>打开场景设置 <ArrowRight/></button>}
   </div>;
 }
 

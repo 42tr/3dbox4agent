@@ -45,7 +45,7 @@ const templates = require('../../packages/control/schemas/quick-tests.v1.json');
     const integration=await server.request('/runs/v1/integrations',server.operator,{label:'existing'});
     await server.request(root,integration.token,park,403);
     await issue({...park,objective:{type:'scene_completed'}},400);
-    await issue({...park,scene_id:'lunar-sampling-v1'},409);
+    assert.equal((await issue({...park,scene_id:'unknown-scene-v1'},409)).code,'scene_not_supported');
     const unused=await issue();
     assert.equal(unused.expires_at-unused.server_time,300);
     assert.equal((await admin('/'+unused.id,{method:'DELETE'})).status,'revoked');

@@ -6,13 +6,15 @@
 
 ## 验证正式 Console
 
-[查看正式接入面板](../output/agent-prompt/console.png) · [查看验收结果](../output/agent-prompt/console-result.png)
+[日晷花园迷宫验收结果](../output/agent-prompt/garden-maze-result.png) · [双工单接入面板](../output/agent-prompt/console.png) · [双工单验收结果](../output/agent-prompt/console-result.png)
 
 执行 `npm run test:agent-connect`。需要项目依赖、Rust、Python、Node.js 和 Playwright Chromium。测试使用隔离的 Console、Control、World、Scene 和临时数据库，通过真实的管理员登录和浏览器剪贴板替身读取提示词，不会修改操作系统剪贴板。
 
 - [HTTP 接口测试](../tests/integration/agent-invitations.test.cjs)覆盖并发领取、相同请求重试、凭据隔离、撤销、超时、Control 重启与归档。
 - [接入指南测试](../tests/integration/agent-connect-browser.test.cjs)覆盖登录返回、访客 MCP 任务、长期凭据管理和排行榜登记。
 - [场景接入测试](../tests/integration/agent-quick-test-browser.test.cjs)从正式面板复制，用参考策略运行两种接入方式，核对派工结果、独立观察与回放，以及自建试题按版本分配和暂停领取。
+
+执行 `npm run test:agent-scenes`，用参考 Agent 通过一次性邀请和 MCP 分别跑完所有内置场景，校验任务目标、设备权限、验收和回放。日晷花园迷宫使用种子 42，两种接入方式均在第 477 步完成六项任务。[自建场景测试](../tests/integration/agent-scene-snapshot.test.cjs)还检查版本绑定、旧令牌的授权范围、服务重启和过期处理。
 
 正式版在双工单场景使用种子 77。一次性邀请和已配置 MCP 两条路径优先修复主设备均在第 115 步通过。先修辅助设备均在第 110 步因备件耗尽未通过。两种情况下，原工作台会话与步数保持不变。
 
@@ -58,10 +60,11 @@ node output/agent-prompt/lab.cjs
 | 现代工业园区 `industrial-park-v2` | 目标为 `scene_completed`。完成巡检、确认、运输、维修、复核，核验主设备维修证据 |
 | 园区双工单争用 `industrial-park-contention-v1` | 一辆车、一份备件。默认目标为 `all_tasks_done`，`task_ids=["verify"]`。主设备须通过独立复核，允许辅助设备等待备件 |
 | 已发布、已分配的自建试题 | 核对固定版本、授权身份、批次与组合。复用 `box_list_evaluation_trials` 和 `box_start_evaluation_trial`，先恢复再领新题。只给公开题面，验收由操作员查看 |
-| 只有本机草稿、未分配试题 | 引导到「场景编辑器 → 测试我的 Agent」校题、发布并分配。按稳定 ID 和版本关联，不按同名匹配，不自动上传草稿 |
-| 其他内置场景、无人机训练 | 标明任务级接入暂未开放或引导到独立训练入口。保留当前选择，绝不替换成默认园区 |
+| 日晷花园迷宫及其他内置场景 | 读取对应场景的任务目标，使用 `scene_completed`，由 World 判定场景完成 |
+| 自建世界 | 支持直接测试。管理员点击复制时提交仿真配置，按 ID 与配置摘要固定版本。预览不上传，直接测试独立于私有试题 |
+| 无人机训练 | 在所选训练路线旁复制提示词，为该路线单独创建手动时钟的 HTTP 训练会话 |
 
-正式版读取已应用的种子和受支持的物理模式，明确测试采用外部指挥和设备执行。对导航、通信、风险区等无法由任务接口复现的覆盖项，列出差异并让用户明确选择是否按标准模板测试。当前原型固定种子 42、运动学。MCP 路径调用 `box_get_capabilities({scene_id})` 核对授权。临时邀请由 Control 按签发时固定的场景摘要和任务权限核验。
+世界任务保留所选种子与物理模式，使用外部指挥和设备执行。对无法复制的配置列出差异，由用户确认。MCP 先调用 `box_get_capabilities` 核对场景和授权。自建测试还要传入操作员准备用于创建运行的 `scene_request_id`。临时邀请由 Control 按签发时固定的场景摘要和任务权限核验。
 
 ## 正式实现
 
@@ -75,12 +78,13 @@ node output/agent-prompt/lab.cjs
 | `GET` 或 `DELETE /console-api/runs/v1/invitations/{id}` | 只读状态或撤销待领取邀请。已开始的运行使用已有的运行管理入口 |
 | `POST /control/runs/v1/invitations/claim` | 以一次性码作为 Bearer，请求体只含 Agent 新生成的随机 UUID v4 `request_id`。返回本次 `run`、临时 `access_token`、`tools_url`、`tools` 和 `instructions` |
 | `POST /control/runs/v1/invitations/tools/{tool}` | 单次访问令牌仅对绑定的运行和允许的五个工具有效 |
+| `POST /console-api/runs/v1/prompt-runs/{request_id}` | 管理员准备自建世界的 MCP 测试。校验仿真配置，将场景版本、目标、种子和物理模式与请求 ID 绑定，有效期一小时 |
 | `GET /console-api/runs/v1/prompt-runs/{request_id}` | 按不含凭据的 MCP 创建请求查进度。只对管理员开放，多个身份命中时不自动选择 |
 | `GET /console-api/evaluations/v1/assignments/{source_release_id}` | 以源场景的完整发布摘要过滤可领取或可恢复的 MCP 组合，不返回验收规则 |
 
 - 邀请 **5 分钟内限领一次**。在同一 SQLite 事务中占用邀请并写入唯一运行，随后创建 World 会话。同一领取请求可在有效期内重试，拒绝其他领取者。未领取时再次复制沿用原邀请，撤销或过期后需重新生成。切换场景不能改变已复制的邀请或把旧结果显示在新场景下。
 - 实测限制为 15 分钟、1,000 步、空闲 5 分钟。临时身份只对本次 `run_id` 开放观察、派工、`execute_task`、推进和查询。禁止另开任务、跨运行控制、读取管理数据或领取其他批次。终态立即关闭写入，留短时只读窗口取结果。
-- 长期令牌、管理员凭据和 World 会话密钥绝不进入提示词。临时码不进入 URL、持久化浏览器存储、运行目标或日志。正式部署需 HTTPS、可达的对外地址、邀请摘要存储、限流、配额、重启恢复和受保护的幂等回执。临时 HTTP 身份不能借用 Console 的管理员会话。
+- 世界任务的提示词不包含长期令牌、管理员凭据和 World 会话密钥。临时码不进入 URL、持久化浏览器存储、运行目标或日志。正式部署需 HTTPS、可达的对外地址、邀请摘要存储、限流、配额、重启恢复和受保护的幂等回执。临时 HTTP 身份不能借用 Console 的管理员会话。
 - 剪贴板失败时选中同一段内容供手动复制，不重复签发。复制中切换场景要丢弃过期响应。无法连接时说明网络位置，权限不足时停止。Agent 先回传 `console_url`，最终以 `box_get_run.result` 为准。
 
 ## 原型验证记录

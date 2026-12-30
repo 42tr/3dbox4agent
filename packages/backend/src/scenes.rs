@@ -1,24 +1,6 @@
 use serde_json::{json, Value};
-use std::sync::LazyLock;
+use threebox_control_server::scene_catalog;
 
-// The older editor presets are stored together, while published scenarios
-// are also read directly by external tools and Control.
-pub static BUILTINS: LazyLock<Vec<Value>> = LazyLock::new(|| {
-    let mut scenes: Vec<Value> =
-        serde_json::from_str(include_str!("../../world/scenes/builtins.json")).unwrap();
-    for file in [
-        include_str!("../../world/scenes/garden-maze.json"),
-        include_str!("../../world/scenes/industrial-park-v2.json"),
-        include_str!("../../world/scenes/industrial-park-contention-v1.json"),
-        include_str!("../../world/scenes/shore-rescue.json"),
-        include_str!("../../world/scenes/shore-echelons.json"),
-        include_str!("../../world/scenes/shore-sea-state.json"),
-        include_str!("../../world/scenes/shore-surface.json"),
-    ] {
-        scenes.push(serde_json::from_str(file).unwrap())
-    }
-    scenes
-});
 fn keep(value: &mut Value, allowed: &[&str]) {
     if let Some(obj) = value.as_object_mut() {
         obj.retain(|k, _| allowed.contains(&k.as_str()))
@@ -198,11 +180,7 @@ pub fn scene(input: &Value) -> Result<Value, &'static str> {
             return Err("scene_id_mismatch")
         }
         Some(s) => normalize(s.clone())?,
-        None => BUILTINS
-            .iter()
-            .find(|s| s["id"] == id)
-            .ok_or("unknown scene")?
-            .clone(),
+        None => scene_catalog::find(id).ok_or("unknown scene")?.scene.clone(),
     };
     let c = scene
         .get_mut("communication")
@@ -239,9 +217,9 @@ mod tests {
     use box_physics::Simulation;
     #[test]
     fn all_scenarios_step_observe_and_restore() {
-        assert_eq!(BUILTINS.len(), 25);
-        for template in BUILTINS.iter() {
-            let scene = scene(&json!({"sceneId":template["id"]})).unwrap();
+        assert_eq!(scene_catalog::BUILTINS.len(), 25);
+        for template in scene_catalog::BUILTINS.iter() {
+            let scene = scene(&json!({"sceneId":template.scene["id"]})).unwrap();
             for config in [
                 json!({}),
                 json!({"physicsMode":"rapier","sensorMode":"rapier","dispatchMode":"networked_reported"}),

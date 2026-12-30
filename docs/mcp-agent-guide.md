@@ -1,6 +1,6 @@
 # 外部 Agent 任务接入
 
-初次打开工作台时，默认场景是「日晷花园迷宫」。请在 **运行设置 → 任务场景** 选择「现代工业园区」或「园区双工单争用」，点击 **应用并重新开始**，再打开顶栏的 **Agent 接入**。在手机上，入口位于导航栏右侧。已有管理员账号和能发 HTTP 请求的 Agent 时，点击 **复制接入提示词** 即可开始，无需先安装 MCP 客户端。
+默认的「日晷花园迷宫」可以直接测试。打开顶栏的 **Agent 接入**，使用管理员账号点击 **复制接入提示词**，把提示词发给能发送 HTTP 请求的 Agent。手机上的入口位于导航栏右侧。要测试其他世界，可在 **运行设置 → 任务场景** 中选择任一内置或自建场景。
 
 ## 用一段提示词做独立测试
 
@@ -11,25 +11,31 @@
 
 | 场景 | 本次目标 |
 | --- | --- |
+| 日晷花园迷宫 | 从南门出发，依次探访五个地标并从北门走出，完成六项任务 |
 | 现代工业园区 | 完成巡检、确认、备件运输、维修和独立复核，验收整张工单 |
 | 园区双工单争用 | 只有一份备件，优先恢复主设备，完成主设备的独立复核任务 `verify` |
-| 自建场景 | 按完整场景版本匹配私有试题。选择已分配的 MCP 组合和批次，复制领题指令。未分配时点 **测试我的 Agent** 校题、发布和分配 |
-| 其他内置场景 | 暂未开放任务级测试。面板保留当前选择，不代换场景 |
+| 其他内置场景 | 按各自的[任务目标](../packages/control/schemas/quick-tests.v1.json)执行。园区、月面和海岸场景均由 World 判断是否完成 |
+| 自建世界 | 直接测试复制时的配置。若要参加私有评测，可另选与当前版本匹配的已分配批次，复制领题指令 |
+| 无人机训练 | 选择路线，在预览下方展开 **Agent 接入 · 无人机训练**，使用[独立飞行控制接口](drone-agent-training.md#从任务场景接入-agent) |
 
-园区测试使用外部指挥和设备执行。物理模式和种子沿用所选配置，导航、通信、风险区覆盖项和本轮几何编辑不能一起复制，需要先确认 **按标准模板测试**。在只读观察或历史回放中，请先返回工作台。自建试题使用发布时固定的预算与种子，面板不会自动上传草稿。
+世界任务测试使用外部指挥和设备执行，沿用所选种子和物理模式。若有无法复制的通信、导航、传感器设置或本轮几何编辑，面板会列出差异，确认后才能测试。只读观察或历史回放需要先返回实时工作台。自建试题采用发布时固定的预算与种子。
+
+自建世界在复制时提交当前仿真配置。工程文件和模型留在浏览器。运行绑定配置摘要，更新同名场景不会改变已发出的测试。场景名、设备名和任务名只作为数据处理。
 
 **升级已有工作区时**，请先结束正在执行的私有评测。Control 会把任务服务代码计入评测程序的版本摘要。本次升级前发布的私有试题需要重新校题、发布和分配才能继续使用。原有运行记录仍可回放。
 
 ### 临时邀请的 HTTP 接口
 
-- 管理员在 Console 使用 `POST /console-api/runs/v1/invitations`，请求只传 `scene_id`、`seed` 和 `physics_mode`。用 `GET` 或 `DELETE /console-api/runs/v1/invitations/{id}` 查询或撤销。管理员登录会话与临时凭据分开校验。
+- 管理员在 Console 使用 `POST /console-api/runs/v1/invitations`，内置场景传 `scene_id`、`seed` 和 `physics_mode`。自建世界还需传入 `scene_json` 字符串，最大 60,000 字节。用 `GET` 或 `DELETE /console-api/runs/v1/invitations/{id}` 查询或撤销。管理员登录会话与临时凭据分开校验。
 - Agent 向提示词中的 `POST /control/runs/v1/invitations/claim` 发送邀请码作为 Bearer，JSON 正文只含随机 UUID v4 字段 `request_id`。如果响应丢失，在领取有效期内使用原请求和原邀请码重试。请勿公开请求 ID 或凭据，禁止跟随重定向。
 - 领取返回 `run`、`access_token`、`tools_url`、`tools` 与 `instructions`。先发回 `run.console_url`，再以临时访问令牌作为 Bearer，向同源的 `tools_url` 加工具名 POST 参数对象。工具限于本轮的 `box_get_run`、`box_observe`、`box_assign_task`、`box_submit_action` 的 `execute_task` 动作以及 `box_advance`。不要在链接、日志或对话里回显凭据。
 - 每次邀请最多 1,000 步、15 分钟，等待 Agent 操作超过 5 分钟会超时。进入归档阶段后只允许查询，终态后有 60 秒可取回结果。工作区最多同时保留 12 份待领邀请、运行 4 个临时测试，每小时最多签发 60 份。实际并发也受 World 空闲名额限制。
 
 ## 已配置 MCP 的 Agent
 
-选择 **已配置 MCP → 复制测试提示词**。访客也可复制这段不含凭据的任务。Agent 用 `box_get_capabilities` 核对授权，用 `box_create_run` 创建当前场景的任务。相同接入身份重发同一段指令会复用原运行，点 **再测一次** 才生成新的请求 ID。登录后面板会自动匹配本轮进度。多个接入身份使用了同一条指令时，请通过 Agent 返回的链接或 **查看 Agent 任务** 核对各自的运行。
+选择 **已配置 MCP → 复制测试提示词**。访客也可复制内置场景的无凭据提示词。Agent 用 `box_get_capabilities` 核对授权，用 `box_create_run` 创建任务。相同接入身份重发同一段指令会复用原运行，点 **再测一次** 才生成新的请求 ID。登录后面板会自动匹配本轮进度。多个接入身份使用了同一条指令时，请通过 Agent 返回的链接或 **查看 Agent 任务** 核对各自的运行。
+
+自建世界需要管理员登录。复制时 Console 通过 `POST /console-api/runs/v1/prompt-runs/{request_id}` 提交配置。请在一小时内启动。Agent 在 `box_get_capabilities` 中同时传 `scene_id` 和 `scene_request_id`，再原样提交提示词中的创建参数，包括 `request_id` 和 `scene_sha256`。常规发现接口不会列出自建配置。
 
 参加固定评测批次时，使用 `box_list_evaluation_trials` 和 `box_start_evaluation_trial` 领取试题，随后沿用任务工具执行。Console 的「实验 → 排行榜」管理组合、批次、成绩与逐次对比，详见[排行榜使用指南](leaderboard.md)。
 
@@ -52,6 +58,8 @@ Compose 会将公网白名单传给 Console、Control 和 World，并保留服�
 在 **Agent 接入 → 长期接入与手动配置** 中，无需登录即可复制当前站点的 MCP 地址、请求头和配置模板。已有令牌时，点击 **已有令牌，跳过** 直接配置客户端。
 
 首次签发前，按 [Console 登录指南](console-login.md) 配置管理员账号。点击 **登录后签发**，登录后会回到接入指南。填写 Agent 名称，点击 **签发令牌**。模板和请求头里只有令牌占位符，请在客户端替换。发送当前场景的测试提示词后，登录 Console 打开 Agent 返回的链接，或点击指南底部的 **查看 Agent 任务** 查看执行记录与回放。也可以从 **实验 → Agent 任务** 进入。
+
+新签发的常规令牌可以访问所有内置世界和管理员准备的自建测试。旧令牌保留原权限。若只能访问两个园区，请在 **管理已签发的凭据** 核对范围，签发新令牌并在客户端替换。演示和仅评测凭据仍然受限。
 
 管理令牌只保存在服务器。外部 Agent 使用独立接入令牌，绑定该接入身份创建的运行。当前接入凭据有效期 30 天，默认最多两个并发运行、单次运行 30 分钟。在 **Agent 接入 → 长期接入与手动配置 → 管理已签发的凭据** 中撤销接入会同时停止该身份的活动运行。
 
@@ -287,11 +295,13 @@ Console 可以暂停、恢复、停止运行或打开已归档回放。暂停、
 ## 验证
 
 ```sh
+npm run test:agent-connect
+npm run test:agent-scenes
 npm run test:task-runs
 npm run test:control-server
 npm run typecheck:ui
 ```
 
-任务联调覆盖旧/新 HTTP MCP、stdio、完整任务链、World 创建/推进幂等、范围隔离、暂停恢复、推进中取消、SSE、回放、旧 JSON 迁移、Control 重启、响应丢失恢复和 World 进程退出。总体扩展方向见[设计方案](mcp-agent-execution-design.md)。
+`test:agent-scenes` 用参考 Agent 分别通过一次性邀请和 MCP 跑完每个内置场景，核对任务目标、验收和回放。其他任务联调覆盖旧/新 HTTP MCP、stdio、范围隔离、暂停恢复、推进中取消、SSE、旧 JSON 迁移、Control 重启、响应丢失恢复和 World 进程退出。总体扩展方向见[设计方案](mcp-agent-execution-design.md)。
 
 浏览器端到端检查可在安装 Playwright 与 Chromium 后运行 `node tests/integration/task-runs-browser.test.cjs`。也可用 `BOX_PLAYWRIGHT_MODULE` 指向已有模块、`BOX_CHROME_EXECUTABLE` 指定浏览器，`BOX_BROWSER_SCREENSHOT` 指定截图路径。该检查覆盖深链接、管理登录、三维观察接入与实时执行进度。

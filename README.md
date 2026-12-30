@@ -92,11 +92,13 @@ Use `admin` and the password you entered. Keep the same credentials and data vol
 
 </details>
 
-1. Open **运行设置 → 任务场景**, choose **现代工业园区** (Industrial Park) or **园区双工单争用** (Competing Work Orders) and select **应用并重新开始**. The default garden maze does not support this test yet.
+1. Start with the default Sundial Garden Maze, or pick any built-in or saved world in **运行设置 → 任务场景**. Select **应用并重新开始** to switch worlds. To keep the current world running, select **改用下次设置** in the agent panel.
 2. Open [Agent 接入](http://127.0.0.1:8787/#agent-connect) (Connect agent). [Sign in as an administrator](docs/docker-standalone.md#配置登录) and select **复制接入提示词** (Copy prompt). Send it to a trusted agent that can make HTTP requests to this Console. The invitation can be claimed once within five minutes. A localhost URL works only on the same machine.
-3. The agent starts a separate run. Follow its progress in the panel, check the [result](output/agent-prompt/console-result.png) and select **查看回放** (View replay). Your original simulation stays untouched.
+3. The agent starts a separate run. Follow its progress in the panel, check the [result](output/agent-prompt/garden-maze-result.png) and select **查看回放** (View replay). Your original simulation stays untouched.
 
-Already connected via MCP? Select **已配置 MCP → 复制测试提示词** to copy a prompt without credentials. For a custom scene, choose an assigned batch for its published version. Find Streamable HTTP and stdio setup under **长期接入与手动配置**. The standalone HTTP endpoint is `http://127.0.0.1:8787/control/mcp/control`. Keep long-lived tokens in the client.
+Already connected via MCP? Select **已配置 MCP → 复制测试提示词** to copy a prompt without credentials. Older tokens keep their original scope. Issue a new token if yours only covers the two park scenarios. Find Streamable HTTP and stdio setup under **长期接入与手动配置**. The standalone HTTP endpoint is `http://127.0.0.1:8787/control/mcp/control`. Keep long-lived tokens in the client.
+
+For a custom world, copying the prompt submits its simulation configuration to this server. You can test before publishing or choose an assigned batch for a published assessment. For a saved drone course, choose the route and expand **Agent 接入 · 无人机训练** below its preview to create an independent practice session.
 
 [Agent guide](docs/mcp-agent-guide.md) · [Worker adapter](examples/evaluation/survey.js) · [HTTP and gRPC](packages/control-server/README.md) · [Python SDK](sdk/python/SDK-README.md)
 

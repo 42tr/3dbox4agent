@@ -191,6 +191,7 @@ const {mcpClient, driveRun} = require('../../scripts/run-transport-experiment');
     assert.equal(await guide.getByLabel('接入令牌',{exact:true}).count(),0);
     await advanced.click();
     await guide.getByText(/管理已签发的凭据/).click();
+    await guide.getByText('全部内置场景与自建任务').first().waitFor();
     page.once('dialog',dialog=>dialog.accept());
     await button('撤销接入').click();
     await guide.getByText('已撤销',{exact:true}).waitFor();

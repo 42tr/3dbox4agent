@@ -1,0 +1,7 @@
+{
+  "name": "自建任务场景",
+  "objective": {
+    "type": "scene_completed",
+    "instruction": "按任务依赖调度可用设备，完成场景规定的任务流程"
+  }
+}
