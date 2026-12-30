@@ -139,17 +139,19 @@ async function api(base, route, {method = 'GET', token, data, status = 200, pref
     assert.equal((await api(worldUrl,'/health')).worldProcesses.active,0);
 
     const garden = await op('/runs', {method: 'POST', status: 202, data: {
-      requestId: randomUUID(), runnerId: 'builtin', config: {...config, sceneId: 'garden-maze-v1'},
+      requestId: randomUUID(), runnerId: 'builtin', config: {...config, sceneId: 'garden-maze-v1', timeoutSeconds: 150},
     }});
     const gardenRoot = '/runs/' + garden.runId;
     const tour = await until(async () => {
       const job = await op(gardenRoot);
       return ['completed','failed','timeout','cancelled'].includes(job.status) && job;
-    }, 60000);
+    }, 170000);
     assert.equal(tour.status, 'completed', tour.reason);
     assert.equal(tour.progress.completedTasks, 6);
     const arrival = unwrapArchive(await op(gardenRoot + '/report')).archive.frames.at(-1);
-    assert.deepEqual([arrival.sceneId, arrival.worldSize], ['garden-maze-v1', 256]);
+    assert.deepEqual([arrival.sceneId, arrival.worldSize, arrival.executionMode], ['garden-maze-v1', 256, 'primitive']);
+    assert(arrival.actions.length>6);
+    assert(arrival.actions.every(a=>a.type==='work_task'||a.type==='move'&&a.direction));
     const exit = arrival.tasks.find(t => t.id === 'exit');
     assert.equal(exit.status, 'done');
     assert.deepEqual(exit.target, [128, 8]);

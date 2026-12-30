@@ -327,7 +327,10 @@ impl WorldTasks {
         let mut route=None;
         if state.reason.is_none(){
             let(_,task)=state.task.as_ref().ok_or_else(invalid)?;let(_,agent,_)=state.agent.as_ref().ok_or_else(invalid)?;
-            if task.behavior==Behavior::Deliver&&!task.unloaded(){
+            if control.direction_only(){
+                // Assignment only reserves the task. No reachability oracle or route.
+                route=Some(Vec::new());
+            }else if task.behavior==Behavior::Deliver&&!task.unloaded(){
                 // A delivery is admissible only when both pickup and delivery
                 // legs exist. Its initial execution route stops at the part.
                 if let Some(from)=resources.activation_part(&agent.id)?.1{

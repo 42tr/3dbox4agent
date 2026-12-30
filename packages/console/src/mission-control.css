@@ -1915,3 +1915,8 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 }
 
 .mc-graphics-note button{pointer-events:auto;margin-top:6px}
+
+.mc-maze-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(6rem,1fr));gap:6px;margin:8px 0}
+.mc-maze-steps button{border:1px solid #46645f;background:#1b3334;color:#a2efdc;border-radius:6px;padding:7px 4px;font:inherit;font-weight:600;cursor:pointer}
+.mc-maze-steps button:hover:not(:disabled){background:#284c49;border-color:#68c9b4}
+.mc-maze-steps button:disabled{opacity:.48;cursor:default}

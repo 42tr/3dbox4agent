@@ -50,7 +50,7 @@ import {TaskCoordinationControls} from './task-coordination-controls';
 import {createCoordinatorController,projectCoordinator,coordinatorView,type CoordinatorContext} from './task-coordination';
 import {createCoordinatorCredentialController} from './coordinator-credentials';
 import {WorldSettingControls} from './world-setting-controls';
-import {createWorldSettingsController,settingsOptions,DEFAULT_SCENE_ID,DEFAULT_SCENE_NAME,defaultWorldSettings,previewSettingsSeed,validateSettings,settingsConnectionDisabled,configuredScene,customSettings,settingsSession,type SettingsContext} from './world-settings';
+import {createWorldSettingsController,settingsOptions,GARDEN_MAZE_ID,DEFAULT_SCENE_ID,DEFAULT_SCENE_NAME,defaultWorldSettings,previewSettingsSeed,validateSettings,settingsConnectionDisabled,configuredScene,customSettings,settingsSession,type SettingsContext} from './world-settings';
 import {WorldDisturbanceControls} from './world-disturbance-controls';
 import {createDisturbanceController,projectDisturbances,type DisturbanceContext} from './world-disturbances';
 import {createDeviceController,deviceBlock,type DeviceAvailability,type DeviceDraft,type DeviceResult,type DeviceTask,type DeviceContext} from './device-actions';
@@ -59,12 +59,14 @@ import {createDeviceCredentialController} from './device-credentials';
 import {assignmentBlock,assignmentTasks,assignmentSelection,assignmentMessage,createAssignmentController,type AssignmentContext,type AssignmentResult} from './manual-assignment';
 import {DeviceCapabilities} from './device-capabilities';
 import {DeviceLidar} from './device-lidar';
+import {MazeTrace} from './maze-results';
+import type {MazeView} from './maze-view';
 type ThermalState={temperatureC:number;peakC:number;protected:boolean;trips:number;protectionTicks:number;tick:number};
 type CameraConfig={enabled?:boolean;mount?:number[];yaw?:number;pitch?:number;fov?:number;range?:number;updateTicks?:number;resolution?:[number,number]};
 type CameraFrame={version?:number;agentId:string;tick:number;width:number;height:number;mimeType?:string;yaw?:number;pitch?:number;fov?:number;svg?:string;url?:string};
 type Agent={rescue?:{workTicks:number};camera?:CameraConfig;mobility?:string;sensorRange?:number;communicationRange?:number;speed?:number;deployableRelay?:true;relayState?:{deployed:boolean;deployedTick?:number;taskId?:string;position?:[number,number]};thermal?:{limitC:number;resumeC:number};thermalState?:ThermalState;id:string;name:string;role:string;battery:number;status:string;disabled:boolean;x:number;y:number;taskId?:string;capabilities?:string[]};
 type InspectorDevice={context:DeviceContext;telemetry:Parameters<typeof projectDeviceObservations>[0]&{availableActions:DeviceAvailability[]}};
-type Mission={playback?:ReplayControls;inspectDevice?:(id:string)=>InspectorDevice|undefined;fixedSensors?:FixedSensor[];cardTaskTypes?:Pick<DeviceTask,'capability'|'behavior'>[];cameraFrames?:Record<string,CameraFrame>;renderReplayCamera?:(agentId:string)=>CameraFrame|undefined;constructionConfigured?:boolean;construction?:ConstructionView|null;materials?:MaterialView|null;heightfield?:{rows:number;cols:number;heights:number[];maxSlopeDegrees:number};replay?:ReplayView;chain?:TaskChainView;messages?:MessageContext;flow?:FlowView;sceneId:string;worldSize?:number;sceneName:string;tick:number;running:boolean;manualExecuting?:boolean;speed?:number;speedDisabled?:boolean;faultDisabled?:boolean;physicsMode?:string;executionMode?:string;playLabel?:string;statusLabel?:string;dispatchMode?:string;done:boolean;failed:boolean;selected:string;agents:Agent[];tasks:ExecutionTask[];events:ExecutionEvent[];frame:number;frames:number;is3d:boolean;available3d:boolean;lunarStatus?:'loading'|'failed'|'ready';graphicsFailure?:{code:string;title:string;body:string;help:string}|null;obstacles?:any[];source:string;connectAvailable?:boolean;connectDisabled?:boolean;connectLabel?:string;playDisabled:boolean;resetDisabled:boolean;connectionError?:string;creationPending?:boolean;sessionCleanup?:{busy:boolean;mayBeRunning:boolean};lidarAvailable?:boolean;sceneDisabled:boolean;observer:boolean;observerRunId?:string;remoteSession?:boolean;manual?:AssignmentContext;device?:DeviceContext;disturbances?:DisturbanceContext;geometry?:GeometryContext;settings?:SettingsContext;coordination?:CoordinatorContext;commandNodes?:NodeView;planReview?:PlanView};
+type Mission={mazeView?:MazeView;playback?:ReplayControls;inspectDevice?:(id:string)=>InspectorDevice|undefined;fixedSensors?:FixedSensor[];cardTaskTypes?:Pick<DeviceTask,'capability'|'behavior'>[];cameraFrames?:Record<string,CameraFrame>;renderReplayCamera?:(agentId:string)=>CameraFrame|undefined;constructionConfigured?:boolean;construction?:ConstructionView|null;materials?:MaterialView|null;heightfield?:{rows:number;cols:number;heights:number[];maxSlopeDegrees:number};replay?:ReplayView;chain?:TaskChainView;messages?:MessageContext;flow?:FlowView;sceneId:string;worldSize?:number;sceneName:string;tick:number;running:boolean;manualExecuting?:boolean;speed?:number;speedDisabled?:boolean;faultDisabled?:boolean;physicsMode?:string;executionMode?:string;playLabel?:string;statusLabel?:string;dispatchMode?:string;done:boolean;failed:boolean;selected:string;agents:Agent[];tasks:ExecutionTask[];events:ExecutionEvent[];frame:number;frames:number;is3d:boolean;available3d:boolean;lunarStatus?:'loading'|'failed'|'ready';graphicsFailure?:{code:string;title:string;body:string;help:string}|null;obstacles?:any[];source:string;connectAvailable?:boolean;connectDisabled?:boolean;connectLabel?:string;playDisabled:boolean;resetDisabled:boolean;connectionError?:string;creationPending?:boolean;sessionCleanup?:{busy:boolean;mayBeRunning:boolean};lidarAvailable?:boolean;sceneDisabled:boolean;observer:boolean;observerRunId?:string;remoteSession?:boolean;manual?:AssignmentContext;device?:DeviceContext;disturbances?:DisturbanceContext;geometry?:GeometryContext;settings?:SettingsContext;coordination?:CoordinatorContext;commandNodes?:NodeView;planReview?:PlanView};
 let snapshot:Mission={sceneId:DEFAULT_SCENE_ID,sceneName:DEFAULT_SCENE_NAME,tick:0,running:false,done:false,failed:false,selected:'global',agents:[],tasks:[],events:[],frame:0,frames:0,is3d:false,available3d:false,source:'世界服务未连接',connectDisabled:true,statusLabel:'正在检测世界服务',playDisabled:true,resetDisabled:true,sceneDisabled:true,observer:false};
 type ObserverOptions={signal?:AbortSignal;runId?:string;sceneRuntime?:unknown};
 type ObserverAction=(access:unknown,options?:ObserverOptions)=>Promise<void>;
@@ -340,8 +342,8 @@ function DeviceCamera({agent,frame,available3d,history,onFrame}:{agent:Agent;fra
   <small className={!error&&!view&&canRotate?'mc-camera-hint':undefined}>{error||(view?`${Math.round(view.yaw)}° / ${Math.round(view.pitch)}°`:canRotate?'拖动旋转':history&&image?'历史帧':'')}</small>
  </div>
 }
-function ExecutionCard({item,dispatchLabel,onSelect}:{item:TaskAttempt;dispatchLabel:string;onSelect:(id:string)=>void}){
- const status={assigned:'等待启动',running:'执行中',completed:'已完成',interrupted:'已中断',unknown:'活动中 · 起点未记录'}[item.status];
+function ExecutionCard({item,dispatchLabel,assignedLabel,onSelect}:{item:TaskAttempt;dispatchLabel:string;assignedLabel:string;onSelect:(id:string)=>void}){
+ const status={assigned:assignedLabel,running:'执行中',completed:'已完成',interrupted:'已中断',unknown:'活动中 · 起点未记录'}[item.status];
  return <article className={'mc-execution '+item.status} aria-label={item.name+' · '+status}>
   <div className="mc-execution-head"><span className="mc-execution-label">任务执行</span><span className="mc-execution-controller">{dispatchLabel}</span>{item.agentId&&<button className="mc-execution-device" onClick={()=>onSelect(item.agentId!)}><Robot size={10}/>{item.agentId}</button>}<code>{item.behavior||'task'}</code><span className="mc-execution-status">{item.status==='completed'&&<Check size={10}/>} {status}</span></div>
   <div className="mc-execution-body"><strong>{item.name}</strong><span>{item.elapsed===null?'开始时间未记录':(item.status==='completed'||item.status==='interrupted'?'推进了 ':'已推进 ')+item.elapsed+' 步'}</span></div>
@@ -668,6 +670,8 @@ function App(){
   const row=replay.events[s.events.length-1-offset];
   if(row&&row.seq===event.seq&&row.tick===event.tick&&row.message===event.message&&row.taskId===event.taskId&&row.agentId===event.agentId)return row;
  };
+ const directionOnly=s.sceneId===GARDEN_MAZE_ID&&s.executionMode==='primitive';
+ const assignedLabel=directionOnly?'等待指令':'等待启动';
  const dispatchLabel=({rule:'规则调度',networked:'链路指挥',external:'外部指挥',networked_external:'外部指挥 / 链路',networked_reported:'外部指挥 / 延迟状态'} as Record<string,string>)[s.dispatchMode||'rule']||'任务调度';
  const canChangeRun=(operation:typeof runChange,current:Mission)=>operation==='reset'
   ?!current.resetDisabled&&!current.observer
@@ -843,10 +847,10 @@ function App(){
   {!toolsOpen&&serviceFeedback}
   <main className="mc-workspace" data-mobile-devices={devicesOnly} data-trace={trace}
    data-compact-scene={compactScene} data-expanded-panel={expandedPanel} data-preparing={preparing}>
-   {!focused&&s.frames>0&&s.chain&&<RunSummary scene={s.sceneName} chain={s.chain} failed={s.failed}
+   {!focused&&s.frames>0&&s.chain&&<RunSummary scene={s.sceneName} chain={s.chain} failed={s.failed} assignedLabel={assignedLabel}
     replay={s.replay} trackingAgent={trackingAgent} activeDevice={taskAgent&&deviceTitle(taskAgent)}
     detailedTaskId={showInsight&&tab==='devices'&&!listExpanded&&(!narrow||devicesOnly)?selectedStep.task.id:undefined}
-    setup={preparing?[deviceCount+' 台设备',dispatchLabel,s.executionMode==='primitive'?'原子动作':'自动执行'].join(' · '):undefined}
+    setup={preparing?[deviceCount+' 台设备',dispatchLabel,directionOnly?'定向移动':s.executionMode==='primitive'?'原子动作':'自动执行'].join(' · '):undefined}
     showTasks={()=>selectTrace('tasks',true)} showIssues={()=>selectTrace('replay',true,{kind:'issues'})} navigate={reviewSnapshot}/>}
    <div className="mc-left">
     <section className={'mc-stage'+(viewTools?' controls-open':'')+(s.heightfield?' has-heightfield':'')}
@@ -939,7 +943,7 @@ function App(){
       {trace==='agent'?<AgentRunTimeline showEmpty={!linkedRun} focusAgent={id=>select('view',id)}/>
        :trace==='nodes'?<CommandNodesPanel view={s.commandNodes} manage={!s.observer&&!focused&&s.source!=='导入回放'&&s.frame===s.frames-1?()=>openTools('指挥节点'):undefined}/>
        :trace==='tasks'||trace==='replay'?null
-       :trace==='attempts'?(recentAttempts.length?recentAttempts.map(item=><ExecutionCard key={item.key} item={item} dispatchLabel={dispatchLabel} onSelect={showDevice}/>):<p className="mc-workspace-empty">暂无任务执行记录。</p>)
+       :trace==='attempts'?(recentAttempts.length?recentAttempts.map(item=><ExecutionCard key={item.key} item={item} dispatchLabel={dispatchLabel} assignedLabel={assignedLabel} onSelect={showDevice}/>):<p className="mc-workspace-empty">暂无任务执行记录。</p>)
        :recentEvents.length?<ul className="mc-trace-list">
         {recentEvents.map((event,i)=>{
          const row=traceTarget(event,i),replay=s.replay;
@@ -1029,7 +1033,7 @@ function App(){
        }}>
        {taskDetail??deviceHeading}
        <div className="mc-groups" role="group" aria-label="设备详情视图">
-        {['概览',...(inspectedAgent.camera?.enabled?['相机']:[]),...(inspector?[...(!s.done&&!cameraHistory?['控制']:[]),'观测']:[])].map(name=>
+        {['概览',...(inspectedAgent.camera?.enabled?['相机']:[]),...(inspector?[...(!s.done&&!cameraHistory&&!s.mazeView?['控制']:[]),'观测']:[])].map(name=>
          <button key={name} aria-pressed={detail===name} onClick={()=>{if(!focused&&!isPinned&&name!=='概览')inspectDevice(inspectedAgent.id);setDetail(name)}}>{name}</button>)}
         {s.messages&&<button onClick={()=>{select('deviceagent',inspectedAgent.id);openTools('设备通信')}}>消息</button>}
        </div>
@@ -1039,9 +1043,10 @@ function App(){
          available3d={s.available3d} history={cameraHistory} onFrame={cameraMode==='remote'?actions.cameraFrame:undefined}/>
        </div>}
        {inspector&&<>
+        {s.mazeView&&detail==='概览'?<MazeTrace view={s.mazeView}/>:
         <DeviceControls key={inspectorWorld+':controls:'+inspectedAgent.id} context={inspector.context}
          inspectorName={deviceTitle(inspectedAgent)} availability={inspector.telemetry.availableActions}
-         submit={submitInspectorAction} live={()=>act('live')}/>
+         submit={submitInspectorAction} live={()=>act('live')}/>}
         <DeviceObservations key={inspectorWorld+':observations:'+inspectedAgent.id} rows={projectDeviceObservations(inspector.telemetry)}>
          {s.lidarAvailable&&s.remoteSession&&<DeviceLidar
           key={inspectorWorld+':'+s.selected+':'+cameraHistory+':'+inspectedAgent.id}

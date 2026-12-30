@@ -191,6 +191,7 @@ pub(crate) struct DispatchEventContext<'a> {
     resources: &'a WorldResources,
     done: bool,
     mode: &'static str,
+    direction_only: bool,
     environment: serde_json::Value,
 }
 impl DispatchEventContext<'_> {
@@ -273,12 +274,13 @@ impl WorldDispatch {
         let now=self.now(expected)?;let actors=motion.lifecycle_agents()?;let ids:Vec<_>=actors.iter().map(|(_,a,_)|a.id.clone()).collect();let all=tasks.observation_tasks()?;let catalog:Vec<_>=all.iter().map(|t|t.id.clone()).collect();self.proposal_catalog(now,&catalog,&ids)?;let(t,_)=tasks.revocation_context("",&actors,&catalog)?;let(c,l,done,_)=control.proposal_context(now as u32,&ids,&catalog,ledger)?;control.peer_events_context(now,&ids,self.seed,ledger)?;
         let(_,_,_,m)=motion.activation_components(ids.first().ok_or_else(invalid)?)?;let e=environment.dispatch_context(now,&actors)?;let(a,_)=actions.ending_context(now as u32,&ids)?;
         let roster=WorldMotion::roster(&actors);let(r,site)=resources.proposal_catalog(now,all,&roster)?;let(p,link)=peer.dispatch_context(now,&ids,self.seed)?;if serde_json::to_value(&self.config).map_err(|_|invalid())?!=link["config"]{return Err(invalid())}let rp=reports.dispatch_context(now,&actors,site,self.seed,&link["reportsConfig"],ledger)?;
-        let binding=[m,e,t,r,a,p,rp,c,l];if self.event_binding.is_some_and(|b|b!=binding){return Err(invalid())}let devices:Vec<_>=actors.iter().map(|(_,a,e)|serde_json::json!({"id":a.id,"disabled":e.disabled})).collect();Ok(DispatchEventContext{binding,actors,ready:tasks.ready_tasks(),resources,done,mode:control.dispatch_mode()?,environment:serde_json::json!({"agents":devices,"outages":link["outages"]})})
+        let binding=[m,e,t,r,a,p,rp,c,l];if self.event_binding.is_some_and(|b|b!=binding){return Err(invalid())}let devices:Vec<_>=actors.iter().map(|(_,a,e)|serde_json::json!({"id":a.id,"disabled":e.disabled})).collect();Ok(DispatchEventContext{binding,actors,ready:tasks.ready_tasks(),resources,done,mode:control.dispatch_mode()?,direction_only:control.direction_only(),environment:serde_json::json!({"agents":devices,"outages":link["outages"]})})
     }
     fn live_route(ctx:&DispatchEventContext,task_id:&str,agent_id:&str,environment:&WorldEnvironment)->Result<Option<Vec<[f64;2]>>>{
         let Some(t)=ctx.available(task_id)else{return Ok(None)};
         let Some((_,a,e))=ctx.actors.iter().find(|(_,a,_)|a.id==agent_id)else{return Ok(None)};
         if e.disabled||e.status!=crate::world_execution::Status::Idle||a.battery<=5.0||(!e.capabilities.contains(&t.capability)||t.behavior==Behavior::Deploy&&e.deployable_relay!=Some(true)){return Ok(None)}
+        if ctx.direction_only{return Ok(Some(Vec::new()))}
         if t.behavior==Behavior::Deliver {
             let Some(from)=ctx.resources.part_position() else {return Ok(None)};
             let Some(first)=environment.ending_route(agent_id,[a.x,a.y],from,false)? else {return Ok(None)};

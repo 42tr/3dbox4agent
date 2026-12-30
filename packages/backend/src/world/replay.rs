@@ -135,6 +135,8 @@ impl World {
                     .map_err(|_| err(429, "archive_busy"))?;
                 download = Some(download::Download::new(
                     q.get("camera").map(String::as_str),
+                    page.through
+                        .filter(|_| q.get("gardenLogs").is_some_and(|s| s == "1")),
                     permit,
                 ));
             }

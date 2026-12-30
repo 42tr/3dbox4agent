@@ -144,11 +144,35 @@ function unresolvedTaskIntent(action,world){
   (action.reason!=='run_ended'||world.done||world.events.some(e=>e.kind==='maintenance_restocked'&&e.tick===action.updatedTick))&&event('action_cancelled',action.updatedTick);
  return false;
 }
+// A long garden tour may store the unchanged event log and settled actions
+// once. Borrow only immutable rows from the previous frame, never the future.
+function expandGardenLogs(archive){
+ const {frames}=archive;
+ if(!frames.some(f=>f?.logPrefix!==undefined))return archive;
+ if(archive.config.sceneId!=='garden-maze-v1'||frames[0]?.logPrefix!==undefined||frames.at(-1)?.logPrefix!==undefined)fail();
+ let prev,entries=0;
+ const expanded=frames.map(frame=>{
+  if(frame?.sceneId!=='garden-maze-v1'||!list(frame.events,10000)||!list(frame.actions,1000))fail();
+  const {logPrefix:prefix,...rest}=frame;
+  if(prefix===undefined){prev=frame;return frame}
+  const e=prefix?.events,a=prefix?.actions;
+  if(e!==prev.events.length||!Number.isSafeInteger(a)||a<0||a>prev.actions.length||
+    e+frame.events.length>10000||a+frame.actions.length>1000)fail();
+  entries+=e+a;
+  if(entries>8000000)fail();
+  const actions=prev.actions.slice(0,a);
+  if(actions.some(action=>!['completed','failed','rejected','cancelled'].includes(action?.status)))fail();
+  prev={...rest,events:prev.events.concat(frame.events),actions:actions.concat(frame.actions)};
+  return prev;
+ });
+ return {...archive,frames:expanded};
+}
 function validateArchive(archive,{createWorld=typeof module!=='undefined'?E.create:null}={}){
  // Browser validation checks the supplied record, never reconstructs a world.
  // Node/service callers retain the stronger engine-derived reference check.
  if(createWorld!==null&&typeof createWorld!=='function')fail();
  if(!archive||!['3dbox-prototype-v1','3dbox-prototype-v2'].includes(archive.format)||!archive.config||!list(archive.frames,MAX_FRAMES)||!archive.frames.length)fail();
+ archive=expandGardenLogs(archive);
  if(archive.recordingContext!==undefined){Recording.validate(archive.recordingContext);if(archive.source!=='server')fail()}
  const config=archive.config;if(!Number.isSafeInteger(config.seed)||config.seed<0||config.seed>0xffffffff||!['nearest','battery'].includes(config.policy))fail();
  const first=archive.frames[0];if(!first||!['rule','networked','external','networked_external','networked_reported'].includes(first.dispatchMode))fail();if(config.sceneId!==undefined&&config.sceneId!==first.sceneId)fail();let scene;try{scene=archiveScene(config,first)}catch{fail()}
@@ -202,7 +226,7 @@ function validateArchive(archive,{createWorld=typeof module!=='undefined'?E.crea
   if(s.events.some(e=>e.kind==='terrain_route_replanned'&&(!agents.has(e.agentId)||!['started','ended'].includes(e.transition)||!['time','energy'].includes(e.policy)||!num(e.previousCost,0,1e9)||!num(e.newCost,0,1e9)||e.newCost>=e.previousCost)))fail();
   if(s.events.some(e=>e.kind==='low_energy_injected'&&(!agents.has(e.agentId)||!num(e.before,1,100)||!num(e.level,1,5)||!num(e.amount,0,100)||e.amount<=0||Math.abs(e.before-e.level-e.amount)>1e-8)))fail();
   if(!list(s.actions,1000)||s.actions.some(a=>!a||!agents.has(a.agentId)||!['pending','accepted','completed','rejected','failed','cancelled'].includes(a.status)||(a.reason!==undefined&&(typeof a.reason!=='string'||a.reason.length>100))))fail();
-  if(s.actions.some(a=>a.direction!==undefined&&(s.physicsMode!=='kinematic'||!validDirectionalMove(a,agents.get(a.agentId),size))))fail();
+  if(s.actions.some(a=>a.direction!==undefined&&((s.physicsMode!=='kinematic'&&s.sceneId!=='garden-maze-v1')||!validDirectionalMove(a,agents.get(a.agentId),size))))fail();
   if(s.actions.some(a=>a.operation!==undefined?!validOperationAction(a,s,tasks,point):a.operationAssignmentId!==undefined))fail();
   if(s.agents.some(a=>a.flightZ!==undefined&&(s.physicsMode!=='kinematic'||Device.mobility(a)!=='air'||!Flight.validPose(s,{x:a.x,y:a.y,z:a.flightZ}))))fail();
   if(s.agents.some(a=>a.landed!==undefined&&(a.landed!==true||a.flightZ===undefined||

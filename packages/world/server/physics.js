@@ -19,7 +19,9 @@ function createPhysics(state){
  function syncRoadblocks(blocks){let changed=false;const live=new Set(blocks.map(b=>b.id));for(const [id,collider] of roadblockColliders)if(!live.has(id)){world.removeCollider(collider,true);roadblockColliders.delete(id);changed=true}for(const b of blocks)if(!roadblockColliders.has(b.id)){const collider=world.createCollider(block(b));roadblockColliders.set(b.id,collider);changed=true}if(changed)world.step()}
  syncRoadblocks(state.roadblocks||[]);
  const colliders=new Map();for(const a of state.agents){const height=air.has(a.id)?16:heightfield?Elevation.proxyHeight(heightfield,a.x,a.y):1;const collider=world.createCollider(R.ColliderDesc.ball(.8).setTranslation(a.x,height,a.y));colliders.set(a.id,collider)}
- let controller=world.createCharacterController(.02);controller.setSlideEnabled(true);world.step();
+ // A maze command must end on the requested bearing, including after rollback.
+ const slide=state.sceneId!=='garden-maze-v1';
+ let controller=world.createCharacterController(.02);controller.setSlideEnabled(slide);world.step();
  const points=new WeakMap();let closed=false;
  return {
   checkpoint(){if(closed)throw Error('physics world is closed');const point=Object.freeze({free(){points.delete(point)}});points.set(point,{bytes:world.takeSnapshot(),agents:[...colliders].map(([id,c])=>[id,c.handle]),statics:staticObstacles.map(c=>c.handle),roadblocks:[...roadblockColliders].map(([id,c])=>[id,c.handle]),domains:[...domainColliders]});return point},
@@ -29,7 +31,7 @@ function createPhysics(state){
    const nextStatics=saved.statics.map(h=>restored.getCollider(h));
    const nextAgents=saved.agents.map(([id,h])=>[id,restored.getCollider(h)]),nextRoadblocks=saved.roadblocks.map(([id,h])=>[id,restored.getCollider(h)]);
    if(nextStatics.some(c=>!c)||[...nextAgents,...nextRoadblocks,...saved.domains.map(([h,kind])=>[kind,restored.getCollider(h)])].some(([,c])=>!c)){restored.free();throw Error('physics checkpoint collider missing')}
-   const nextController=restored.createCharacterController(.02);nextController.setSlideEnabled(true);
+   const nextController=restored.createCharacterController(.02);nextController.setSlideEnabled(slide);
    world.free();world=restored;controller=nextController;staticObstacles=nextStatics;colliders.clear();roadblockColliders.clear();for(const [id,c] of nextAgents)colliders.set(id,c);for(const [id,c] of nextRoadblocks)roadblockColliders.set(id,c);domainColliders.clear();for(const [h,kind]of saved.domains)domainColliders.set(h,kind);
   },
   geometryEditingVersion:1,

@@ -151,7 +151,7 @@ export function DeviceControls({context:c,submit,reportSubmit,credentialIssue,se
  const initialActor=inline?c?.agents.find(a=>a.id===c.selected):undefined;
  const [section,setSection]=useState<ControlSection>('target');
  const [x,setX]=useState(initialActor?.x.toFixed(1)??'48'),[y,setY]=useState(initialActor?.y.toFixed(1)??'50'),[taskId,setTaskId]=useState(''),[rescueId,setRescueId]=useState(''),[pending,setPending]=useState(false),[feedback,setFeedback]=useState<{agent:string;text:string;requestId?:string}|null>(null),[limit,setLimit]=useState(20);
- const [bearing,setBearing]=useState('90'),[distance,setDistance]=useState('5');
+ const [bearing,setBearing]=useState(c?.directionOnly?'0':'90'),[distance,setDistance]=useState(c?.directionOnly?'12':'5');
  const [z,setZ]=useState(''),[vertical,setVertical]=useState('ascend'),[verticalDistance,setVerticalDistance]=useState('5');
  const alive=useRef(true);useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
  if(!c)return null;
@@ -171,14 +171,14 @@ export function DeviceControls({context:c,submit,reportSubmit,credentialIssue,se
  const verticalLimit=c.flight&&(vertical==='ascend'?c.flight.ascendM:c.flight.descendM);
  const needsTakeoff=!!c.flight&&c.flight.state!=='airborne';
  const contact=c.rescueContacts?.find(t=>t.id===rescueId)||c.rescueContacts?.[0];
- const availableSections:ControlSection[]=['target'];
+ const availableSections:ControlSection[]=c.directionOnly?[]:['target'];
  if(c.directionRange)availableSections.push('direction');
  if(c.flight)availableSections.push('flight');
  if(c.roverSurvey)availableSections.push('survey');
  if(tasks.length&&c.mode!=='auto')availableSections.push('task');
  if(actor?.rescueWorkTicks)availableSections.push('rescue');
- const currentSection=availableSections.includes(section)?section:'target';
- const show=(id:ControlSection)=>!inline||currentSection===id;
+ const currentSection=availableSections.includes(section)?section:availableSections[0];
+ const show=(id:ControlSection)=>!(c.directionOnly&&id==='target')&&(!inline||currentSection===id);
  const unavailable=(name:string)=>{
   const action=availability?.find(item=>item.name===name);
   return action&&!action.available?(action.reason||'agent_unavailable'):undefined;
@@ -188,6 +188,7 @@ export function DeviceControls({context:c,submit,reportSubmit,credentialIssue,se
  const directionBlock=unavailable('move_direction');
  const verticalBlock=unavailable(vertical==='ascend'?'ascend':'descend');
  const scanBlock=unavailable('scan'),chargeBlock=unavailable('charge');
+ const canReturn=!c.directionOnly||c.atCharger;
  const hint=(reason:string)=>actionHint(reason,actor,task);
  const send=async(draft:DeviceDraft)=>{
   if(disabled||!actor)return;
@@ -232,10 +233,10 @@ export function DeviceControls({context:c,submit,reportSubmit,credentialIssue,se
       title={!block&&scanBlock?hint(scanBlock):undefined} onClick={()=>void send({type:'scan'})}>
      <Scan size={15} aria-hidden="true"/>扫描周边
     </button>}
-    <button type="button" className="mc-capability-command" disabled={disabled||!!chargeBlock}
+    {canReturn&&<button type="button" className="mc-capability-command" disabled={disabled||!!chargeBlock}
       title={!block&&chargeBlock?hint(chargeBlock):undefined} onClick={()=>void send({type:'charge'})}>
-     <BatteryCharging size={15} aria-hidden="true"/>返站补能
-    </button>
+     <BatteryCharging size={15} aria-hidden="true"/>{c.directionOnly?'原地补能':'返站补能'}
+    </button>}
    </div>
    {availableSections.length>1&&<div className="mc-inline-modes" role="group" aria-label="操作类别">
     {availableSections.map(id=><button type="button" key={id} aria-pressed={currentSection===id}
@@ -254,6 +255,15 @@ export function DeviceControls({context:c,submit,reportSubmit,credentialIssue,se
    </form>}
    {show('direction')&&c.directionRange&&<form onSubmit={e=>{e.preventDefault();if(!directionBlock)void send({type:'move',bearingDeg:bearing,distanceM:distance})}}>
     {!inline&&<h3>定向移动</h3>}
+    {c.directionOnly&&<>
+     <p>小车只沿指定方向直行，遇墙停下。到站后在「已分配任务」中提交作业。</p>
+     {!!c.mazeMoves?.length&&<div className="mc-maze-steps" role="group" aria-label="可直行方向">
+      {c.mazeMoves.map(({bearingDeg,distanceM})=><button type="button" key={bearingDeg+'-'+distanceM}
+       disabled={disabled||actor?.disabled||active.length>0||!!directionBlock}
+       onClick={()=>void send({type:'move',bearingDeg:String(bearingDeg),distanceM:String(distanceM)})}>
+       {['北','东','南','西'][bearingDeg/90]}行 {distanceM} 米</button>)}
+     </div>}
+    </>}
     <div className="mc-coordinates">
      <label>方位角（°）<input type="number" min="0" max="360" step="any" required value={bearing} disabled={disabled} onChange={e=>setBearing(e.target.value)}/></label>
      <label>距离（m）<input type="number" min={c.directionRange.minimum} max={c.directionRange.maximum} step="any" required value={distance} disabled={disabled} onChange={e=>setDistance(e.target.value)}/></label>
@@ -274,10 +284,10 @@ export function DeviceControls({context:c,submit,reportSubmit,credentialIssue,se
    </form>}
    {show('flight')&&actor&&c.flight&&<FlightControlForm key={actor.id} actor={actor} limits={c.flight} worldSize={c.worldSize??100}
     disabled={disabled||actor.disabled||active.length>0} send={send} unavailable={inline&&!block?unavailable:undefined}/>}
-   {!inline&&<div className={c.directionRange?'mc-task-control':undefined}><h3>感知与补能</h3><div className="mc-device-action-buttons">{actor&&canDeviceScan(actor)&&<button className="mc-pill" disabled={disabled} onClick={()=>void send({type:'scan'})}>扫描周边</button>}<button className="mc-pill" disabled={disabled} onClick={()=>void send({type:'charge'})}>返站补能</button></div><p>世界根据设备状态与现场条件执行操作，结果见动作记录。</p></div>}
+   {!inline&&<div className={c.directionRange?'mc-task-control':undefined}><h3>感知与补能</h3><div className="mc-device-action-buttons">{actor&&canDeviceScan(actor)&&<button className="mc-pill" disabled={disabled} onClick={()=>void send({type:'scan'})}>扫描周边</button>}{canReturn&&<button className="mc-pill" disabled={disabled||!!chargeBlock} onClick={()=>void send({type:'charge'})}>{c.directionOnly?'原地补能':'返站补能'}</button>}</div><p>世界根据设备状态与现场条件执行操作，结果见动作记录。</p></div>}
    {show('survey')&&actor&&c.roverSurvey&&<RoverSurveyControls key={c.key+':'+actor.id} context={c} actor={actor}
     disabled={disabled||active.length>0} send={send}/>}
-   {show('task')&&<div className="mc-task-control"><h3>已分配任务</h3><select aria-label="设备已分配任务" value={task?.id||''} disabled={disabled||!tasks.length} onChange={e=>setTaskId(e.target.value)}>{tasks.length?tasks.map(t=><option key={t.id} value={t.id}>{t.name}</option>):<option value="">暂无活动任务</option>}</select><div className="mc-device-action-buttons"><button className="mc-pill violet" disabled={disabled||!!taskBlock||(inline&&!!unavailable(work?.operation||(c.mode==='primitive'?'work_task':'execute_task')))} onClick={()=>task&&void send({type:c.mode==='primitive'?'work_task':'execute_task',taskId:task.id,operation:work?.operation})}>{work?('提交'+work.label):c.mode==='primitive'?'提交当前位置作业':'提交任务启动意图'}</button>{c.mode==='primitive'&&<button className="mc-pill" disabled={disabled||!taskPoint} onClick={()=>{if(taskPoint){setSection('target');setX(String(taskPoint[0]));setY(String(taskPoint[1]));setZ('');setFeedback({agent:c.selected,text:task?.approachPoint?'已填入合法接近点，请提交移动意图。':'已填入作业地点，请提交移动意图。'})}}}>{task?.approachPoint!==undefined?'填入合法接近点':'填入设备作业地点'}</button>}</div><p>{taskBlock?deviceMessage(taskBlock):work?`当前工序需要 ${work.durationTicks} 个仿真步。`:c.mode==='primitive'?'已到达作业范围，可以提交作业意图。':'任务将在接受启动意图后执行。'}</p></div>}
+   {show('task')&&<div className="mc-task-control"><h3>已分配任务</h3><select aria-label="设备已分配任务" value={task?.id||''} disabled={disabled||!tasks.length} onChange={e=>setTaskId(e.target.value)}>{tasks.length?tasks.map(t=><option key={t.id} value={t.id}>{t.name}</option>):<option value="">暂无活动任务</option>}</select><div className="mc-device-action-buttons"><button className="mc-pill violet" disabled={disabled||!!taskBlock||(inline&&!!unavailable(work?.operation||(c.mode==='primitive'?'work_task':'execute_task')))} onClick={()=>task&&void send({type:c.mode==='primitive'?'work_task':'execute_task',taskId:task.id,operation:work?.operation})}>{work?('提交'+work.label):c.mode==='primitive'?'提交当前位置作业':'提交任务启动意图'}</button>{c.mode==='primitive'&&!c.directionOnly&&<button className="mc-pill" disabled={disabled||!taskPoint} onClick={()=>{if(taskPoint){setSection('target');setX(String(taskPoint[0]));setY(String(taskPoint[1]));setZ('');setFeedback({agent:c.selected,text:task?.approachPoint?'已填入合法接近点，请提交移动意图。':'已填入作业地点，请提交移动意图。'})}}}>{task?.approachPoint!==undefined?'填入合法接近点':'填入设备作业地点'}</button>}</div><p>{taskBlock?deviceMessage(taskBlock):work?`当前工序需要 ${work.durationTicks} 个仿真步。`:c.mode==='primitive'?'已到达作业范围，可以提交作业意图。':'任务将在接受启动意图后执行。'}</p></div>}
   </div>
   {show('rescue')&&actor?.rescueWorkTicks&&<div className="mc-task-control mc-device-rescue" aria-label="现场救援"><h3>现场救援</h3><p>接近本机观测到的故障设备，距离4米内完成{actor.rescueWorkTicks}步作业。目标电量保持原值。</p><select aria-label="救援目标" value={contact?.id||''} disabled={disabled||!c.rescueContacts?.length} onChange={e=>setRescueId(e.target.value)}>{c.rescueContacts?.length?c.rescueContacts.map(t=><option key={t.id} value={t.id}>{t.id} · 第{t.faultGeneration}次故障 · 观测于T+{t.observedTick}</option>):<option value="">本机尚未观测到故障设备</option>}</select><div className="mc-device-action-buttons"><button className="mc-pill" disabled={disabled||!contact} onClick={()=>{if(contact){setSection('target');const dx=actor.x-contact.x,dy=actor.y-contact.y,d=Math.hypot(dx,dy)||1;setX(String(Math.max(0,Math.min(100,contact.x+dx/d*3))));setY(String(Math.max(0,Math.min(100,contact.y+dy/d*3))));setFeedback({agent:c.selected,text:'已填入距观测位置3米的接近点，请提交移动意图；路径由世界校验。'})}}}>填入救援接近点</button><button className="mc-pill violet" disabled={disabled||!contact||(inline&&(!!unavailable('rescue')||Math.hypot(actor.x-contact.x,actor.y-contact.y)>4))} onClick={()=>contact&&void send({type:'rescue',targetAgentId:contact.id,observedTick:contact.observedTick,faultGeneration:contact.faultGeneration})}>提交现场救援意图</button></div></div>}
   </>}

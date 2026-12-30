@@ -494,6 +494,20 @@ impl Simulation {
         else {
             return Ok(no("invalid_action"));
         };
+        if self.control.direction_only() {
+            let forbidden = match input["type"].as_str() {
+                Some("execute_task") => true,
+                Some("move") => !input["direction"].is_object() || input.get("target").is_some(),
+                Some("charge") => {
+                    let [x, y] = self.environment.activation_station()?;
+                    (position.x - x).hypot(position.y - y) > 1e-5
+                }
+                _ => false,
+            };
+            if forbidden {
+                return Ok(no("maze_direction_required"));
+            }
+        }
         if let Some(op) = input.get("operation") {
             if input["type"] != "work_task"
                 || crate::world_tasks::operation::Operation::parse(op).is_none()
@@ -538,7 +552,7 @@ impl Simulation {
             &position,
             &actor,
             &self.environment,
-            self.physics.is_none(),
+            self.physics.is_none() || self.control.direction_only(),
         )? {
             return Ok(no(reason));
         }
@@ -675,7 +689,11 @@ impl Simulation {
                 a["x"].as_f64().ok_or_else(invalid)?,
                 a["y"].as_f64().ok_or_else(invalid)?,
             ];
-            if let Some(end) = arr(&a["route"]).last() {
+            // Directional movement rechecks the straight segment on each tick.
+            if let Some(end) = arr(&a["route"])
+                .last()
+                .filter(|_| !staged.control.direction_only())
+            {
                 let Some(route) = staged
                     .environment
                     .task_route(id, start, point(end)?, false)?

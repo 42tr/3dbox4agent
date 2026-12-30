@@ -189,10 +189,15 @@ impl RunService {
         let mut initial = None;
         let root = if persisted {
             let root = format!("/event-journals/{session}/replay");
+            let logs = if run["scene_id"] == super::maze::GARDEN && through > 300 {
+                "&gardenLogs=1"
+            } else {
+                ""
+            };
             let response = self
                 .client
                 .get(format!(
-                    "{}{root}?archive=1&camera=0&through={through}",
+                    "{}{root}?archive=1&camera=0&through={through}{logs}",
                     self.world
                 ))
                 .bearer_auth(token)

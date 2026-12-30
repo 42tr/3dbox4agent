@@ -154,7 +154,8 @@ impl WorldMotion {
                 }
             }}
         }
-        let context=crate::world_route::Context::parse(&serde_json::json!({"tick":now,"delivery":delivery,"loaded":resources.route_loaded(&current.id)?,"boundary":boundary,"footprint":footprint,"risks":risks,"exposures":exposures}).to_string())?;
+        let mut context=crate::world_route::Context::parse(&serde_json::json!({"tick":now,"delivery":delivery,"loaded":resources.route_loaded(&current.id)?,"boundary":boundary,"footprint":footprint,"risks":risks,"exposures":exposures}).to_string())?;
+        context.stop_at_contact=control.direction_only();
         let mut next=current.clone();let mut state=execution.clone();let mut physical=physics.as_ref().map(|p|(**p).clone());
         let air=execution.mobility.as_deref().map_or(execution.role=="drone",|m|m=="air");
         let mut approach=None;

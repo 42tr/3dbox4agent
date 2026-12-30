@@ -41,6 +41,11 @@
     "inputSchema": {
       "type": "object",
       "properties": {
+        "maze_mode": {
+          "type": "string",
+          "enum": ["explore"],
+          "description": "Use with garden-maze-v1 to discover the local exploration workflow."
+        },
         "scene_request_id": {
           "type": "string",
           "description": "Request ID of a custom task scene prepared by the Console operator.",
@@ -126,6 +131,11 @@
         "config": {
           "type": "object",
           "properties": {
+            "maze_mode": {
+              "type": "string",
+              "enum": ["explore"],
+              "description": "Only garden-maze-v1, scene_completed, primitive + kinematic. Observe rover-1 with view=agent. Pick one observation.moves direction, submit move, then advance. Only assign and work_task on exit when at_exit is true."
+            },
             "experiment": {
               "type": "object",
               "description": "Fixed transport interruption benchmark. nearest uses built-in dispatch and only needs advance. external chooses devices via task tools.",

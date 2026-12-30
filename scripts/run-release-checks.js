@@ -61,6 +61,7 @@ function releaseGroups({reuseImage=false}={}) {
   );
   agent.push(
     'node tests/integration/agent-invitations.test.cjs',
+    'node tests/integration/garden-exploration.test.cjs',
     'node --test tests/survey-review.test.js',
     'cargo test --locked --manifest-path packages/control-server/Cargo.toml',
     'node tests/integration/transport-evaluation.test.js',

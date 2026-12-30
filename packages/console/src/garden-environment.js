@@ -1,13 +1,20 @@
+import {explorationTrail,isExploration,trailColor} from './maze-view';
 import * as THREE from 'three';
 import maze from '../../world/scenes/garden-maze.json';
 import {createGardenModel} from './scene-editor/garden-maze.js';
+import {disposeGLTF} from './scene-editor/asset-visual.mjs';
 import {pedestal,batchPlantings} from './garden-display.js';
 
 export const isGardenMaze=state=>state.sceneId===maze.id && state.worldSize===maze.worldSize;
-const original=new Map(maze.obstacles.map(wall=>[wall.id,wall]));
+export function gardenLayoutKey(state) {
+  return isExploration(state)?JSON.stringify(state.obstacles):'';
+}
 
-export function createGardenEnvironment(scene,renderer) {
-  const {scene:model,entities}=createGardenModel(window.SandboxEngine);
+export function createGardenEnvironment(scene,renderer,state,key) {
+  const layout=key?{...maze,obstacles:state.obstacles,
+    tasks:[{...maze.tasks.find(t=>t.id==='exit'),dependsOn:[]}]}:maze;
+  const original=new Map(layout.obstacles.map(wall=>[wall.id,wall]));
+  const {scene:model,entities}=createGardenModel(window.SandboxEngine,layout);
   const root=new THREE.Group();
   root.name=maze.name;
   root.add(...model.children);
@@ -75,7 +82,13 @@ export function createGardenEnvironment(scene,renderer) {
     // New and resized obstacles still use the normal World geometry.
     return obstacles.filter(o=>!live.has(o.id));
   }
-  return {root,rover,mount};
+  function dispose(){
+    root.removeFromParent();
+    sunlight.shadow.dispose();
+    root.traverse(o=>{if(o.isInstancedMesh)o.dispose()});
+    disposeGLTF({scenes:[root,rover]});
+  }
+  return {root,rover,mount,key,dispose};
 }
 
 // Keep the fallback plan readable at phone scale. The usual overlay still
@@ -108,6 +121,10 @@ export function drawGardenWalls(ctx,state) {
   for (const [y,color] of [[0,'#db611c'],[state.worldSize-1.5,'#008f93']]) {
     ctx.fillStyle=color;
     ctx.fillRect(state.worldSize/2-4,y,8,1.5);
+  }
+  if(isExploration(state))for(const {x,y,w,h,repeated} of explorationTrail(state).segments){
+    ctx.fillStyle=trailColor(repeated);
+    ctx.fillRect(x-w/2,y-h/2,w,h);
   }
   ctx.restore();
 }

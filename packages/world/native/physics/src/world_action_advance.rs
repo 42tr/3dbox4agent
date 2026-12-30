@@ -41,7 +41,7 @@ impl WorldControl{
      let task=tasks.observation_tasks()?.iter().find(|t|t.status==TaskStatus::Active&&t.assignee.as_deref()==Some(row.agent.as_str())&&Some(t.id.as_str())==resume.as_deref());
      if let Some(task)=task{
       let(_,goal)=resources.work_owner(task,&a,&e,now as u32)?;let air=e.mobility.as_deref().map_or(e.role=="drone",|m|m=="air");
-      if physics.is_some()&&target==goal&&environment.activation_reachable([a.x,a.y],goal,air)?{e.route.clear();motion.commit_stationary(index,a,e)?}
+      if !directional&&physics.is_some()&&target==goal&&environment.activation_reachable([a.x,a.y],goal,air)?{e.route.clear();motion.commit_stationary(index,a,e)?}
       tasks.start_events(task.id.clone(),expected,motion,environment,resources,actions,self,ledger)?;
      }
      motion.route_events_phase(index as f64,expected,environment,resources,tasks,actions,self,ledger,physics.as_deref_mut())?;

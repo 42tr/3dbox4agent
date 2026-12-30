@@ -11,6 +11,7 @@ fn invalid()->Error{Error::from_reason("invalid native route phase")}
 pub(crate) struct Context{
  pub tick:u64,delivery:bool,loaded:bool,boundary:bool,footprint:bool,risks:bool,
  exposures:Vec<(String,u64)>,
+ #[serde(skip)]pub stop_at_contact:bool,
 }
 impl Context{
  pub fn parse(s:&str)->Result<Self>{
@@ -130,7 +131,10 @@ pub(crate) fn advance(a:&mut Motion,e:&mut Execution,map:&Map,c:&Context,others:
   // Residual energy below one meaningful movement unit can otherwise leave a
   // collider stationary forever without a contact or depletion. Rapier's
   // controller ignores translations <=1e-5, so its reserve uses twice that.
-  if a.battery<=1e-9_f64.max(rate*energy*if physics.is_some(){2e-5}else{1e-6}){a.battery=0.0;break}if actual<1e-6{break}
+  if a.battery<=1e-9_f64.max(rate*energy*if physics.is_some(){2e-5}else{1e-6}){a.battery=0.0;break}
+  // A straight command ends at first contact. Repeatedly pushing the
+  // collider against a wall would slide it or accumulate sub-step drift.
+  if actual<1e-6||c.stop_at_contact&&contact{break}
  }
  if c.delivery&&moved>0.0{if let Some(d)=e.delivery_travel.as_mut(){if c.loaded{d.loaded_distance+=moved;d.loaded_ticks+=1}else{d.empty_distance+=moved;d.empty_ticks+=1}}}
  if contact&&!e.collision_active.unwrap_or(false){events.push(json!({"kind":"collision_contact"}))}e.collision_active=Some(contact);

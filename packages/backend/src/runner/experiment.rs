@@ -103,7 +103,12 @@ impl Lease {
             }
             // Assignments are revisions at the current tick. Finish all ready
             // decisions before submitting actions and advancing exactly once.
-            if array(&w["tasks"]).iter().any(|t| t["status"] == "pending") && run.assign().await? {
+            let garden_busy = w["sceneId"] == box_physics::GARDEN_MAZE_ID
+                && array(&w["tasks"]).iter().any(|t| t["status"] == "active");
+            if !garden_busy
+                && array(&w["tasks"]).iter().any(|t| t["status"] == "pending")
+                && run.assign().await?
+            {
                 state = run.get("", &self.secret).await?;
                 continue;
             }
@@ -236,6 +241,9 @@ impl Run<'_> {
         } else if task["withinReach"] == true {
             action["type"] = "work_task".into();
             action["taskId"] = task["id"].clone();
+        } else if view["directionOnly"] == true {
+            action["type"] = "move".into();
+            action["direction"] = planner::garden_direction(&view, task)?;
         } else {
             let point = target.get("approachPoint").unwrap_or(&target["waypoint"]);
             if array(point).len() != 2 {

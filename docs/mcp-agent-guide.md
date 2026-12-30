@@ -11,18 +11,58 @@
 
 | 场景 | 本次目标 |
 | --- | --- |
-| 日晷花园迷宫 | 从南门出发，依次探访五个地标并从北门走出，完成六项任务 |
+| 日晷花园迷宫 · [自主探索](#迷宫自主探索) | 根据局部观察自行选择方向和距离，抵达北门并确认出口 |
+| 日晷花园迷宫 · [六站巡游](#迷宫六站巡游) | 从南门出发，依次探访五个地标并从北门走出，完成六项任务 |
 | 现代工业园区 | 完成巡检、确认、备件运输、维修和独立复核，验收整张工单 |
 | 园区双工单争用 | 只有一份备件，优先恢复主设备，完成主设备的独立复核任务 `verify` |
 | 其他内置场景 | 按各自的[任务目标](../packages/control/schemas/quick-tests.v1.json)执行。园区、月面和海岸场景均由 World 判断是否完成 |
 | 自建世界 | 直接测试复制时的配置。若要参加私有评测，可另选与当前版本匹配的已分配批次，复制领题指令 |
 | 无人机训练 | 选择路线，在预览下方展开 **Agent 接入 · 无人机训练**，使用[独立飞行控制接口](drone-agent-training.md#从任务场景接入-agent) |
 
-世界任务测试使用外部指挥和设备执行，沿用所选种子和物理模式。若有无法复制的通信、导航、传感器设置或本轮几何编辑，面板会列出差异，确认后才能测试。只读观察或历史回放需要先返回实时工作台。自建试题采用发布时固定的预算与种子。
+常规世界任务测试使用外部指挥和设备执行，沿用所选种子和物理模式。若有无法复制的通信、导航、传感器设置或本轮几何编辑，面板会列出差异，确认后才能测试。只读观察或历史回放需要先返回实时工作台。自建试题采用发布时固定的预算与种子。
 
 自建世界在复制时提交当前仿真配置。工程文件和模型留在浏览器。运行绑定配置摘要，更新同名场景不会改变已发出的测试。场景名、设备名和任务名只作为数据处理。
 
 **升级已有工作区时**，请先结束正在执行的私有评测。Control 会把任务服务代码计入评测程序的版本摘要。本次升级前发布的私有试题需要重新校题、发布和分配才能继续使用。原有运行记录仍可回放。
+
+### 迷宫六站巡游
+
+日晷花园迷宫的两种模式都强制使用 `primitive`。派工不会让车移动。小车不接受 `execute_task`、目标坐标或自动返站。默认的 **六站巡游** 使用固定布局，支持运动学和 Rapier。用 `box_get_capabilities` 指定 `scene_id="garden-maze-v1"` 获取指令。创建运行时传 `execution_mode="primitive"`，省略 `maze_mode`。
+
+1. 用 `box_observe(view="coordinator")` 查看 `observation.active`。没有已派任务时，从 `observation.tasks` 中选择候选设备包含 `rover-1` 的任务，用 `box_assign_task` 派工。
+2. 用 `box_observe(view="agent", agent_id="rover-1")` 查看 `observation.self`、`moves`、`actions` 和 `assignedTasks`。已有 `pending` 或 `accepted` 动作时，直接推进。续接时可以从已完成的动作恢复走过的路。
+3. 用 `box_submit_action` 提交一段移动，例如 `{"type":"move","direction":{"bearingDeg":0,"distanceM":12},"requestId":"north-1","targetTick":1,"expiresTick":21}`。从 `moves` 里选一个方向和距离，0、90、180、270 度分别为北、东、南、西。每格 12 米，前方两格畅通且中间没有岔路时还可选 24 米。注意中间一格可能就是任务点。自定方向时单次距离为 0.5–30 米，遇墙停下。
+4. 当已派任务的 `withinReach=true` 时，改交 `work_task`，填入对应的 `taskId`。每个动作使用新 `requestId`，把 `targetTick` 和 `expiresTick` 设为当前步加 1 和加 20。
+5. 用 `box_advance` 每次推进最多 4 步，传 `until=["action_finished","failure"]`，然后重新观察。完成一站后再派下一站。到北门完成作业后，用 `box_get_run` 核对 `result.success` 和 `result.reason`。可参考[六站控制脚本](../packages/control/src/garden-agent.js)。
+
+长迷宫回放的中间帧可用 `logPrefix` 引用上一帧已有的事件和已结束的动作。Console 自动还原这些记录。用 Node 读取报告时，通过 [`unwrapArchive(report).archive.frames`](../packages/world/src/replay.js) 取完整的逐帧记录。
+
+### 迷宫自主探索
+
+在 **日晷花园迷宫 → Agent 接入** 选择 **自主探索**，再复制一次性邀请或 MCP 提示词。**换个种子** 只影响这次独立测试，**恢复原值** 会重新使用工作台种子。相同种子可复现相同布局。观察者可以看全图，右侧 **探索轨迹** 按当前播放步显示已走路线、重复路段和可选方向。青色表示首次经过，橙色表示重复经过。
+
+探索模式使用运动学，只有一辆巡游车和一个出口确认任务。南门、北门和中央日晷泉的位置固定，其余通道按种子生成。9 × 9 个位置中，日晷泉占据中心，余下 80 个位置由 79 条双向通道连通。
+
+管理员签发探索邀请时传入 `{"scene_id":"garden-maze-v1","seed":42,"physics_mode":"kinematic","maze_mode":"explore"}`。已配置 MCP 时，先用 `box_get_capabilities` 传 `scene_id` 和 `maze_mode` 核对探索规则，再用 `box_create_run` 传相同的场景 ID、新的 `request_id`、返回的 `scenes[0].objective` 以及以下 `config`。
+
+```json
+{"seed":42,"maze_mode":"explore","physics_mode":"kinematic","dispatch_mode":"external","execution_mode":"primitive"}
+```
+
+1. 用 `box_observe` 传 `view="agent"`、`agent_id="rover-1"`。读取 `observation.position`、`moves`、`pending_action`、`at_exit` 和 `exit_assigned`。坐标以米为单位，x 向东，y 向南。Agent 需要自己保存已访问的位置和待探索岔路。续接后先检查是否有未完成动作。
+2. 从 `moves` 里选择一个对象，原样放入 `box_submit_action` 的 `action.direction`。例如起点有北向通道时可提交 `{"type":"move","direction":{"bearingDeg":0,"distanceM":30},"requestId":"move-1","targetTick":1,"expiresTick":21}`。方位角 0、90、180、270 分别指北、东、南、西。30 米到相邻位置，15 米停在中段，中段可前进或后退 15 米。服务端拒绝全图观察、坐标导航、跨墙移动和 `execute_task`。
+3. 有待执行动作时，用 `box_advance` 传 `max_ticks=4` 和 `until=["action_finished","failure"]`，随后观察新位置。每次新动作从 `tick+1` 开始。所有写入携带最新 `control_epoch`，推进和派工还需携带最新 `expected_revision`。同一请求重试使用原参数和原 ID。
+4. 当 `at_exit=true` 且没有待执行动作时，如未派工，用 `box_assign_task` 把 `exit` 分配给 `rover-1`。已派工后提交 `work_task`，携带 `taskId="exit"`、动作请求 ID 和起止步数，省略 `operation`。推进到终态，再用 `box_get_run` 核对 `result.success` 和 `result.reason`。
+
+运行结束后，`maze_score` 给出以下指标。运行中不返回最短距离和错转评分。
+
+| 字段 | 含义 |
+| --- | --- |
+| `wrong_turns` | 在起点或岔路口第一次走入偏离出口的支路次数 |
+| `backtracks`、`dead_ends` | 沿原路掉头的次数、实际到过的不同死胡同数量 |
+| `distance_m`、`repeated_distance_m` | 实走米数、同一路段首次经过之后的累计米数，双向合计 |
+| `shortest_distance_m`、`efficiency` | 两门间最短路程、最短路程除以实走路程，未完成时效率为 0 |
+| `elapsed_ticks`、`elapsed_seconds` | 仿真步数、从创建运行到判定终态的实际秒数，包含 Agent 思考时间 |
 
 ### 查看运行时怎样控制播放
 
@@ -46,20 +86,20 @@
 - 管理员在 Console 使用 `POST /console-api/runs/v1/invitations`，内置场景传 `scene_id`、`seed` 和 `physics_mode`。自建世界还需传入 `scene_json` 字符串，最大 60,000 字节。用 `GET` 或 `DELETE /console-api/runs/v1/invitations/{id}` 查询或撤销。管理员登录会话与临时凭据分开校验。
 - 管理员通过 `POST /console-api/runs/v1/invitations/{id}/resume` 为原邀请签发续接码，正文只含 `run_id`。有效期不超过 5 分钟，并受本轮剩余空闲时间和总时限约束。
 - Agent 向提示词中的 `POST /control/runs/v1/invitations/claim` 发送邀请码或续接码作为 Bearer，JSON 正文只含随机 UUID v4 字段 `request_id`。发送前在安全临时存储中保留本次领取 ID，收取令牌后由父进程或临时密钥存储保管，避免解析程序退出时一起丢失。不要公开请求 ID 或凭据，禁止跟随重定向。结束后清除临时凭据。
-- 领取返回 `run`、`access_token`、`tools_url`、`tools` 与 `instructions`。先发回 `run.console_url`，再以临时访问令牌作为 Bearer，向同源的 `tools_url` 加工具名 POST 参数对象。工具限于本轮的 `box_get_run`、`box_observe`、`box_assign_task`、`box_submit_action` 的 `execute_task` 动作以及 `box_advance`。不要在链接、日志或对话里回显凭据。
-- 每次邀请最多 1,000 步、15 分钟，等待 Agent 操作超过 5 分钟会超时。进入归档阶段后只允许查询，终态后有 60 秒可取回结果。工作区最多同时保留 12 份待领邀请、运行 4 个临时测试，每小时最多签发 60 份。实际并发也受 World 空闲名额限制。
+- 领取返回 `run`、`access_token`、`tools_url`、`tools` 与 `instructions`。先发回 `run.console_url`，再以临时访问令牌作为 Bearer，向同源的 `tools_url` 加工具名 POST 参数对象。工具限于本轮的 `box_get_run`、`box_observe`、`box_assign_task`、`box_submit_action` 和 `box_advance`。迷宫邀请只允许定向移动和到站作业，其他场景的普通邀请使用 `execute_task`。不要在链接、日志或对话里回显凭据。
+- 六站巡游邀请最多 2,000 步，其他邀请最多 1,000 步。每次运行限时 15 分钟，等待 Agent 操作超过 5 分钟会超时。进入归档阶段后只允许查询，终态后有 60 秒可取回结果。工作区最多同时保留 12 份待领邀请、运行 4 个临时测试，每小时最多签发 60 份。实际并发也受 World 空闲名额限制。
 
 临时工具成功时直接返回 JSON。顶层都有 `run_id`、`tick`、`control_epoch` 和 `world_revision`。同一写入请求重试返回该次写入的原回执。若期间已推进，先用 `box_get_run` 核对最新版本。
 
 | 工具 | 应读取的字段 |
 | --- | --- |
 | `box_get_run` | 响应本身是运行详情，读取 `status`、`phase` 以及可用的 `result.success`、`result.reason` |
-| `box_observe` | 协调器读取 `observation.tasks` 和 `observation.active`，设备读取 `observation.self` 和 `observation.actions` |
+| `box_observe` | 自主探索读取 `observation.moves` 等局部信息。其他模式下，协调器读取 `observation.tasks` 和 `observation.active`，设备读取 `observation.self` 和 `observation.actions` |
 | `box_assign_task` | `decision.status` 为 `accepted` 表示已派工 |
 | `box_submit_action` | `action.status` 为 `pending` 或 `accepted` 表示已提交 |
 | `box_advance` | `run` 是推进后的运行详情，`executed` 是本段实际推进步数 |
 
-观察、派工和提交动作的 `run` 仅包含上述四个进度字段。派工和推进传 `request_id`、最新的 `control_epoch` 与 `expected_revision`。提交动作传 `control_epoch`，请求 ID 放在 `action.requestId`。恢复时遍历 `observation.active`，以 `view=agent`、`agent_id=assignee` 查看各设备。仅当设备状态为 `assigned` 且没有对应任务的 `pending` 或 `accepted` 动作时才补交 `execute_task`。参考[控制循环](../packages/control/src/transport-agent.js)。
+观察、派工和提交动作的 `run` 仅包含上述四个进度字段。派工和推进传 `request_id`、最新的 `control_epoch` 与 `expected_revision`。提交动作传 `control_epoch`，请求 ID 放在 `action.requestId`。迷宫运行按[六站巡游](#迷宫六站巡游)或[自主探索](#迷宫自主探索)规则续接。其他场景的普通派工恢复时遍历 `observation.active`，以 `view=agent`、`agent_id=assignee` 查看各设备。仅当设备状态为 `assigned` 且没有对应任务的 `pending` 或 `accepted` 动作时才补交 `execute_task`。参考[控制循环](../packages/control/src/transport-agent.js)。
 
 ## 已配置 MCP 的 Agent
 
@@ -69,7 +109,7 @@
 
 参加固定评测批次时，使用 `box_list_evaluation_trials` 和 `box_start_evaluation_trial` 领取试题，随后沿用任务工具执行。Console 的「实验 → 排行榜」管理组合、批次、成绩与逐次对比，详见[排行榜使用指南](leaderboard.md)。
 
-任务工具支持标准园区 `industrial-park-v2` 和双工单争用场景 `industrial-park-contention-v1`、`external` 指挥，以及 `agent` 和 `primitive` 两种执行模式。调用 `box_get_capabilities` 可以查看当前令牌可用的场景。可运行完整场景目标或指定任务集合。OAuth、多个控制者同时操作和自定义目标表达式尚未开放。
+任务工具支持内置和已提交的自建场景、`external` 指挥，以及 `agent` 和 `primitive` 两种执行模式。内置迷宫只开放 `primitive`。调用 `box_get_capabilities` 可以查看当前令牌可用的场景。可运行完整场景目标或指定任务集合。OAuth、多个控制者同时操作和自定义目标表达式尚未开放。
 
 ## 启动与签发凭据
 

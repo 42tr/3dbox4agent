@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {isExploration,explorationTrail,trailColor} from './maze-view';
 
 // Draw annotations outside WebGL so sensor images never capture operator hints.
 export function createMapOverlay(stage){
@@ -44,6 +45,15 @@ export function createMapOverlay(stage){
    }
    ctx.lineWidth=width;ctx.strokeStyle=color;ctx.setLineDash(pattern);ctx.stroke();ctx.setLineDash([]);
   }
+  const exploration=isExploration(state);
+  if(paths==='true'&&exploration){
+   // Keep observer annotations out of vehicle camera renders. This trail
+   // includes earlier visits even when the rolling frame history has expired.
+   for(const {x,y,w,h,repeated} of explorationTrail(state).segments){
+    const dx=w>h?w/2:0,dy=w>h?0:h/2;
+    path([screen(x-dx-center,.14,y-dy-center),screen(x+dx-center,.14,y+dy-center)],trailColor(repeated),[],4);
+   }
+  }
   if(targets==='true'){
    const places=task?(targetX!==undefined&&targetY!==undefined?[[Number(targetX),Number(targetY)]]:[]):
      state.tasks.filter(t=>t.status==='active'&&t.target).map(t=>t.target);
@@ -69,14 +79,16 @@ export function createMapOverlay(stage){
    ctx.fillStyle='#58d7ff18';ctx.fill();
   }
   if(paths==='true'){
-   const trail=[];
-   for(let i=Math.max(historyStart,index-90);i<index;i++){
-    const prev=history?.[i]?.agents.find(v=>v.id===id);
-    if(prev)trail.push(screen(prev.x-center,prev.flightZ??floor(prev.x,prev.y),prev.y-center));
+   if(!exploration){
+    const trail=[];
+    for(let i=Math.max(historyStart,index-90);i<index;i++){
+     const prev=history?.[i]?.agents.find(v=>v.id===id);
+     if(prev)trail.push(screen(prev.x-center,prev.flightZ??floor(prev.x,prev.y),prev.y-center));
+    }
+    trail.push(p);
+    path(trail,'#202348ac',[],4.5);
+    path(trail,'#bdb6ff',[],2.5);
    }
-   trail.push(p);
-   path(trail,'#202348ac',[],4.5);
-   path(trail,'#bdb6ff',[],2.5);
    const flight=state.actions?.find(v=>v.agentId===id&&v.status==='accepted'&&v.flight?.path?.length);
    const plan=flight?flight.flight.path.map(v=>screen(v.x-center,v.z,v.y-center)):
     (a.route??[]).map(([x,y])=>screen(x-center,a.flightZ??floor(x,y),y-center));

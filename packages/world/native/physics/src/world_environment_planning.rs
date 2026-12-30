@@ -26,7 +26,7 @@ impl WorldEnvironment {
         let binding=[m,r,t,a,c,l];if self.planning_binding.is_some_and(|b|b!=binding){return Err(invalid())}Ok(Context{actors,tasks:all,binding,assess,done})
     }
     fn terrain_routes(&self,now:u64,transition:&str,zones:&[String],motion:&mut WorldMotion,control:&mut WorldControl,ledger:&mut WorldLedger,assess:bool)->Result<()>{
-        let metric=self.state.navigation.unwrap_or(Navigation::Distance);if matches!(metric,Navigation::Distance){return Ok(())}
+        let metric=self.state.navigation.unwrap_or(Navigation::Distance);if control.direction_only()||matches!(metric,Navigation::Distance){return Ok(())}
         let terrain:Value=decode(&self.effective_terrain()?)?;let policy=serde_json::to_value(metric).map_err(|_|invalid())?;
         for(i,agent,mut execution)in motion.lifecycle_agents()?{
             if self.agents[i].air||execution.disabled||!matches!(execution.status,Status::Manual|Status::Working)||execution.route.is_empty(){continue}
@@ -77,7 +77,7 @@ impl WorldEnvironment {
                 let barrier:Value=decode(&next.roadblock(encode(&json!({"rect":rect,"duration":duration,"eventId":next_ledger.entries()?.len()+1,"agents":context.actors.iter().map(|(_,a,_)|json!({"id":a.id,"x":a.x,"y":a.y})).collect::<Vec<_>>()}))?,expected)?)?;
                 // Preflight every affected route/owner before any event is appended.
                 let mut routes=Vec::new();for(i,agent,execution)in &context.actors{
-                    if execution.disabled||self.agents[*i].air||execution.route.is_empty()||!crate::navigation::environment_route_blocked([agent.x,agent.y],&execution.route,rect.clone(),self.world_size())?{continue}
+                    if control.direction_only()||execution.disabled||self.agents[*i].air||execution.route.is_empty()||!crate::navigation::environment_route_blocked([agent.x,agent.y],&execution.route,rect.clone(),self.world_size())?{continue}
                     let Some(owner)=execution.environment_owner(context.tasks,actions)?else{return encode(&json!({"ok":false,"reason":"route_owner_unavailable","agentId":agent.id}))};
                     let goal=*execution.route.last().ok_or_else(invalid)?;let path=next.planned_route(&agent.id,[agent.x,agent.y],goal,true,false)?;routes.push((*i,agent.clone(),execution.clone(),owner,goal,path));
                 }

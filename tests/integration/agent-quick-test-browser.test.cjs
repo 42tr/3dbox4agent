@@ -5,6 +5,7 @@ const {randomUUID}=require('node:crypto');
 const {chromium}=require(process.env.BOX_PLAYWRIGHT_MODULE||'playwright');
 const {startEvaluationServer}=require('../../scripts/lib/evaluation-server');
 const {driveRun,mcpClient}=require('../../packages/control/src/transport-agent');
+const {exploreGarden}=require('../fixtures/maze-explorer.cjs');
 const {prepare,publish,register,batch,protocol}=require('../../scripts/lib/survey-examples');
 
 const park='industrial-park-v2',orders='industrial-park-contention-v1';
@@ -84,6 +85,7 @@ async function check(page,server,password){
   await click(guide,'已配置 MCP');
   const maze=inputOf(await copy(page,'复制测试提示词'));
   assert.equal(maze.scene_id,'garden-maze-v1');
+  assert.equal(maze.config.execution_mode,'primitive');
   assert.equal(maze.objective.type,'scene_completed');
   assert.equal(issued,0);
   await close();
@@ -267,11 +269,13 @@ async function check(page,server,password){
   await choose('garden-maze-v1');
   const originalMaze=await live();
   await open();
+  await guide.getByText(/最多 2,000 步或 15 分钟/).waitFor();
   const garden=invitation(await copy(page,'复制接入提示词'),server);
   const start=await post(garden.url,garden.code,{request_id:randomUUID()});
   assert.equal(start.run.scene_id,maze.scene_id);
   assert.equal(start.run.objective.instruction,maze.objective.instruction);
   assert.equal(start.run.objective.task_ids.length,6);
+  assert.equal(start.run.config.max_ticks,2000);
   // Lose the controller after the very first successful assignment. Exercise
   // both operator entry points, including a tab with no invitation receipt.
   const {run_id,control_epoch,world_revision}=start.run;
@@ -316,13 +320,69 @@ async function check(page,server,password){
     return post(continued.tools_url+'box_'+name,continued.access_token,body);
   },continued.run);
   assert.equal(reached.run_id,run_id);
-  assert.equal(reached.tick,477);
+  assert.equal(reached.config.execution_mode,'primitive');
+  assert.equal(reached.conditions.filter(c=>c.done).length,6);
+  const report=await server.request('/runs/v1/runs/'+run_id+'/report');
+  const {unwrapArchive}=require('../../packages/world/src/replay');
+  const playback=unwrapArchive(report).archive;
+  assert(report.frames.some(f=>f.logPrefix));
+  assert(playback.frames.every(f=>!f.logPrefix&&f.actions.every(a=>(a.updatedTick??a.submittedTick)<=f.tick)));
+  const badFrame={...report.frames[1],logPrefix:{events:10001,actions:0}};
+  assert.throws(()=>unwrapArchive({...report,frames:[report.frames[0],badFrame,report.frames.at(-1)]}));
+  assert.equal(playback.frames[0].tick,0);
+  assert.equal(playback.frames.at(-1).tick,reached.tick);
+  assert.equal(playback.historyTruncated,false);
+  assert(playback.frames.every(f=>f.agents[0].route.length<=1));
+  assert(playback.frames.at(-1).actions.every(a=>a.type==='work_task'||a.type==='move'&&a.direction));
   assert.equal(issued,invitationsBefore);
   await guide.getByText('验收通过 · 第 '+reached.tick+' 步',{exact:true}).waitFor();
   assert.equal(await button(guide,'复制续接提示词').count(),0);
   await guide.getByRole('link',{name:'查看回放'}).waitFor();
   assert.deepEqual(await live(),originalMaze);
   await capture(page,'maze-result');
+  // Switching modes must not copy or resume the six-stop invitation.
+  await click(guide,'自主探索');
+  await guide.getByText(/最多 1,000 步或 15 分钟/).waitFor();
+  await click(guide,'换个种子');
+  const altSeed=Number((await guide.locator('.mc-maze-seed span').innerText()).match(/\d+/)[0]);
+  assert.notEqual(altSeed,originalMaze[2]);
+  await click(guide,'已配置 MCP');
+  const explorationInput=inputOf(await copy(page,'复制测试提示词'));
+  assert.equal(explorationInput.config.seed,altSeed);
+  assert.equal(explorationInput.config.maze_mode,'explore');
+  assert.equal(explorationInput.config.execution_mode,'primitive');
+  await click(guide,'再测一次');
+  await click(guide,'恢复原值');
+  await click(guide,'一次性邀请');
+  const trialPrompt=await copy(page,'复制接入提示词');
+  assert(!trialPrompt.includes('execute_task')&&trialPrompt.includes('explore'));
+  const trialCode=invitation(trialPrompt,server);
+  const explorationGrant=await post(trialCode.url,trialCode.code,{request_id:randomUUID()});
+  assert.equal(explorationGrant.run.config.seed,originalMaze[2]);
+  const viewer=await page.context().newPage();
+  try{
+    await viewer.goto(base+'/#run='+explorationGrant.run.run_id);
+    await viewer.waitForFunction(()=>remoteObserver&&!busy);
+    const trace=viewer.getByRole('region',{name:'探索轨迹'});
+    await trace.getByText('北 · 东 · 西').waitFor();
+    const {run:result}=await exploreGarden((name,body)=>post(explorationGrant.tools_url+'box_'+name,explorationGrant.access_token,body),explorationGrant.run);
+    await guide.getByLabel('迷宫探索成绩').getByText('66.7%').waitFor();
+    assert.equal(result.maze_score.repeated_distance_m,120);
+    assert.deepEqual(await live(),originalMaze);
+    await viewer.reload();
+    await viewer.waitForFunction(()=>importedArchive&&!busy);
+    const bar=viewer.getByRole('slider',{name:'回放时间'});
+    await bar.press('End');
+    await viewer.waitForFunction(()=>frames[viewIndex].tick===99);
+    await bar.press('Home');
+    for(let i=0;i<5;i++)await bar.press('ArrowRight');
+    await trace.getByText('死胡同，需原路返回').waitFor();
+    assert.match(await trace.innerText(),/已行驶 30 m/);
+    assert.match(await trace.innerText(),/重复 0 m/);
+    await capture(viewer,'maze-dead-end');
+  }finally{await viewer.close()}
+  await click(guide,'六站巡游');
+  await guide.getByText('验收通过 · 第 '+reached.tick+' 步',{exact:true}).waitFor();
   await close();
 
   // Fixed published version and candidate binding, including already running

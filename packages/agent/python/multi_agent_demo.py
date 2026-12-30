@@ -47,7 +47,7 @@ def main():
     parser.add_argument('--outage', choices=('none','first-command'), default='none')
     parser.add_argument('--outage-duration', type=int, default=10)
     parser.add_argument('--max-ticks', type=int, default=1000)
-    parser.add_argument('--timeout', type=float, default=45)
+    parser.add_argument('--timeout', type=float, help='wall seconds (default 45, garden maze 180)')
     parser.add_argument('--coordinator-grpc-target', help='route coordinator process requests through a local gRPC adapter host:port')
     parser.add_argument('--agent-grpc-target', help='route agent requests through a local gRPC adapter host:port')
     parser.add_argument('--equipment-commands', action='store_true', help='use scoped HTTP equipment commands for park maintenance assignments')
@@ -66,6 +66,11 @@ def main():
     parser.add_argument('--speed', type=int, choices=(1,2,5), default=1, help='realtime world speed')
     parser.add_argument('--reconfigure-delay-ms', type=int, default=0, help='simulate orchestration delay during coordinator recovery')
     args = parser.parse_args()
+    garden = args.scene == 'garden-maze-v1' and not args.scene_file and not args.schedule_plan
+    if args.timeout is None:
+        args.timeout = 180 if garden else 45
+    if garden and args.agent_grpc_target:
+        parser.error('the garden rover needs directional moves via HTTP, omit --agent-grpc-target')
     if args.equipment_commands and args.agent_grpc_target:
         parser.error('--equipment-commands requires HTTP agent requests')
     if args.preempt_for_charge and not args.auto_charge:

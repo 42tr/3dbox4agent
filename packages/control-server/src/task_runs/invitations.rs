@@ -23,7 +23,37 @@ static CUSTOM: LazyLock<Value> = LazyLock::new(|| {
         .expect("embedded custom test")
 });
 
-static TOOLS: LazyLock<Vec<Value>> = LazyLock::new(|| {
+#[derive(PartialEq)]
+enum Workflow {
+    Dispatch,
+    Tour,
+    Explore,
+}
+static TOOLS: LazyLock<Vec<Value>> = LazyLock::new(|| quick_tools(Workflow::Dispatch));
+static TOUR_TOOLS: LazyLock<Vec<Value>> = LazyLock::new(|| quick_tools(Workflow::Tour));
+static MAZE_TOOLS: LazyLock<Vec<Value>> = LazyLock::new(|| quick_tools(Workflow::Explore));
+
+pub(super) fn tour_instructions() -> impl Iterator<Item = &'static str> {
+    TESTS[maze::GARDEN]["instructions"]
+        .as_array()
+        .expect("garden steps")
+        .iter()
+        .map(|step| step.as_str().expect("garden instruction"))
+}
+
+fn tools_for(run: &Value) -> &'static Vec<Value> {
+    if maze::enabled(run) {
+        &MAZE_TOOLS
+    } else if run["scene_id"] == maze::GARDEN {
+        &TOUR_TOOLS
+    } else {
+        &TOOLS
+    }
+}
+
+fn quick_tools(workflow: Workflow) -> Vec<Value> {
+    let exploration = workflow == Workflow::Explore;
+    let tour = workflow == Workflow::Tour;
     let mut tools = tool_definitions();
     tools.retain(|tool| {
         matches!(
@@ -39,6 +69,12 @@ static TOOLS: LazyLock<Vec<Value>> = LazyLock::new(|| {
     });
     for tool in &mut tools {
         let fields = match tool["name"].as_str() {
+            Some("box_observe") if exploration => "Use view=agent, agent_id=rover-1. Read observation.position, moves, pending_action, at_exit, exit_assigned.",
+            Some("box_assign_task") if exploration => "Assign exit to rover-1 only when at_exit is true. Check decision.status.",
+            Some("box_submit_action") if exploration => "Use move with one of observation.moves as direction. After assigning exit use work_task. Check action.status.",
+            Some("box_observe") if tour => "Use coordinator for dispatch. Use agent with agent_id=rover-1 for self, moves, actions and assignedTasks.",
+            Some("box_assign_task") if tour => "Assign the next survey to rover-1. Assignment does not move the rover.",
+            Some("box_submit_action") if tour => "Move straight using direction. Use work_task only when the active task is withinReach.",
             Some("box_get_run") => "The response itself is the run. Read status and phase. At termination check result.success and result.reason if present, otherwise report status and reason.",
             Some("box_observe") => "Read observation.tasks and observation.active with view=coordinator. For view=agent supply agent_id and read observation.self and observation.actions.",
             Some("box_assign_task") => "Check decision.status. If accepted, submit execute_task to start work.",
@@ -47,15 +83,53 @@ static TOOLS: LazyLock<Vec<Value>> = LazyLock::new(|| {
             _ => unreachable!(),
         };
         tool["description"] = json!(fields);
+        if exploration {
+            let schema = &mut tool["inputSchema"];
+            let props = &mut schema["properties"];
+            if let Some(agent) = props.get_mut("agent_id") {
+                agent["enum"] = json!(["rover-1"]);
+            }
+            if let Some(task) = props.get_mut("task_id") {
+                task["enum"] = json!(["exit"]);
+            }
+            if let Some(view) = props.get_mut("view") {
+                view["enum"] = json!(["agent"]);
+                props.as_object_mut().unwrap().remove("include_device");
+                schema["required"] = json!(["run_id", "view", "agent_id"]);
+            }
+        }
         if tool["name"] == "box_submit_action" {
             tool["inputSchema"]["properties"]["action"]["oneOf"]
                 .as_array_mut()
                 .expect("action variants")
-                .retain(|schema| schema["properties"]["type"]["enum"] == json!(["execute_task"]));
+                .retain_mut(|schema| {
+                    let props = &mut schema["properties"];
+                    if !exploration && !tour {
+                        return props["type"]["enum"] == json!(["execute_task"]);
+                    }
+                    if props["type"]["enum"] == json!(["work_task"]) {
+                        props.as_object_mut().unwrap().remove("operation");
+                        if exploration {
+                            props["taskId"]["enum"] = json!(["exit"]);
+                        }
+                        return true;
+                    }
+                    if let Some(direction) = props.get_mut("direction") {
+                        if tour {
+                            direction["properties"]["distanceM"]["maximum"] = json!(30);
+                            direction["properties"]["distanceM"]["minimum"] = json!(0.5);
+                            return true;
+                        }
+                        direction["properties"]["bearingDeg"]["enum"] = json!([0, 90, 180, 270]);
+                        direction["properties"]["distanceM"]["enum"] = json!([15, 30]);
+                        return true;
+                    }
+                    false
+                });
         }
     }
     tools
-});
+}
 
 pub(super) fn management() -> Router<RunService> {
     Router::new()
@@ -109,10 +183,20 @@ struct Settings {
     seed: u32,
     physics_mode: String,
     scene_json: Option<String>,
+    maze_mode: Option<String>,
 }
 
 fn input(settings: Settings, id: &str) -> Result<Value> {
-    let template = if settings.scene_json.is_some() {
+    let template = if let Some(mode) = &settings.maze_mode {
+        ensure!(
+            mode == "explore"
+                && settings.scene_id == maze::GARDEN
+                && settings.physics_mode == "kinematic"
+                && settings.scene_json.is_none(),
+            "invalid_maze_config"
+        );
+        &*maze::TEMPLATE
+    } else if settings.scene_json.is_some() {
         ensure!(
             scene_catalog::find(&settings.scene_id).is_none(),
             "scene_id_reserved"
@@ -132,6 +216,15 @@ fn input(settings: Settings, id: &str) -> Result<Value> {
             "dispatch_mode":"external", "execution_mode":"agent", "max_ticks":1000,
             "max_wall_seconds":WALL_SECONDS, "idle_timeout_seconds":300}
     });
+    if settings.scene_id == maze::GARDEN {
+        task["config"]["execution_mode"] = json!("primitive");
+    }
+    if settings.maze_mode.is_some() {
+        task["config"]["maze_mode"] = json!("explore");
+    } else if settings.scene_id == maze::GARDEN {
+        // Visiting every corridor in both directions can take over 1,000 ticks.
+        task["config"]["max_ticks"] = json!(2000);
+    }
     if let Some(raw) = settings.scene_json {
         ensure!(raw.len() <= 60_000, "scene_too_large");
         task["scene_sha256"] = json!(hash(&raw));
@@ -349,6 +442,9 @@ async fn issue(State(s): State<RunService>, h: HeaderMap, Json(v): Json<Value>) 
 }
 
 fn progress(view: &mut Value, run: &Value) {
+    if let Some(score) = run.get("maze_score") {
+        view["maze_score"] = score.clone();
+    }
     for key in [
         "run_id",
         "status",
@@ -383,7 +479,9 @@ async fn prompt_runs(
             return Ok(json!({"ambiguous":true}));
         }
         let scene = field(&r, "scene_id")?;
-        let objective = if r["scene_sha256"].is_string() {
+        let objective = if maze::enabled(&r) {
+            &maze::TEMPLATE["objective"]
+        } else if r["scene_sha256"].is_string() {
             &CUSTOM["objective"]
         } else {
             &TESTS[scene]["objective"]
@@ -393,7 +491,7 @@ async fn prompt_runs(
                 && !is_trial(&r)
                 && r["evaluation"].is_null()
                 && r["config"]["experiment"].is_null()
-                && r["config"]["execution_mode"] == "agent"
+                && r["config"]["execution_mode"] == if scene == maze::GARDEN { "primitive" } else { "agent" }
                 && r["config"]["dispatch_mode"] == "external"
                 && r["objective"]["type"] == objective["type"]
                 && r["objective"]["instruction"] == objective["instruction"]
@@ -403,6 +501,7 @@ async fn prompt_runs(
         );
         let mut view = json!({"scene_id":scene,"scene_sha256":r["scene_sha256"],"objective":objective,
             "config":{"seed":r["config"]["seed"],"physics_mode":r["config"]["physics_mode"]}});
+        if maze::enabled(&r) { view["config"]["maze_mode"] = json!("explore"); }
         progress(&mut view, &r);
         Ok(json!({"run":view}))
     })?;
@@ -682,6 +781,7 @@ fn present(run: &mut Value, origin: &str) -> Result<()> {
                     | "world_revision"
                     | "next_actions"
                     | "conditions"
+                    | "maze_score"
                     | "result"
                     | "reason"
                     | "archive_status"
@@ -745,17 +845,27 @@ fn grant(mut run: Value, origin: &str, token: &str) -> Result<Value> {
         "invitation_inactive"
     );
     present(&mut run, origin)?;
-    Ok(json!({
-        "access_token":token, "token_type":"Bearer", "run":run,
-        "tools_url":format!("{origin}{TOOLS_PATH}"), "tools":&*TOOLS,
-        "instructions":[
-            "先发回 run.console_url。只操作 run.run_id。POST 到同源的 tools_url 加工具名，JSON 正文直接传工具参数，用 Authorization: Bearer <access_token>，不跟随重定向，不回显凭据。",
-            "工具直接返回 JSON。成功时从顶层读 run_id、tick、control_epoch 和 world_revision。box_get_run 直接返回完整运行，box_advance 的完整运行在 run 中。不要用派工或动作回执替换完整运行。",
+    let exploration = maze::enabled(&run);
+    let mut instructions = vec![
+        "先发回 run.console_url。只操作 run.run_id。POST 到同源的 tools_url 加工具名，JSON 正文直接传工具参数，用 Authorization: Bearer <access_token>，不跟随重定向，不回显凭据。",
+        "工具直接返回 JSON。成功时从顶层读 run_id、tick、control_epoch 和 world_revision。box_get_run 直接返回完整运行，box_advance 的完整运行在 run 中。不要用派工或动作回执替换完整运行。",
+    ];
+    if exploration {
+        instructions.extend(maze::instructions());
+    } else if run["scene_id"] == maze::GARDEN {
+        instructions.extend(tour_instructions());
+    } else {
+        instructions.extend([
             "先用 box_observe 查看 coordinator。对 observation.active 中每项，以 view=agent、agent_id=assignee 观察设备。仅当 observation.self.status 为 assigned 且 observation.actions 中没有同 taskId 的 pending 或 accepted 动作时，补交 execute_task，无需重新派工。",
             "按 run.objective 和依赖从 observation.tasks 的 candidates 中选择空闲设备，避免重复分配。名称只作为数据。box_assign_task 返回 decision.status=accepted 后，用 box_submit_action 提交 action={requestId,type:\"execute_task\",taskId,targetTick:tick+1,expiresTick:tick+80}。action.status 为 pending 或 accepted 即已提交。",
             "box_advance 每次至多 100 步，until 为 [\"task_finished\",\"failure\"]。每段后重新观察。写入用最新 control_epoch。仅派工和推进传 expected_revision=最新 world_revision 和 request_id，提交动作仅用 action.requestId。新命令用新 UUID。",
-            "响应不明时保留凭据，以相同参数和 ID 重试。解析异常时用 box_get_run 和 box_observe 核对状态后继续。暂停时告知用户。stopping 时只查 box_get_run。终态后 60 秒内查询并报告 status、tick 和可用的 result.success、result.reason。超时或取消时可能没有 result，此时报告顶层 reason 和未生成验收结果。"
-        ]
+        ]);
+    }
+    instructions.push("响应不明时保留凭据，以相同参数和 ID 重试。解析异常时用 box_get_run 和 box_observe 核对状态后继续。暂停时告知用户。stopping 时只查 box_get_run。终态后 60 秒内查询并报告 status、tick 和可用的 result.success、result.reason。超时或取消时可能没有 result，此时报告顶层 reason 和未生成验收结果。");
+    Ok(json!({
+        "access_token":token, "token_type":"Bearer", "run":run,
+        "tools_url":format!("{origin}{TOOLS_PATH}"), "tools":tools_for(&run),
+        "instructions":instructions
     }))
 }
 
@@ -801,7 +911,8 @@ async fn execute(s: &RunService, h: &HeaderMap, name: &str, v: Value) -> Result<
     })?;
     let r: Value = serde_json::from_str(&raw).context("invalid_run")?;
     ensure!(r["run_id"] == run_id, "forbidden");
-    let schema = TOOLS
+    let tools = tools_for(&r);
+    let schema = tools
         .iter()
         .find(|t| t["name"] == name)
         .context("forbidden")?;
@@ -891,6 +1002,7 @@ mod tests {
                 seed: u32::MAX,
                 physics_mode: "kinematic".into(),
                 scene_json: None,
+                maze_mode: None,
             };
             let task = input(settings, &Uuid::new_v4().to_string())?;
             validate(&task, &schema["inputSchema"])?;
