@@ -218,6 +218,18 @@ impl Simulation {
 
     /// For authenticated, digest-checked forks. Live callers cannot replace state.
     pub fn restore(w: &Value) -> Result<Self> {
+        // Old automatic tours may be watched, but must not be resumed with a planned route.
+        if w["sceneId"] == crate::GARDEN_MAZE_ID
+            && (w["executionMode"] != "primitive"
+                || arr(&w["actions"]).iter().any(|a| {
+                    matches!(a["status"].as_str(), Some("accepted" | "pending"))
+                        && (a["type"] == "execute_task"
+                            || a["type"] == "move" && !a["direction"].is_object()
+                            || a["type"] == "charge" && a["phase"] == "travel")
+                }))
+        {
+            return Err(Error::from_reason("maze_direction_required"));
+        }
         let physics = (w["physicsMode"] == "rapier")
             .then(|| PhysicsWorld::new(w.to_string()))
             .transpose()?;

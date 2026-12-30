@@ -10,6 +10,41 @@ PARK_EQUIPMENT_TASKS = {stage + suffix for stage in ('deliver', 'repair', 'verif
                         for suffix in ('', '-aux')}
 
 
+def garden_move(observation, task):
+    """Explore by first visits, following our own tracks back at a dead end."""
+    deltas = [(0, -1), (1, 0), (0, 1), (-1, 0)]
+    position = observation['self']
+    x, y = round(position['x']), round(position['y'])
+    parent = {}
+    for action in observation['actions']:
+        direction = action.get('direction')
+        if not direction or action['status'] != 'completed':
+            continue
+        angle = int(direction['bearingDeg'])
+        dx, dy = deltas[angle // 90]
+        start = direction['start']
+        sx, sy = round(start['x']), round(start['y'])
+        parent.setdefault((sx, sy), None)
+        for step in range(12, int(direction['distanceM']) + 1, 12):
+            parent.setdefault((sx + dx * step, sy + dy * step), (angle + 180) % 360)
+    tx, ty = task['target']
+    options = []
+    for move in observation['moves']:
+        if move['distanceM'] != 12:
+            continue
+        angle = int(move['bearingDeg'])
+        dx, dy = deltas[angle // 90]
+        point = (x + 12 * dx, y + 12 * dy)
+        if point in parent and parent.get((x, y)) != angle:
+            continue
+        distance = (point[0] - tx) ** 2 + (point[1] - ty) ** 2
+        options.append((point in parent, distance, angle))
+    if not options:
+        raise ValueError('no open garden passage or recorded return direction')
+    _, _, angle = min(options)
+    return angle, 12
+
+
 def submit_equipment_step(client, task_id, request_id, lead_ticks):
     view = client.equipment_commands()
     job = next((j for j in view['assignments'] if j['taskId'] == task_id), None)
@@ -112,7 +147,7 @@ def main():
                     print(f"T+{observation['tick']} 暂停任务动作以补能", flush=True)
                     time.sleep(args.poll)
                     continue
-            if args.auto_charge and self_state['status'] in ('idle','assigned') and 0 < self_state['battery'] <= limit and not pending:
+            if args.auto_charge and not observation.get('directionOnly') and self_state['status'] in ('idle','assigned') and 0 < self_state['battery'] <= limit and not pending:
                 attempt = (self_state['battery'], self_state['x'], self_state['y'])
                 if attempt != last_charge_attempt:
                     sequence += 1
@@ -152,6 +187,10 @@ def main():
                             if task['withinReach']:
                                 result = client.work_task(request_id,task['id'],tick,tick+40)
                                 kind = '作业'
+                            elif observation.get('directionOnly'):
+                                angle, distance = garden_move(observation, task)
+                                result = client.move_direction(request_id,angle,distance,tick,tick+40)
+                                kind = '定向移动'
                             elif task.get('approachPoint', task.get('waypoint')):
                                 x,y = task.get('approachPoint', task.get('waypoint'))
                                 result = client.move_to(request_id,x,y,tick,tick+40)

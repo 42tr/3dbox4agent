@@ -64,7 +64,7 @@ docker run --rm -p 127.0.0.1:8787:8787 -v 3dbox-data:/var/lib/3dbox 3dbox4agent:
 
 </details>
 
-Open [the console](http://127.0.0.1:8787/) and select **开始运行** (Start). A new workspace opens in the [Sundial Garden Maze](docs/scene-builder.md#日晷花园迷宫). Follow the rover from the south gate through six tasks to the north gate.
+Open [the console](http://127.0.0.1:8787/) in the default [Sundial Garden Maze](docs/scene-builder.md#日晷花园迷宫). Select **开始运行** (Start) to assign the first task. The rover waits at the south gate. Use the direction buttons on the right, such as **北行 12 米** (12 m north), to drive one segment at a time. At each stop, select **已分配任务 → 提交当前位置作业** to perform the task.
 
 ![The default 256 × 256 metre garden maze, with the six tasks below the map and rover controls on the right.](output/garden-maze-workbench.png)
 
@@ -95,6 +95,8 @@ Use `admin` and the password you entered. Keep the same credentials and data vol
 1. Start with the default Sundial Garden Maze, or pick any built-in or saved world in **运行设置 → 任务场景**. Select **应用并重新开始** to switch worlds. To keep the current world running, select **改用下次设置** in the agent panel.
 2. Open [Agent 接入](http://127.0.0.1:8787/#agent-connect) (Connect agent). [Sign in as an administrator](docs/docker-standalone.md#配置登录) and select **复制接入提示词** (Copy prompt). Send it to a trusted agent that can make HTTP requests to this Console. The invitation can be claimed once within five minutes. A localhost URL works only on the same machine.
 3. The agent starts a separate run. Follow its progress in the panel, check the [result](output/agent-prompt/garden-maze-result.png) and select **查看回放** (View replay). Your original simulation stays untouched.
+
+The Sundial Garden Maze disables automatic pathfinding in both modes. The agent reads nearby openings and chooses a direction and distance for each move. The default **六站巡游** (Six-stop tour) uses a fixed layout with six tasks. Select **自主探索** (Explore) before copying the prompt to find the north gate in a generated maze. Select **换个种子** to change the layout or reuse a seed to compare wrong turns, backtracking and route efficiency.
 
 Already connected via MCP? Select **已配置 MCP → 复制测试提示词** to copy a prompt without credentials. Older tokens keep their original scope. Issue a new token if yours only covers the two park scenarios. Find Streamable HTTP and stdio setup under **长期接入与手动配置**. The standalone HTTP endpoint is `http://127.0.0.1:8787/control/mcp/control`. Keep long-lived tokens in the client.
 

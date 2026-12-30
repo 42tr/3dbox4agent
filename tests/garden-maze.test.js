@@ -9,6 +9,27 @@ const Core=require('../packages/scene-core');
 const {importBundle}=require('../packages/scene-core/src/bundle');
 const {readGLB}=require('../packages/scene-core/src/glb');
 const maze=require('../packages/world/scenes/garden-maze.json');
+const {gardenStep}=require('../packages/control/src/garden-agent');
+
+async function checkObliqueStop(){
+  const physics=require('../packages/world/server/physics');
+  await physics.initialize();
+  const world=Engine.create(42,'nearest',maze,{physicsMode:'rapier',dispatchMode:'external'});
+  const engine=physics.createPhysics(world),[rover]=world.agents;
+  try{
+    // A rollback reconstructs the controller and must preserve the no-slide rule.
+    engine.rollback(engine.checkpoint());
+    const direction={bearingDeg:36,distanceM:10};
+    const intent={type:'move',requestId:'oblique',targetTick:1,expiresTick:20,direction};
+    const {x,y}=rover;
+    assert(Engine.submitAction(world,rover.id,intent).ok);
+    for(let i=0;i<3;i++)Engine.step(world,engine);
+    const bearing=direction.bearingDeg*Math.PI/180;
+    assert.equal(world.actions[0].status,'failed');
+    assert(Math.abs((rover.x-x)*Math.cos(bearing)+(rover.y-y)*Math.sin(bearing))<1e-5);
+    assert.deepEqual(rover.route,[]);
+  }finally{engine.free()}
+}
 
 async function checkProject() {
   const output=join(__dirname,'..','output');
@@ -87,10 +108,31 @@ async function checkWalk() {
 function checkRover() {
   const builtin=Engine.getScene(maze.id);
   assert.deepEqual(builtin,maze);
-  const world=Engine.create(42,'nearest',builtin);
-  while (!world.done&&world.tick<900) {
+  const world=Engine.create(42,'nearest',builtin,{executionMode:'auto'});
+  assert.equal(world.executionMode,'primitive');
+  for(let i=0;i<10;i++)Engine.step(world);
+  const [rover]=world.agents;
+  assert.equal(rover.status,'assigned');
+  assert.equal(rover.distance,0);
+  assert.deepEqual(rover.route,[]);
+  function send(fields){
+    return Engine.submitAction(world,rover.id,{requestId:'drive-'+world.tick,
+      targetTick:world.tick+1,expiresTick:world.tick+20,...fields});
+  }
+  for(const fields of [{type:'execute_task',taskId:'rose'},{type:'move',target:{x:68,y:176}}]){
+    assert.deepEqual(send(fields),{ok:false,reason:'maze_direction_required'});
+  }
+  while (!world.done&&world.tick<1500) {
+    if(rover.status==='assigned'){
+      const view=Engine.observe(world,rover.id);
+      const task=view.assignedTasks.find(t=>t.status==='active');
+      assert.equal(view.directionOnly,true);
+      assert.equal(view.self.returnEnergyEstimate,null);
+      assert(send(gardenStep(view,task)).ok);
+    }
     Engine.step(world);
     const [agent]=world.agents;
+    assert(agent.route.length<=1);
     assert(Nav.free(agent.x,agent.y,maze.obstacles,Nav.RADIUS,maze.worldSize));
   }
   const stats=Engine.metrics(world);
@@ -99,12 +141,14 @@ function checkRover() {
   assert.equal(stats.collisionContacts,0);
   assert.equal(stats.boundaryInterventions,0);
   assert(stats.distance>3500);
-  assert.deepEqual([world.agents[0].x,world.agents[0].y],maze.resource.site);
+  assert.deepEqual([rover.x,rover.y].map(Math.round),maze.resource.site);
+  assert(world.actions.every(a=>a.type==='move'&&a.direction||a.type==='work_task'));
 }
 
 (async()=>{
   await checkWalk();
   checkRover();
+  await checkObliqueStop();
   await checkProject();
-  console.log('Garden maze: all 440 cells connected, walking and rover routes clear, portable project matches the editable scene');
+  console.log('Garden maze: 440 connected cells, no automatic driving, six local surveys and portable project passed');
 })().catch(error=>{console.error(error);process.exitCode=1});

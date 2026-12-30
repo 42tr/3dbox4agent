@@ -1,6 +1,12 @@
 {
   "garden-maze-v1": {
     "name": "日晷花园迷宫",
+    "instructions": [
+      "迷宫小车禁止自动寻路。请用脚本循环操作，只用巡游车的局部观察自行记路、选方向和折返。每次调用都带 run_id。先用 box_observe（view=coordinator）查看 observation.active 和 tasks。没有已派任务时，从可用 candidates 中选择 rover-1，按依赖用 box_assign_task 派工，核对 decision.status。派工后小车原地等待。",
+      "用 box_observe（view=agent，agent_id=rover-1）读 observation.self 的 x、y，和 observation.assignedTasks 中 status 为 active 的任务。坐标以米计，x 向东，y 向南。observation.moves 列出局部可直行的方向和距离，0、90、180、270 度分别为北、东、南、西。每格 12 米，先尝试未走的相邻格，遇到死路原路返回。不要使用全图或观察链接求解。",
+      "如果 observation.actions 已有 pending 或 accepted 动作，先推进。否则给 rover-1 用 box_submit_action 提交一个动作。未到站时 action.type 为 move，action.direction 取 moves 中的一个对象，不传 target。仅当任务的 withinReach 为 true 时提交 work_task 并填 action.taskId。每次 action.requestId 用新 UUID，action.targetTick 取 tick+1，action.expiresTick 取 tick+20。检查 action.status。",
+      "用 box_advance 每次推进至多 4 步，until 为 [\"action_finished\",\"failure\"]，然后重新观察。完成一站后才派下一站。写入带最新 control_epoch，派工和推进带新的 request_id 和 expected_revision=最新 world_revision。响应不明时原样重试。"
+    ],
     "objective": {
       "type": "scene_completed",
       "instruction": "指挥巡游车从南门出发，依次探访玫瑰廊、琥珀廊、日晷泉、紫藤廊和松石廊，最后走出北门"

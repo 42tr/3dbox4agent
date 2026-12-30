@@ -53,13 +53,25 @@ async function checkFiles(base, assetPaths) {
     assert.deepEqual(await page.evaluate(()=>[is3d, running, state.tick, state.worldSize, state.tasks.length]),[true,false,0,256,6]);
     const button=name=>page.getByRole('button',{name,exact:true});
     await button('运行设置').click();
-    await page.getByRole('dialog',{name:'场景与世界设置'}).getByLabel('运行速度',{exact:true}).selectOption('5');
+    const settings=page.getByRole('dialog',{name:'场景与世界设置'});
+    assert.equal(await settings.locator('select[name=executionMode]').inputValue(),'primitive');
+    assert(await settings.locator('select[name=executionMode]').isDisabled());
+    await settings.getByLabel('运行速度',{exact:true}).selectOption('5');
     await button('关闭实验工具').click();
     await button('开始运行').click();
-    await page.waitForFunction(()=>state.done&&!running&&!busy);
-    assert(await page.evaluate(()=>state.tasks.every(t=>t.status==='done')&&
+    await page.waitForFunction(()=>state.tick>=6);
+    await button('暂停').click();
+    await page.waitForFunction(()=>!running&&!busy);
+    assert(await page.evaluate(()=>state.agents[0].status==='assigned'&&
       frames.length===state.tick+1&&frames.every((frame,i)=>frame.tick===i)&&
-      state.agents[0].x===128&&state.agents[0].y===8));
+      frames.every(f=>!f.agents[0].route.length&&f.agents[0].distance===0)));
+    await page.getByLabel('任务概览',{exact:true}).getByText('等待指令',{exact:true}).waitFor();
+    assert.equal(await page.getByLabel('移动目标 X').count(),0);
+    assert.equal(await button('填入设备作业地点').count(),0);
+    await button('北行 12 米').click();
+    await page.waitForFunction(()=>!busy&&state.actions.at(-1)?.status==='completed');
+    assert.deepEqual(await page.evaluate(()=>[state.agents[0].x,state.agents[0].y,state.agents[0].distance]),[128,236,12]);
+    await button('南行 12 米').waitFor();
     assert.equal(requests.length,0);
     async function change(id) {
       assert(await page.evaluate(id=>connectRemote({...draftRunConfig(),sceneId:id}),id));

@@ -24,6 +24,161 @@ fn advance(sim: &mut Simulation, count: usize) -> Value {
     }
     sim.snapshot().unwrap()
 }
+
+#[test]
+fn garden_dispatch_and_actions_never_plan_a_route() {
+    let scene = fixture("garden-maze-v1");
+    let agent = "rover-1";
+    for mode in ["auto", "agent", "primitive"] {
+        for physics in ["kinematic", "rapier"] {
+            let mut sim = Simulation::create(
+                &scene,
+                &json!({"seed":42,"executionMode":mode,"physicsMode":physics}),
+            )
+            .unwrap();
+            let w = advance(&mut sim, 6);
+            assert_eq!(w["executionMode"], "primitive");
+            let rover = &w["agents"][0];
+            assert_eq!(rover["status"], "assigned");
+            assert_eq!(rover["route"], json!([]));
+            assert_eq!(rover["distance"].as_f64(), Some(0.));
+            let view = sim.agent_observation(agent).unwrap();
+            assert_eq!(view["directionOnly"], true);
+            assert_eq!(view["assignedTasks"][0]["withinReach"], false);
+            assert!(view["self"]["returnEnergyEstimate"].is_null());
+            assert!(view["moves"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|m| m["bearingDeg"] != 90));
+            let submit = |sim: &mut Simulation, mut action: Value| {
+                let tick = sim.tick();
+                action["requestId"] = format!("drive-{tick}").into();
+                action["targetTick"] = (tick + 1).into();
+                action["expiresTick"] = (tick + 20).into();
+                sim.command("actions", agent, &action).unwrap()
+            };
+            for invalid in [
+                json!({"type":"execute_task","taskId":"rose"}),
+                json!({"type":"move","target":{"x":68,"y":176}}),
+                json!({"type":"move","target":{"x":68,"y":176},"direction":{"bearingDeg":0,"distanceM":12}}),
+            ] {
+                assert_eq!(
+                    submit(&mut sim, invalid)["reason"],
+                    "maze_direction_required"
+                );
+            }
+            let move_north = json!({"type":"move","direction":{"bearingDeg":0,"distanceM":12}});
+            assert_eq!(submit(&mut sim, move_north)["ok"], true);
+            let w = advance(&mut sim, 3);
+            assert_eq!(w["actions"][0]["status"], "completed", "{physics}");
+            let rover = &w["agents"][0];
+            assert_eq!(rover["x"].as_f64(), Some(128.));
+            assert_eq!(rover["y"].as_f64(), Some(236.));
+            assert_eq!(rover["route"], json!([]));
+            assert_eq!(
+                submit(&mut sim, json!({"type":"charge"}))["reason"],
+                "maze_direction_required"
+            );
+            // The hedge to the east is close. A blocked move must never turn.
+            let blocked = json!({"type":"move","direction":{"bearingDeg":90,"distanceM":24}});
+            assert_eq!(submit(&mut sim, blocked)["ok"], true);
+            let w = advance(&mut sim, 5);
+            assert_eq!(w["actions"][1]["status"], "failed", "{physics}");
+            let rover = &w["agents"][0];
+            assert!(rover["x"].as_f64().unwrap() < 132.);
+            assert!((rover["y"].as_f64().unwrap() - 236.).abs() < 1e-4);
+            assert_eq!(rover["route"], json!([]));
+            assert_eq!(rover["status"], "assigned");
+        }
+    }
+}
+
+#[test]
+fn garden_blocked_segments_do_not_reroute_or_resume_by_themselves() {
+    let scene = fixture("garden-maze-v1");
+    for physics in ["kinematic", "rapier"] {
+        let mut sim = Simulation::create(
+            &scene,
+            &json!({"seed":42,"dispatchMode":"external","physicsMode":physics}),
+        )
+        .unwrap();
+        let intent = json!({"type":"move","direction":{"bearingDeg":270,"distanceM":24},
+            "requestId":"west","targetTick":1,"expiresTick":21});
+        assert_eq!(
+            sim.command("actions", "rover-1", &intent).unwrap()["ok"],
+            true
+        );
+        let moving = advance(&mut sim, 1);
+        assert_eq!(moving["actions"][0]["status"], "accepted");
+        let block = json!({"rect":{"x":112,"y":246,"w":3,"h":4},"duration":4});
+        let result = sim.command("roadblock", "", &block).unwrap();
+        assert_eq!(result["ok"], true, "{result}");
+        assert_eq!(result["replanned"], 0);
+        assert_eq!(result["waiting"], 0);
+        let stopped = advance(&mut sim, 2);
+        let rover = &stopped["agents"][0];
+        assert_eq!(stopped["actions"][0]["status"], "failed");
+        // The geometric clip ends short of the target. Rapier can instead
+        // report contact before reaching that endpoint.
+        let reason = stopped["actions"][0]["reason"].as_str().unwrap();
+        assert!(
+            reason == "movement_blocked" || physics == "rapier" && reason == "collision_blocked"
+        );
+        assert!(rover["x"].as_f64().unwrap() > 115.);
+        assert!((rover["y"].as_f64().unwrap() - 248.).abs() < 1e-4);
+        assert_eq!(rover["route"], json!([]));
+        let reopened = advance(&mut sim, 5);
+        assert_eq!(reopened["agents"][0]["x"], rover["x"]);
+        assert_eq!(reopened["agents"][0]["y"], rover["y"]);
+    }
+}
+
+#[test]
+fn garden_oblique_driving_keeps_the_commanded_bearing() {
+    let scene = fixture("garden-maze-v1");
+    for bearing in [12, 36, 55, 81, 130, 224, 289, 315, 355] {
+        let mut sim = Simulation::create(
+            &scene,
+            &json!({"dispatchMode":"external","physicsMode":"rapier","seed":42}),
+        )
+        .unwrap();
+        let intent = json!({"type":"move","direction":{"bearingDeg":bearing,"distanceM":10},
+            "requestId":"oblique","targetTick":1,"expiresTick":21});
+        let response = sim.command("actions", "rover-1", &intent).unwrap();
+        assert_eq!(response["ok"], true, "{response}");
+        let w = advance(&mut sim, 3);
+        let rover = &w["agents"][0];
+        let angle = f64::from(bearing).to_radians();
+        let dx = rover["x"].as_f64().unwrap() - 128.;
+        let dy = rover["y"].as_f64().unwrap() - 248.;
+        // The replay contract allows at most 10 micrometres of lateral drift.
+        let drift = dx * angle.cos() + dy * angle.sin();
+        assert!(
+            drift.abs() < 1e-5,
+            "{bearing}°: {drift}m drift after {dx}, {dy}"
+        );
+        assert_eq!(rover["route"], json!([]));
+    }
+}
+
+#[test]
+fn garden_can_charge_in_place() {
+    let mut w = simulation(&fixture("garden-maze-v1")).snapshot().unwrap();
+    w["agents"][0]["battery"] = json!(60.);
+    let mut sim = Simulation::restore(&w).unwrap();
+    let intent = json!({"type":"charge","requestId":"at-station","targetTick":1,"expiresTick":21});
+    assert_eq!(
+        sim.command("actions", "rover-1", &intent).unwrap()["ok"],
+        true
+    );
+    let charging = advance(&mut sim, 3);
+    let rover = &charging["agents"][0];
+    assert!(rover["battery"].as_f64().unwrap() > 60.);
+    assert_eq!(rover["distance"].as_f64(), Some(0.));
+    assert_eq!(rover["route"], json!([]));
+}
+
 #[test]
 fn direction_is_clipped_and_idempotent() {
     let mut scene = fixture("industrial-park-v1");

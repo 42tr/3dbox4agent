@@ -39,13 +39,13 @@
 
 ## 日晷花园迷宫
 
-[工作台](../output/garden-maze-workbench.png)默认选中这座内置迷宫，点击 **开始运行** 即可观察六项任务。切换到其他场景后，可从 **运行设置 → 任务场景 → 花园迷宫 → 日晷花园迷宫** 切回，点 **应用并重新开始**。无需导入或保存本机任务场景。
+[工作台](../output/garden-maze-workbench.png)默认选中这座内置迷宫，点击 **开始运行** 后，系统按任务顺序派工。小车只沿指定方向直行，遇墙停下。用右侧的 **定向移动** 控制方向和距离，抵达任务点后在 **已分配任务** 中点 **提交当前位置作业**。切换到其他场景后，可从 **运行设置 → 任务场景 → 花园迷宫 → 日晷花园迷宫** 切回，点 **应用并重新开始**。无需导入或保存本机任务场景。
 
-在 **场景编辑器 → 从模板创建 → 花园迷宫** 打开[这座迷宫](../output/garden-maze.png)。已有草稿时点 **本地 → 新建花园迷宫**。场地用满 256 × 256 米，通道宽 8 米。每段绿篱都是可编辑的障碍，移动时会带上附属花木和园灯。点 **试运行**，巡游车会从南门出发，依次穿过玫瑰廊、琥珀廊、中央日晷泉、紫藤廊和松石廊，最后抵达北门。
+在 **场景编辑器 → 从模板创建 → 花园迷宫** 打开[这座迷宫](../output/garden-maze.png)。已有草稿时点 **本地 → 新建花园迷宫**。场地用满 256 × 256 米，通道宽 8 米。每段绿篱都是可编辑的障碍，移动时会带上附属花木和园灯。巡游任务从南门开始，依次经过玫瑰廊、琥珀廊、中央日晷泉、紫藤廊和松石廊，最后抵达北门。编辑器里的模板会创建独立的自建场景，**试运行** 遵循该场景的执行设置。
 
 [在线漫游](https://42tr.github.io/3dbox4agent/zh/garden/)或下载[离线版](../output/garden-maze.html)后用浏览器打开。点 **进入迷宫**，用 WASD 移动、拖动转向、按住 Shift 加速。触屏用左侧摇杆移动，滑动画面转向。点 **俯视** 查看位置，点 **路线** 显示通往北门的走法。不支持 WebGL 2 时可查看平面地图和路线。也可以下载[可编辑工程](../output/garden-maze.3dbox)或[通用 GLB 模型](../output/garden-maze.glb)。
 
-[World 场景配置](../packages/world/scenes/garden-maze.json)可直接交给 `node scripts/run-scene.js packages/world/scenes/garden-maze.json`。安装 Playwright Chromium 后，在仓库根目录运行 `node scripts/build-garden-maze.mjs` 可重新生成以上四个文件。
+用 `node scripts/check-scene.js packages/world/scenes/garden-maze.json` 检查 [World 场景配置](../packages/world/scenes/garden-maze.json)。`run-scene.js` 只推进时间，无法驱动这辆车。要完整跑完六站，可运行[示例 Agent](scenarios.md#多进程与定时实验)。安装 Playwright Chromium 后，在仓库根目录运行 `node scripts/build-garden-maze.mjs` 可重新生成以上四个文件。
 
 ## 可选的任务仿真
 

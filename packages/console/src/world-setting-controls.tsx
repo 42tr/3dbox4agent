@@ -2,7 +2,7 @@ import React, {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {CaretRight} from '@phosphor-icons/react';
 import {FlightSceneFields,SavedSceneActions,type TaskSceneMenu} from './task-scene-menu';
 import {
-  defaultWorldSettings, settingsBlock, settingsMessage, settingsOptions, validateSettings,
+  defaultWorldSettings, GARDEN_MAZE_ID, settingsBlock, settingsMessage, settingsOptions, validateSettings,
   type SettingField, type SettingSelect, type SettingsContext, type SettingsResult,
 } from './world-settings';
 
@@ -92,6 +92,7 @@ export function WorldSettingControls({context,menu,standalone,runtimeControls,pr
   if (!context) return null;
 
   const {key,current,values} = context;
+  const garden = (values.scenario==='_custom'?context.draftScene?.id:values.scenario) === GARDEN_MAZE_ID;
   const block = settingsBlock(context,'edit');
   const disabled = !!block || pending !== null || menu.pending;
   const invalid = validateSettings(context);
@@ -136,10 +137,11 @@ export function WorldSettingControls({context,menu,standalone,runtimeControls,pr
   }
 
   function field(id:SettingSelect,title:string) {
+    const locked = garden && id==='executionMode';
     return <label>{title}
-      <select name={id} value={values[id]} ref={id==='dispatchMode'?dispatchField:undefined}
+      <select name={id} disabled={locked} value={locked?'primitive':values[id]} ref={id==='dispatchMode'?dispatchField:undefined}
         onChange={event => change(id,event.target.value)}>
-        {settingsOptions[id].map(([value,name]) => <option key={value} value={value}>{name}</option>)}
+        {locked?<option value="primitive">定向移动 · 禁止自动寻路</option>:settingsOptions[id].map(([value,name]) => <option key={value} value={value}>{name}</option>)}
       </select>
     </label>;
   }
@@ -195,6 +197,7 @@ export function WorldSettingControls({context,menu,standalone,runtimeControls,pr
             {preview && <ScenarioPreview key={scenario} scene={preview}/>}
             {field('executionMode','执行方式')}
             {field('dispatchMode','指挥方式')}
+            {garden&&<p className="mc-inspector-note">派工后小车原地等待。在设备操作中按方向和距离移动，或从「Agent 接入」让 Agent 逐段控制。</p>}
             </>}
             <SavedSceneActions menu={menu}/>
           </fieldset>
@@ -210,7 +213,7 @@ export function WorldSettingControls({context,menu,standalone,runtimeControls,pr
               <legend>分配与导航</legend>
               <div className="mc-settings-grid">
                 {field('policy','分配策略')}
-                {field('routePolicy','地面寻路')}
+                {!garden&&field('routePolicy','地面寻路')}
                 {field('riskPolicy','风险区域')}
               </div>
             </fieldset>

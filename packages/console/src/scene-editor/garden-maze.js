@@ -10,10 +10,10 @@ import * as Garden from './garden-model.js';
 const colors={rose:0xf04d72,amber:0xff971a,wisteria:0x995eda,jade:0x25c8bd,sundial:0x155976};
 const entry=0x008f93, exit=0xe55e17;
 
-function gardenDocument(engine,id) {
+function gardenDocument(engine,id,layout=maze) {
   // Use the same physical layout for the editable project and the headless
   // scene. No local world or initial simulation snapshot is needed.
-  const doc=Core.fromScene(maze,engine,42,{staticOnly:true});
+  const doc=Core.fromScene(layout,engine,42,{staticOnly:true});
   doc.id=id;
   doc.name=maze.name;
   return doc;
@@ -25,11 +25,11 @@ export function createGardenMaze(engine,id) {
 
 // The built-in world can use the meshes directly, without a GLB round trip
 // or requiring IndexedDB and a saved editor project on first launch.
-export function createGardenModel(engine) {
-  return arrangeGarden(gardenDocument(engine,maze.id));
+export function createGardenModel(engine,layout=maze) {
+  return arrangeGarden(gardenDocument(engine,maze.id,layout),layout);
 }
 
-function arrangeGarden(doc) {
+function arrangeGarden(doc,layout=maze) {
   doc.format=Core.HIERARCHY_FORMAT;
   const center=doc.world.worldSize/2;
   const entities=new Map(doc.entities.map(e=>[e.id,e]));
@@ -134,8 +134,18 @@ function arrangeGarden(doc) {
   for (const [color,palette,sites] of schemes) {
     const canopy=Garden.floweringTree(palette);
     garlands.push(Garden.garland(color));
-    for (const [x,z] of sites) {
-      const wall=maze.obstacles.find(o=>x>o.x && x<o.x+o.w && z>o.y && z<o.y+o.h);
+    for (let [x,z] of sites) {
+      let wall=layout.obstacles.find(o=>x>o.x && x<o.x+o.w && z>o.y && z<o.y+o.h);
+      if (layout!==maze) {
+        // Snap each garden planting to a real hedge in the generated layout.
+        const best=layout.obstacles.filter(o=>o.id.startsWith('maze-hedge-')).map(o=>{
+          const a=Math.max(o.x+4,Math.min(o.x+o.w-4,x)), b=Math.max(o.y+4,Math.min(o.y+o.h-4,z));
+          return {wall:o,x:a,z:b,dist:Math.hypot(a-x,b-z)};
+        }).sort((a,b)=>a.dist-b.dist)[0];
+        if(!best||trees.some(([u,v])=>Math.hypot(u-best.x,v-best.z)<8))continue;
+        ({wall,x,z}=best);
+      }
+      if(!wall)continue;
       place('tree-'+x+'-'+z,'花树',canopy,[x,0,z],wall.id,(x+z)*.01);
       trees.push([x,z]);
     }
@@ -143,7 +153,7 @@ function arrangeGarden(doc) {
   const pads=doc.tasks.map(t=>entities.get(t.targetEntityId).position);
   const nearPad=(x,z)=>pads.some(([a,,b])=>Math.hypot(a-x,b-z)<10);
   // Mark hedge ends, never a gap or a turning lane.
-  for (const wall of maze.obstacles) {
+  for (const wall of layout.obstacles) {
     if (wall.id==='fountain') continue;
     const horizontal=wall.w>wall.h;
     const start=horizontal?wall.x:wall.y;

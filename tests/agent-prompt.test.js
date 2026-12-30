@@ -13,7 +13,7 @@ const bundle = buildSync({
 });
 const scope = {module:{exports:{}},window:{SandboxEngine:engine},location:{origin:'https://example.test'},TextEncoder,Uint8Array};
 vm.runInNewContext(bundle.outputFiles[0].text,scope);
-const {defaultWorldSettings,settingsOptions,testScene,parameters,prompt,resumePrompt,sceneKey,submission} = scope.module.exports;
+const {defaultWorldSettings,settingsOptions,testScene,parameters,prompt,resumePrompt,sceneKey,submission,explorationScene} = scope.module.exports;
 const defaults = {latest:true,observer:false,imported:false};
 const request = randomUUID();
 const mcpInput = scene => JSON.parse(prompt(scene,'mcp',request).join('\n').split('\n').find(s=>s.startsWith('{"request_id"')));
@@ -35,6 +35,23 @@ for(const [id,name] of settingsOptions.scenario){
 
 const preset = 'garden-maze-v1';
 const id=randomUUID();
+const classic=testScene(preset,{...defaults,values:defaultWorldSettings,current:{seed:0,physicsMode:'rapier'}},false);
+const explore=explorationScene(classic);
+assert.equal(classic.physics,'rapier');
+assert.equal(mcpInput(classic).config.execution_mode,'primitive');
+for (const transport of ['mcp','invite']) {
+  const text=prompt(classic,transport,request).join('\n');
+  assert(text.includes('work_task')&&text.includes('moves')&&!text.includes('execute_task'));
+}
+assert.equal(explore.physics,'kinematic');
+assert.notDeepEqual(parameters(explore),parameters(classic));
+assert.deepEqual(JSON.parse(submission(explore)),{scene_id:preset,seed:0,physics_mode:'kinematic',maze_mode:'explore'});
+assert.deepEqual(mcpInput(explore).config,{seed:0,physics_mode:'kinematic',dispatch_mode:'external',execution_mode:'primitive',maze_mode:'explore'});
+assert.throws(()=>explorationScene({...classic,custom:true}),/invalid_maze_config/);
+for(const text of [prompt(explore,'invite',request).join('\n'),prompt(explore,'mcp',request).join('\n'),resumePrompt(id,'box_resume_example',true)]){
+  assert(text.includes('explore')&&text.includes('rover-1')&&!text.includes('execute_task')&&!text.includes('coordinator'));
+}
+assert(prompt(explore,'mcp',request).join('\n').includes('pending_action'));
 const resume=resumePrompt(id,'box_resume_example');
 assert(resume.includes(id)&&resume.includes('observation.active')&&resume.includes('不要另建运行'));
 assert(!resume.includes('box_create_run'));

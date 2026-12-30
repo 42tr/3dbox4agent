@@ -30,6 +30,7 @@ use uuid::Uuid;
 
 mod archive;
 mod invitations;
+mod maze;
 #[path = "leaderboard.rs"]
 mod leaderboard;
 #[path = "evaluations/mod.rs"]
@@ -346,6 +347,7 @@ impl RunService {
     fn summarize(&self, mut out: Value) -> Value {
         let finished = terminal(&out);
         let stopping = out["status"] == "stopping";
+        let maze_actions = maze::enabled(&out).then(|| maze::next_actions(&out));
         let can_observe = out["session"]["observer_token"].is_string() && !finished;
         let o = out.as_object_mut().unwrap();
         for key in [
@@ -355,6 +357,7 @@ impl RunService {
             "credentials",
             "scene",
             "scene_prompt",
+            "maze_state",
             "assessment",
             "last_world_event",
             "require_maintenance_evidence",
@@ -362,6 +365,7 @@ impl RunService {
             o.remove(key);
         }
         if !finished && !stopping {
+            o.remove("maze_score");
             o.remove("experiment_score");
             o.remove("maintenance_order");
             o.remove("maintenance_contention");
@@ -381,6 +385,8 @@ impl RunService {
             json!(["box_resume_run"])
         } else if out["executor_kind"] == "builtin_nearest" {
             json!(["box_advance"])
+        } else if let Some(actions) = maze_actions {
+            if stopping { json!(["box_get_run"]) } else { actions }
         } else {
             json!([
                 "box_observe",
@@ -427,6 +433,9 @@ impl RunService {
         let mut run = self.summarize(self.authorized(p, id)?);
         run.as_object_mut().unwrap().remove("baseline");
         let experiment = run["config"]["experiment"].clone();
+        let exploration = maze::enabled(&run).then(|| json!({
+            "maze_mode":"explore","seed":run["config"]["seed"]
+        }));
         if terminal(&run) && experiment["controller"] == "external" {
             if let (Some(key), Some(digest)) = (experiment["id"].as_str(), run["runtime_digest"].as_str()) {
                 let baseline = self.store.latest_baseline(key, |candidate| {
@@ -445,10 +454,12 @@ impl RunService {
         run.as_object_mut().unwrap().retain(|key, _| matches!(key.as_str(),
             "run_id" | "objective" | "owner_label" | "phase" | "status" | "tick" |
             "world_revision" | "control_epoch" | "event_cursor" | "archive_status" |
-            "can_observe" | "conditions" | "result" | "experiment_score" | "baseline"
+            "can_observe" | "conditions" | "result" | "experiment_score" | "baseline" | "maze_score"
         ));
         if experiment.is_object() {
             run["config"] = json!({"experiment":experiment});
+        } else if let Some(config) = exploration {
+            run["config"] = config;
         }
         Ok(run)
     }
@@ -460,7 +471,15 @@ impl RunService {
             .map(|item| &item.scene)
             .filter(|scene| requested.is_none_or(|id| scene["id"] == id))
             .filter(|scene| p.operator || p.scopes["scenes"].as_array().is_some_and(|ids| ids.contains(&scene["id"])))
-            .collect::<Vec<_>>();
+            .map(|scene| {
+                let mut view = scene.clone();
+                if !p.operator && scene["id"] == maze::GARDEN {
+                    view.as_object_mut().unwrap().remove("obstacles");
+                    view["execution_modes"] = json!(["primitive"]);
+                    view["direction_only"] = json!(true);
+                }
+                view
+            }).collect::<Vec<_>>();
         let experiments: Vec<_> = [&*TRANSPORT_EXPERIMENT].into_iter()
             .filter(|e| scenes.iter().any(|s| s["id"] == e["scene_id"]))
             .collect();
@@ -551,6 +570,7 @@ impl RunService {
         let events = world["events"].as_array().cloned().unwrap_or_default();
         let from = old["last_world_event"].as_u64().unwrap_or(0) as usize;
         self.store.edit(id,|r|{r["world_revision"]=snapshot["revision"].clone();r["tick"]=world["tick"].clone();r["last_world_event"]=json!(events.len());
+            if maze::enabled(r) { maze::record(r, world)?; }
             if r["require_maintenance_evidence"] == true {
                 ensure!(snapshot["maintenanceOrder"]["version"] == 1, "world_maintenance_evidence_unavailable");
             }
@@ -609,6 +629,7 @@ impl RunService {
                     r["control_epoch"] = json!(r["control_epoch"].as_u64().unwrap() + 1);
                     r["result"] = json!({"success":!failed,"conditions":r["conditions"],"tick":snapshot["world"]["tick"],
                         "world_revision":snapshot["revision"],"objective_hash":r["objective_hash"],"reason":reason});
+                    maze::finish(r)?;
                 }
                 Ok(())
             }, "objective.evaluated", json!({"success":!failed,"reason":reason}))?;
@@ -638,6 +659,20 @@ impl RunService {
         if name == "box_get_capabilities" {
             let scene_id = input["scene_id"].as_str();
             let mut result = self.scene_capabilities(p, scene_id);
+            if scene_id == Some(maze::GARDEN) {
+                result["execution_modes"] = json!(["primitive"]);
+                result["workflow"] = json!(invitations::tour_instructions().collect::<Vec<_>>().join("\n"));
+            }
+            if input["maze_mode"] == "explore" {
+                ensure!(scene_id == Some(maze::GARDEN) && input.get("scene_request_id").is_none()
+                    && result["scenes"][0].is_object(), "scene_not_supported");
+                result["scenes"] = json!([{"id":maze::GARDEN,"name":maze::TEMPLATE["name"],
+                    "maze_mode":"explore","objective":maze::TEMPLATE["objective"]}]);
+                result["execution_modes"] = json!(["primitive"]);
+                result["objectives"] = json!(["scene_completed"]);
+                result["physics_modes"] = json!(["kinematic"]);
+                result["workflow"] = json!(maze::instructions().collect::<Vec<_>>().join("\n"));
+            }
             if let Some(request) = input["scene_request_id"].as_str() {
                 result["scenes"] = json!([invitations::describe_scene(
                     self, p, request, scene_id.context("invalid_arguments")?
@@ -762,6 +797,13 @@ impl RunService {
         let result: Result<Value> = async {
             ensure!(!terminal(&r), "run_not_writable");
             if evaluations::custom(&r) {return evaluations::observe(self, &r, input);}
+            if maze::enabled(&r) {
+                ensure!(input["view"] == "agent" && input["agent_id"] == "rover-1"
+                    && input["include_device"] != true, "maze_local_view_only");
+                self.check_agent(p, &r, "rover-1")?;
+                return Ok(json!({"run_id":id,"world_revision":r["world_revision"],
+                    "control_epoch":r["control_epoch"],"observation":r["maze_state"]["observation"]}));
+            }
             let include = if input["include_device"] == true { "?include=device" } else { "" };
             let (agent, path) = if input["view"] == "agent" || input["view"] == "equipment" {
                 let agent = field(input, "agent_id")?;
@@ -933,7 +975,21 @@ impl RunService {
             "budget_exhausted"
         );
         let mut objective = input["objective"].clone();
-        let sc = if let Some((release, _)) = assessment {
+        let mut maze_state = None;
+        let sc = if config.get("maze_mode").is_some() {
+            ensure!(config["maze_mode"] == "explore" && input["scene_id"] == maze::GARDEN
+                && assessment.is_none() && evaluation.is_none() && snapshot.is_none()
+                && config.get("experiment").is_none() && objective["type"] == "scene_completed"
+                && config["physics_mode"] == "kinematic" && config["dispatch_mode"] == "external"
+                && input["config"].get("execution_mode").is_none_or(|v| v == "primitive"),
+                "invalid_maze_config");
+            ensure!(p.scopes["coordinator"] == true && p.scopes["roles"].as_array()
+                .is_some_and(|roles| roles.iter().any(|role| role == "rover")), "forbidden");
+            config["execution_mode"] = json!("primitive");
+            let (world, state) = maze::generate(config["seed"].as_u64().context("invalid_maze_config")?)?;
+            maze_state = Some(state);
+            world
+        } else if let Some((release, _)) = assessment {
             release["world"].clone()
         } else if let Some(world) = &snapshot {
             ensure!(world["id"] == input["scene_id"] && input["scene_sha256"].is_string()
@@ -942,6 +998,10 @@ impl RunService {
         } else {
             run_scene(field(&input, "scene_id")?, &config)?
         };
+        if input["scene_id"] == maze::GARDEN {
+            // Mirror the World policy even for older clients requesting agent execution.
+            config["execution_mode"] = json!("primitive");
+        }
         let tasks = sc["tasks"].as_array().context("invalid_task_scene")?;
         if assessment.is_none() && objective["type"] == "scene_completed" {
             ensure!(objective.get("task_ids").is_none(), "objective_unsupported");
@@ -965,6 +1025,10 @@ impl RunService {
         let creation_expires_at = deadline.min(created_at + 30 * 60) * 1000;
         let mut run = json!({"run_id":Uuid::new_v4().to_string(),"owner_id":p.id,"owner_label":p.scopes["label"],"request_id":request,"executor_kind":executor,"require_maintenance_evidence":input["scene_id"] == PARK_SCENE,"scene_id":input["scene_id"],"objective_hash":hash(&objective.to_string()),"objective":objective,"config":config,"status":"starting","phase":"creating_world","control_epoch":1,"created_at":created_at,"last_active":created_at,"deadline":deadline,"event_cursor":0,"world_revision":0,"tick":0,"last_world_event":0,"creation_key":secret(),"creation_expires_at":creation_expires_at,"credentials":{},"archive_status":"pending"});
         run["creation_attempted"] = json!(false);
+        if let Some(state) = maze_state {
+            run["scene"] = sc;
+            run["maze_state"] = state;
+        }
         if let Some(world) = snapshot {
             run["scene"] = world;
             run["scene_sha256"] = input["scene_sha256"].clone();
@@ -1152,6 +1216,7 @@ impl RunService {
                             "cancelled"
                         });
                         r["phase"] = json!("archiving");
+                        maze::finish(r)?;
                     } else {
                         r["phase"] = json!("paused");
                     }
@@ -1196,6 +1261,9 @@ impl RunService {
         }
         if let Some(action) = input["action"]["type"].as_str() {
             event["action_type"] = json!(action);
+            if r["scene_id"] == maze::GARDEN && action == "move" {
+                event["direction"] = input["action"]["direction"].clone();
+            }
         }
         let record = r["event_cursor"].as_u64().unwrap_or(0) < MAX_RUN_EVENTS;
         let check = || -> Result<Option<Value>> {
@@ -1236,6 +1304,14 @@ impl RunService {
             }
             if evaluations::custom(&r) {
                 evaluations::check_command(p, &r, name, input, &cmd)?;
+            }
+            if maze::enabled(&r) && r["phase"] != "reconciling" {
+                maze::check_command(&r, name, input)?;
+            } else if r["scene_id"] == maze::GARDEN && name == "box_submit_action" {
+                let action = &input["action"];
+                ensure!(action["type"] != "execute_task" &&
+                    (action["type"] != "move" || (action["direction"].is_object() && action.get("target").is_none())),
+                    "maze_direction_required");
             }
             Ok(None)
         };
@@ -1662,6 +1738,7 @@ impl RunService {
             |r| {
                 if !terminal(r) && r["status"] != "stopping" {
                     evaluations::finish(r, outcome, reason)?;
+                    maze::finish(r)?;
                     r["status"] = json!("stopping");
                     r["phase"] = json!("archiving");
                     r["outcome"] = json!(outcome);
@@ -1696,6 +1773,10 @@ impl RunService {
         }
         if let Some(order) = snapshot.get("maintenanceOrder") {
             report["maintenance_order"] = order.clone();
+        }
+        if maze::enabled(run) {
+            report["config"]["maze_mode"] = json!("explore");
+            report["maze_score"] = run["maze_score"].clone();
         }
         if let Some(experiment) = run["config"].get("experiment") {
             report["config"]["experiment"] = experiment.clone();

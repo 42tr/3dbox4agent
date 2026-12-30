@@ -143,7 +143,9 @@ fn create(input:&str,physics:Option<&PhysicsWorld>)->Result<String>{
  // Reuse the actual task-state validator for graph identity and cycles.
  WorldTasks::new(encode(&json!({"tick":0,"worldSize":size,"tasks":tasks,"agents":catalog}))?).map_err(|_|invalid())?;
  let inboxes:Map<String,Value>=agents.iter().map(|a|(a["id"].as_str().unwrap().into(),json!([]))).collect();
- let mut world=json!({"version":9,"peerMessageMetricsVersion":1,"boundaryMonitoringVersion":1,"footprintMonitoringVersion":1,"riskMonitoringVersion":2,"recoveryEventsVersion":1,"terrainRouteAssessmentsVersion":1,"sceneId":s.id,"seed":i.seed,"policy":i.policy,"physicsMode":o.physics_mode,"dispatchMode":o.dispatch_mode,"executionMode":o.execution_mode,"tick":0});
+ // Keep the dispatch policy, but never let a maze assignment start driving.
+ let execution=if s.id==crate::GARDEN_MAZE_ID{"primitive"}else{o.execution_mode.as_str()};
+ let mut world=json!({"version":9,"peerMessageMetricsVersion":1,"boundaryMonitoringVersion":1,"footprintMonitoringVersion":1,"riskMonitoringVersion":2,"recoveryEventsVersion":1,"terrainRouteAssessmentsVersion":1,"sceneId":s.id,"seed":i.seed,"policy":i.policy,"physicsMode":o.physics_mode,"dispatchMode":o.dispatch_mode,"executionMode":execution,"tick":0});
  if let Some(flow)=&s.task_flow{world["taskFlow"]=flow.clone();world["taskFlowState"]=json!(crate::task_flow::State::default());}
  if let Some(size)=s.world_size{world["worldSize"]=json!(size)}
  let components=json!({"riskZones":s.risk_zones.clone().unwrap_or_default(),"roadblocks":[],"collisionContacts":0,"sensorRange":s.sensor_range,"obstacles":s.obstacles,"chargingStation":s.resource.warehouse,"agents":agents,"tasks":tasks,"events":[],"faults":0,"replans":0,"done":false,"failed":false,"actions":[],"decisions":[]});for(k,v)in components.as_object().unwrap(){world[k]=v.clone()}

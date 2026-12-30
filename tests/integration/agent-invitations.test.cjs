@@ -233,8 +233,15 @@ const templates = require('../../packages/control/schemas/quick-tests.v1.json');
     await invoke(original,'get_run',target,401);
     await invoke(handoff,'get_run',{run_id:one.run_id},403);
     const identity={...target,control_epoch:handoff.run.control_epoch};
-    const action={...identity,agent_id:'rover-1',action:{requestId:randomUUID(),type:'execute_task',
-      taskId:'rose',targetTick:1,expiresTick:80}};
+    assert.equal(handoff.run.config.execution_mode,'primitive');
+    assert(!JSON.stringify(handoff.tools).includes('execute_task'));
+    const drive=fields=>({...identity,agent_id:'rover-1',action:{requestId:randomUUID(),targetTick:1,expiresTick:80,...fields}});
+    for(const invalid of [{type:'execute_task',taskId:'rose'},{type:'move',target:{x:68,y:176}},{type:'charge'}]){
+      assert.equal((await invoke(handoff,'submit_action',drive(invalid),409)).code,'invalid_arguments');
+    }
+    const observation=await invoke(handoff,'observe',{...target,view:'agent',agent_id:'rover-1'});
+    assert.equal(observation.observation.assignedTasks[0].withinReach,false);
+    const action=drive({type:'move',direction:observation.observation.moves[0]});
     const submitted=await invoke(handoff,'submit_action',action);
     assert.equal(submitted.action.status,'pending');
     assert.equal(submitted.tick,0);

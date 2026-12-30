@@ -11,7 +11,14 @@ const engine = require('../../packages/world/src/world-core');
 async function testScene(server, mcp, scene_id, mode, physics_mode) {
   const {objective} = templates[scene_id], seed = 42;
   const {scenes} = await mcp('get_capabilities', {scene_id});
-  assert.deepEqual(scenes, [engine.getScene(scene_id)]);
+  const scene={...engine.getScene(scene_id)};
+  const garden=scene_id==='garden-maze-v1';
+  if (garden) {
+    delete scene.obstacles;
+    scene.execution_modes=['primitive'];
+    scene.direction_only=true;
+  }
+  assert.deepEqual(scenes, [scene]);
   let run, call;
   if (mode === 'invite') {
     const root = '/runs/v1/invitations';
@@ -31,7 +38,7 @@ async function testScene(server, mcp, scene_id, mode, physics_mode) {
   } else {
     call = mcp;
     run = await call('create_run', {request_id:randomUUID(), scene_id, objective,
-      config:{seed, physics_mode, execution_mode:'agent', dispatch_mode:'external'}});
+      config:{seed, physics_mode, execution_mode:garden?'primitive':'agent', dispatch_mode:'external'}});
   }
   assert.equal(run.scene_id, scene_id);
   assert.deepEqual(run.objective.task_ids, objective.task_ids ?? scenes[0].tasks.map(t=>t.id));

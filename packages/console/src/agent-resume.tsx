@@ -7,7 +7,7 @@ import {message} from './use-invitation';
 
 type Replacement={run_id:string;code:string;server_time:number;expires_at:number};
 
-export function ResumeInvitation({invitationId,runId,remaining}:{invitationId:string;runId:string;remaining?:string}){
+export function ResumeInvitation({invitationId,runId,remaining,explore}:{invitationId:string;runId:string;remaining?:string;explore?:boolean}){
   const clipboard=usePromptCopy();
   const pending=useRef<AbortController|null>(null);
   const timer=useRef<number|undefined>(undefined);
@@ -26,7 +26,7 @@ export function ResumeInvitation({invitationId,runId,remaining}:{invitationId:st
       if(controller.signal.aborted)return;
       if(data.run_id!==runId||!data.code?.startsWith('box_resume_'))throw Error('invitation_inactive');
       timer.current=window.setTimeout(clipboard.clear,(data.expires_at-data.server_time)*1000);
-      await clipboard.copy(resumePrompt(runId,data.code));
+      await clipboard.copy(resumePrompt(runId,data.code,explore));
     }catch(e){
       if(!controller.signal.aborted)fail(e instanceof Error&&['invitation_inactive','run_not_writable'].includes(e.message)
         ?'仅能续接仍在等待 Agent 的运行，请核对当前状态。':message(e));

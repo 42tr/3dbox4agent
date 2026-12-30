@@ -165,6 +165,69 @@ pub fn plan(view: &Value, part: usize, count: usize) -> Api<Vec<(String, String)
         .map(|(_, _, t, a)| (t.to_owned(), a.to_owned()))
         .collect())
 }
+/// The reference controller explores the fixed tour using the same device
+/// readings as an external Agent. It never asks World for a route or a map.
+pub fn garden_direction(view: &Value, task: &Value) -> Api<Value> {
+    const DELTAS: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
+    let cell = |p: &Value| (n(&p["x"]).round() as i32, n(&p["y"]).round() as i32);
+    let step = |(x, y): (i32, i32), i: usize, d: i32| {
+        let (dx, dy) = DELTAS[i];
+        (x + d * dx, y + d * dy)
+    };
+    let bearing = |d: &Value| (n(&d["bearingDeg"]) as usize / 90) % 4;
+    // Remember each first visit, including the midpoint of a two-cell move.
+    let mut parent = HashMap::new();
+    for action in array(&view["actions"]) {
+        let d = &action["direction"];
+        if !d.is_object() || action["status"] != "completed" {
+            continue;
+        }
+        let start = cell(&d["start"]);
+        parent.entry(start).or_insert(None);
+        let i = bearing(d);
+        for distance in [12, 24] {
+            if n(&d["distanceM"]) >= f64::from(distance) {
+                parent
+                    .entry(step(start, i, distance))
+                    .or_insert(Some((i + 2) % 4));
+            }
+        }
+    }
+    let current = cell(&view["self"]);
+    let options = array(&view["moves"]);
+    let target = &task["target"];
+    let distance =
+        |(x, y): (i32, i32)| (f64::from(x) - n(&target[0])).hypot(f64::from(y) - n(&target[1]));
+    let choices = options.iter().filter(|m| n(&m["distanceM"]) == 12.);
+    let next = choices
+        .clone()
+        .filter(|m| !parent.contains_key(&step(current, bearing(m), 12)))
+        .min_by(|a, b| {
+            let cost = |d| distance(step(current, bearing(d), 12));
+            cost(a).total_cmp(&cost(b))
+        })
+        .or_else(|| {
+            let back = parent.get(&current).copied().flatten()?;
+            choices.into_iter().find(|m| bearing(m) == back)
+        })
+        .ok_or_else(|| bad("garden_passage_unavailable"))?;
+    let i = bearing(next);
+    let mid = step(current, i, 12);
+    let keep_going = match parent.get(&mid) {
+        Some(back) => *back == Some(i),
+        None => !parent.contains_key(&step(current, i, 24)),
+    };
+    if keep_going && distance(mid) > 4. {
+        if let Some(longer) = options
+            .iter()
+            .find(|m| bearing(m) == i && n(&m["distanceM"]) == 24.)
+        {
+            return Ok(longer.clone());
+        }
+    }
+    Ok(next.clone())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

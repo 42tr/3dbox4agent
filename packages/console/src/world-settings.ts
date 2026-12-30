@@ -1,6 +1,7 @@
 import templates from '../../control/schemas/quick-tests.v1.json';
 
-export const DEFAULT_SCENE_ID='garden-maze-v1';
+export const GARDEN_MAZE_ID='garden-maze-v1';
+export const DEFAULT_SCENE_ID=GARDEN_MAZE_ID;
 export const DEFAULT_SCENE_NAME=templates[DEFAULT_SCENE_ID].name;
 export const settingsOptions={
  scenario:Object.entries(templates).map(([id,template])=>[id,template.name] as const),
@@ -33,7 +34,7 @@ export function settingsConnectionDisabled(c:SettingsContext,connected:boolean):
 export function customSettings(v:WorldSettings):boolean{return v.scenario==='_custom'||(['linkProfile','radioVisibility','bandwidthProfile','routePolicy','riskPolicy'] as const).some(k=>v[k]!=='default')}
 export function configuredScene(engine:any,v:WorldSettings,custom:any){
  const scene=engine.withLinkProfile(v.scenario==='_custom'?custom:engine.getScene(v.scenario),v.linkProfile);
- if(v.routePolicy!=='default')scene.navigation=v.routePolicy;
+ if(scene.id!==GARDEN_MAZE_ID&&v.routePolicy!=='default')scene.navigation=v.routePolicy;
  if(v.riskPolicy!=='default')scene.riskNavigation=v.riskPolicy;
  if(v.radioVisibility!=='default')scene.communication.lineOfSight=v.radioVisibility==='on';
  if(v.bandwidthProfile==='8')scene.communication.bytesPerTick=8;
@@ -41,7 +42,7 @@ export function configuredScene(engine:any,v:WorldSettings,custom:any){
 }
 export function settingsSession(engine:any,c:SettingsContext,custom:any){
  const reason=validateSettings(c);if(reason)throw Error(reason);const v=c.values,scene=configuredScene(engine,v,custom);
- return {seed:Number(v.seed),policy:v.policy,sceneId:scene.id,...(customSettings(v)?{scene}:{}),dispatchMode:v.dispatchMode,executionMode:v.executionMode,physicsMode:v.physicsMode,sensorMode:v.sensorMode};
+ return {seed:Number(v.seed),policy:v.policy,sceneId:scene.id,...(customSettings(v)?{scene}:{}),dispatchMode:v.dispatchMode,executionMode:scene.id===GARDEN_MAZE_ID?'primitive':v.executionMode,physicsMode:v.physicsMode,sensorMode:v.sensorMode};
 }
 export function settingsBlock(c:SettingsContext,operation:'edit'|'restart'|'dispatch'):string|null{
  if(c.observer)return 'read_only';if(c.busy)return 'busy';if(c.focused)return 'agent_view';

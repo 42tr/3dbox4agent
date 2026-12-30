@@ -13,6 +13,9 @@ use napi_derive::napi;
 use rapier3d::{control::{CharacterLength,KinematicCharacterController}, prelude::*};
 use serde::Deserialize;
 use std::collections::{HashMap,HashSet};
+/// The garden rover accepts explicit straight moves only. This covers both
+/// the fixed six-stop tour and the seeded exploration scene.
+pub const GARDEN_MAZE_ID: &str = "garden-maze-v1";
 mod navigation;
 mod heightfield;
 mod surface_domain;
@@ -56,7 +59,9 @@ struct Agent {
     flight_z: Option<f64>,
 }
 #[derive(Clone, Deserialize)]
-struct State { #[serde(default="default_world_size",rename="worldSize")] world_size:f64, #[serde(default,rename="surfaceDomain",deserialize_with="crate::present")] surface_domain:Option<surface_domain::Profile>, obstacles: Vec<Block>, agents: Vec<Agent>, #[serde(default)] roadblocks: Vec<Block>, #[serde(default,deserialize_with="crate::present")] heightfield:Option<heightfield::Heightfield> }
+struct State {
+    #[serde(default,rename="sceneId")] scene_id:Option<String>,
+    #[serde(default="default_world_size",rename="worldSize")] world_size:f64, #[serde(default,rename="surfaceDomain",deserialize_with="crate::present")] surface_domain:Option<surface_domain::Profile>, obstacles: Vec<Block>, agents: Vec<Agent>, #[serde(default)] roadblocks: Vec<Block>, #[serde(default,deserialize_with="crate::present")] heightfield:Option<heightfield::Heightfield> }
 
 pub(crate) const MAX_WORLD_SIZE:f64=256.0;
 pub(crate) fn default_world_size()->f64{100.0}
@@ -170,8 +175,10 @@ impl PhysicsWorld {
         if !valid_world_size(state.world_size)||(state.world_size!=100.0&&(state.heightfield.is_some()||state.surface_domain.is_some())){return Err(Error::from_reason("invalid world size"))}
         if let Some(h)=&state.heightfield{h.validate()?}
         if let Some(p)=&state.surface_domain{p.validate()?;if state.heightfield.is_some(){return Err(Error::from_reason("surface domains require a flat map"))}}
+        // Sliding would add a sideways component to a maze driving command.
+        let slide=state.scene_id.as_deref()!=Some(GARDEN_MAZE_ID);
         let mut world = Self { world_size:state.world_size, checkpoint_id: crate::world_checkpoint::identity(), bodies: RigidBodySet::new(), colliders: ColliderSet::new(), query: QueryPipeline::new(),
-            agents: HashMap::new(),air:HashSet::new(),water:HashSet::new(),surface_domain:state.surface_domain,domain_colliders:HashMap::new(),heightfield:state.heightfield,terrain_handle:None, roadblocks: HashMap::new(),static_obstacles:Vec::new(), closed: false, controller: KinematicCharacterController { offset: CharacterLength::Absolute(0.02), slide: true, ..Default::default() } };
+            agents: HashMap::new(),air:HashSet::new(),water:HashSet::new(),surface_domain:state.surface_domain,domain_colliders:HashMap::new(),heightfield:state.heightfield,terrain_handle:None, roadblocks: HashMap::new(),static_obstacles:Vec::new(), closed: false, controller: KinematicCharacterController { offset: CharacterLength::Absolute(0.02), slide, ..Default::default() } };
         if let Some(h)=&world.heightfield{let(vertices,indices)=h.mesh();world.terrain_handle=Some(world.colliders.insert(ColliderBuilder::trimesh(vertices.into_iter().map(Point::from).collect(),indices).build()))}
         for b in &state.obstacles {
             if !valid_block(b) { return Err(Error::from_reason("invalid obstacle")); }

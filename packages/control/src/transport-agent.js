@@ -22,6 +22,9 @@ async function runTransportExperiment(call, controller, onCreated = () => {}, op
 async function driveRun(call, run, selectTasks, equipmentTasks = [], options = {}) {
   const {selectAgent = nearest, delayTicks = 0, onProgress = () => {}} = options;
   if (!Number.isInteger(delayTicks) || delayTicks < 0 || delayTicks > 100) throw Error('invalid_dispatch_delay');
+  if (run.scene_id==='garden-maze-v1' && !run.config.maze_mode) {
+    return require('./garden-agent').driveGarden(call,run,onProgress);
+  }
   const identity = {run_id: run.run_id, control_epoch: run.control_epoch};
   let first = true;
   while (run.status === 'running') {

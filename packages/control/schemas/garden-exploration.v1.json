@@ -1,0 +1,13 @@
+{
+  "name": "日晷花园迷宫 · 自主探索",
+  "objective": {
+    "type": "scene_completed",
+    "instruction": "仅凭巡游车的局部观察，从南门探索到北门并完成出口确认"
+  },
+  "instructions": [
+    "用 box_observe（view=agent，agent_id=rover-1）读取 observation。position 是米坐标，x 向东、y 向南。moves 只列出当前位置可走的方向和距离，bearingDeg 的 0、90、180、270 分别为北、东、南、西。未列出的方向有墙或超出道路。请自行记录已走的路和未探的岔路，必要时原路返回。不要读取观察链接、地图或生成器求解。",
+    "每次调用运行工具都带 run_id。用 box_submit_action 给 rover-1 提交移动。action.type 为 move，action.direction 原样取自 moves 中的一个对象，action.requestId 用新 UUID，action.targetTick 取 tick+1，action.expiresTick 取 tick+20。30 米到相邻路口，15 米走半格。返回的 action.status 为 pending 或 accepted 即已提交。",
+    "若 pending_action 非空，先用 box_advance 推进，max_ticks 为 4，until 为 [\"action_finished\",\"failure\"]。读返回的 run，若仍在运行则重新观察。所有写入带最新 control_epoch，推进和派工还要用 expected_revision=最新 world_revision 和新的 request_id。提交动作只用 action.requestId 作为请求 ID。响应不明时用相同参数和 ID 重试。",
+    "仅当 at_exit 为 true 且没有待执行动作时，在 exit_assigned 为 false 时用 box_assign_task 把 exit 派给 rover-1。确认 decision.status 为 accepted 或已派工后，提交 type 为 work_task、taskId 为 exit 的动作，沿用相同时间规则，省略 direction 和 operation。推进到终态，报告 maze_score 中的错转、折返、重复距离、路线效率和耗时。"
+  ]
+}

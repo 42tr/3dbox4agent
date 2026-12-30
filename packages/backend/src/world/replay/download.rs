@@ -39,11 +39,18 @@ pub(super) struct Download {
     mode: CameraMode,
     cameras: Value,
     geometry: u64,
+    garden_through: Option<u64>,
+    event_count: usize,
+    settled_actions: usize,
     permit: OwnedSemaphorePermit,
 }
 
 impl Download {
-    pub(super) fn new(camera: Option<&str>, permit: OwnedSemaphorePermit) -> Self {
+    pub(super) fn new(
+        camera: Option<&str>,
+        garden_through: Option<u64>,
+        permit: OwnedSemaphorePermit,
+    ) -> Self {
         Self {
             file: None,
             length: 0,
@@ -54,6 +61,9 @@ impl Download {
             },
             cameras: Value::Null,
             geometry: 0,
+            garden_through,
+            event_count: 0,
+            settled_actions: 0,
             permit,
         }
     }
@@ -93,6 +103,50 @@ impl Download {
                 self.geometry = geometry;
             }
         }
+        // A long manually driven tour has hundreds of short moves. Repeating
+        // both append-only logs on every revision would lose the start of the
+        // run to the archive size cap. Keep the first and last frames standalone.
+        let compact;
+        let world = if self.garden_through.is_some_and(|end| revision < end)
+            && world["sceneId"] == box_physics::GARDEN_MAZE_ID
+        {
+            let events = array(&world["events"]);
+            let actions = array(&world["actions"]);
+            let e = self.event_count;
+            let a = self.settled_actions;
+            self.event_count = events.len();
+            // The in-flight suffix must stay live. A submitted move can gain
+            // positions and results over several ticks before it settles.
+            self.settled_actions = actions
+                .iter()
+                .take_while(|row| {
+                    matches!(
+                        s(&row["status"]),
+                        "completed" | "failed" | "rejected" | "cancelled"
+                    )
+                })
+                .count();
+            if (e > 0 || a > 0) && e <= events.len() && a <= self.settled_actions {
+                let mut row = Value::Object(
+                    world
+                        .as_object()
+                        .unwrap()
+                        .iter()
+                        .filter(|(k, _)| k.as_str() != "events" && k.as_str() != "actions")
+                        .map(|(k, v)| (k.clone(), v.clone()))
+                        .collect(),
+                );
+                row["logPrefix"] = serde_json::json!({"events":e, "actions":a});
+                row["events"] = Value::Array(events[e..].to_vec());
+                row["actions"] = Value::Array(actions[a..].to_vec());
+                compact = row;
+                &compact
+            } else {
+                world
+            }
+        } else {
+            world
+        };
         self.push(&encode(&Frame {
             revision,
             world,

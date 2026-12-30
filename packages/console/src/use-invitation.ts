@@ -1,10 +1,12 @@
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {runRequest} from './console-session';
 import {parameters, submission, type QuickScene} from './agent-prompt';
+import type {MazeScore} from './maze-results';
 
 export type Progress={
   scene_id:string;scene_sha256?:string|null;
-  config:{seed:number;physics_mode:string}; objective:QuickScene['template']['objective'];
+  config:{seed:number;physics_mode:string;maze_mode?:'explore'}; objective:QuickScene['template']['objective'];
+  maze_score?:MazeScore;
   status:'waiting'|'expired'|'revoked'|'starting'|'running'|'stopping'|'completed'|'failed'|'timeout'|'cancelled';
   run_id?:string;phase?:string;tick?:number;archive_status?:string;reason?:string;
   result?:{success:boolean;reason:string};
@@ -36,6 +38,7 @@ const messages:Record<string,string>={
   already_claimed:'Agent 已领取。请在「Agent 任务」中管理这次运行。',
   scene_not_supported:'当前 Control 暂不支持这个场景。',
   invalid_task_scene:'无法校验仿真配置，请检查场景和世界服务后重试。',
+  invalid_maze_config:'自主探索适用于日晷花园迷宫的运动学模式，请核对场景设置。',
   scene_id_reserved:'场景标识与内置场景重复，请重新加载场景。',
   scene_too_large:'仿真配置超过 60 KB，请精简后再试。',
   request_id_conflict:'这份提示词对应的场景已变化，请重新准备测试。',
@@ -49,6 +52,7 @@ export function message(error:unknown){
 function matches(scene:QuickScene,data:Progress){
   const objective=scene.template.objective;
   return data.scene_id===scene.id&&data.config.seed===scene.seed&&data.config.physics_mode===scene.physics
+    &&data.config.maze_mode===scene.mazeMode
     &&(data.scene_sha256??undefined)===scene.snapshot?.digest
     &&data.objective.type===objective.type&&data.objective.instruction===objective.instruction
     &&JSON.stringify('task_ids' in data.objective?data.objective.task_ids:[])===JSON.stringify('task_ids' in objective?objective.task_ids:[]);

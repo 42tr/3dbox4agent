@@ -14,7 +14,8 @@ import {createDeviceModels} from './device-models.mjs';
 import motion from './visual-motion.js';
 import quality from './render-quality.js';
 import graphics from './graphics-state.js';
-import {createGardenEnvironment,isGardenMaze,drawGardenWalls} from './garden-environment.js';
+import {createGardenEnvironment,isGardenMaze,drawGardenWalls,gardenLayoutKey} from './garden-environment.js';
+import {explorationView} from './maze-view';
 import {createLunarEnvironment} from './lunar-environment.js';
 import {createIndustrialPark,industrialCampusLayout,isIndustrialPark} from './industrial-park.mjs';
 import {createIndustrialDeviceModels,industrialDeviceScale,truckCargo} from './industrial-devices.mjs';
@@ -25,7 +26,7 @@ import surfaceDomain from '@42tr/3dbox4agent-world/surface-domain';
 // Visuals consume snapshots only; geometry is illustrative, not collision geometry.
 window.SandboxGraphics=graphics;
 window.SandboxIndustrialCampus=industrialCampusLayout;
-window.SandboxGarden={matches:isGardenMaze,drawWalls:drawGardenWalls};
+window.SandboxGarden={matches:isGardenMaze,drawWalls:drawGardenWalls,explorationView};
 window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChanged) {
   const renderer = new THREE.WebGLRenderer({canvas, context:graphics.createContext(canvas), antialias:true, alpha:false});
   let graphicsLost=false;
@@ -48,7 +49,7 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping=true;controls.dampingFactor=.08;controls.minDistance=18;controls.maxDistance=210;controls.zoomToCursor=true;
   controls.maxPolarAngle=Math.PI*.49;controls.target.set(0,0,0);
-  let garden=false,gardenEnvironment;
+  let garden=false,gardenEnvironment,gardenVersion=0;
   let lunarCamera=false,industrial=false,modern=false,center=50,cameraFocus=null,overviewCamera=null;
   let trackedAgentId='';
   let authoredDoc=null,awaitingOverview=false;
@@ -311,12 +312,20 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
     lastSelected=selected;
     const lunar=['lunar-base-v1','lunar-terrain-v1','lunar-sampling-v1','lunar-outpost-v1','lunar-heightfield-v1','lunar-thermal-v1','lunar-materials-v1','lunar-relay-v1','lunar-construction-v1','lunar-rescue-v1','lunar-power-v1'].includes(state.sceneId),shore=state.sceneId==='shore-coordination-v1'||!!state.surfaceDomain;const cameraLayout=lunar?(['lunar-outpost-v1','lunar-heightfield-v1','lunar-thermal-v1','lunar-materials-v1','lunar-relay-v1','lunar-construction-v1','lunar-rescue-v1','lunar-power-v1'].includes(state.sceneId)?'outpost':'lunar'):false;
     const doc=authoredPresentation.documentFor(state);
-    const sceneChanged=previousDisplay?.sceneId!==state.sceneId||previousDisplay?.worldSize!==state.worldSize||
+    const gardenKey=isGardenMaze(state)&&!doc?gardenLayoutKey(state):null;
+    const newGarden=gardenKey!==null&&gardenKey!==gardenEnvironment?.key;
+    const sceneChanged=newGarden||previousDisplay?.sceneId!==state.sceneId||previousDisplay?.worldSize!==state.worldSize||
       lunarCamera!==cameraLayout||doc!==authoredDoc;
     authoredDoc=doc;
     lunarCamera=cameraLayout;
     garden=isGardenMaze(state)&&!authoredDoc;
-    if(garden&&!gardenEnvironment)gardenEnvironment=createGardenEnvironment(scene,renderer);
+    if(newGarden){
+      const next=createGardenEnvironment(scene,renderer,state,gardenKey);
+      gardenEnvironment?.dispose();
+      gardenEnvironment=next;
+      gardenVersion++;
+      obstacleKey=null;
+    }
     if(gardenEnvironment)gardenEnvironment.root.visible=garden;
     modern=['industrial-park-v2','industrial-park-contention-v1'].includes(state.sceneId)&&state.worldSize===224;
     industrial=isIndustrialPark(state.sceneId)&&!state.heightfield&&!shore&&((state.worldSize??100)===100||modern);
@@ -359,7 +368,7 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
     for(const a of state.agents){
       const old=agents.get(a.id),air=window.SandboxSensors.isAir(a),model=window.SandboxAgentVisual.model(a,air);
       const industrialKind=industrialDeviceKind(a,model);
-      const style=industrialKind||(garden?'garden':state.sceneId?.startsWith('lunar')?'lunar':'other');
+      const style=industrialKind||(garden?'garden'+gardenVersion:state.sceneId?.startsWith('lunar')?'lunar':'other');
       const key=a.role+'|'+model+'|'+style;
       if(old&&old.visualKey!==key){old.group.userData.releaseSurface?.();scene.remove(old.group);pickables.splice(pickables.indexOf(old.hit),1);old.group.traverse(o=>{if(o.isMesh&&!o.geometry.userData.sharedAgentAsset&&!o.geometry.userData.sharedLunarAsset&&!o.geometry.userData.sharedSurfaceAsset&&!o.geometry.userData.sharedSceneAsset)o.geometry.dispose()});old.hit.material.dispose();agents.delete(a.id)}
       if(!agents.has(a.id))createAgent(a,model,industrialKind,key);

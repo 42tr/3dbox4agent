@@ -6,6 +6,7 @@ const frame=()=>({key:'preview',values:{...S.defaultWorldSettings},customLabel:n
  assert.deepEqual(plain(S.settingsOptions.scenario.map(([id])=>id)).sort(),[...E.sceneIds].sort());
  const initial=S.settingsSession(E,frame(),null);
  assert.equal(initial.sceneId,'garden-maze-v1');
+ assert.equal(initial.executionMode,'primitive');
  assert.equal(initial.scene,undefined,'a built-in task scene should be requested by ID');
  assert.deepEqual(plain(S.settingsOptions.scenario[0]),[initial.sceneId,E.getScene(initial.sceneId).name]);
  assert.equal(S.DEFAULT_SCENE_NAME,E.getScene(initial.sceneId).name);

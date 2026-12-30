@@ -366,10 +366,20 @@ impl WorldActions {
     reason=failure.map(String::from);
   }
   if reason.is_none()&&action.kind==Kind::Rescue{reason=self.rescue_reason(action,motion,environment,Some(ledger),i)?;}
+  if reason.is_none()&&control.direction_only(){
+   // A queued charge must still be at the station at activation time.
+   let forbidden=match action.kind{
+    Kind::ExecuteTask=>true,
+    Kind::Move=>!action.tracked_move(),
+    Kind::Charge=>{let [x,y]=environment.activation_station()?;(agent.x-x).hypot(agent.y-y)>1e-5},
+    _=>false,
+   };
+   if forbidden{reason=Some("maze_direction_required".into())}
+  }
   let mut goal=None;let mut route_kind=None;
   if reason.is_none(){
    if action.kind==Kind::ExecuteTask&&execution.task_needs_route==Some(true){if waypoint.is_none(){reason=Some("unreachable_target".into())}else{goal=waypoint;route_kind=Some("task")}}
-   else if matches!(action.kind,Kind::Move|Kind::Charge){goal=Some(if action.kind==Kind::Charge{environment.activation_station()?}else{let p=action.target.as_ref().ok_or_else(invalid)?;[p.x,p.y]});route_kind=Some("action")}
+   else if matches!(action.kind,Kind::Move|Kind::Charge)&&!(control.direction_only()&&action.kind==Kind::Charge){goal=Some(if action.kind==Kind::Charge{environment.activation_station()?}else{let p=action.target.as_ref().ok_or_else(invalid)?;[p.x,p.y]});route_kind=Some("action")}
   }
   let binding=[motion_id,env_id,resource_id,task_id,control_id,ledger_id];if self.activation_binding.is_some_and(|before|before!=binding){return Err(invalid())}
   let fingerprint=serde_json::json!({"rescueTarget":if action.kind==Kind::Rescue{Some(motion.activation_components(action.target_agent_id.as_deref().ok_or_else(invalid)?)?.1)}else{None},"action":action,"agent":agent,"execution":execution,"task":task,"assignedTask":assigned_task,"partPosition":part_position,"environment":environment.snapshot()?,"context":control.snapshot()?,"prefix":prefix,"tick":now}).to_string();

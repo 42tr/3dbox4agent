@@ -58,7 +58,8 @@ function availableActions(world, agent, view, task, {directional, roverSurvey}) 
   const xy = {minimum: 0, maximum: size};
   const actions = [];
   const add = (name, type, parameters, reason) => actions.push({name, type, parameters, available: !reason, ...(reason ? {reason} : {})});
-  add('move_to', 'move', {target: {x: xy, y: xy}}, airborneMove);
+  const manual = world.sceneId === 'garden-maze-v1';
+  if (!manual) add('move_to', 'move', {target: {x: xy, y: xy}}, airborneMove);
   if (directional) add('move_direction', 'move', {direction: {bearingDeg: {minimum: 0, exclusiveMaximum: 360}, distanceM: Device.directionRange(agent)}}, airborneMove);
   if (directional && Sensors.isAir(agent)) {
     const {minimumDeltaM: minimum, ascendM: ascend, descendM: descend, altitudeRange} = Flight.movementLimits(world, agent);
@@ -88,7 +89,7 @@ function availableActions(world, agent, view, task, {directional, roverSurvey}) 
       stationary || (!pointIndices.length ? 'survey_point_unavailable' : null));
   }
   const canCharge = agent.status === 'idle' || assigned && world.executionMode !== 'auto';
-  add('charge', 'charge', {}, base || (!canCharge ? 'agent_unavailable' : agent.battery >= 80 ? 'battery_sufficient'
+  add('charge', 'charge', {}, base || (manual && (!world.chargingStation || Math.hypot(agent.x-world.chargingStation[0],agent.y-world.chargingStation[1]) > 1e-5) ? 'maze_direction_required' : !canCharge ? 'agent_unavailable' : agent.battery >= 80 ? 'battery_sufficient'
     : agent.landed&&!Flight.landedAtStation(world,agent) ? 'takeoff_required' : null));
 
   if (['agent', 'primitive'].includes(world.executionMode)) {

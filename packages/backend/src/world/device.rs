@@ -99,13 +99,16 @@ fn actions(
         .filter(|&v| v != "airborne")
         .map(|_| "takeoff_required"));
     let coord = json!({"minimum":0,"maximum":size});
-    add(
-        "move_to",
-        "move",
-        json!({"target":{"x":coord,"y":coord}}),
-        airborne,
-    );
-    if w["physicsMode"] == "kinematic" {
+    let direction_only = w["sceneId"] == box_physics::GARDEN_MAZE_ID;
+    if !direction_only {
+        add(
+            "move_to",
+            "move",
+            json!({"target":{"x":coord,"y":coord}}),
+            airborne,
+        );
+    }
+    if w["physicsMode"] == "kinematic" || direction_only {
         let (min, max) = box_physics::direction_range(s(&a["role"]), mobility(a));
         add(
             "move_direction",
@@ -201,7 +204,12 @@ fn actions(
         "charge",
         "charge",
         json!({}),
-        base.or((!can_charge).then_some("agent_unavailable"))
+        base.or((direction_only
+            && (n(&a["x"]) - n(&w["chargingStation"][0]))
+                .hypot(n(&a["y"]) - n(&w["chargingStation"][1]))
+                > 1e-5)
+            .then_some("maze_direction_required"))
+            .or((!can_charge).then_some("agent_unavailable"))
             .or((n(&a["battery"]) >= 80.).then_some("battery_sufficient"))
             .or(away.then_some("takeoff_required")),
     );

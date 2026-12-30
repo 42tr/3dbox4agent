@@ -3,6 +3,17 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const scope={module:{exports:{}},exports:{}};vm.runInNewContext(transformSync(fs.readFileSync('src/device-actions.ts','utf8'),{loader:'ts',format:'cjs',target:'es2020'}).code,scope);const D=scope.module.exports;
 function world(mode='auto'){const s=E.getScene('lunar-outpost-v1');s.obstacles=[];s.terrain=[];s.agents=[{role:'worker',label:'Worker',count:1,capabilities:['inspect'],speed:3,mobility:'ground'}];s.tasks=[{id:'work',name:'Work',behavior:'survey',role:'worker',capability:'inspect',target:[35,20],duration:3,dependsOn:[]}];s.resource={warehouse:[20,20],site:[80,70]};const w=E.create(42,'nearest',s,{dispatchMode:'external',executionMode:mode});Object.assign(w.agents[0],{x:20,y:20,battery:70,initialBattery:70});return w}
 function context(w){return {key:'one',observer:false,imported:false,latest:true,failed:false,done:w.done,busy:false,running:false,remote:false,tick:w.tick,mode:w.executionMode,selected:'worker-1',agents:w.agents,tasks:E.observe(w,'worker-1').assignedTasks,actions:w.actions}}
+{
+ const w=E.create(42,'nearest',E.getScene('garden-maze-v1')),selected='rover-1';
+ const c={selected,agents:w.agents,tick:0,directionOnly:true,mode:'primitive',tasks:[],actions:[],directionRange:{minimum:0.5,maximum:30}};
+ for(const draft of [{type:'charge'},{type:'execute_task',taskId:'rose'},{type:'move',x:'128',y:'12'}]){
+  assert.equal(D.prepareDeviceIntent(c,selected,draft,'test').reason,'maze_direction_required');
+ }
+ assert.equal(D.prepareDeviceIntent({...c,atCharger:true},selected,{type:'charge'},'test').intent.type,'charge');
+ const move=D.prepareDeviceIntent(c,selected,{type:'move',bearingDeg:'0',distanceM:'12'},'test').intent;
+ assert.equal(move.direction.distanceM,12);
+ assert.equal(move.target,undefined);
+}
 function local(w){let serial=0,busy=false,writes=0,reads=0,frames=[E.snapshot(w)];return {get writes(){return writes},get reads(){return reads},frames,submit:D.createDeviceController({read:()=>({...context(w),busy}),id:()=>'test-'+(++serial),setBusy(v){busy=v},send(a,i){writes++;const r=E.submitAction(w,a,i);if(r.ok&&!r.duplicate)frames.push(E.snapshot(w));return r},cancel(a,id){writes++;const r=E.cancelAction(w,a,id);if(r.ok&&!r.duplicate)frames.push(E.snapshot(w));return r},refresh(){reads++}})}}
 (async()=>{
  for(const type of ['move','scan','charge']){const w=world(),c=local(w),r=await c.submit('one','worker-1',type==='move'?{type,x:'35',y:'20'}:{type});assert(r.ok);assert.equal(w.actions[0].status,'pending');assert.equal(r.targetTick,1);assert.equal(c.frames.length,2);assert.equal(c.frames[1].tick,0);for(let n=0;n<100&&w.actions[0].status!=='completed';n++)E.step(w);assert.equal(w.actions[0].status,'completed',type);assert.equal(c.writes,1);assert.equal(c.reads,1)}

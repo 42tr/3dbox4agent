@@ -171,7 +171,7 @@ impl WorldControl {
             "moveEnergyPerUnit":execution.move_energy_per_unit.unwrap_or(0.045),
             "workEnergyPerTick":execution.work_energy_per_tick.unwrap_or(0.08),
             "capabilities":execution.capabilities, "routeBlockedSince":execution.route_blocked_since(),
-            "returnEnergyEstimate":environment.observed_return_energy(&agent.id,[agent.x,agent.y],execution.move_energy_per_unit.unwrap_or(0.045),execution.speed,execution.operating_energy_per_tick)?,
+            "returnEnergyEstimate":if self.direction_only(){None}else{environment.observed_return_energy(&agent.id,[agent.x,agent.y],execution.move_energy_per_unit.unwrap_or(0.045),execution.speed,execution.operating_energy_per_tick)?},
             "communicationInterrupted":communication.interrupted
         });
         #[cfg(feature = "native")]
@@ -288,6 +288,47 @@ impl WorldControl {
         };
         let mut observation =
             json!({"version":2,"tick":now,"done":ledger.done()?,"executionMode":mode});
+        if self.direction_only() {
+            observation["directionOnly"] = true.into();
+            #[cfg(feature = "native")]
+            if all.len() > 1 {
+                // The original hedge paths have a 12 m pitch. Probe only straight
+                // segments inside the rover's sensor range, without choosing a turn.
+                let mut moves = Vec::new();
+                let range = execution
+                    .sensor_range
+                    .unwrap_or(environment.sensor_range()?);
+                let pose = execution.pose(&agent, environment);
+                for (bearing, dx, dy) in [(0, 0., -1.), (90, 1., 0.), (180, 0., 1.), (270, -1., 0.)]
+                {
+                    for distance in [12., 24.] {
+                        if distance > range {
+                            break;
+                        }
+                        let end = [agent.x + dx * distance, agent.y + dy * distance];
+                        let clear = environment.straight(pose, "ground", end)?;
+                        if clear != end {
+                            break;
+                        }
+                        moves.push(json!({"bearingDeg":bearing, "distanceM":distance}));
+                        // Keep every visible side passage a decision for the controller.
+                        if distance == 12. && range >= 24. {
+                            let mut mid = pose;
+                            mid.x = end[0];
+                            mid.y = end[1];
+                            let left = [mid.x + 12. * dy, mid.y - 12. * dx];
+                            let right = [mid.x - 12. * dy, mid.y + 12. * dx];
+                            if environment.straight(mid, "ground", left)? == left
+                                || environment.straight(mid, "ground", right)? == right
+                            {
+                                break;
+                            }
+                        }
+                    }
+                }
+                observation["moves"] = json!(moves);
+            }
+        }
         observation["self"] = self_view;
         let mut perception = perceptions.observation(agent_id, now)?;
         for key in ["nearby", "visibleTargets"] {

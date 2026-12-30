@@ -12,6 +12,7 @@ type Props = {
   replay?: ReplayView;
   trackingAgent?: boolean;
   activeDevice?: string;
+  assignedLabel?: string;
   detailedTaskId?: string;
   setup?: string;
   showTasks: () => void;
@@ -19,7 +20,7 @@ type Props = {
   navigate: (request: ReplayRequest) => void;
 };
 
-export function RunSummary({scene, chain, failed, replay, trackingAgent, activeDevice, detailedTaskId, setup, showTasks, showIssues, navigate}: Props) {
+export function RunSummary({scene, chain, failed, replay, trackingAgent, activeDevice, assignedLabel = '等待启动', detailedTaskId, setup, showTasks, showIssues, navigate}: Props) {
   if (chain.scope !== null || chain.kind === 'unavailable') return null;
   const {done, tick, maintenanceOrder: order} = chain;
   const {nodes, completed, skipped} = taskProgress(chain);
@@ -39,7 +40,7 @@ export function RunSummary({scene, chain, failed, replay, trackingAgent, activeD
     skipped && completed + skipped === nodes.length ? '流程结束' :
     completed === nodes.length && nodes.length ? '全部完成' : '运行结束';
   const inProgress = active.length > 0 && current?.readiness !== 'assigned';
-  const taskLabel = current?.readiness === 'assigned' ? '等待启动' :
+  const taskLabel = current?.readiness === 'assigned' ? assignedLabel :
     current?.readiness === 'queued' ? '指令在途' : inProgress ? '当前' : '待执行';
   const heading = done ? objective || state : current?.name || waiting?.name || (nodes.length ? '等待任务更新' : '暂无任务');
   const detail = done ? (objective ? state : '') : current ?

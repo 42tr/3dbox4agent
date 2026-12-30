@@ -109,11 +109,12 @@ function message(error: unknown) {
   return errors[code] || code;
 }
 
-function matchingConfig(config: RunConfig, caps: Capabilities): RunConfig {
+function matchingConfig(config: RunConfig, caps: Capabilities, timeoutEdited:boolean): RunConfig {
   const {equipmentCommands, ...rest} = config;
   const sceneId = caps.scenes.includes(config.sceneId) ? config.sceneId : caps.scenes[0];
   return {
     ...rest, sceneId,
+    timeoutSeconds: timeoutEdited ? config.timeoutSeconds : sceneId==='garden-maze-v1' ? 150 : defaults.timeoutSeconds,
     ...(equipmentCommands && caps.equipmentCommandScenes?.includes(sceneId) ? {equipmentCommands: true} : {}),
     physics: caps.physics.includes(config.physics) ? config.physics : caps.physics[0],
     fault: caps.faults.includes(config.fault) ? config.fault : caps.faults[0],
@@ -264,6 +265,7 @@ export function RunnerPanel({
   const [runs, setRuns] = useState<Run[]>([]);
   const [runnerId, setRunnerId] = useState('');
   const [config, setConfig] = useState(defaults);
+  const [timeoutEdited, setTimeoutEdited] = useState(false);
   const session = useConsoleSession(active);
   const authenticated = session.authenticated;
   const [label, setLabel] = useState('');
@@ -324,7 +326,7 @@ export function RunnerPanel({
   async function start(event: React.FormEvent) {
     event.preventDefault();
     if (!caps || !runner?.online || busy) return;
-    await submitRun('/runs', {runnerId, config: matchingConfig(config, caps)});
+    await submitRun('/runs', {runnerId, config: matchingConfig(config, caps, timeoutEdited)});
   }
 
   async function submitRun(route: string, draft: {runnerId?: string; config?: RunConfig}) {
@@ -377,7 +379,7 @@ export function RunnerPanel({
     });
   }
 
-  const shown = caps && matchingConfig(config, caps);
+  const shown = caps && matchingConfig(config, caps, timeoutEdited);
   return <section className="mc-runner-panel" aria-label="Runner 实验">
     {!authenticated&&<p role="status">{session.loading?'正在检查登录状态…':session.error||'请联系管理员配置 Console 登录账号。'}</p>}
     <form className="mc-runner-form" onSubmit={start}>
@@ -408,7 +410,10 @@ export function RunnerPanel({
           ['最大步数', 'maxTicks', 1, 10000], ['时间上限（秒）', 'timeoutSeconds', 2, 300],
         ] as const).map(([name, field, min, max]) => <label key={field}>{name}
           <input required type="number" min={min} max={max} value={Number.isNaN(shown[field]) ? '' : shown[field]}
-            onChange={event => setConfig({...shown, [field]: event.target.valueAsNumber})}/>
+            onChange={event => {
+              if (field==='timeoutSeconds') setTimeoutEdited(true);
+              setConfig({...shown, [field]: event.target.valueAsNumber});
+            }}/>
         </label>)}
       </>}
       <button type="submit" className="mc-pill violet" disabled={busy || !runner?.online || !!problem}>启动实验</button>

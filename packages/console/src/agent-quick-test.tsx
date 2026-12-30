@@ -1,8 +1,9 @@
 import {useLayoutEffect, useRef, useState} from 'react';
-import {ArrowClockwise, ArrowRight, ArrowSquareOut, CheckCircle, Clock, CopySimple, Cube, LockSimple, SignIn, WarningCircle} from '@phosphor-icons/react';
+import {ArrowClockwise, ArrowRight, ArrowSquareOut, CheckCircle, Clock, Compass, CopySimple, Cube, DiceFive, LockSimple, Path, SignIn, WarningCircle} from '@phosphor-icons/react';
 import {randomUUID} from '../../scene-core/src/browser-crypto.js';
 import {loginUrl, runRequest, type useConsoleSession} from './console-session';
-import {prompt, parameters, submission, sceneKey, testScene, type QuickScene, type TestScene} from './agent-prompt';
+import {prompt, parameters, submission, sceneKey, testScene, explorationScene, type QuickScene, type TestScene} from './agent-prompt';
+import {MazeResults} from './maze-results';
 import {message, readReceipt, useInvitation, usePromptRun, writeReceipt, type Progress} from './use-invitation';
 import type {SceneRelease, SettingsContext} from './world-settings';
 import {local, secure, PromptPreview, usePromptCopy} from './agent-prompt-copy';
@@ -48,6 +49,7 @@ function Status({state,remaining=0,reset,revoke,busy,canCopy}:{
       {waiting&&<time aria-label="剩余领取时间">{formatTime(remaining)}</time>}
     </div>
     {detail&&<p>{detail}</p>}
+    {state.maze_score&&<MazeResults score={state.maze_score}/>}
     {finished&&archive_status!=='ready'&&<p>本次回放不可用。</p>}
     <div className="mc-connect-row">
       {visibleLink&&<a target="_blank" rel="noopener noreferrer" href={'/#run='+run_id}>
@@ -65,16 +67,19 @@ function Login({session,custom}:{session:Session;custom:boolean}){
     <p><LockSimple size={14}/> {session.error||'当前 Console 尚未配置管理员登录。'}{custom?'提交自建场景需要管理员登录。':'已有 MCP 凭据可直接切换。'}</p>;
 }
 
-function InviteTest({scene,session,disabled}:{scene:QuickScene;session:Session;disabled:boolean}){
+type TestProps={scene:QuickScene;session:Session;disabled:boolean;seedPicker:(locked:boolean)=>React.ReactNode};
+
+function InviteTest({scene,session,disabled,seedPicker}:TestProps){
   const invite=useInvitation(scene,session.authenticated?session.username||'admin':undefined);
   const {state,canCopy,busy}=invite;
   const clipboard=usePromptCopy();
   const waiting=state?.status==='waiting';
   useLayoutEffect(()=>{if(!canCopy)clipboard.clear()},[canCopy]);
   return <>
+    {seedPicker(!canCopy||!!waiting||busy)}
     {state&&<Status {...invite} state={state} revoke={()=>{clipboard.clear();void invite.act()}}/>}
     {state?.resume_until&&state.run_id&&invite.remaining>0&&
-      <ResumeInvitation key={state.run_id} invitationId={state.id} runId={state.run_id} remaining={formatTime(invite.remaining)}/>}
+      <ResumeInvitation key={state.run_id} invitationId={state.id} runId={state.run_id} remaining={formatTime(invite.remaining)} explore={scene.mazeMode==='explore'}/>}
     {invite.restoring&&!invite.error&&<p role="status">正在核对邀请状态…</p>}
     {invite.error&&<p role="alert">{invite.error} {invite.restoring&&<button className="mc-connect-link" onClick={invite.refresh}>重试</button>}</p>}
     {canCopy&&<>
@@ -87,12 +92,12 @@ function InviteTest({scene,session,disabled}:{scene:QuickScene;session:Session;d
           <CopySimple size={17}/>{busy?'正在准备…':waiting?'再次复制同一邀请':'复制接入提示词'}
         </button>}
       {clipboard.feedback}
-      <p className="mc-test-hint">限 5 分钟内领取一次，只发给可信的 Agent。最多 1,000 步或 15 分钟。{local&&'远程 Agent 无法通过本机地址接入。'}</p>
+      <p className="mc-test-hint">限 5 分钟内领取一次，只发给可信的 Agent。最多 {scene.id==='garden-maze-v1'&&!scene.custom&&!scene.mazeMode?'2,000':'1,000'} 步或 15 分钟。{local&&'远程 Agent 无法通过本机地址接入。'}</p>
     </>}
   </>;
 }
 
-function McpTest({scene,disabled,session}:{scene:QuickScene;disabled:boolean;session:Session}){
+function McpTest({scene,disabled,session,seedPicker}:TestProps){
   const track=session.authenticated;
   const key='3dbox:mcp-test:'+JSON.stringify(parameters(scene));
   const [requestId,update]=useState(()=>readReceipt(key)||randomUUID());
@@ -129,6 +134,7 @@ function McpTest({scene,disabled,session}:{scene:QuickScene;disabled:boolean;ses
     writeReceipt(key,requestId);mark(true);void clipboard.copy(parts.join('\n\n'));
   }
   return <>
+    {seedPicker(sent||busy)}
     {view?.run?<Status state={view.run} reset={reset}/>:<p>{view?.notice||
       (sent&&track?'等待 Agent 创建运行。':'直接发给已配置本站 3DBox MCP 的 Agent。')}</p>}
     <PromptPreview parts={parts}/>
@@ -148,16 +154,57 @@ function SceneTest({scene,ctx,session,chooseNext}:{scene:TestScene;ctx:QuickCont
   const [mcp,switchMode]=useState(false);
   const [agreed,agree]=useState(false);
   const {template,release,blocked,custom,differences}=scene;
+  const garden=!!template&&!blocked&&!custom&&scene.id==='garden-maze-v1';
+  const modeKey='3dbox:garden-mode:'+JSON.stringify([scene.seed,scene.physics]);
+  const [mazeSeed,setMazeSeed]=useState(()=>{
+    if(garden)try{
+      const saved=sessionStorage.getItem(modeKey+':seed');
+      if(saved&&/^\d+$/.test(saved)&&Number(saved)<=4294967295)return Number(saved);
+    }catch{}
+    return scene.seed;
+  });
+  const [explore,setExplore]=useState(()=>{
+    try{return garden&&sessionStorage.getItem(modeKey)==='explore'}catch{return false}
+  });
+  function chooseMode(value:boolean){
+    setExplore(value);
+    try{if(value)sessionStorage.setItem(modeKey,'explore');else sessionStorage.removeItem(modeKey)}catch{}
+  }
+  function changeSeed(seed:number){
+    setMazeSeed(seed);
+    try{sessionStorage.setItem(modeKey+':seed',String(seed))}catch{}
+  }
+  function seedPicker(locked:boolean){
+    if(!garden||!explore)return null;
+    return <div className="mc-maze-seed">
+      <span>种子 {mazeSeed}</span>
+      {!locked&&<>
+        {mazeSeed!==scene.seed&&<button type="button" className="mc-connect-link" onClick={()=>changeSeed(scene.seed)}>恢复原值</button>}
+        <button type="button" className="mc-connect-link" onClick={()=>{
+          const seed=crypto.getRandomValues(new Uint32Array(1))[0];
+          changeSeed(seed===mazeSeed?(seed+1)>>>0:seed);
+        }}><DiceFive size={16}/>换个种子</button>
+      </>}
+    </div>;
+  }
   const needsConsent=scene.next&&!ctx.settings?.current||differences.length>0;
   const disabled=!!ctx.settings?.busy||needsConsent&&!agreed;
-  const quick=template?{...scene,template}:undefined;
+  const preset=template?{...scene,template}:undefined;
+  const quick=garden&&explore&&preset?explorationScene({...preset,seed:mazeSeed}):preset;
   return <div className="mc-test">
     <div className="mc-test-scene">
       <div className="mc-connect-row"><span><Cube size={15}/>{scene.next?'下次运行':'当前场景'}</span>
         {chooseNext&&<button type="button" className="mc-connect-link" onClick={chooseNext}>{scene.next?'返回当前场景':'改用下次设置'}</button>}
       </div>
       <h3>{scene.name}</h3>
-      {quick&&!blocked&&<p>种子 {scene.seed} · {scene.physics==='rapier'?'Rapier 碰撞':'运动学'} · 从第 0 步开始<br/>外部指挥 · 设备执行 · 不影响工作台</p>}
+      {garden&&<div className="mc-maze-modes" role="group" aria-label="迷宫模式">
+        <button type="button" aria-pressed={!explore} onClick={()=>chooseMode(false)}><Path size={17}/>六站巡游</button>
+        <button type="button" aria-pressed={explore} onClick={()=>chooseMode(true)}><Compass size={17}/>自主探索</button>
+      </div>}
+      {quick&&!blocked&&<p>{quick.mazeMode?'独立运行':'种子 '+scene.seed} · {quick.physics==='rapier'?'Rapier 碰撞':'运动学'} · 从第 0 步开始<br/>
+        {garden?explore?'按种子生成新迷宫。Agent 只看附近通道，自选方向和距离，从南门找到北门。':'按顺序探访五处地标和北门。小车禁止自动寻路，Agent 逐段控制方向和距离，到站后作业。':'外部指挥 · 设备执行 · 不影响工作台'}
+      </p>}
+      {garden&&explore&&scene.physics==='rapier'&&<p className="mc-test-hint">本次探索使用运动学，工作台保留 Rapier 设置。</p>}
     </div>
     {blocked?<p role="alert">{blocked}</p>:quick?<>
       {needsConsent&&<div className="mc-test-consent">
@@ -166,13 +213,14 @@ function SceneTest({scene,ctx,session,chooseNext}:{scene:TestScene;ctx:QuickCont
         <label><input type="checkbox" checked={agreed} onChange={e=>agree(e.target.checked)}/>
           {differences.length?custom?'按初始配置测试':'按标准模板测试':'按下次设置测试'}</label>
       </div>}
-      <div className="mc-test-body">
+      <div className="mc-test-body" key={quick.mazeMode?'explore-'+mazeSeed:'dispatch'}>
         <div className="mc-connect-transport" role="group" aria-label="Agent 接入方式">
           <button type="button" aria-pressed={!mcp} onClick={()=>switchMode(false)}>一次性邀请</button>
           <button type="button" aria-pressed={mcp} onClick={()=>switchMode(true)}>已配置 MCP</button>
         </div>
         {custom&&<p>复制时会将仿真配置提交到本站，工程文件和模型保留在本机。</p>}
-        {mcp?<McpTest scene={quick} disabled={disabled} session={session}/>:<InviteTest scene={quick} session={session} disabled={disabled}/>}
+        {mcp?<McpTest scene={quick} disabled={disabled} session={session} seedPicker={seedPicker}/>:
+          <InviteTest scene={quick} session={session} disabled={disabled} seedPicker={seedPicker}/>}
       </div>
       {release&&<AssignedTests release={release} disabled={disabled} open={()=>ctx.openEvaluation(release)}/>}
     </>:<p role="alert">无法读取这个场景的任务配置，请重新选择场景。</p>}
