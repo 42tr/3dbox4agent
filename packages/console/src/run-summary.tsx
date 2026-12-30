@@ -10,6 +10,7 @@ type Props = {
   chain: TaskChainView;
   failed: boolean;
   replay?: ReplayView;
+  trackingAgent?: boolean;
   activeDevice?: string;
   detailedTaskId?: string;
   setup?: string;
@@ -18,7 +19,7 @@ type Props = {
   navigate: (request: ReplayRequest) => void;
 };
 
-export function RunSummary({scene, chain, failed, replay, activeDevice, detailedTaskId, setup, showTasks, showIssues, navigate}: Props) {
+export function RunSummary({scene, chain, failed, replay, trackingAgent, activeDevice, detailedTaskId, setup, showTasks, showIssues, navigate}: Props) {
   if (chain.scope !== null || chain.kind === 'unavailable') return null;
   const {done, tick, maintenanceOrder: order} = chain;
   const {nodes, completed, skipped} = taskProgress(chain);
@@ -26,6 +27,7 @@ export function RunSummary({scene, chain, failed, replay, activeDevice, detailed
   const active = nodes.filter(task => task.status === 'active');
   const current = nextTask(nodes);
   const history = replay && replay.frame < replay.frames - 1;
+  const position = history && trackingAgent ? '距最新 ' + (replay.lastTick - tick) + ' 步' : '历史快照';
   // Replay events cover the whole recording, including later revisions of the same tick.
   const records = done && !history && replay?.scope === 'global' ? replay.events : undefined;
   const warnings = records?.filter(event => event.level === 'warning') ?? [];
@@ -47,7 +49,7 @@ export function RunSummary({scene, chain, failed, replay, activeDevice, detailed
   const count = nodes.length ? completed + ' / ' + nodes.length : '任务链';
   const progress = count + (nodes.length ? ' 已完成' : '') + (skipped ? ' · ' + skipped + ' 跳过' : '');
   const description = [scene, progress, objective, done ? state : current ? taskLabel + ' · ' + heading : heading,
-    !done && activeDevice, more && '另有 ' + more + ' 项进行中', history ? '历史快照' : !done && setup]
+    !done && activeDevice, more && '另有 ' + more + ' 项进行中', history ? position : !done && setup]
     .filter(Boolean).join(' · ');
   const issueCount = [warnings.length && warnings.length + ' 警告', errors.length && errors.length + ' 错误']
     .filter(Boolean).join(' · ');
@@ -56,7 +58,7 @@ export function RunSummary({scene, chain, failed, replay, activeDevice, detailed
       aria-label={'查看任务链 · ' + description} title={'查看任务链\n' + description}>
       <span className="mc-progress-title">
         <span className="mc-scene-name">{scene}</span>
-        {history && <span className="mc-history" title="可在时间轴返回最新快照">历史快照</span>}
+        {history && <span className="mc-history" title="可在时间轴返回最新快照">{position}</span>}
         {nodes.length > 0 && <progress aria-label={skipped ? '已处理任务进度' : '任务完成进度'}
           max={nodes.length} value={completed + skipped} aria-valuetext={progress}/>}
         <span className="mc-progress-count">{count}{skipped ? ' · ' + skipped + ' 跳过' : ''}</span>

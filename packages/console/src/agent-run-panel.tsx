@@ -14,15 +14,21 @@ type RunPage = {runs:RunRow[];next_before?:string|null};
 type RunEvent = {seq:number;run_id:string;kind:string;actor_id?:string;tick:number;world_revision:number;occurred_at_ms:number;payload:Record<string,any>};
 type Access = {format:string;sessionId:string;observerToken:string};
 type Advance = {callId:string;startTick:number;maxTicks:number};
-type EventStream = {runId:string;events:RunEvent[];cursor:number;tick:number;connection:string;operationAgentId:string;advance?:Advance;invitationId?:string;stopReason?:string};
-const emptyStream:EventStream={runId:'',events:[],cursor:0,tick:0,connection:'',operationAgentId:''};
+type EventStream = {runId:string;events:RunEvent[];cursor:number;tick:number;connection:string;operations:{tick:number;agentId:string}[];advance?:Advance;invitationId?:string;stopReason?:string};
+const emptyStream:EventStream={runId:'',events:[],cursor:0,tick:0,connection:'',operations:[]};
 type View = {run:Run|null;baseline?:TransportRow;stream:EventStream;caughtUp:boolean};
 let view:View={run:null,stream:emptyStream,caughtUp:false};
 const listeners=new Set<()=>void>();
 function publish(next:View){view=next;listeners.forEach(fn=>fn())}
 function subscribe(fn:()=>void){listeners.add(fn);return()=>{listeners.delete(fn)}}
-export function useRunOperationAgent(runId?:string){
-  return useSyncExternalStore(subscribe,()=>view.caughtUp&&view.stream.runId===runId?view.stream.operationAgentId:'');
+export function useRunOperationAgent(runId:string|undefined,displayTick:number){
+  return useSyncExternalStore(subscribe,()=>{
+    // The control stream may be several commands ahead of the displayed World.
+    if(!view.caughtUp||view.stream.runId!==runId)return '';
+    const {operations}=view.stream;
+    for(let i=operations.length-1;i>=0;i--)if(operations[i].tick<=displayTick)return operations[i].agentId;
+    return '';
+  });
 }
 const labels:Record<string,string>={starting:'创建世界',creating_world:'创建世界',running:'执行中',stopping:'正在归档',completed:'已完成',failed:'失败',cancelled:'已取消',timeout:'达到预算上限',waiting_for_agent:'等待 Agent 下一步',advancing:'世界正在推进',paused:'已暂停',reconciling:'正在确认上次操作',archiving:'正在归档',finished:'运行结束'};
 const kinds:Record<string,string>={'agent.note':'Agent 摘要','tool.started':'开始调用','tool.completed':'调用返回','tool.failed':'调用失败','tool.observed':'读取观察','world.updated':'World 变化','run.created':'创建运行','run.session_created':'世界已创建','run.recovered':'运行已恢复','run.recovery_unavailable':'等待连接 World','run.reconciling':'确认上次操作','run.idle_paused':'等待超时，已暂停','run.stopping':'准备结束运行','run.advancing':'推进世界','run.started':'运行就绪','objective.evaluated':'目标验收','run.finished':'运行结束','run.interrupted':'控制操作','run.advance_finished':'本段推进结束'};
@@ -158,7 +164,7 @@ function RunTimeline({run,baseline,stream,focusAgent,showEmpty=true}:{run:Run|nu
   const advanceEnded=run.phase==='advancing'&&latest.some(e=>e.kind==='run.advance_finished'&&e.seq>(run.event_cursor??0));
   const status=terminal(run)?labels[run.status]:advancing?labels.advancing:advanceEnded?kinds['run.advance_finished']:labels[run.phase]||run.phase;
   return <section className="mc-agent-timeline" aria-label="Agent 执行过程">
-    <div className="mc-agent-run-heading"><b>{run.objective.instruction}</b><span>{status} · T+{tick}</span></div>
+    <div className="mc-agent-run-heading"><b>{run.objective.instruction}</b><span>Agent 进度 · {status} · T+{tick}</span></div>
     <p className="mc-agent-meta">{run.owner_label} · {run.conditions?.filter(c=>c.done).length||0}/{run.conditions?.length||0} 个目标完成 · {connection}</p>
     {run.result&&<p className={run.result.success?'mc-agent-success':''}>验收：{run.result.success?'World 已确认目标完成':run.result.reason==='spare_part_exhausted'?'备件已耗尽，目标工单未全部完成':run.result.reason}</p>}
     {run.status==='timeout'&&!run.result&&stream.stopReason==='idle_timeout'&&
@@ -224,7 +230,7 @@ function useRunEvents(runId:string,finalCursor?:number){
           if(done||signal.aborted)break;
           buffer+=decoder.decode(value,{stream:true});
           const events:RunEvent[]=[];
-          let {advance,cursor,tick,operationAgentId,invitationId,stopReason}=current;
+          let {advance,cursor,tick,operations,invitationId,stopReason}=current;
           let boundary;
           while((boundary=buffer.search(/\r?\n\r?\n/))>=0){
             const frame=buffer.slice(0,boundary);
@@ -255,12 +261,14 @@ function useRunEvents(runId:string,finalCursor?:number){
                 &&['box_assign_task','box_submit_action','box_cancel_action'].includes(tool)){
               pendingDeviceCall={id:callId,agentId:agent_id};
             }else if(pendingDeviceCall&&pendingDeviceCall.id===callId){
-              if(event.kind==='tool.completed')operationAgentId=pendingDeviceCall.agentId;
+              if(event.kind==='tool.completed'&&operations[operations.length-1]?.agentId!==pendingDeviceCall.agentId){
+                operations=[...operations,{tick:event.tick,agentId:pendingDeviceCall.agentId}].slice(-150);
+              }
               if(event.kind==='tool.completed'||event.kind==='tool.failed')pendingDeviceCall=undefined;
             }
           }
           if(cursor!==current.cursor)update({events:events.length?[...current.events,...events].slice(-150):current.events,
-            cursor,tick,advance,operationAgentId,invitationId,stopReason});
+            cursor,tick,advance,operations,invitationId,stopReason});
         }
       }catch(e){
         if(!signal.aborted)update({connection:'连接中断，正在补拉记录…'});

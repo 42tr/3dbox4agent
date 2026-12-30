@@ -6,6 +6,9 @@ import {eventTone,formatTick,replayMarkers,type ReplayView,type ReplayRequest} f
 export type ReplayControls={
   playing:boolean;
   playable:boolean;
+  agent?:boolean;
+  agentPaused?:boolean;
+  resumeTick?:number;
   rate:number;
   unit:'frame'|'tick';
   exitLabel?:string;
@@ -37,12 +40,15 @@ export function ReplayBar({view,controls,showResults,play,changeRate,seek,review
     return ()=>observer.disconnect();
   },[marks]);
   if(!marks||!timeline||view.frames<2)return null;
-  const {playing,playable,unit,rate}=controls;
+  const {playing,playable,agent,unit,rate}=controls;
   const {key,base,scope,busy,pending,frame,frames}=view;
   const origin={key,base,scope};
   const disabled=busy||pending;
   const last=frame===frames-1;
-  const label=playing?'暂停回放':last?'从头回放':'播放回放';
+  const waiting=agent&&last&&!view.offline;
+  const label=controls.resumeTick!==undefined?'从 '+formatTick(controls.resumeTick)+' 继续播放':
+    agent?(waiting?'等待新快照':playing?'暂停画面':last?'从头回放':'继续播放'):
+    playing?'暂停回放':last?'从头回放':'播放回放';
   const end=showResults?'查看结果':playable?(view.imported?'跳至末尾':'查看结果'):'返回最新';
   const step=(direction:1|-1)=>seek({...origin,kind:'step',direction,mode:unit});
   const unitName=unit==='frame'?'快照':'仿真步';
@@ -59,16 +65,16 @@ export function ReplayBar({view,controls,showResults,play,changeRate,seek,review
       <div className="mc-transport" role="group" aria-label="快照导航">
         <button type="button" title={'上一个'+unitName} aria-label={'上一个'+unitName} disabled={disabled||frame===0}
           onClick={()=>step(-1)}><CaretLineLeft size={17}/></button>
-        {playable&&<button type="button" className="mc-playback" title={label} aria-label={label}
-          disabled={disabled} onClick={play}>{playing?<Pause size={16} weight="fill"/>:<Play size={16} weight="fill"/>}</button>}
+        {(playable||agent)&&<button type="button" className="mc-playback" title={agent?label+'（仅影响本地画面）':label} aria-label={label}
+          disabled={disabled||waiting} onClick={play}>{playing&&!waiting?<Pause size={16} weight="fill"/>:<Play size={16} weight="fill"/>}</button>}
         <button type="button" title={'下一个'+unitName} aria-label={'下一个'+unitName} disabled={disabled||last}
           onClick={()=>step(1)}><CaretLineRight size={17}/></button>
-        {playable&&<select aria-label="回放速度" title="回放速度" value={rate} disabled={disabled}
+        {(playable||agent)&&<select aria-label="回放速度" title={agent?'画面播放速度（不影响 Agent）':'回放速度'} value={rate} disabled={disabled}
           onChange={e=>changeRate(Number(e.target.value))}>
           {[.5,1,2,5].map(value=><option key={value} value={value}>{value}×</option>)}
         </select>}
       </div>
-      {(playable||!last||showResults)&&<button type="button" className="mc-latest" disabled={disabled||(last&&!showResults)}
+      {(playable||agent||!last||showResults)&&<button type="button" className="mc-latest" disabled={disabled||(last&&!showResults)}
         onClick={()=>seek({...origin,kind:'latest'})} title={end+' '+formatTick(view.lastTick)} aria-label={end}>
         <SkipForward size={16}/><span>{end}</span></button>}
     </>,timeline)}

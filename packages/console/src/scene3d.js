@@ -297,12 +297,13 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
     const previousDisplay=lastState;
     const selectionChanged=selected!==lastSelected;
     const movingLive=options.running||options.liveObserver;
-    // A display update can contain several ticks at higher playback speeds.
-    // Only join frames from the same advancing history, never a seek or reset.
+    // The rolling history may have replaced the pinned playback frame.
+    // Its adjacent tick still belongs to the same advancing recording.
     historyStart=options.historyStart??0;
     const priorIndex=lastMoving&&options.history===lastFrameHistory?
       (options.history?.[lastFrameIndex]===lastState?lastFrameIndex:options.history?.lastIndexOf(lastState)):-1;
-    const advancing=priorIndex>=historyStart&&options.frameIndex>priorIndex;
+    const adjacent=options.history&&options.history===lastFrameHistory&&lastState&&state.tick===lastState.tick+1;
+    const advancing=adjacent||priorIndex>=historyStart&&options.frameIndex>priorIndex;
     const smooth=motion.eligible(lastState,state,advancing?lastState:options.previous,selected,lastSelected,movingLive,reducedMotion?.matches);
     const same=state===lastState&&!selectionChanged,now=performance.now();
     lastFrameHistory=options.history;lastFrameIndex=options.frameIndex;lastMoving=movingLive;
@@ -354,7 +355,7 @@ window.createParkView = function(canvas, onSelect, onUnavailable, onAssetsChange
     updateBuildings(lunar&&state.obstacles.some(o=>o.id==='habitat')?[]:state.obstacles);
     scene.fog.near=authored?camera.far:garden?615:lunar?160:modern?475:industrial?345:230;
     scene.fog.far=authored?camera.far+1:garden?1050:lunar?330:modern?610:industrial?485:400;
-    const focus=state.agents.find(a=>a.id===selected);updateFixedSensors(state.fixedSensors||[]);updateRoadblocks(state.roadblocks||[],!focus);updateRisk(focus?[]:state.riskZones||[]);updateTerrain(lunar?[]:(state.terrain||[]).filter(z=>!state.surfaceDomain||surfaceDomain.regionKind(state.surfaceDomain,z)!=='water'),focus?[]:state.terrainEffects||[]);const observation=focus?window.SandboxEngine.observe(state,focus.id):null,visibleIds=new Set(observation?.nearby.map(a=>a.id)||[]);updateConstruction(state,window.SandboxConstruction.visualPlan(state.construction,!!focus));updateLinks(focus?[]:window.SandboxLinks.activeHops(state),!focus&&showLinks);
+    const focus=state.agents.find(a=>a.id===selected);updateFixedSensors(state.fixedSensors||[]);updateRoadblocks(state.roadblocks||[],!focus);updateRisk(focus?[]:state.riskZones||[]);updateTerrain(lunar?[]:(state.terrain||[]).filter(z=>!state.surfaceDomain||surfaceDomain.regionKind(state.surfaceDomain,z)!=='water'),focus?[]:state.terrainEffects||[]);const observation=focus?(options.observe??window.SandboxEngine.observe)(state,focus.id):null,visibleIds=new Set(observation?.nearby.map(a=>a.id)||[]);updateConstruction(state,window.SandboxConstruction.visualPlan(state.construction,!!focus));updateLinks(focus?[]:window.SandboxLinks.activeHops(state),!focus&&showLinks);
     for(const a of state.agents){
       const old=agents.get(a.id),air=window.SandboxSensors.isAir(a),model=window.SandboxAgentVisual.model(a,air);
       const industrialKind=industrialDeviceKind(a,model);

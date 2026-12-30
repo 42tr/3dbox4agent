@@ -486,8 +486,10 @@ function App(){
  useEffect(()=>{const open=()=>openTools('设备通信');window.addEventListener('sandbox-message-tools',open);return()=>window.removeEventListener('sandbox-message-tools',open)},[]);
  const openTaskAssignment=(taskId:string)=>{if(!s.manual||assignmentBlock(s.manual)||!assignmentTasks(s.manual.tasks).some(t=>t.id===taskId))return;setAssignmentRequest(old=>({key:s.manual!.key,taskId,serial:(old?.serial||0)+1}));openTools('人工任务分配')};
  const focused=s.selected!=='global';
- const cameraHistory=s.source==='导入回放'||s.frame<s.frames-1;
- const operationAgentId=useRunOperationAgent(s.observerRunId);
+ // A local pause holds the camera. Only an explicit history seek leaves follow mode.
+ const trackingAgent=s.playback?.agent&&(s.playback.playing||s.playback.agentPaused);
+ const cameraHistory=s.source==='导入回放'||(s.frame<s.frames-1&&!trackingAgent);
+ const operationAgentId=useRunOperationAgent(s.observerRunId,s.tick);
  const canAutoFollow=!!s.observerRunId&&s.is3d;
  const followedAgent=canAutoFollow&&autoFollow&&!focused&&!cameraHistory?s.agents.find(a=>a.id===operationAgentId):undefined;
  const followedAgentId=followedAgent?.id??'';
@@ -501,7 +503,7 @@ function App(){
   return ()=>{observer.disconnect();panel.style.removeProperty('--tools-height')};
  },[viewToolbar]);
  useLayoutEffect(()=>{actions.followAgent?.(followedAgentId)},[followedAgentId]);
- const cameraMode=s.available3d?'webgl':s.remoteSession&&!cameraHistory?'remote':'still';
+ const cameraMode=s.available3d?'webgl':s.remoteSession&&s.frame===s.frames-1?'remote':'still';
  const inspectorWorld=s.manual?.key||s.sceneId;
  const panelWorld=JSON.stringify([s.replay?.key??inspectorWorld,s.replay?.series??s.replay?.base,s.selected]);
  // A retained snapshot can move to a different slider position as the window rolls.
@@ -586,7 +588,7 @@ function App(){
   return actions.inspectedDeviceAction?.(key,agentId,draft)||Promise.resolve({ok:false,reason:'request_failed'});
  };
  const focusedAgent=focused?s.agents[0]:undefined;
- const status=preparing?'准备就绪':s.playback?.playing?'回放中':s.playback?.playable&&!atResult?'回放已暂停':
+ const status=preparing?'准备就绪':s.playback?.playing&&!s.playback.agent?'回放中':s.playback?.playable&&!atResult?'回放已暂停':
   s.statusLabel||(s.done?s.failed?'任务失败':'任务完成':s.running?'运行中':'等待运行');
  const viewLabel=focusedAgent?deviceTitle(focusedAgent):followedAgent?`跟随 ${deviceTitle(followedAgent)}`:s.is3d?'全局观察':'二维观察';
  const openDeviceTools=()=>{
@@ -839,7 +841,7 @@ function App(){
   <main className="mc-workspace" data-mobile-devices={devicesOnly} data-trace={trace}
    data-compact-scene={compactScene} data-expanded-panel={expandedPanel} data-preparing={preparing}>
    {!focused&&s.frames>0&&s.chain&&<RunSummary scene={s.sceneName} chain={s.chain} failed={s.failed}
-    replay={s.replay} activeDevice={taskAgent&&deviceTitle(taskAgent)}
+    replay={s.replay} trackingAgent={trackingAgent} activeDevice={taskAgent&&deviceTitle(taskAgent)}
     detailedTaskId={showInsight&&tab==='devices'&&!listExpanded&&(!narrow||devicesOnly)?selectedStep.task.id:undefined}
     setup={preparing?[deviceCount+' 台设备',dispatchLabel,s.executionMode==='primitive'?'原子动作':'自动执行'].join(' · '):undefined}
     showTasks={()=>selectTrace('tasks',true)} showIssues={()=>selectTrace('replay',true,{kind:'issues'})} navigate={reviewSnapshot}/>}
@@ -850,7 +852,7 @@ function App(){
      aria-label="仿真场景" tabIndex={-1} data-advancing={s.running&&!cameraHistory}>
      {!waitingForWorld&&s.replay&&s.playback&&<ReplayBar view={s.replay} controls={s.playback}
       showResults={atResult&&steps.length>0&&(!reviewResults||listExpanded||tab!=='devices')}
-      seek={seek} review={reviewSnapshot} play={()=>act('play')} changeRate={value=>actions.replayRate(value)}/>}
+      seek={seek} review={reviewSnapshot} play={()=>s.playback?.agent?actions.playObservation():act('play')} changeRate={value=>actions.replayRate(value)}/>}
      <div ref={stage} className="mc-stage-mount"/>
      {waitingForWorld&&<div className="mc-stage-empty">
       <p role="status">{s.connectDisabled?status:'连接世界服务以查看场景'}</p>

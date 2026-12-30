@@ -6,6 +6,62 @@ const F=require('../packages/console/src/replay-files');
 
 const small={maxFrames:3,maxBytes:1048576};
 const contents=async blob=>JSON.parse(await blob.text());
+test('a buffered observer plays through rotated ticks and exports every revision exactly once',async()=>{
+ const live=[],all=[],limits={...small,playback:true};
+ let index=0;
+ function append(...ticks){
+  for(const tick of ticks){
+   const rev=all.length,frame={tick,rev,comment:'迷宫'};
+   all.push(frame);
+   index=F.appendLive(live,frame,rev,index,limits);
+   assert(live.length<=small.maxFrames+1);
+  }
+ }
+ function advance(tick,revision){
+  index=F.nextLiveTick(live,index);
+  assert.equal(live[index].tick,tick);
+  assert.equal(live[index].rev,revision);
+  assert.equal(F.frameRevision(live,all.length-1,index),revision);
+ }
+ async function verifyExport(){
+  assert.deepEqual((await contents(F.archiveBlob({frames:live}))).frames,all);
+  const recent=await contents(F.archiveBlob({frames:live},true));
+  assert.deepEqual(recent.frames,all.slice(-small.maxFrames));
+ }
+ append(0,0,1,1,2,3,4,4,5,6);
+ assert.equal(live[index].rev,1,'same-tick commands at the live edge are immediately visible');
+ assert(F.pinned(live));
+ await verifyExport();
+ advance(1,3);
+ advance(2,4);
+ await verifyExport();
+ advance(3,5);
+ advance(4,7); // the two revisions straddle the hot window
+ append(7,8,9,10);
+ advance(5,8);
+ await verifyExport();
+ index=live.length-1; // explicitly catch up while a backlog remains
+ append(11);
+ assert.equal(live[index].tick,10);
+ advance(11,14);
+ await verifyExport();
+});
+
+test('playback keeps its own contiguous prefix after the export limit and reports gaps',()=>{
+ const frames=[],limits={maxFrames:2,playback:true};
+ let index=0;
+ for(let rev=0;rev<R.MAX_FRAMES+8;rev++)index=F.appendLive(frames,{tick:rev},rev,index,limits);
+ assert.equal(frames.length,3);
+ assert.throws(()=>F.archiveBlob({frames}),/超过/);
+ for(let tick=1;tick<=R.MAX_FRAMES;tick++){
+  assert.equal(F.playbackGap(frames,index),0);
+  index=F.nextLiveTick(frames,index);
+  assert.equal(frames[index].tick,tick);
+ }
+ assert.equal(F.playbackGap(frames,index),5,'automatic playback must stop before unavailable ticks');
+ assert.equal(F.playbackGap(frames,1),0);
+});
+
 test('window rotation preserves one inspected revision and never duplicates it in the download',async()=>{
  const world=E.create(42),frames=[],all=[];
  let index=0;
