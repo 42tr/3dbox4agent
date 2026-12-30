@@ -42,7 +42,7 @@ const inputOf=text=>JSON.parse(text.split('\n').find(line=>line.startsWith('{"re
 const capture=async(page,name)=>{
   if(process.env.BOX_AGENT_SCREENSHOTS)await page.screenshot({path:process.env.BOX_AGENT_SCREENSHOTS+'/'+name+'.png'});
 };
-async function check(page,server){
+async function check(page,server,password){
   const base=server.consoleBase;
   const guide=page.getByRole('dialog',{name:'Agent 接入'});
   const settings=page.getByRole('dialog',{name:'场景与世界设置'});
@@ -68,13 +68,23 @@ async function check(page,server){
   });
   await page.goto(base);
   await page.waitForFunction(()=>remoteId&&!busy);
-  // The default maze has no task template. Never issue a park invitation
-  // until the user has explicitly selected a supported scene.
+  // Both transports use the default maze, with no implicit park substitution.
   await open();
   await guide.getByText('日晷花园迷宫',{exact:true}).waitFor();
-  await guide.getByText('暂不支持直接测试',{exact:true}).waitFor();
-  assert.equal(await button(guide,'复制接入提示词').count(),0);
-  assert.equal(await button(guide,'已配置 MCP').count(),0);
+  assert(await button(guide,'复制接入提示词').isEnabled());
+  assert.match(await guide.innerText(),/巡游车.*南门.*北门/);
+  await capture(page,'maze-invitation');
+  await page.setViewportSize({width:320,height:640});
+  await page.waitForFunction(()=>document.querySelector('#mc-connect-panel').matches(':modal'));
+  assert(await guide.locator('.mc-connect-scroll').evaluate(el=>el.clientWidth>=el.scrollWidth-1));
+  const mazeCopy=await button(guide,'复制接入提示词').boundingBox();
+  assert(mazeCopy&&mazeCopy.y+mazeCopy.height<=640);
+  await capture(page,'maze-mobile');
+  await page.setViewportSize({width:1280,height:800});
+  await click(guide,'已配置 MCP');
+  const maze=inputOf(await copy(page,'复制测试提示词'));
+  assert.equal(maze.scene_id,'garden-maze-v1');
+  assert.equal(maze.objective.type,'scene_completed');
   assert.equal(issued,0);
   await close();
   await choose(park);
@@ -153,7 +163,7 @@ async function check(page,server){
   assert.deepEqual(await live(),original);
   await choose(orders,77);
   const {token}=await server.request('/runs/v1/integrations',server.operator,{label:'预配置 MCP'});
-  const mcp=mcpClient(base+'/control/mcp/control',token,AbortSignal.timeout(180000));
+  const mcp=mcpClient(base+'/control/mcp/control',token,AbortSignal.timeout(300000));
   await open();
   await guide.getByText('园区双工单争用',{exact:true}).waitFor();
   await capture(page,'quick-test');
@@ -241,10 +251,32 @@ async function check(page,server){
   await click(settings,'关闭实验工具');await page.waitForURL(base+'/');
   await choose('lunar-sampling-v1');
   await open();
-  await guide.getByText('暂不支持直接测试').waitFor();
-  assert.equal(await button(page,'复制接入提示词').count(),0);
-  assert.equal(await button(page,'已配置 MCP').count(),0);
+  await guide.getByText('月球基地勘察采样',{exact:true}).waitFor();
+  assert(await button(guide,'复制接入提示词').isEnabled());
+  assert(await button(guide,'已配置 MCP').isEnabled());
   assert(!/验收未通过|已领取/.test(await guide.innerText()));
+  const lunar=invitation(await copy(page,'复制接入提示词'),server);
+  const mission=await post(lunar.url,lunar.code,{request_id:randomUUID()});
+  assert.equal(mission.run.scene_id,'lunar-sampling-v1');
+  assert(mission.run.objective.task_ids.includes('sample'));
+  assert(mission.run.agents.some(agent=>agent.role==='rover'));
+  const lunarResult=await finish((name,body)=>post(mission.tools_url+'box_'+name,mission.access_token,body),mission.run);
+  await guide.getByText('验收通过 · 第 '+lunarResult.tick+' 步',{exact:true}).waitFor();
+  await close();
+
+  await choose('garden-maze-v1');
+  const originalMaze=await live();
+  await open();
+  const garden=invitation(await copy(page,'复制接入提示词'),server);
+  const start=await post(garden.url,garden.code,{request_id:randomUUID()});
+  assert.equal(start.run.scene_id,maze.scene_id);
+  assert.equal(start.run.objective.instruction,maze.objective.instruction);
+  assert.equal(start.run.objective.task_ids.length,6);
+  const reached=await finish((name,body)=>post(start.tools_url+'box_'+name,start.access_token,body),start.run);
+  await guide.getByText('验收通过 · 第 '+reached.tick+' 步',{exact:true}).waitFor();
+  await guide.getByRole('link',{name:'查看回放'}).waitFor();
+  assert.deepEqual(await live(),originalMaze);
+  await capture(page,'maze-result');
   await close();
 
   // Fixed published version and candidate binding, including already running
@@ -260,9 +292,65 @@ async function check(page,server){
       tx.onabort=()=>reject(tx.error);
     };
   }),document);
+  // A sign-in redirect must preserve both the live maze and the exact pending
+  // task scene in IndexedDB, without including the project in the return URL.
+  await page.context().clearCookies();
+  await page.reload();
+  await page.waitForFunction(()=>remoteId&&!busy);
+  const beforeLogin=await live();
+  await choose(document.id,51,false);
+  await open();
+  await click(guide,'改用下次设置');
+  await guide.getByText(document.name,{exact:true}).waitFor();
+  await guide.getByRole('link',{name:'登录后接入'}).click();
+  assert(!page.url().includes(document.id));
+  await page.getByLabel('账号').fill('admin');
+  await page.getByLabel('密码').fill(password);
+  await click(page,'登录');
+  await page.waitForURL(base+'/#agent-connect');
+  await page.waitForFunction(()=>remoteId&&!busy);
+  assert.deepEqual(await live(),beforeLogin);
+  await click(guide,'改用下次设置');
+  await guide.getByText(document.name,{exact:true}).waitFor();
+  assert.match(await guide.innerText(),/种子 51/);
+  assert(await button(guide,'复制接入提示词').isEnabled());
+  await close();
   await choose(document.id);
+  const uploads=[];
+  page.on('request',request=>{
+    if(request.method()==='POST'&&request.url().startsWith(base+'/console-api/runs/v1/')&&request.postData()?.includes('scene_json')){
+      uploads.push(request.postDataJSON());
+    }
+  });
   await open();
   await guide.getByText(/当前版本还没有发布试题/).waitFor();
+  assert.equal(uploads.length,0,'opening the panel must not upload a project');
+  const originalCustom=await live();
+  const local=invitation(await copy(page,'复制接入提示词'),server);
+  assert.equal(uploads.length,1);
+  assert.deepEqual(Object.keys(uploads[0]).sort(),['physics_mode','scene_id','scene_json','seed']);
+  assert(!uploads[0].scene_json.includes('3dbox-scene-document'));
+  const claimed=await post(local.url,local.code,{request_id:randomUUID()});
+  assert.equal(claimed.run.scene_id,document.id);
+  assert.equal(claimed.run.scene_sha256.length,64);
+  assert.equal(claimed.run.objective.task_ids.length,document.tasks.length);
+  const customResult=await finish((name,body)=>post(claimed.tools_url+'box_'+name,claimed.access_token,body),claimed.run);
+  await guide.getByText('验收通过 · 第 '+customResult.tick+' 步',{exact:true}).waitFor();
+  await click(guide,'已配置 MCP');
+  assert.equal(uploads.length,1);
+  const customPrompt=await copy(page,'复制测试提示词');
+  const customInput=inputOf(customPrompt);
+  assert.equal(uploads.length,2);
+  assert(!customPrompt.includes(document.name)&&!customPrompt.includes('scene_json'));
+  assert.equal(customInput.scene_sha256,claimed.run.scene_sha256);
+  const customCaps=JSON.parse(customPrompt.match(/box_get_capabilities\((\{.*\})\)/)[1]);
+  assert.equal((await mcp('get_capabilities',customCaps)).scenes[0].scene_sha256,customInput.scene_sha256);
+  const customRun=await mcp('create_run',customInput);
+  assert.equal(customRun.scene_id,document.id);
+  const customPass=await finish(mcp,customRun);
+  await guide.getByText('验收通过 · 第 '+customPass.tick+' 步',{exact:true}).waitFor();
+  assert.deepEqual(await live(),originalCustom);
+  console.log('Saved scene completed through both transports before publishing a private test');
   await click(guide,'测试我的 Agent');
   const editor=page.getByRole('dialog',{name:'Agent 试题'});
   await editor.waitFor();
@@ -330,7 +418,7 @@ async function check(page,server){
     context.on('page',p=>p.on('pageerror',e=>errors.push(e.message)));
     page.on('pageerror',e=>errors.push(e.message));
     page.setDefaultTimeout(20000);
-    try{await check(page,server)}
+    try{await check(page,server,password)}
     catch(e){
       const panel=page.locator('#mc-connect-panel');
       if(await panel.count())console.error((await panel.innerText()).replace(/box_invite_[a-f0-9]+/g,'[redacted]').slice(0,650));

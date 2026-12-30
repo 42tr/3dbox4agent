@@ -1,7 +1,9 @@
+import templates from '../../control/schemas/quick-tests.v1.json';
+
 export const DEFAULT_SCENE_ID='garden-maze-v1';
-export const DEFAULT_SCENE_NAME='日晷花园迷宫';
+export const DEFAULT_SCENE_NAME=templates[DEFAULT_SCENE_ID].name;
 export const settingsOptions={
- scenario:[[DEFAULT_SCENE_ID,DEFAULT_SCENE_NAME],['industrial-park-v2','现代工业园区'],['industrial-park-contention-v1','园区双工单争用'],['industrial-park-v1','经典工业园区'],['industrial-park-fixed-sensor-v1','园区固定传感器演示'],['industrial-park-risk-v1','园区风险区域演示'],['industrial-park-risk-detour-v1','园区避险绕行演示'],['industrial-park-parallel-v1','并行巡检园区'],['industrial-park-priority-v1','限时并行巡检'],['lunar-base-v1','月球基地抽象原型'],['lunar-terrain-v1','月球基地地表通行'],['lunar-sampling-v1','月球基地勘察采样'],['lunar-outpost-v1','月面基地设施协作'],['lunar-heightfield-v1','月面基地高度地形'],['lunar-thermal-v1','月面基地热控约束'],['lunar-materials-v1','月面基地耗材约束'],['lunar-relay-v1','月面基地中继部署'],['lunar-construction-v1','月面基地建设'],['lunar-rescue-v1','月面设备协同救援'],['lunar-power-v1','月面基础运行耗电'],['shore-coordination-v1','海岸协同演练原型'],['shore-surface-v1','海岸水陆空协同'],['shore-sea-state-v1','海岸通航海况演练'],['shore-echelons-v1','海岸多梯队协同'],['shore-rescue-v1','海岸中继协同救援']],
+ scenario:Object.entries(templates).map(([id,template])=>[id,template.name] as const),
  linkProfile:[['default','场景默认'],['long','长延迟示例']],radioVisibility:[['default','场景默认'],['on','建筑与地形遮挡'],['off','不模拟遮挡']],bandwidthProfile:[['default','场景默认'],['8','默认 8 字节 / 步']],routePolicy:[['default','场景默认'],['distance','距离优先'],['time','时间优先'],['energy','能耗优先']],riskPolicy:[['default','场景默认'],['monitor','仅监测'],['avoid','水陆规划绕行']],policy:[['nearest','最近优先'],['battery','电量优先']],executionMode:[['auto','自动执行'],['agent','设备启动任务'],['primitive','单体分步执行']],dispatchMode:[['rule','规则自动'],['networked','经通信下发'],['external','外部 / 人工'],['networked_external','外部指挥 / 模拟链路'],['networked_reported','外部指挥 / 延迟状态']],physicsMode:[['kinematic','运动学'],['rapier','Rapier 碰撞']],sensorMode:[['geometry','几何遮挡'],['rapier','Rust 射线（需 Rapier）']]
 } as const;
 export type SettingSelect=keyof typeof settingsOptions;
@@ -11,7 +13,7 @@ export const defaultWorldSettings:WorldSettings={scenario:DEFAULT_SCENE_ID,seed:
 const parsedSeed=(value:unknown):number|null=>{const raw=String(value),n=Number(raw);return /^\d+$/.test(raw)&&Number.isSafeInteger(n)&&n<=4294967295?n:null};
 export function previewSettingsSeed(value:unknown,previous:unknown=42):number{return parsedSeed(value)??parsedSeed(previous)??42}
 export type SceneRelease={id:string;world:any;document:any};
-export type SettingsContext={key:string;draftRelease?:SceneRelease|null;values:WorldSettings;customLabel:string|null;taskSceneId?:string;notice?:string;networkSummary?:string;observer:boolean;busy:boolean;focused:boolean;latest:boolean;imported:boolean;failed:boolean;done:boolean;server:boolean;rays:boolean;current:{customScene?:any;release?:SceneRelease|null;geometryEdited?:boolean;sensorMode?:string;name:string;seed:number;policy:string;executionMode:string;dispatchMode:string;physicsMode:string;tick:number}|null};
+export type SettingsContext={key:string;draftRelease?:SceneRelease|null;draftScene?:any;values:WorldSettings;customLabel:string|null;taskSceneId?:string;notice?:string;networkSummary?:string;observer:boolean;busy:boolean;focused:boolean;latest:boolean;imported:boolean;failed:boolean;done:boolean;server:boolean;rays:boolean;current:{customScene?:any;release?:SceneRelease|null;geometryEdited?:boolean;sensorMode?:string;name:string;seed:number;policy:string;executionMode:string;dispatchMode:string;physicsMode:string;tick:number}|null};
 export type SettingsResult={ok:boolean;reason?:string};
 const own=(o:object,k:string)=>Object.prototype.hasOwnProperty.call(o,k);
 export function settingAllowed(c:SettingsContext,field:unknown,value:unknown):field is SettingField{

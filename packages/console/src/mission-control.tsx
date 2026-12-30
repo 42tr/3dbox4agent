@@ -1079,7 +1079,7 @@ function App(){
    </aside>
    {ready&&connectOpen&&<AgentConnectGuide modal={narrow} close={closeTools} openRuns={()=>openTools('Agent 任务')}
     context={{sceneId:s.sceneId,settings:s.settings,beforeLogin:actions.beforeAgentLogin,openSettings:()=>openTools('场景与世界设置'),
-     openEditor:()=>{closeTools();setSceneEditorOpen(true)},openEvaluation:release=>{closeTools();setTestRelease(release)}}}/>}
+     openEvaluation:release=>{closeTools();setTestRelease(release)}}}/>}
   </main>
   <dialog className={'mc-tool-dialog'+(worldSettingsOpen?' mc-world-dialog':agentTool?' mc-agent-dialog':'')} ref={dialog} aria-labelledby="mc-tool-title"
    onCancel={event=>{event.preventDefault();closeTools()}}>

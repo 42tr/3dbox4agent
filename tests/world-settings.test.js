@@ -1,8 +1,9 @@
 'use strict';
-const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),{transformSync}=require('esbuild'),E=require('../src/engine');
-const scope={module:{exports:{}},exports:{}};vm.runInNewContext(transformSync(fs.readFileSync('src/world-settings.ts','utf8'),{loader:'ts',format:'cjs',target:'es2020'}).code,scope);const S=scope.module.exports,plain=x=>JSON.parse(JSON.stringify(x));
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),{buildSync}=require('esbuild'),E=require('../src/engine');
+const scope={module:{exports:{}},exports:{}};vm.runInNewContext(buildSync({entryPoints:['src/world-settings.ts'],bundle:true,write:false,format:'cjs',target:'es2020'}).outputFiles[0].text,scope);const S=scope.module.exports,plain=x=>JSON.parse(JSON.stringify(x));
 const frame=()=>({key:'preview',values:{...S.defaultWorldSettings},customLabel:null,observer:false,busy:false,focused:false,latest:true,imported:false,failed:false,done:false,server:false,rays:false,current:{name:'月面基地设施协作',seed:42,policy:'nearest',executionMode:'auto',dispatchMode:'rule',physicsMode:'kinematic',tick:0}});
 (async()=>{
+ assert.deepEqual(plain(S.settingsOptions.scenario.map(([id])=>id)).sort(),[...E.sceneIds].sort());
  const initial=S.settingsSession(E,frame(),null);
  assert.equal(initial.sceneId,'garden-maze-v1');
  assert.equal(initial.scene,undefined,'a built-in task scene should be requested by ID');

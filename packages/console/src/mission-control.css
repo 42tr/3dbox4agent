@@ -1900,6 +1900,14 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 .mc-saved-scene .mc-pill {display:inline-flex;align-items:center;gap:5px;min-height:32px;font-size:12px;padding:5px 9px}
 .mc-saved-scene .danger {color:#ffc4b0;border-color:#a7695b}
 .mc-scenario-preview ol {margin:6px 0;padding-left:20px}
+.mc-flight-agent {grid-column:1/-1;min-width:0;color:#c2cede;font-size:13px;line-height:1.55}
+.mc-flight-agent summary {color:#c1c7ff;cursor:pointer;font-weight:600;padding:6px 0}
+.mc-flight-agent p {margin:4px 0 8px;overflow-wrap:anywhere}
+.mc-flight-agent .mc-saved-scene {margin:8px 0}
+.mc-flight-agent .mc-connect-success {display:flex;gap:6px;align-items:center;color:#92e3cb}
+.mc-flight-agent [role=alert] {color:#ffc4b0}
+.mc-flight-agent textarea {box-sizing:border-box;width:100%;min-height:7em;font-size:13px}
+.mc-flight-agent .mc-connect-link {background:none;border:none;color:#c1c7ff;cursor:pointer}
 @media(max-width:520px){
  .mc-saved-scene {display:grid;grid-template-columns:1fr 1fr}
  .mc-saved-scene span {grid-column:1/-1}

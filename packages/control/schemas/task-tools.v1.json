@@ -37,10 +37,17 @@
   },
   {
     "name": "box_get_capabilities",
-    "description": "Discover supported scenes, task dependencies, action schemas, limits and the recommended execution loop.",
+    "description": "Discover authorized built-in scenes, task dependencies, action schemas and limits. For an operator-prepared custom test, supply both scene_id and scene_request_id from the Console prompt.",
     "inputSchema": {
       "type": "object",
       "properties": {
+        "scene_request_id": {
+          "type": "string",
+          "description": "Request ID of a custom task scene prepared by the Console operator.",
+          "minLength": 36,
+          "maxLength": 36,
+          "pattern": "^[A-Za-z0-9_-]{36}$"
+        },
         "scene_id": {
           "type": "string",
           "minLength": 1,
@@ -60,7 +67,7 @@
   },
   {
     "name": "box_create_run",
-    "description": "Create an isolated task run. Returns run_id and console_url. Use a stable request_id for retries; objective must be supported.",
+    "description": "Create an isolated task run. Returns run_id and console_url. Use a stable request_id for retries. A custom scene requires the exact parameters and scene_sha256 from an operator-prepared Console prompt.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -75,6 +82,13 @@
           "minLength": 1,
           "maxLength": 64,
           "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "scene_sha256": {
+          "type": "string",
+          "description": "Only for a prepared custom scene. Do not send scene data.",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
         },
         "objective": {
           "type": "object",

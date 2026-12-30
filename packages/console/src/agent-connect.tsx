@@ -2,6 +2,7 @@ import {useEffect, useEffectEvent, useLayoutEffect, useRef, useState} from 'reac
 import {ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CaretRight, Check, CheckCircle, CopySimple, Eye, EyeSlash, Key, ListChecks, PlugsConnected, X} from '@phosphor-icons/react';
 import {loginUrl, runRequest, useConsoleSession} from './console-session';
 import {QuickTest, type QuickContext} from './agent-quick-test';
+import {settingsOptions} from './world-settings';
 
 const origin = /^https?:$/.test(location.protocol) ? location.origin : '';
 const mcpPath = '/control/mcp/control';
@@ -9,9 +10,16 @@ const endpoint = origin && origin + mcpPath;
 const tokenPlaceholder = '<接入令牌>';
 const authorization = 'Bearer ' + tokenPlaceholder;
 const buildCommand = 'cargo build --locked --manifest-path packages/control-server/Cargo.toml --bin threebox-mcp-stdio';
-export type Integration = {transport_demo?:boolean; evaluation_demo?:boolean; id:string; label:string; expires_at:number; revoked:boolean};
+export type Integration = {transport_demo?:boolean; evaluation_demo?:boolean; evaluation_only?:boolean; scenes?:string[]; scene_snapshots?:boolean; id:string; label:string; expires_at:number; revoked:boolean};
 export type Issued = {token:string; integration:Integration};
 type Registration = {onChange:(integration:Integration)=>void; selected:boolean};
+
+function accessScope(row:Integration){
+  if(row.evaluation_only)return '仅限评测';
+  const count=settingsOptions.scenario.filter(([id])=>row.scenes?.includes(id)).length;
+  if(count===settingsOptions.scenario.length&&row.scene_snapshots)return '全部内置场景与自建任务';
+  return '已授权 '+count+' 个内置场景，测试其他场景请签发新令牌。';
+}
 
 export function CopyButton({value, label, compact, onFailure}:{
   value:string; label:string; compact?:boolean; onFailure?:()=>string | void;
@@ -138,7 +146,8 @@ function Credentials({session, registration, close, skip}:{
       !!rows?.length&&<details className="mc-connect-credentials">
         <summary><CaretRight size={14} aria-hidden="true"/>管理已签发的凭据（{rows.length}）</summary>
         <ul>{rows.map(row=><li key={row.id}>
-          <span>{row.label}<small>{row.revoked?'已撤销':row.expires_at*1000<=Date.now()?'已过期':'有效至 '+new Date(row.expires_at*1000).toLocaleDateString()}</small></span>
+          <span>{row.label}<small>{row.revoked?'已撤销':row.expires_at*1000<=Date.now()?'已过期':'有效至 '+new Date(row.expires_at*1000).toLocaleDateString()}</small>
+            {!row.revoked&&row.expires_at*1000>Date.now()&&<small>{accessScope(row)}</small>}</span>
           {!row.revoked&&<button className="mc-connect-link" type="button" disabled={busy} onClick={()=>void change(row)}>撤销接入</button>}
         </li>)}</ul>
       </details>}

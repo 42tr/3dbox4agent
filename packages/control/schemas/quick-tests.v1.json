@@ -1,4 +1,11 @@
 {
+  "garden-maze-v1": {
+    "name": "日晷花园迷宫",
+    "objective": {
+      "type": "scene_completed",
+      "instruction": "指挥巡游车从南门出发，依次探访玫瑰廊、琥珀廊、日晷泉、紫藤廊和松石廊，最后走出北门"
+    }
+  },
   "industrial-park-v2": {
     "name": "现代工业园区",
     "objective": {
@@ -12,6 +19,160 @@
       "type": "all_tasks_done",
       "task_ids": ["verify"],
       "instruction": "在只有一份备件的条件下，优先恢复主设备并完成独立复核"
+    }
+  },
+  "industrial-park-v1": {
+    "name": "经典工业园区",
+    "objective": {
+      "type": "scene_completed",
+      "instruction": "完成异常区域巡检、异常确认、备件运输、设备维修和复核"
+    }
+  },
+  "industrial-park-fixed-sensor-v1": {
+    "name": "园区固定传感器演示",
+    "objective": {
+      "type": "scene_completed",
+      "instruction": "在布有固定传感器的园区完成巡检、确认、运输、维修和复核"
+    }
+  },
+  "industrial-park-risk-v1": {
+    "name": "园区风险区域演示",
+    "objective": {
+      "type": "scene_completed",
+      "instruction": "留意风险区域，完成巡检、异常确认、备件运输、设备维修和复核"
+    }
+  },
+  "industrial-park-risk-detour-v1": {
+    "name": "园区避险绕行演示",
+    "objective": {
+      "type": "scene_completed",
+      "instruction": "在启用风险区绕行的园区完成巡检、异常确认、备件运输、设备维修和复核"
+    }
+  },
+  "industrial-park-parallel-v1": {
+    "name": "并行巡检园区",
+    "objective": {
+      "type": "scene_completed",
+      "instruction": "巡检两个区域，完成异常确认、备件运输、设备维修和复核"
+    }
+  },
+  "industrial-park-priority-v1": {
+    "name": "限时并行巡检",
+    "objective": {
+      "type": "scene_completed",
+      "instruction": "按优先级和截止时间安排唯一的无人机巡检两个区域，完成后续维修和复核"
+    }
+  },
+  "lunar-base-v1": {
+    "name": "月球基地抽象原型",
+    "objective": {
+      "type": "scene_completed",
+      "instruction": "勘察两个作业区，确认故障、运送组件、修复并复核供能设施"
+    }
+  },
+  "lunar-terrain-v1": {
+    "name": "月球基地地表通行",
+    "objective": {
+      "type": "scene_completed",
+      "instruction": "考虑月面地形对通行的影响，勘察两个作业区并完成供能设施维修和复核"
+    }
+  },
+  "lunar-sampling-v1": {
+    "name": "月球基地勘察采样",
+    "objective": {
+      "type": "scene_completed",
+      "instruction": "完成月面勘察、月壤采样、故障确认、组件运输、供能设施维修和复核"
+    }
+  },
+  "lunar-outpost-v1": {
+    "name": "月面基地设施协作",
+    "objective": {
+      "type": "scene_completed",
+      "instruction": "协调勘察车、物资车和作业机器人完成月面勘察、采样、供能设施维修和复核"
+    }
+  },
+  "lunar-heightfield-v1": {
+    "name": "月面基地高度地形",
+    "objective": {
+      "type": "scene_completed",
+      "instruction": "在起伏地形中完成勘察、月壤采样、供能设施维修和复核"
+    }
+  },
+  "lunar-thermal-v1": {
+    "name": "月面基地热控约束",
+    "objective": {
+      "type": "scene_completed",
+      "instruction": "留意设备温度，完成勘察、月壤采样、供能设施维修和复核"
+    }
+  },
+  "lunar-materials-v1": {
+    "name": "月面基地耗材约束",
+    "objective": {
+      "type": "scene_completed",
+      "instruction": "按可用耗材安排勘察、月壤采样、供能设施维修和复核"
+    }
+  },
+  "lunar-relay-v1": {
+    "name": "月面基地中继部署",
+    "objective": {
+      "type": "scene_completed",
+      "instruction": "部署东西两侧的通信中继，完成月面勘察、采样、供能设施维修和复核"
+    }
+  },
+  "lunar-construction-v1": {
+    "name": "月面基地建设",
+    "objective": {
+      "type": "scene_completed",
+      "instruction": "部署中继，完成勘察、采样、供能设施维修和复核，并建设温室与供能设施"
+    }
+  },
+  "lunar-rescue-v1": {
+    "name": "月面设备协同救援",
+    "objective": {
+      "type": "scene_completed",
+      "instruction": "协调可用设备完成中继部署、勘察采样、供能设施维修复核和两项建设任务"
+    }
+  },
+  "lunar-power-v1": {
+    "name": "月面基础运行耗电",
+    "objective": {
+      "type": "scene_completed",
+      "instruction": "留意设备剩余电量，完成中继部署、勘察采样、供能设施维修复核和两项建设任务"
+    }
+  },
+  "shore-coordination-v1": {
+    "name": "海岸协同演练原型",
+    "objective": {
+      "type": "scene_completed",
+      "instruction": "侦察通信设施和岸线通行区域，确认受损情况、运送物资、恢复通信并复核"
+    }
+  },
+  "shore-surface-v1": {
+    "name": "海岸水陆空协同",
+    "objective": {
+      "type": "scene_completed",
+      "instruction": "协调水陆空设备完成两处水域巡查、岸上设施维修和空中复核"
+    }
+  },
+  "shore-sea-state-v1": {
+    "name": "海岸通航海况演练",
+    "objective": {
+      "type": "scene_completed",
+      "instruction": "考虑海况安排两处水域巡查，并完成岸上设施维修和空中复核"
+    }
+  },
+  "shore-echelons-v1": {
+    "name": "海岸多梯队协同",
+    "objective": {
+      "type": "scene_completed",
+      "instruction": "按梯队完成水域巡查、岸线引导点标定、中继部署、岸上设施维修和空中复核"
+    }
+  },
+  "shore-rescue-v1": {
+    "name": "海岸中继协同救援",
+    "objective": {
+      "type": "scene_completed",
+      "instruction": "协调水陆空设备完成水域巡查、岸线引导、中继部署、岸上设施维修和空中复核"
     }
   }
 }

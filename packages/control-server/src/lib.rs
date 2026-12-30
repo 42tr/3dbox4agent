@@ -3,6 +3,8 @@ pub mod evaluation_plan;
 pub mod http;
 pub mod run_store;
 mod runner;
+#[path = "../../world/scenes/catalog.rs"]
+pub mod scene_catalog;
 pub mod task_mcp;
 pub mod task_runs;
 

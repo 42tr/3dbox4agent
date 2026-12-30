@@ -1,4 +1,5 @@
 use crate::run_store::{ControlCommand, Store};
+use crate::scene_catalog::{self, BUILTINS};
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use axum::{
     body::Body,
@@ -137,15 +138,18 @@ pub fn tool_definitions() -> Vec<Value> {
 const PARK_SCENE: &str = "industrial-park-v2";
 const CONTENTION_SCENE: &str = "industrial-park-contention-v1";
 
-fn scene_source(id: &str) -> Result<&'static str> {
-    Ok(match id {
-        PARK_SCENE => include_str!("../../world/scenes/industrial-park-v2.json"),
-        CONTENTION_SCENE => include_str!("../../world/scenes/industrial-park-contention-v1.json"),
-        _ => bail!("scene_not_supported"),
-    })
+fn builtin(id: &str) -> Result<&'static scene_catalog::Builtin> {
+    scene_catalog::find(id).context("scene_not_supported")
 }
 fn scene(id: &str) -> Result<Value> {
-    Ok(serde_json::from_str(scene_source(id)?)?)
+    Ok(builtin(id)?.scene.clone())
+}
+
+fn device_roles<'a>(scenes: impl IntoIterator<Item = &'a Value>) -> std::collections::BTreeSet<&'a str> {
+    scenes.into_iter()
+        .flat_map(|scene| scene["agents"].as_array().into_iter().flatten())
+        .filter_map(|agent| agent["role"].as_str())
+        .collect()
 }
 
 // Custom suites pin the two endpoints, all other park properties remain embedded.
@@ -350,6 +354,7 @@ impl RunService {
             "creation_expires_at",
             "credentials",
             "scene",
+            "scene_prompt",
             "assessment",
             "last_world_event",
             "require_maintenance_evidence",
@@ -448,10 +453,18 @@ impl RunService {
         Ok(run)
     }
     pub fn capabilities(&self, p: &Principal) -> Value {
-        let scenes = [PARK_SCENE, CONTENTION_SCENE].into_iter()
-            .filter(|id| p.operator || p.scopes["scenes"].as_array().is_some_and(|ids| ids.iter().any(|allowed| allowed == *id)))
-            .map(|id| scene(id).expect("embedded park scene")).collect::<Vec<_>>();
-        json!({"version":1,"evaluation_protocols":[evaluations::PROTOCOL],"scenes":scenes,"experiments":[&*TRANSPORT_EXPERIMENT],"execution_modes":["agent","primitive"],"dispatch_modes":["external"],"objectives":["all_tasks_done","scene_completed"],"limits":{"max_ticks_per_call":100,"max_wall_ms_per_call":2000,"max_ticks":10000},"permissions":p.scopes,"tools":tool_definitions(),"workflow":"create_run → observe(coordinator) → assign_task → submit_action → advance → repeat until get_run.status is terminal. Agent thinking does not advance simulation."})
+        self.scene_capabilities(p, None)
+    }
+    fn scene_capabilities(&self, p: &Principal, requested: Option<&str>) -> Value {
+        let scenes = BUILTINS.iter()
+            .map(|item| &item.scene)
+            .filter(|scene| requested.is_none_or(|id| scene["id"] == id))
+            .filter(|scene| p.operator || p.scopes["scenes"].as_array().is_some_and(|ids| ids.contains(&scene["id"])))
+            .collect::<Vec<_>>();
+        let experiments: Vec<_> = [&*TRANSPORT_EXPERIMENT].into_iter()
+            .filter(|e| scenes.iter().any(|s| s["id"] == e["scene_id"]))
+            .collect();
+        json!({"version":1,"evaluation_protocols":[evaluations::PROTOCOL],"scenes":scenes,"experiments":experiments,"execution_modes":["agent","primitive"],"dispatch_modes":["external"],"objectives":["all_tasks_done","scene_completed"],"limits":{"max_ticks_per_call":100,"max_wall_ms_per_call":2000,"max_ticks":10000},"permissions":p.scopes,"tools":tool_definitions(),"workflow":"create_run → observe(coordinator) → assign_task → submit_action → advance → repeat until get_run.status is terminal. Agent thinking does not advance simulation."})
     }
     async fn world(
         &self,
@@ -623,12 +636,15 @@ impl RunService {
             .context("unknown_tool")?;
         validate(&input, &schema["inputSchema"])?;
         if name == "box_get_capabilities" {
-            let mut result = self.capabilities(p);
-            if let Some(id) = input["scene_id"].as_str() {
-                let scenes = result["scenes"].as_array_mut().unwrap();
-                scenes.retain(|entry| entry["id"] == id);
-                ensure!(!scenes.is_empty(), "scene_not_supported");
-                result["experiments"].as_array_mut().unwrap().retain(|entry| entry["scene_id"] == id);
+            let scene_id = input["scene_id"].as_str();
+            let mut result = self.scene_capabilities(p, scene_id);
+            if let Some(request) = input["scene_request_id"].as_str() {
+                result["scenes"] = json!([invitations::describe_scene(
+                    self, p, request, scene_id.context("invalid_arguments")?
+                )?]);
+            }
+            if scene_id.is_some() {
+                ensure!(result["scenes"][0].is_object(), "scene_not_supported");
             }
             return Ok(result);
         }
@@ -796,6 +812,7 @@ impl RunService {
             .context("agent_not_found")?;
         ensure!(
             p.operator
+                || (r["scene_sha256"].is_string() && p.scopes["scene_snapshots"] == true)
                 || p.scopes["roles"]
                     .as_array()
                     .is_some_and(|roles| roles.contains(&a["role"])),
@@ -804,7 +821,11 @@ impl RunService {
         Ok(())
     }
     async fn credential(&self, id: &str, agent: Option<&str>) -> Result<String> {
-        let key = agent.unwrap_or("coordinator");
+        // An authored device may itself be named "coordinator".
+        let key = match agent {
+            Some("coordinator") => "@agent:coordinator",
+            _ => agent.unwrap_or("coordinator"),
+        };
         let r = self.store.run(id)?;
         if let Some(t) = r["credentials"][key].as_str() {
             return Ok(t.into());
@@ -839,7 +860,12 @@ impl RunService {
         Ok(token)
     }
     async fn create(&self, p: &Principal, input: Value) -> Result<Value> {
-        self.create_run(p, input, None, None, None).await
+        let snapshot = if input.get("scene_sha256").is_some() {
+            Some(invitations::resolve_scene(self, p, &input)?)
+        } else {
+            None
+        };
+        self.create_run(p, input, None, None, None, snapshot).await
     }
     async fn create_run(
         &self,
@@ -848,11 +874,13 @@ impl RunService {
         evaluation: Option<Value>,
         assessment: Option<(&Value, &Value)>,
         claim: Option<invitations::Claim>,
+        snapshot: Option<Value>,
     ) -> Result<Value> {
         ensure!(!p.operator, "integration_token_required");
         let _creation = self.create_lock.lock().await;
         ensure!(
             (assessment.is_some() && evaluation.is_some() && p.scopes["coordinator"] == true)
+                || (snapshot.is_some() && p.scopes["scene_snapshots"] == true)
                 || p.scopes["scenes"]
                     .as_array()
                     .is_some_and(|a| a.contains(&input["scene_id"])),
@@ -907,10 +935,14 @@ impl RunService {
         let mut objective = input["objective"].clone();
         let sc = if let Some((release, _)) = assessment {
             release["world"].clone()
+        } else if let Some(world) = &snapshot {
+            ensure!(world["id"] == input["scene_id"] && input["scene_sha256"].is_string()
+                && config.get("experiment").is_none(), "invalid_task_scene");
+            world.clone()
         } else {
             run_scene(field(&input, "scene_id")?, &config)?
         };
-        let tasks = sc["tasks"].as_array().unwrap();
+        let tasks = sc["tasks"].as_array().context("invalid_task_scene")?;
         if assessment.is_none() && objective["type"] == "scene_completed" {
             ensure!(objective.get("task_ids").is_none(), "objective_unsupported");
             objective["task_ids"] = json!(tasks.iter().map(|t| t["id"].clone()).collect::<Vec<_>>())
@@ -933,6 +965,13 @@ impl RunService {
         let creation_expires_at = deadline.min(created_at + 30 * 60) * 1000;
         let mut run = json!({"run_id":Uuid::new_v4().to_string(),"owner_id":p.id,"owner_label":p.scopes["label"],"request_id":request,"executor_kind":executor,"require_maintenance_evidence":input["scene_id"] == PARK_SCENE,"scene_id":input["scene_id"],"objective_hash":hash(&objective.to_string()),"objective":objective,"config":config,"status":"starting","phase":"creating_world","control_epoch":1,"created_at":created_at,"last_active":created_at,"deadline":deadline,"event_cursor":0,"world_revision":0,"tick":0,"last_world_event":0,"creation_key":secret(),"creation_expires_at":creation_expires_at,"credentials":{},"archive_status":"pending"});
         run["creation_attempted"] = json!(false);
+        if let Some(world) = snapshot {
+            run["scene"] = world;
+            run["scene_sha256"] = input["scene_sha256"].clone();
+            if claim.is_none() {
+                run["scene_prompt"] = input.clone();
+            }
+        }
         if let Some((release, case)) = assessment {
             evaluations::attach(&mut run, release, case)?;
             run["require_maintenance_evidence"] = json!(false);
@@ -988,7 +1027,7 @@ impl RunService {
         if r["session"].is_null() {
             let c = &r["config"];
             let mut creation = json!({"creationKey":r["creation_key"],"sceneId":r["scene_id"],"seed":c["seed"],"physicsMode":c["physics_mode"],"executionMode":c["execution_mode"],"dispatchMode":c["dispatch_mode"]});
-            if evaluations::custom(&r) {
+            if r["scene"].is_object() {
                 creation.as_object_mut().unwrap().remove("sceneId");
                 creation["scene"] = r["scene"].clone();
             }
@@ -1647,7 +1686,7 @@ impl RunService {
         let world = &snapshot["world"];
         let mut report = json!({
             "format":"3dbox-prototype-v1", "source":"server", "recordingContext":run["recording_context"],
-            "config":{"seed":run["config"]["seed"],"policy":world["policy"],"sceneId":run["scene_id"],"scene":if evaluations::custom(run) {run["scene"].clone()} else {run_scene(field(run, "scene_id")?, &run["config"])?}},
+            "config":{"seed":run["config"]["seed"],"policy":world["policy"],"sceneId":run["scene_id"],"scene":if run["scene"].is_object() {run["scene"].clone()} else {run_scene(field(run, "scene_id")?, &run["config"])?}},
             "metrics":snapshot["metrics"], "events":world["events"],
             "coverage":{"start":"partial", "end":if world["done"] == true {"finished"} else {"unfinished"},"revisionRange":[through,through]},
             "frames":[]
@@ -2043,18 +2082,25 @@ impl RunService {
         );
         let id = Uuid::new_v4().to_string();
         let token = secret();
-        let mut b = json!({"id":id,"label":label,"scenes":[PARK_SCENE,CONTENTION_SCENE],"roles":["drone","vehicle","robot"],"coordinator":true,"max_concurrency":max,"max_wall_seconds":wall,"expires_at":now()+30*86400,"revoked":false});
+        // Scope credentials when issued. Never expand existing grants or the
+        // restricted transport and private evaluation identities on discovery.
+        let allowed: Vec<_> = BUILTINS.iter()
+            .map(|item| &item.scene)
+            .filter(|s| !evaluation_only && (!demo || s["id"] == PARK_SCENE))
+            .collect();
+        let mut b = json!({"id":id,"label":label,
+            "scenes":allowed.iter().map(|s| &s["id"]).collect::<Vec<_>>(),
+            "roles":device_roles(allowed.iter().copied()),
+            "scene_snapshots":!demo && !evaluation_only,
+            "coordinator":true,"max_concurrency":max,"max_wall_seconds":wall,"expires_at":now()+30*86400,"revoked":false});
         if demo {
             b["transport_demo"] = json!(true);
             b["expires_at"] = json!(now()+600);
             b["max_wall_seconds"] = json!(300);
             b["max_concurrency"] = json!(1);
-            b["scenes"] = json!([PARK_SCENE]);
         }
         if evaluation_only {
             b["evaluation_only"] = json!(true);
-            b["scenes"] = json!([]);
-            b["roles"] = json!([]);
         }
         // Only the one-click, in-tab survey Agent uses this disposable identity.
         // Limit its lifetime even when the tab closes without a revocation.

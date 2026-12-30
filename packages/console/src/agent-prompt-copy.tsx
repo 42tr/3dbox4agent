@@ -1,6 +1,9 @@
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {CaretRight, ChatText, Check} from '@phosphor-icons/react';
 
+export const local=/^(localhost|127(?:\.\d+){3}|\[::1\])$/.test(location.hostname);
+export const secure=location.protocol==='https:'||local&&location.protocol==='http:';
+
 export function PromptPreview({parts}:{parts:string[]}){
   return <div className="mc-test-preview">
     <strong><ChatText size={16}/>发给 Agent</strong>

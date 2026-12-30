@@ -535,7 +535,7 @@ pub(super) async fn start(
     let mark = json!({"trial_id":id,"batch_id":b["id"],"candidate_id":c["id"],"attempt":t["attempt"],"suite_digest":suite["digest"]});
     // The mark and run are inserted in the same transaction. A lost response or restart cannot orphan a run.
     let run = s
-        .create_run(p, input, Some(mark), exam.as_ref().map(|(a, b)| (a, b)), None)
+        .create_run(p, input, Some(mark), exam.as_ref().map(|(a, b)| (a, b)), None, None)
         .await?;
     let run = s.store.run(field(&run, "run_id")?)?;
     if !terminal(&run) && run["status"] != "stopping" {

@@ -53,6 +53,9 @@ async function driveRun(call, run, selectTasks, equipmentTasks = [], options = {
         if (!submitted && view.observation.self.status === 'assigned') await execute(task, task.assignee);
       }
       first = false;
+      // Parallel tasks in the same observation can share idle candidates.
+      // A device assigned earlier in this batch is no longer available.
+      const reserved = new Set();
       for (const task of await selectTasks(observation.tasks, observation)) {
         // An intentional delay is measured in simulated ticks, never wall-clock time.
         const remaining = 50 + delayTicks - observation.tick;
@@ -60,10 +63,13 @@ async function driveRun(call, run, selectTasks, equipmentTasks = [], options = {
           ticks = Math.min(ticks, remaining);
           continue;
         }
-        const agent = await selectAgent(task, observation);
-        if (!agent) continue;
+        const candidates = task.candidates.filter(agent => !reserved.has(agent.id));
+        if (!candidates.length) continue;
+        const agent = await selectAgent({...task, candidates}, observation);
+        if (!agent || reserved.has(agent)) continue;
         await call('assign_task', {...identity, request_id: randomUUID(), expected_revision: revision,
           task_id: task.id, agent_id: agent});
+        reserved.add(agent);
         await execute(task, agent);
       }
       run.world_revision = revision;
