@@ -5,7 +5,31 @@ const scope={module:{exports:{}},exports:{}};vm.runInNewContext(buildSync({entry
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'3dbox-settings-')),{server,req}=await require('./world-http').startNativeServer(createServer,dir,{checkStatus:true}),created=[];
  const ctx=()=>({key:'pending',values:{...S.defaultWorldSettings},customLabel:null,observer:false,busy:false,focused:false,latest:true,imported:false,failed:false,done:false,server:true,rays:true,current:{name:'new',seed:42,policy:'nearest',executionMode:'auto',dispatchMode:'rule',physicsMode:'kinematic',tick:0}});
  try{
-  let selections=0;for(const [id] of S.settingsOptions.scenario){const c=ctx();Object.assign(c.values,{scenario:id,seed:String(selections),executionMode:['auto','agent','primitive'][selections%3],policy:selections%2?'battery':'nearest',physicsMode:'rapier',sensorMode:'rapier'});const payload=S.settingsSession(E,c,null),s=await req('/sessions','POST',payload);created.push(s);assert.equal(s.world.sceneId,id);assert.equal(s.world.seed,selections);assert.equal(s.world.executionMode,c.values.executionMode);assert.equal(s.world.policy,c.values.policy);assert.equal(s.world.sensorModel,'rapier-ray-v1');assert.equal(s.recordingContext.runtime.worldAgentObservationVersion,1);selections++;await req('/sessions/'+s.sessionId,'DELETE',undefined,s.adminToken)}
+  let selections=0;
+  for(const [id] of S.settingsOptions.scenario){
+   const c=ctx(),requestedMode=['auto','agent','primitive'][selections%3];
+   Object.assign(c.values,{scenario:id,seed:String(selections),executionMode:requestedMode,policy:selections%2?'battery':'nearest',physicsMode:'rapier',sensorMode:'rapier'});
+   const garden=id==='garden-maze-v1',expectedMode=garden?'primitive':requestedMode;
+   const payload=S.settingsSession(E,c,null);
+   assert.equal(payload.executionMode,expectedMode,id);
+   const s=await req('/sessions','POST',payload);
+   created.push(s);
+   assert.equal(s.world.sceneId,id);
+   assert.equal(s.world.seed,selections);
+   assert.equal(s.world.executionMode,expectedMode,id);
+   assert.equal(s.world.policy,c.values.policy);
+   assert.equal(s.world.sensorModel,'rapier-ray-v1');
+   assert.equal(s.recordingContext.runtime.worldAgentObservationVersion,1);
+   if(garden){
+    const {world}=await req('/sessions/'+s.sessionId+'/step','POST',{count:6},s.adminToken);
+    const [rover]=world.agents;
+    assert.equal(rover.status,'assigned');
+    assert.equal(rover.distance,0);
+    assert.deepEqual(rover.route,[]);
+   }
+   selections++;
+   await req('/sessions/'+s.sessionId,'DELETE',undefined,s.adminToken);
+  }
   const c=ctx();Object.assign(c.values,{scenario:'industrial-park-v1',seed:'713',policy:'battery',physicsMode:'rapier',sensorMode:'rapier',dispatchMode:'networked',linkProfile:'long',radioVisibility:'off',bandwidthProfile:'8',routePolicy:'energy',riskPolicy:'avoid'});
   const sourceConfig=S.settingsSession(E,c,null),source=await req('/sessions','POST',sourceConfig);created.push(source);const root='/sessions/'+source.sessionId;let state=await req(root+'/step','POST',{count:1},source.adminToken);c.key=source.sessionId;c.current={name:'industrial',seed:713,policy:'battery',executionMode:'auto',dispatchMode:state.world.dispatchMode,physicsMode:'rapier',tick:state.world.tick};
   assert.equal(state.world.communication.config.delay,12);assert.equal(state.world.communication.config.bytesPerTick,8);assert.equal(state.world.communication.config.lineOfSight,false);assert.equal(state.world.navigation,'energy');assert.equal(state.world.riskNavigation,'avoid');assert(state.world.communication.dispatchQueue.length>0);
