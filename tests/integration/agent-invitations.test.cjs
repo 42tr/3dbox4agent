@@ -180,6 +180,88 @@ const templates = require('../../packages/control/schemas/quick-tests.v1.json');
     const two=await create(other.token);
     assert.notEqual(one.run_id,two.run_id);
     assert.deepEqual(await server.request(byRequest),{ambiguous:true});
+    // Recover after the controller accepted an assignment but exited before
+    // submitting the action. Neither the original proof nor the bearer is
+    // available to the replacement controller.
+    const garden=await issue({...park,scene_id:'garden-maze-v1'});
+    const originalProof={request_id:randomUUID()};
+    const original=await claim(garden.code,originalProof);
+    const mazeId=original.run.run_id;
+    const target={run_id:mazeId};
+    const resumePath='/'+garden.id+'/resume';
+    const replace=(expected=200)=>admin(resumePath,{body:target,expected});
+    const invoke=(grant,name,body,expected=200)=>request(grant.tools_url+'box_'+name,
+      {body,token:grant.access_token,expected});
+    const assignment={...target,control_epoch:original.run.control_epoch,expected_revision:original.run.world_revision,
+      task_id:'rose',agent_id:'rover-1',request_id:randomUUID()};
+    const decision=await invoke(original,'assign_task',assignment);
+    assert.equal(decision.decision.status,'accepted');
+    assert.equal(decision.tick,0);
+    assert.equal(decision.world_revision,1);
+    assert.deepEqual(decision.run,{...target,tick:0,control_epoch:1,world_revision:1});
+    const runCount=count('task_runs');
+    const lastActivity=()=>db.prepare("SELECT json_extract(body,'$.last_active') AS t FROM task_runs WHERE id=?").get(mazeId).t;
+    await request(manage+resumePath,{body:target,origin:base,expected:401});
+    await request(manage+resumePath,{body:target,cookie,expected:403});
+    await server.request(root+resumePath,integration.token,target,403);
+    await server.request(root+resumePath,original.access_token,target,401);
+    await admin(resumePath,{body:{run_id:one.run_id},expected:404});
+    const expiredResume=await replace();
+    db.prepare('UPDATE task_invitation_resumes SET expires_at=0 WHERE run=?').run(mazeId);
+    await claim(expiredResume.code,{request_id:randomUUID()},410);
+    db.prepare("UPDATE task_runs SET body=json_set(body,'$.last_active',json_extract(body,'$.last_active')-90) WHERE id=?").run(mazeId);
+    const activeAt=lastActivity();
+    const replacement=await replace();
+    assert.equal(replacement.run_id,mazeId);
+    assert.equal(replacement.expires_at,activeAt+300);
+    assert(!('access_token' in replacement));
+    assert.equal(lastActivity(),activeAt);
+    assert.equal((await invoke(original,'get_run',target)).world_revision,1);
+    await server.restartControl();
+    const beforeClaim=lastActivity();
+    const proof={request_id:randomUUID()};
+    const [handoff,retried]=await Promise.all([claim(replacement.code,proof),claim(replacement.code,proof)]);
+    assert.equal(lastActivity(),beforeClaim);
+    assert(handoff.access_token===retried.access_token&&handoff.access_token!==original.access_token);
+    assert.equal(handoff.run.console_url,original.run.console_url);
+    assert.equal(handoff.run.deadline,original.run.deadline);
+    assert.equal(handoff.run.tick,0);
+    assert.equal(handoff.run.world_revision,1);
+    assert.deepEqual(handoff.tools,original.tools);
+    await claim(replacement.code,{request_id:randomUUID()},409);
+    await claim(garden.code,originalProof,409);
+    await invoke(original,'get_run',target,401);
+    await invoke(handoff,'get_run',{run_id:one.run_id},403);
+    const identity={...target,control_epoch:handoff.run.control_epoch};
+    const action={...identity,agent_id:'rover-1',action:{requestId:randomUUID(),type:'execute_task',
+      taskId:'rose',targetTick:1,expiresTick:80}};
+    const submitted=await invoke(handoff,'submit_action',action);
+    assert.equal(submitted.action.status,'pending');
+    assert.equal(submitted.tick,0);
+    const step=await invoke(handoff,'advance',{...identity,request_id:randomUUID(),
+      expected_revision:submitted.world_revision,max_ticks:1});
+    assert.equal(step.tick,1);
+    // A cached command must carry its own tick, even after a later advance.
+    assert.deepEqual(await invoke(handoff,'assign_task',assignment),decision);
+    assert.deepEqual(await invoke(handoff,'submit_action',action),submitted);
+    db.prepare('UPDATE task_invitations SET expires_at=0 WHERE id=?').run(garden.id);
+    const nextCode=await replace();
+    const nextProof={request_id:randomUUID()};
+    const continued=await claim(nextCode.code,nextProof);
+    assert.equal(continued.run.tick,1);
+    assert.equal(continued.run.run_id,mazeId);
+    await invoke(handoff,'get_run',target,401);
+    assert.equal(count('task_runs'),runCount);
+    const adminView=await admin('/'+garden.id);
+    const saved=JSON.stringify([adminView,...['task_invitations','task_invitation_resumes','task_runs','run_commands','run_events']
+      .map(table=>db.prepare('SELECT * FROM '+table).all())]);
+    for(const secret of [replacement.code,proof.request_id,handoff.access_token,nextCode.code,nextProof.request_id,continued.access_token]){
+      assert(!saved.includes(secret),'no cleartext recovery credentials in storage or status');
+    }
+    await server.request('/runs/v1/tools/box_cancel_run',server.operator,{...identity,request_id:randomUUID()});
+    await replace(409);
+    await claim(nextCode.code,nextProof,409);
+    console.log('Invitation recovery kept the same World and budgets, rotated access and preserved command receipts');
     console.log('Single-use invitations, proxy isolation, retries, restart, expiry, scoped tools and real run passed');
   }finally{
     db.close();

@@ -9,7 +9,7 @@ export type Progress={
   run_id?:string;phase?:string;tick?:number;archive_status?:string;reason?:string;
   result?:{success:boolean;reason:string};
 };
-export type Invitation=Progress & {id:string;server_time:number;expires_at:number};
+export type Invitation=Progress & {id:string;server_time:number;expires_at:number;resume_until?:number};
 const root='/invitations';
 const ended=(state:Progress)=>!['waiting','starting','running','stopping'].includes(state.status);
 const validId=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -99,7 +99,7 @@ export function useInvitation(scene:QuickScene,user?:string){
     if(!matches(scene,data))throw Error('scene_version_changed');
     if(data.status!=='waiting')forget(data.id);
     setError('');setState(data);
-    setRemaining(Math.max(0,data.expires_at-data.server_time));
+    setRemaining(Math.max(0,(data.resume_until??data.expires_at)-data.server_time));
   }
   useEffect(()=>{
     if(!user||!id||done||busy)return;
@@ -125,8 +125,8 @@ export function useInvitation(scene:QuickScene,user?:string){
     return()=>{controller.abort();clearTimeout(timer)};
   },[user,id,done,busy,version]);
   useEffect(()=>{
-    if(state?.status!=='waiting')return;
-    const end=Date.now()+(state.expires_at-state.server_time)*1000;
+    if(!state||state.status!=='waiting'&&!state.resume_until)return;
+    const end=Date.now()+((state.resume_until??state.expires_at)-state.server_time)*1000;
     const timer=window.setInterval(()=>{
       const left=Math.max(0,Math.ceil((end-Date.now())/1000));
       setRemaining(left);

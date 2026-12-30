@@ -24,12 +24,34 @@
 
 **升级已有工作区时**，请先结束正在执行的私有评测。Control 会把任务服务代码计入评测程序的版本摘要。本次升级前发布的私有试题需要重新校题、发布和分配才能继续使用。原有运行记录仍可回放。
 
+### 接入后脚本退出，怎样继续原运行
+
+先打开原观察链接，或在 **实验 → Agent 任务** 选择对应的运行。派工成功时步数仍可为 0。设备还需要收到执行动作，仿真也要由 Agent 推进。
+
+1. **临时令牌还在**。使用原令牌查 `box_get_run`，再用 `box_observe` 核对已派工任务。响应不明的写入用原参数和原请求 ID 重试。
+2. **丢失令牌，但保留了领取信息**。领取码有效期内，用原码和最初的随机 `request_id` 原样重试领取。相同请求会返回原运行和同一令牌。不要换一个 ID 重领。
+3. **无法找回领取信息，或领取码已过期**。当原运行仍在等待 Agent 时，管理员可在 **Agent 接入 → 一次性邀请** 或 **实验 → Agent 任务 → 选择运行** 点击 **复制续接提示词**。只把最新一份发给可信的 Agent。续接码领取成功后旧令牌失效，原运行 ID、已派工任务、步数和时限都保留。签发续接码和查看进度都不会延长时限。
+4. **已经超时或结束**。查看运行记录或回放。若缺少 `result`，请报告 `status`、顶层 `reason` 和 `tick`，注明未生成验收结果。例如 `timeout`、`idle_timeout`、`0` 表示等待超时且仿真未推进。结束的运行无法续接。
+
 ### 临时邀请的 HTTP 接口
 
 - 管理员在 Console 使用 `POST /console-api/runs/v1/invitations`，内置场景传 `scene_id`、`seed` 和 `physics_mode`。自建世界还需传入 `scene_json` 字符串，最大 60,000 字节。用 `GET` 或 `DELETE /console-api/runs/v1/invitations/{id}` 查询或撤销。管理员登录会话与临时凭据分开校验。
-- Agent 向提示词中的 `POST /control/runs/v1/invitations/claim` 发送邀请码作为 Bearer，JSON 正文只含随机 UUID v4 字段 `request_id`。如果响应丢失，在领取有效期内使用原请求和原邀请码重试。请勿公开请求 ID 或凭据，禁止跟随重定向。
+- 管理员通过 `POST /console-api/runs/v1/invitations/{id}/resume` 为原邀请签发续接码，正文只含 `run_id`。有效期不超过 5 分钟，并受本轮剩余空闲时间和总时限约束。
+- Agent 向提示词中的 `POST /control/runs/v1/invitations/claim` 发送邀请码或续接码作为 Bearer，JSON 正文只含随机 UUID v4 字段 `request_id`。发送前在安全临时存储中保留本次领取 ID，收取令牌后由父进程或临时密钥存储保管，避免解析程序退出时一起丢失。不要公开请求 ID 或凭据，禁止跟随重定向。结束后清除临时凭据。
 - 领取返回 `run`、`access_token`、`tools_url`、`tools` 与 `instructions`。先发回 `run.console_url`，再以临时访问令牌作为 Bearer，向同源的 `tools_url` 加工具名 POST 参数对象。工具限于本轮的 `box_get_run`、`box_observe`、`box_assign_task`、`box_submit_action` 的 `execute_task` 动作以及 `box_advance`。不要在链接、日志或对话里回显凭据。
 - 每次邀请最多 1,000 步、15 分钟，等待 Agent 操作超过 5 分钟会超时。进入归档阶段后只允许查询，终态后有 60 秒可取回结果。工作区最多同时保留 12 份待领邀请、运行 4 个临时测试，每小时最多签发 60 份。实际并发也受 World 空闲名额限制。
+
+临时工具成功时直接返回 JSON。顶层都有 `run_id`、`tick`、`control_epoch` 和 `world_revision`。同一写入请求重试返回该次写入的原回执。若期间已推进，先用 `box_get_run` 核对最新版本。
+
+| 工具 | 应读取的字段 |
+| --- | --- |
+| `box_get_run` | 响应本身是运行详情，读取 `status`、`phase` 以及可用的 `result.success`、`result.reason` |
+| `box_observe` | 协调器读取 `observation.tasks` 和 `observation.active`，设备读取 `observation.self` 和 `observation.actions` |
+| `box_assign_task` | `decision.status` 为 `accepted` 表示已派工 |
+| `box_submit_action` | `action.status` 为 `pending` 或 `accepted` 表示已提交 |
+| `box_advance` | `run` 是推进后的运行详情，`executed` 是本段实际推进步数 |
+
+观察、派工和提交动作的 `run` 仅包含上述四个进度字段。派工和推进传 `request_id`、最新的 `control_epoch` 与 `expected_revision`。提交动作传 `control_epoch`，请求 ID 放在 `action.requestId`。恢复时遍历 `observation.active`，以 `view=agent`、`agent_id=assignee` 查看各设备。仅当设备状态为 `assigned` 且没有对应任务的 `pending` 或 `accepted` 动作时才补交 `execute_task`。参考[控制循环](../packages/control/src/transport-agent.js)。
 
 ## 已配置 MCP 的 Agent
 

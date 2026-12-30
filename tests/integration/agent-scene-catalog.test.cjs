@@ -19,7 +19,15 @@ async function testScene(server, mcp, scene_id, mode, physics_mode) {
     assert.deepEqual(invite.objective, objective);
     const claim = await server.request(root+'/claim', invite.code, {request_id:randomUUID()});
     run = claim.run;
-    call = (name, body) => server.request(root+'/tools/box_'+name, claim.access_token, body);
+    call = async (name, body) => {
+      const reply = await server.request(root+'/tools/box_'+name, claim.access_token, body);
+      assert.equal(reply.run_id, run.run_id);
+      for (const key of ['control_epoch','world_revision','tick']) {
+        assert(Number.isInteger(reply[key]), scene_id+' '+name+' '+key);
+        if (name !== 'get_run') assert.equal(reply[key],reply.run[key]);
+      }
+      return reply;
+    };
   } else {
     call = mcp;
     run = await call('create_run', {request_id:randomUUID(), scene_id, objective,
