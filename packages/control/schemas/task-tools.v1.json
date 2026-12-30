@@ -41,6 +41,11 @@
     "inputSchema": {
       "type": "object",
       "properties": {
+        "maze_difficulty": {
+          "type": "string",
+          "enum": ["easy", "normal", "hard"],
+          "description": "Only with maze_mode=explore. Select easy (9x9, default), normal (13x13) or hard (21x21)."
+        },
         "maze_mode": {
           "type": "string",
           "enum": ["explore"],
@@ -131,6 +136,11 @@
         "config": {
           "type": "object",
           "properties": {
+            "maze_difficulty": {
+              "type": "string",
+              "enum": ["easy", "normal", "hard"],
+              "description": "Only with maze_mode=explore. Select easy (9x9, default), normal (13x13) or hard (21x21)."
+            },
             "maze_mode": {
               "type": "string",
               "enum": ["explore"],

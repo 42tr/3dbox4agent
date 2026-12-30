@@ -45,8 +45,21 @@ for (const transport of ['mcp','invite']) {
 }
 assert.equal(explore.physics,'kinematic');
 assert.notDeepEqual(parameters(explore),parameters(classic));
-assert.deepEqual(JSON.parse(submission(explore)),{scene_id:preset,seed:0,physics_mode:'kinematic',maze_mode:'explore'});
-assert.deepEqual(mcpInput(explore).config,{seed:0,physics_mode:'kinematic',dispatch_mode:'external',execution_mode:'primitive',maze_mode:'explore'});
+assert.equal(JSON.stringify(parameters(explore)),JSON.stringify({scene_id:preset,seed:0,physics_mode:'kinematic',maze_mode:'explore'}));
+const receipts=new Set();
+for(const [maze_difficulty,side,step] of [['easy',9,30],['normal',13,20],['hard',21,12]]){
+  const selected=explorationScene(classic,maze_difficulty);
+  receipts.add(JSON.stringify(parameters(selected)));
+  assert.deepEqual(JSON.parse(submission(selected)),{scene_id:preset,seed:0,physics_mode:'kinematic',maze_mode:'explore',maze_difficulty});
+  assert.deepEqual(mcpInput(selected).config,{seed:0,physics_mode:'kinematic',dispatch_mode:'external',execution_mode:'primitive',maze_mode:'explore',maze_difficulty});
+  for(const transport of ['invite','mcp']){
+    const text=prompt(selected,transport,request).join('\n');
+    assert(text.includes(side+'×'+side+' 格')&&text.includes('整格为 '+step+' 米，半格为 '+step/2+' 米'));
+    assert(text.includes('maze_difficulty')&&text.includes(maze_difficulty));
+  }
+}
+assert.equal(receipts.size,3);
+assert.throws(()=>explorationScene(classic,'unknown'),/invalid_maze_config/);
 assert.throws(()=>explorationScene({...classic,custom:true}),/invalid_maze_config/);
 for(const text of [prompt(explore,'invite',request).join('\n'),prompt(explore,'mcp',request).join('\n'),resumePrompt(id,'box_resume_example',true)]){
   assert(text.includes('explore')&&text.includes('rover-1')&&!text.includes('execute_task')&&!text.includes('coordinator'));

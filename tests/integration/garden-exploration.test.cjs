@@ -9,13 +9,13 @@ const {buildSync} = require('esbuild');
 const vm = require('node:vm');
 const {startEvaluationServer} = require('../../scripts/lib/evaluation-server');
 const {mcpClient} = require('../../packages/control/src/mcp-client');
-const {objective} = require('../../packages/control/schemas/garden-exploration.v1.json');
+const {objective,difficulties} = require('../../packages/control/schemas/garden-exploration.v1.json');
 const root = '/runs/v1/invitations', scene_id = 'garden-maze-v1', agent_id = 'rover-1';
 const config = {seed:42,physics_mode:'kinematic',maze_mode:'explore',execution_mode:'primitive'};
 const offer = {scene_id,seed:42,physics_mode:'kinematic',maze_mode:'explore'};
 const {exploreGarden,privateMap,localView,direction,action,deltas}=require('../fixtures/maze-explorer.cjs');
 const ui = {module:{exports:{}}};
-vm.runInNewContext(buildSync({entryPoints:['packages/console/src/maze-view.ts'],format:'cjs',write:false}).outputFiles[0].text,ui);
+vm.runInNewContext(buildSync({entryPoints:['packages/console/src/maze-view.ts'],bundle:true,format:'cjs',write:false}).outputFiles[0].text,ui);
 const {explorationView}=ui.module.exports;
 
 async function pilot(call,initial,replace) {
@@ -29,18 +29,21 @@ async function pilot(call,initial,replace) {
   const advance=(revision,max_ticks=4)=>({...base,expected_revision:revision,request_id:randomUUID(),max_ticks,until:['action_finished','failure']});
   const first=await read();
   const pose=first.observation.position;
+  const level=difficulties.find(d=>d.id===initial.config.maze_difficulty);
+  const half=120/(level.side-1);
+  assert.deepEqual([...new Set(first.observation.moves.map(m=>m.distanceM))],[2*half,half]);
   assert.deepEqual(pose,{x:128,y:248});
   privateMap(first);
   const toExit={...base,agent_id,task_id:'exit',expected_revision:first.world_revision,request_id:randomUUID()};
   await assert.rejects(()=>call('assign_task',toExit),{code:'maze_exit_not_ready'});
-  await assert.rejects(()=>submit(action(0,direction(180))),{code:'maze_move_not_available'});
+  await assert.rejects(()=>submit(action(0,direction(180,2*half))),{code:'maze_move_not_available'});
   await assert.rejects(()=>submit(action(0,{type:'work_task',taskId:'exit'})),{code:'maze_exit_not_ready'});
   if(replace){
-    const a=action(0,direction(first.observation.moves[0].bearingDeg,15));
+    const a=action(0,direction(first.observation.moves[0].bearingDeg,half));
     const receipt=await submit(a);
     assert.equal(receipt.action.status,'pending');
     assert.deepEqual(await submit(a),receipt);
-    await assert.rejects(()=>submit(action(0,direction(0))),{code:'maze_action_pending'});
+    await assert.rejects(()=>submit(action(0,direction(0,2*half))),{code:'maze_action_pending'});
     const advanceBody=advance(receipt.world_revision,1);
     const partial=await call('advance',advanceBody);
     assert.deepEqual(partial.run.next_actions,['box_observe','box_advance']);
@@ -55,7 +58,7 @@ async function pilot(call,initial,replace) {
     const mid=(await read()).observation;
     assert.equal(mid.tick,2);
     assert.equal(mid.moves.length,2);
-    assert(mid.moves.every(m=>m.distanceM===15));
+    assert(mid.moves.every(m=>m.distanceM===half));
     const back=mid.moves.find(m=>m.bearingDeg===(a.direction.bearingDeg+180)%360);
     const backReceipt=await submit(action(mid.tick,{type:'move',direction:back}));
     await call('advance',advance(backReceipt.world_revision));
@@ -71,6 +74,9 @@ async function verify(server,{run,visited},extra=0) {
   const {maze_score:s}=report;
   const {frames}=require('../../packages/world/src/replay').unwrapArchive(report).archive;
   assert.equal(report.config.maze_mode,'explore');
+  const level=difficulties.find(d=>d.id===run.config.maze_difficulty);
+  assert.equal(report.config.maze_difficulty,level.id);
+  const pitch=240/(level.side-1);
   assert.deepEqual(s,run.maze_score);
   assert.equal(frames[0].tick,0);
   assert.equal(frames.at(-1).tick,run.tick);
@@ -80,8 +86,8 @@ async function verify(server,{run,visited},extra=0) {
   const walls=frames[0].obstacles;
   const legal=(x,y)=>deltas.flatMap(([dx,dy],i)=>{
     const inside=(a,b)=>a>=8&&b>=8&&a<=248&&b<=248;
-    if(!inside(x+30*dx,y+30*dy))return [];
-    const mx=x+15*dx,my=y+15*dy;
+    if(!inside(x+pitch*dx,y+pitch*dy))return [];
+    const mx=x+pitch*dx/2,my=y+pitch*dy/2;
     return walls.some(o=>mx>=o.x&&mx<=o.x+o.w&&my>=o.y&&my<=o.y+o.h)?[]:[i*90];
   });
   for(const {x,y,moves,tick} of visited){
@@ -91,32 +97,38 @@ async function verify(server,{run,visited},extra=0) {
   }
   const final=explorationView(frames.at(-1));
   assert.equal(final.status,'已走出北门');
+  assert.equal(final.level.id,level.id);
+  assert.equal(final.pitch,pitch);
   assert.equal(final.distance,s.distance_m);
   assert.equal(final.repeated,s.repeated_distance_m);
   assert.equal(explorationView(frames[0]).segments.length,0);
   for(const f of frames){
     const view=explorationView(f);
-    assert.equal(view.distance,Math.min(f.tick*7.5,s.distance_m));
+    assert.equal(view.distance,Math.min(f.tick*pitch/4,s.distance_m));
+    const drawn=view.segments.reduce((sum,s)=>sum+Math.max(s.w,s.h),0);
+    assert.equal(drawn+view.repeated,view.distance);
+    assert(view.segments.length<=f.actions.length*2);
     if(f.actions.some(a=>['pending','accepted'].includes(a.status)))assert.equal(view.options.length,0);
   }
   const queue=[[128,248]], distances=new Map([['128,248',0]]);
   let edges=0;
   for(const [x,y] of queue)for(const angle of legal(x,y)){
     edges++;
-    const [dx,dy]=deltas[angle/90],next=[x+30*dx,y+30*dy];
+    const [dx,dy]=deltas[angle/90],next=[x+pitch*dx,y+pitch*dy];
     if(!distances.has(next.join(','))){
-      distances.set(next.join(','),distances.get([x,y].join(','))+30);
+      distances.set(next.join(','),distances.get([x,y].join(','))+pitch);
       queue.push(next);
     }
   }
-  assert.equal(distances.size,80);
-  assert.equal(edges,79*2);
+  assert.equal(distances.size,level.side**2-1);
+  assert.equal(edges,(distances.size-1)*2);
+  assert(!distances.has('128,128'));
   assert.equal(s.shortest_distance_m,distances.get('128,8'));
-  assert.equal(s.distance_m,visited.length*30+extra);
+  assert.equal(s.distance_m,visited.length*pitch+extra);
   assert.equal(s.elapsed_ticks,run.tick);
   assert(s.wrong_turns>0&&s.backtracks>0&&s.dead_ends>0&&s.repeated_distance_m>0);
   assert.equal(s.efficiency,s.shortest_distance_m/s.distance_m);
-  console.log('seed',run.config.seed,'ticks',run.tick,'distance',s.distance_m,'wrong turns',s.wrong_turns,'backtracks',s.backtracks);
+  console.log(level.id,'seed',run.config.seed,'ticks',run.tick,'distance',s.distance_m,'wrong turns',s.wrong_turns,'backtracks',s.backtracks);
   return walls;
 }
 
@@ -129,6 +141,8 @@ async function verify(server,{run,visited},extra=0) {
     }
     const inv=await request(root,operator,offer);
     let grant=await request(root+'/claim',inv.code,{request_id:randomUUID()});
+    assert.equal(grant.run.config.maze_difficulty,'easy');
+    assert.equal(grant.run.config.max_ticks,1000);
     const variants=grant.tools.find(t=>t.name==='box_submit_action').inputSchema.properties.action.oneOf;
     assert.equal(variants.length,2);
     assert(variants.every(v=>v.properties.direction||v.properties.type.enum[0]==='work_task'));
@@ -165,14 +179,21 @@ async function verify(server,{run,visited},extra=0) {
     await mcp('cancel_run',{...legacy,request_id:randomUUID()});
     const caps=await mcp('get_capabilities',{scene_id,maze_mode:'explore'});
     assert.equal(caps.scenes[0].maze_mode,'explore');
+    assert.equal(caps.scenes[0].maze_difficulty,'easy');
+    assert.deepEqual(caps.maze_difficulties,difficulties);
+    await assert.rejects(()=>mcp('get_capabilities',{scene_id,maze_difficulty:'hard'}),{code:'invalid_maze_config'});
+    await assert.rejects(()=>mcp('get_capabilities',{scene_id,maze_mode:'explore',maze_difficulty:'custom'}),{code:'invalid_arguments'});
     assert.match(caps.workflow,/pending_action/);
     assert.deepEqual(caps.physics_modes,['kinematic']);
     assert(!caps.scenes[0].obstacles);
-    const create=changes=>mcp('create_run',{request_id:randomUUID(),scene_id,objective,config:{...config,...changes}});
-    for(const change of [{physics_mode:'rapier'},{execution_mode:'agent'}]){
+    const create=(changes,request_id=randomUUID())=>mcp('create_run',{request_id,scene_id,objective,config:{...config,...changes}});
+    await assert.rejects(()=>create({maze_difficulty:'custom'}),{code:'invalid_arguments'});
+    for(const change of [{physics_mode:'rapier'},{execution_mode:'agent'},{maze_mode:undefined,maze_difficulty:'normal'}]){
       await assert.rejects(()=>create(change),{code:'invalid_maze_config'});
     }
     const second=await create({seed:123});
+    assert.equal((await create({seed:123,maze_difficulty:'easy'},second.request_id)).run_id,second.run_id);
+    await assert.rejects(()=>create({seed:123,maze_difficulty:'hard'},second.request_id),{code:'request_id_conflict'});
     privateMap(second);
     const {run_id,control_epoch}=second;
     const task='/runs/v1/runs/'+run_id;
@@ -191,11 +212,56 @@ async function verify(server,{run,visited},extra=0) {
     assert.equal((await request('/runs/v1/prompt-runs/'+second.request_id)).run.config.maze_mode,'explore');
     const other=await verify(server,await pilot(mcp,second));
     assert.notDeepEqual(walls,other);
-    const same=await create({});
+    const same=await create({maze_difficulty:'easy'});
     const completed=await pilot(mcp,same);
     assert.deepEqual(walls,await verify(server,completed));
     assert.equal(first.run.maze_score.distance_m-completed.run.maze_score.distance_m,30);
     assert.equal(first.run.maze_score.repeated_distance_m-completed.run.maze_score.repeated_distance_m,30);
+
+    // Exercise the real controller, invitation schema, persisted score, and
+    // observer replay at both new scales, including a handoff inside a move.
+    const normal=await create({maze_difficulty:'normal'});
+    assert.equal(normal.config.maze_difficulty,'normal');
+    const summary='/runs/v1/runs?view=summary&limit=1';
+    const row=(await request(summary)).runs[0];
+    assert.equal(row.run_id,normal.run_id);
+    assert.deepEqual(row.config,{maze_mode:'explore',maze_difficulty:'normal',seed:42});
+    assert.equal((await request(summary,token)).runs[0].config,undefined);
+    assert.deepEqual((await request('/runs/v1/runs/'+normal.run_id+'?view=panel')).config,row.config);
+    assert.equal((await request('/runs/v1/prompt-runs/'+normal.request_id)).run.config.maze_difficulty,'normal');
+    const medium=await pilot(mcp,normal);
+    await verify(server,medium);
+    assert(medium.run.maze_score.shortest_distance_m>=800);
+
+    const hardCaps=await mcp('get_capabilities',{scene_id,maze_mode:'explore',maze_difficulty:'hard'});
+    assert.match(hardCaps.workflow,/21×21.*12 米.*6 米/);
+    assert.equal(hardCaps.scenes[0].maze_difficulty,'hard');
+    for(const change of [{maze_difficulty:'custom'},{maze_mode:undefined,maze_difficulty:'hard'}]){
+      assert.equal((await request(root,operator,{...offer,...change},409)).code,'invalid_maze_config');
+    }
+    // This seed exercises the 64-obstacle limit without an exhaustive walk.
+    const hard=await request(root,operator,{...offer,seed:7,maze_difficulty:'hard'});
+    grant=await request(root+'/claim',hard.code,{request_id:randomUUID()});
+    assert.equal(grant.run.config.maze_difficulty,'hard');
+    assert.equal(grant.run.config.max_ticks,3600);
+    const schema=grant.tools.find(t=>t.name==='box_submit_action').inputSchema.properties.action.oneOf;
+    assert.deepEqual(schema.find(v=>v.properties.direction).properties.direction.properties.distanceM.enum,[6,12]);
+    const large=await pilot(invite,grant.run,async()=>{
+      const {run_id}=grant.run;
+      const resume=await request(root+'/'+hard.id+'/resume',operator,{run_id});
+      grant=await request(root+'/claim',resume.code,{request_id:randomUUID()});
+      assert.equal(grant.run.config.maze_difficulty,'hard');
+      assert.match(grant.instructions.join(''),/21×21.*12 米.*6 米/);
+    });
+    await verify(server,large,12);
+    assert(large.run.maze_score.shortest_distance_m>medium.run.maze_score.shortest_distance_m);
+    assert.equal((await request(root+'/'+hard.id)).config.maze_difficulty,'hard');
+
+    const direct=await create({maze_difficulty:'hard'});
+    assert.equal(direct.config.max_ticks,3600);
+    await assert.rejects(()=>mcp('submit_action',{run_id:direct.run_id,control_epoch:direct.control_epoch,agent_id,
+      action:action(0,direction(0,30))}),{code:'maze_move_not_available'});
+    await mcp('cancel_run',{run_id:direct.run_id,control_epoch:direct.control_epoch,request_id:randomUUID()});
 
     // A budget can expire before the next junction. Use the actual partial
     // distance and never award an efficiency above zero to an unfinished run.

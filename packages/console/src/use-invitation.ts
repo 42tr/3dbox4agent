@@ -5,7 +5,7 @@ import type {MazeScore} from './maze-results';
 
 export type Progress={
   scene_id:string;scene_sha256?:string|null;
-  config:{seed:number;physics_mode:string;maze_mode?:'explore'}; objective:QuickScene['template']['objective'];
+  config:{seed:number;physics_mode:string;maze_mode?:'explore';maze_difficulty?:string}; objective:QuickScene['template']['objective'];
   maze_score?:MazeScore;
   status:'waiting'|'expired'|'revoked'|'starting'|'running'|'stopping'|'completed'|'failed'|'timeout'|'cancelled';
   run_id?:string;phase?:string;tick?:number;archive_status?:string;reason?:string;
@@ -53,6 +53,7 @@ function matches(scene:QuickScene,data:Progress){
   const objective=scene.template.objective;
   return data.scene_id===scene.id&&data.config.seed===scene.seed&&data.config.physics_mode===scene.physics
     &&data.config.maze_mode===scene.mazeMode
+    &&(!scene.mazeMode||(data.config.maze_difficulty??'easy')===scene.mazeLevel?.id)
     &&(data.scene_sha256??undefined)===scene.snapshot?.digest
     &&data.objective.type===objective.type&&data.objective.instruction===objective.instruction
     &&JSON.stringify('task_ids' in data.objective?data.objective.task_ids:[])===JSON.stringify('task_ids' in objective?objective.task_ids:[]);

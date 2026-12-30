@@ -39,18 +39,28 @@
 
 ### 迷宫自主探索
 
-在 **日晷花园迷宫 → Agent 接入** 选择 **自主探索**，再复制一次性邀请或 MCP 提示词。**换个种子** 只影响这次独立测试，**恢复原值** 会重新使用工作台种子。相同种子可复现相同布局。观察者可以看全图，右侧 **探索轨迹** 按当前播放步显示已走路线、重复路段和可选方向。青色表示首次经过，橙色表示重复经过。
+在 **日晷花园迷宫 → Agent 接入** 选择 **自主探索** 和难度，再复制一次性邀请或 MCP 提示词。首次选择探索时，控制台默认选中 **标准**。**换个种子** 只影响这次独立测试，**恢复原值** 会重新使用工作台种子。难度和种子都相同才能复现同一布局。观察者可以看全图，右侧 **探索轨迹** 按当前播放步显示已走路线、重复路段和可选方向。青色表示首次经过，橙色表示重复经过。
 
-探索模式使用运动学，只有一辆巡游车和一个出口确认任务。南门、北门和中央日晷泉的位置固定，其余通道按种子生成。9 × 9 个位置中，日晷泉占据中心，余下 80 个位置由 79 条双向通道连通。
+三档都使用 256 × 256 米的花园，南门、北门和中央日晷泉的位置固定。日晷泉占据中心格，其余位置由双向通道连通。难度越高，格子越密，探索范围越大。巡游车使用运动学，每走一整格需要 4 步，到达北门后还需完成出口确认。
 
-管理员签发探索邀请时传入 `{"scene_id":"garden-maze-v1","seed":42,"physics_mode":"kinematic","maze_mode":"explore"}`。已配置 MCP 时，先用 `box_get_capabilities` 传 `scene_id` 和 `maze_mode` 核对探索规则，再用 `box_create_run` 传相同的场景 ID、新的 `request_id`、返回的 `scenes[0].objective` 以及以下 `config`。
+| 难度 | `maze_difficulty` | 网格 | 可达位置 | 整格 / 半格 | 邀请步数上限 |
+| --- | --- | --- | --- | --- | --- |
+| 入门 | `easy` | 9×9 | 80 | 30 / 15 米 | 1,000 |
+| 标准 | `normal` | 13×13 | 168 | 20 / 10 米 | 1,500 |
+| 困难 | `hard` | 21×21 | 440 | 12 / 6 米 | 3,600 |
+
+标准档的最短路线经过至少 8 个岔路口，困难档至少 16 个。不同种子下，Agent 实际走过的距离和错转次数取决于每次选路。比较不同策略时，固定难度和种子，再查看路线效率、错误转向和折返次数。
+
+`maze_difficulty` 只用于 `maze_mode="explore"`。为兼容旧客户端，接口省略难度时使用入门档，旧运行保留原布局。
+
+管理员签发探索邀请时传入 `{"scene_id":"garden-maze-v1","seed":42,"physics_mode":"kinematic","maze_mode":"explore","maze_difficulty":"normal"}`。已配置 MCP 时，先用 `box_get_capabilities` 传 `scene_id`、`maze_mode` 和 `maze_difficulty`，从 `maze_difficulties` 查看各档网格边长 `side` 和邀请步数上限 `invitation_ticks`，再用 `box_create_run` 传相同的场景 ID、新的 `request_id`、返回的 `scenes[0].objective` 以及以下 `config`。
 
 ```json
-{"seed":42,"maze_mode":"explore","physics_mode":"kinematic","dispatch_mode":"external","execution_mode":"primitive"}
+{"seed":42,"maze_mode":"explore","maze_difficulty":"normal","physics_mode":"kinematic","dispatch_mode":"external","execution_mode":"primitive"}
 ```
 
 1. 用 `box_observe` 传 `view="agent"`、`agent_id="rover-1"`。读取 `observation.position`、`moves`、`pending_action`、`at_exit` 和 `exit_assigned`。坐标以米为单位，x 向东，y 向南。Agent 需要自己保存已访问的位置和待探索岔路。续接后先检查是否有未完成动作。
-2. 从 `moves` 里选择一个对象，原样放入 `box_submit_action` 的 `action.direction`。例如起点有北向通道时可提交 `{"type":"move","direction":{"bearingDeg":0,"distanceM":30},"requestId":"move-1","targetTick":1,"expiresTick":21}`。方位角 0、90、180、270 分别指北、东、南、西。30 米到相邻位置，15 米停在中段，中段可前进或后退 15 米。服务端拒绝全图观察、坐标导航、跨墙移动和 `execute_task`。
+2. 从 `moves` 里选择一个对象，原样放入 `box_submit_action` 的 `action.direction`。例如标准档的起点有北向通道时可提交 `{"type":"move","direction":{"bearingDeg":0,"distanceM":20},"requestId":"move-1","targetTick":1,"expiresTick":21}`。方位角 0、90、180、270 分别指北、东、南、西。路口同方向的较长距离到达相邻位置，较短距离停在中段，中段只能前进或后退半格。服务端拒绝全图观察、坐标导航、跨墙移动和 `execute_task`。
 3. 有待执行动作时，用 `box_advance` 传 `max_ticks=4` 和 `until=["action_finished","failure"]`，随后观察新位置。每次新动作从 `tick+1` 开始。所有写入携带最新 `control_epoch`，推进和派工还需携带最新 `expected_revision`。同一请求重试使用原参数和原 ID。
 4. 当 `at_exit=true` 且没有待执行动作时，如未派工，用 `box_assign_task` 把 `exit` 分配给 `rover-1`。已派工后提交 `work_task`，携带 `taskId="exit"`、动作请求 ID 和起止步数，省略 `operation`。推进到终态，再用 `box_get_run` 核对 `result.success` 和 `result.reason`。
 
@@ -87,7 +97,7 @@
 - 管理员通过 `POST /console-api/runs/v1/invitations/{id}/resume` 为原邀请签发续接码，正文只含 `run_id`。有效期不超过 5 分钟，并受本轮剩余空闲时间和总时限约束。
 - Agent 向提示词中的 `POST /control/runs/v1/invitations/claim` 发送邀请码或续接码作为 Bearer，JSON 正文只含随机 UUID v4 字段 `request_id`。发送前在安全临时存储中保留本次领取 ID，收取令牌后由父进程或临时密钥存储保管，避免解析程序退出时一起丢失。不要公开请求 ID 或凭据，禁止跟随重定向。结束后清除临时凭据。
 - 领取返回 `run`、`access_token`、`tools_url`、`tools` 与 `instructions`。先发回 `run.console_url`，再以临时访问令牌作为 Bearer，向同源的 `tools_url` 加工具名 POST 参数对象。工具限于本轮的 `box_get_run`、`box_observe`、`box_assign_task`、`box_submit_action` 和 `box_advance`。迷宫邀请只允许定向移动和到站作业，其他场景的普通邀请使用 `execute_task`。不要在链接、日志或对话里回显凭据。
-- 六站巡游邀请最多 2,000 步，其他邀请最多 1,000 步。每次运行限时 15 分钟，等待 Agent 操作超过 5 分钟会超时。进入归档阶段后只允许查询，终态后有 60 秒可取回结果。工作区最多同时保留 12 份待领邀请、运行 4 个临时测试，每小时最多签发 60 份。实际并发也受 World 空闲名额限制。
+- 六站巡游邀请最多 2,000 步，自主探索按[难度](#迷宫自主探索)确定步数，其他邀请最多 1,000 步。每次运行限时 15 分钟，等待 Agent 操作超过 5 分钟会超时。进入归档阶段后只允许查询，终态后有 60 秒可取回结果。工作区最多同时保留 12 份待领邀请、运行 4 个临时测试，每小时最多签发 60 份。实际并发也受 World 空闲名额限制。
 
 临时工具成功时直接返回 JSON。顶层都有 `run_id`、`tick`、`control_epoch` 和 `world_revision`。同一写入请求重试返回该次写入的原回执。若期间已推进，先用 `box_get_run` 核对最新版本。
 

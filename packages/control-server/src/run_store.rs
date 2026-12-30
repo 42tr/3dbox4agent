@@ -153,7 +153,9 @@ impl Store {
             "SELECT id, json_extract(body,'$.objective.instruction'),
                 CASE WHEN ?3 IS NOT NULL AND json_type(body,'$.assessment')='object'
                      THEN NULL ELSE json_extract(body,'$.owner_label') END,
-                json_extract(body,'$.status'), json_extract(body,'$.phase'), json_extract(body,'$.tick')
+                json_extract(body,'$.status'), json_extract(body,'$.phase'), json_extract(body,'$.tick'),
+                json_extract(body,'$.config.maze_mode'), json_extract(body,'$.config.maze_difficulty'),
+                json_extract(body,'$.config.seed')
              FROM task_runs WHERE rowid < ?1 {scope} ORDER BY rowid DESC LIMIT ?2"
         ))?;
         let rows = q.query_map(params![boundary, count, owner], |r| {
@@ -166,6 +168,15 @@ impl Store {
             });
             if let Some(label) = r.get::<_, Option<String>>(2)? {
                 item["owner_label"] = label.into();
+            }
+            // Let operators distinguish exploration runs with identical objectives.
+            // The integration listing stays unchanged and carries no scene data.
+            if owner.is_none() && r.get::<_, Option<String>>(6)?.as_deref() == Some("explore") {
+                item["config"] = json!({
+                    "maze_mode":"explore",
+                    "maze_difficulty":r.get::<_, Option<String>>(7)?.as_deref().unwrap_or("easy"),
+                    "seed":r.get::<_, Option<u32>>(8)?,
+                });
             }
             Ok(item)
         })?;

@@ -1024,7 +1024,8 @@ function App(){
        </button></li>)}
       </ul>}
       <div hidden={listExpanded} className="mc-inspector">
-      {reviewResults?<ReviewList {...stepProps}/>:inspectedAgent?<section className="mc-device-detail" data-detail={detail}
+      {reviewResults?<><ReviewList {...stepProps}/>{s.mazeView&&<MazeTrace view={s.mazeView}/>}</>:
+       inspectedAgent?<section className="mc-device-detail" data-detail={detail}
        data-archived={cameraHistory||s.done} data-observations={!!inspector} aria-label={deviceTitle(inspectedAgent)+' 详情'}
        onFocusCapture={event=>{
         if(!focused&&!isPinned&&event.target.matches('.mc-inline-device-actions :is(input,select,textarea)')){
