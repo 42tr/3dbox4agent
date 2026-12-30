@@ -531,6 +531,13 @@ async function verifyContentionResults(page,url,base,token) {
     // Record the transient UI before starting the call. On a busy renderer
     // the progress bar can disappear between two Playwright round trips.
     await feed.evaluate(panel => {
+      const clock = document.getElementById('clock');
+      window.displayedTicks = [Number(clock.textContent.slice(2))];
+      window.trackPlayback = new MutationObserver(() => {
+        const tick = Number(clock.textContent.slice(2));
+        if (tick !== window.displayedTicks.at(-1)) window.displayedTicks.push(tick);
+      });
+      window.trackPlayback.observe(clock, {subtree:true, childList:true, characterData:true});
       const observer = new MutationObserver(() => {
         const bar = panel.querySelector('progress');
         if (bar?.value > 0 && bar.checkVisibility({visibilityProperty: true})) {
@@ -540,6 +547,8 @@ async function verifyContentionResults(page,url,base,token) {
       });
       observer.observe(panel, {subtree: true, childList: true, attributes: true, attributeFilter: ['value']});
     });
+    const observerRate = page.getByLabel('回放速度', {exact:true});
+    await observerRate.selectOption('0.5');
     const progress = feed.getByRole('progressbar');
     let advance = await mcpTool('box_advance', {...args, request_id: 'advance',
       expected_revision: action.world_revision, max_ticks: 25, until: []});
@@ -562,12 +571,27 @@ async function verifyContentionResults(page,url,base,token) {
     }
     await page.waitForFunction(() => document.querySelector('.mc-feed .mc-agent-meta')?.textContent.includes('1/5'));
     await page.locator('.mc-feed').getByText('World 变化', {exact: true}).first().waitFor();
+    await page.getByRole('button', {name:'暂停画面', exact:true}).click();
+    const clock = page.locator('#clock');
+    const pausedAt = await clock.textContent();
+    await page.locator('.mc-mission-state').filter({hasText:'画面已暂停'}).waitFor();
+    await firstFollow.waitFor();
+    await observerRate.selectOption('2');
+    assert.equal(await clock.textContent(),pausedAt,'changing the local speed does not resume the observer');
+    await page.getByRole('button', {name:'继续播放', exact:true}).click();
     const latestCamera = `${cameraSelector}[data-rendered-tick="${advance.end_tick}"]`;
     await page.waitForFunction(selector => {
       const card = document.querySelector(selector);
       const inset = document.querySelector('.mc-scene-camera canvas');
       return card && card.dataset.renderedTick === inset?.dataset.renderedTick && card.toDataURL() === inset.toDataURL();
     }, latestCamera);
+    const shown = await page.evaluate(() => {
+      window.trackPlayback.disconnect();
+      return window.displayedTicks;
+    });
+    assert.deepEqual(shown, Array.from({length:26}, (_, i) => view.observation.tick + i),
+      'when the Agent advances in batches the observer must show each tick, in order');
+    await observerRate.selectOption('1');
     await waitForCenteredAgent(page, agent.id, agentName);
     if (process.env.BOX_BROWSER_SCREENSHOT) {
       await page.screenshot({path: process.env.BOX_BROWSER_SCREENSHOT, fullPage: true});

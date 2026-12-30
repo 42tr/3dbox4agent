@@ -4,6 +4,14 @@ const E=require('../src/engine');
 const s=E.create(42,'nearest',E.getScene('lunar-terrain-v1'),{dispatchMode:'external'}),rover=s.agents.find(a=>a.role==='rover');
 for(const other of s.agents.filter(a=>a.id!==rover.id)){other.x=90;other.y=90}rover.x=60;rover.y=50;assert(E.injectLowEnergy(s,rover.id,5).ok);const start=rover.battery;const estimate=E.observe(s,rover.id).self.returnEnergyEstimate;
 assert(estimate>30*.045,'ground estimate includes soft terrain');
+// Playback does not need a new route to the charger for every panel and tick.
+// The default observation and the rest of the snapshot must remain identical.
+const snapshot=E.snapshot(s),full=E.observe(snapshot,rover.id);
+const display=E.observe(snapshot,rover.id,{includeReturnEnergy:false});
+assert.equal(full.self.returnEnergyEstimate,estimate);
+delete full.self.returnEnergyEstimate;
+assert.deepEqual(display,full);
+assert.equal(E.observe(snapshot,rover.id).self.returnEnergyEstimate,estimate);
 assert(E.submitAction(s,rover.id,{requestId:'estimate-check',type:'charge',targetTick:1,expiresTick:50}).ok);
 for(let i=0;i<150&&s.actions[0].phase!=='charging';i++)E.step(s);
 const action=s.actions[0];assert.equal(action.phase,'charging');assert(Math.hypot(rover.x-s.chargingStation[0],rover.y-s.chargingStation[1])<=3);const remaining=E.observe(s,rover.id).self.returnEnergyEstimate;assert(Math.abs(start-(rover.battery-action.energyAdded)+remaining-estimate)<1e-7,'travel plus the remaining static route agrees with the original estimate');

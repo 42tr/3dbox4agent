@@ -10,16 +10,27 @@ const histories=new WeakMap();
 const encoder=new TextEncoder();
 const windowLimits={maxFrames:2000,maxBytes:16*1048576};
 
-function appendLive(frames,world,revision,index,limits=windowLimits){
+function pack(h,part){
+ if(h.error)return;
+ h.pending+=part;
+ if(h.pending.length>=256*1024){h.parts.push(new Blob([h.pending]));h.pending=''}
+}
+
+function appendLive(frames,world,revision,index,{
+ maxFrames=windowLimits.maxFrames,maxBytes=windowLimits.maxBytes,
+ playback=false,
+}={}){
  let h=histories.get(frames);
  if(!h){
   h={first:revision,last:revision-1,firstTick:world.tick,pin:null,sizes:[],bytes:0,
-   total:2,parts:[],pending:'',error:''};
+   total:2,parts:[],pending:'',unplayed:[],unplayedBytes:0,error:''};
   histories.set(frames,h);
  }
  if(revision!==h.last+1)throw Error('实时快照版本不连续');
- const follow=!frames.length||index===frames.length-1;
+ const follow=!frames.length||index===frames.length-1&&(!playback||world.tick===frames[index].tick);
  if(h.pin!==null&&index>0){
+  for(const frame of h.unplayed)pack(h,frame.part);
+  h.unplayed=[];h.unplayedBytes=0;
   frames.shift();index--;h.pin=null;
  }
  const size=encoder.encode(JSON.stringify(world)).byteLength;
@@ -31,17 +42,50 @@ function appendLive(frames,world,revision,index,limits=windowLimits){
   if(h.error){h.parts=[];h.pending=''}
  }
  // Always keep the latest world, plus at most one separately pinned selection.
- while(h.sizes.length>1&&(h.sizes.length>limits.maxFrames||h.bytes>limits.maxBytes)){
-  const pos=h.pin===null?0:1;
-  if(!h.error){
-   h.pending+=JSON.stringify(frames[pos])+',';
-   if(h.pending.length>=256*1024){h.parts.push(new Blob([h.pending]));h.pending=''}
+ while(h.sizes.length>1&&(h.sizes.length>maxFrames||h.bytes>maxBytes)){
+  const pos=h.pin===null?0:1,oldest=revision-h.sizes.length+1,bytes=h.sizes[0]+1;
+  // Keep the unplayed part of the export prefix individually readable.
+  // Even if the full archive expires, retain a bounded, contiguous queue.
+  const queue=playback&&h.pin!==null&&oldest===h.pin+h.unplayed.length+1&&
+   h.unplayed.length<Replay.MAX_FRAMES&&h.unplayedBytes+bytes<=Replay.MAX_BYTES;
+  if(!h.error||queue){
+   const part=JSON.stringify(frames[pos])+',';
+   if(queue){h.unplayed.push({tick:frames[pos].tick,part,bytes});h.unplayedBytes+=bytes}
+   else pack(h,part);
   }
-  if(!follow&&index===pos)h.pin=revision-h.sizes.length+1;
+  if(!follow&&index===pos)h.pin=oldest;
   else{frames.splice(pos,1);if(index>pos)index--}
   h.bytes-=h.sizes.shift();
  }
  return follow?frames.length-1:index;
+}
+
+// Report a real discontinuity only after exhausting the compact prefix.
+// A user can then choose the next available tick or the live edge.
+function playbackGap(frames,index){
+ const h=histories.get(frames);
+ if(index!==0||h?.pin==null||!h.error||frames[1].tick<=frames[0].tick+1)return 0;
+ return h.unplayed.some(f=>f.tick>frames[0].tick)?0:frames[1].tick-frames[0].tick-1;
+}
+function nextLiveTick(frames,index){
+ const h=histories.get(frames);
+ if(index===0&&h?.unplayed.length){
+  const next=h.unplayed.find(f=>f.tick>frames[0].tick);
+  // At the window boundary prefer the final revision of a tick, even if
+  // its first revision has already rolled out.
+  if(next&&next.tick<frames[1].tick){
+   let frame;
+   while(h.unplayed.length&&h.unplayed[0].tick<=next.tick){
+    frame=h.unplayed.shift();
+    h.unplayedBytes-=frame.bytes;
+    pack(h,frame.part);
+    h.pin++;
+   }
+   frames[0]=JSON.parse(frame.part.slice(0,-1));
+   return 0;
+  }
+ }
+ return Replay.step(frames,index,1,'tick');
 }
 
 function pinned(frames){return histories.get(frames)?.pin!=null}
@@ -91,7 +135,7 @@ function archiveBlob(input,windowOnly=false){
   const hot=archive.frames.slice(-h.sizes.length);
   const metadata={...archive,coverage:coverage(archive.frames,h.last,archive.coverage?.start==='partial',windowOnly)};
   // Every cold frame has a trailing comma and at least one hot frame follows.
-  parts=[beforeField(metadata,'frames'),'[',...(windowOnly?[]:[...h.parts,h.pending]),JSON.stringify(hot).slice(1),'}'];
+  parts=[beforeField(metadata,'frames'),'[',...(windowOnly?[]:[...h.parts,h.pending,...h.unplayed.map(f=>f.part)]),JSON.stringify(hot).slice(1),'}'];
   if(archive!==report){parts.unshift(beforeField(windowOnly?{...report,historyTruncated:true}:report,'archive'));parts.push('}')}
   if(report!==input){parts.unshift(beforeField(input,'report'));parts.push('}')}
  }else parts=[JSON.stringify(input)];
@@ -174,7 +218,7 @@ async function readJournal(source,fetchWorld,current=()=>true){
  return {snapshots,info};
 }
 
-const api={archiveBlob,appendLive,pinned,frameRevision,info,coverage,readJournal};
+const api={archiveBlob,appendLive,nextLiveTick,playbackGap,pinned,frameRevision,info,coverage,readJournal};
 if(typeof module!=='undefined')module.exports=api;
 else root.SandboxReplayFiles=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
