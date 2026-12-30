@@ -23,12 +23,12 @@ function selectedIsCustom(){return window.SandboxWorldSettings.customSettings(wo
 function draftRunConfig(){
  return window.SandboxWorldSettings.settingsSession(E,{values:worldConfig,customLabel:customSceneLabel,server:serverSettingsAvailable,rays:raySettingsAvailable},customScene);
 }
-function currentRunConfig(){
+function currentRunConfig(world=state,scene=currentScene,custom=currentCustom){
  return {
-  seed:state.seed,policy:state.policy,sceneId:currentScene.id,...(currentCustom?{scene:currentScene}:{}),
-  dispatchMode:state.dispatchMode,executionMode:state.executionMode||'auto',
-  physicsMode:state.physicsMode||'kinematic',
-  sensorMode:state.sensorModel==='rapier-ray-v1'?'rapier':'geometry'
+  seed:world.seed,policy:world.policy,sceneId:scene.id,...(custom?{scene}:{}),
+  dispatchMode:world.dispatchMode,executionMode:world.executionMode||'auto',
+  physicsMode:world.physicsMode||'kinematic',
+  sensorMode:world.sensorModel==='rapier-ray-v1'?'rapier':'geometry'
  };
 }
 function fallbackGraphics(error){graphicsFailure=window.SandboxGraphics.failure(error);park=null;is3d=false;$('map3d').hidden=true;$('map').hidden=false;$('camera').hidden=true;$('viewmode').hidden=true;$('renderQuality').disabled=true;$('viewhelp').textContent=graphicsFailure.title;$('viewhelp').title=graphicsFailure.body+' '+graphicsFailure.help;render()}
@@ -206,6 +206,21 @@ async function request(path,method='GET',data,credential=remoteToken,signal){
  let result;try{result=await response.json()}catch{throw Object.assign(Error('世界服务返回了非 JSON 响应（HTTP '+response.status+'）'),{status:response.status,route:path})}
  if(!response.ok)throw Object.assign(new Error(result.error||response.status),{status:response.status,route:path});return result;
 }
+// Only repeat connection reads and creation with its original idempotency key.
+// Live commands and restarts have their own recovery rules.
+async function retryConnectionRequest(load){
+ const generation=epoch,started=Date.now();
+ const current=()=>generation===epoch&&!remoteId&&!importedArchive;
+ for(const delay of [300,900,0]){
+  try{return await load()}
+  catch(error){
+   const transient=error.name==='TypeError'||[408,500,502,503,504].includes(error.status);
+   if(!delay||!transient||error.message==='world_process_exited'||!current()||Date.now()-started>=15000)throw error;
+   await new Promise(resolve=>setTimeout(resolve,delay));
+   if(!current())throw error;
+  }
+ }
+}
 async function cameraFrame(agentId,view,signal){
  if(!remoteId||!remoteToken)return null;
  const params=new URLSearchParams({yaw:String(view.yaw),pitch:String(view.pitch)});
@@ -356,8 +371,8 @@ function validSessionCredential(id,credential){
 function rememberServerSession(){
  viewDisconnected=false;
  // Imported replay presentation must never become the live session's resume metadata.
- const live=parkedLive||{currentScene,currentCustom,sceneRelease:liveSceneRelease};
- savedServerSession={id:remoteId,credential:remoteToken,sceneId:live.currentScene.id,...(live.currentCustom?{scene:live.currentScene}:{}),
+ const live=parkedLive||{state,currentScene,currentCustom,sceneRelease:liveSceneRelease};
+ savedServerSession={id:remoteId,credential:remoteToken,...currentRunConfig(live.state,live.currentScene,live.currentCustom),
   ...(live.sceneRelease?.taskSceneId===live.currentScene.id?{taskSceneId:live.currentScene.id}:{})};
 }
 function retireSession(id,credential){
@@ -430,6 +445,23 @@ function restoreAgentSettings(login){
  }
  Object.assign(worldConfig,login.values);
 }
+function restoreRunSettings(config){
+ const defaults=window.SandboxWorldSettings.defaultWorldSettings;
+ if(config.scene){customScene=config.scene;customSceneLabel='自定义：'+customScene.name}
+ // Older tabs only cached the scene and credentials.
+ Object.assign(worldConfig,defaults,{
+  scenario:config.scene?'_custom':config.sceneId,seed:String(config.seed??defaults.seed),policy:config.policy??defaults.policy,
+  physicsMode:config.physicsMode??defaults.physicsMode,sensorMode:config.sensorMode??defaults.sensorMode,
+  dispatchMode:config.dispatchMode??defaults.dispatchMode,executionMode:config.executionMode??defaults.executionMode,
+ });
+}
+async function loadSessionPresentation(scene,taskSceneId,loginSettings){
+ if(!scene||taskSceneId!==scene.id)return null;
+ try{
+  const release=loginSettings?.release?.taskSceneId===taskSceneId?loginSettings.release:await window.SandboxSceneReleases.loadTaskRelease(taskSceneId);
+  return {...release,taskSceneId};
+ }catch{return null}
+}
 async function resumeServerSession(loginSettings=null){
  if(!savedServerSession||remoteId||busy||remoteObserver)return;
  const session=savedServerSession;
@@ -437,39 +469,30 @@ async function resumeServerSession(loginSettings=null){
  busy=true;connectionError='';$('connect').textContent='恢复世界会话';render();
  try{
   const [history,metadata]=await Promise.all([
-   readServerHistory(session),
-   request('/sessions/'+session.id+'/recording-context','GET',undefined,session.credential),
+   retryConnectionRequest(()=>readServerHistory(session)),
+   retryConnectionRequest(()=>request('/sessions/'+session.id+'/recording-context','GET',undefined,session.credential)),
   ]);
   if(token!==epoch)return;
   const scene=session.scene?E.normalizeScene(session.scene):E.getScene(session.sceneId);
-  let savedRelease=null;
-  if(session.scene&&session.taskSceneId===scene.id){
-   try{
-    const release=loginSettings?.release?.taskSceneId===scene.id?loginSettings.release:await window.SandboxSceneReleases.loadTaskRelease(scene.id);
-    savedRelease={...release,taskSceneId:scene.id};
-   }catch{worldSettingsNotice='本机任务场景或模型已不可用，已恢复服务器上的运行配置。'}
-   if(token!==epoch)return;
-  }
+  const savedRelease=await loadSessionPresentation(session.scene,session.taskSceneId,loginSettings);
+  if(token!==epoch)return;
+  if(session.taskSceneId&&!savedRelease)worldSettingsNotice='本机任务场景或模型已不可用，已恢复服务器上的运行配置。';
   token=attachServerSession(session,history,SandboxRecordingContext.fromSession(metadata),scene);
   draftSceneRelease=savedRelease;
   if(savedRelease){liveSceneRelease=savedRelease;park?.setPresentation(savedRelease);rememberServerSession()}
-  if(currentCustom){customScene=currentScene;customSceneLabel='自定义：'+currentScene.name;}
-  Object.assign(worldConfig,window.SandboxWorldSettings.defaultWorldSettings,{
-   scenario:currentCustom?'_custom':scene.id,seed:String(state.seed),policy:state.policy,
-   physicsMode:state.physicsMode||'kinematic',sensorMode:state.sensorModel==='rapier-ray-v1'?'rapier':'geometry',
-   dispatchMode:state.dispatchMode,executionMode:state.executionMode||'auto',
-  });
+  restoreRunSettings(savedServerSession);
   restoreAgentSettings(loginSettings);
   if([1,2,5].includes(history.speed))$('speed').value=String(history.speed);
  }catch(error){
   if(token!==epoch)return;
-  if([401,403,404].includes(error.status)){
+  if((error.status===404&&error.message==='session_not_found')||error.message==='world_process_exited'){
+   savedServerSession=null;
+   if(error.message==='world_process_exited')retireSession(session.id,session.credential);
+   connectionError='原会话已结束。可以连接世界服务开始新运行。';
+   return 'ended';
+  }else if([401,403].includes(error.status)){
    savedServerSession=null;$('connect').textContent='连接世界服务';
    connectionError='原会话已结束或凭据已失效。可以连接世界服务开始新运行。';
-  }else if(error.message==='world_process_exited'){
-   savedServerSession=null;$('connect').textContent='连接世界服务';
-   retireSession(session.id,session.credential);
-   connectionError='原会话的世界进程已退出。可以连接世界服务开始新运行。';
   }else connectionError='恢复世界会话失败。'+error.message;
  }finally{
   if(token===epoch){busy=false;saveWorldSessionCache();render()}
@@ -524,19 +547,21 @@ async function connectRemote(config=draftRunConfig(),leaveReplay=false){
  pendingWorldCreation??={
   key:Array.from(crypto.getRandomValues(new Uint8Array(32)),value=>value.toString(16).padStart(2,'0')).join(''),
   expiresAt:Date.now()+30*60*1000,config,
+  taskSceneId:config.scene?draftSceneRelease?.taskSceneId:undefined,
  };
  const attempt=pendingWorldCreation;
  saveWorldSessionCache();
  worldSettingsNotice=connectionError='';busy=true;render();
  try{
-  created=await request('/sessions','POST',{...attempt.config,creationKey:attempt.key,creationExpiresAt:attempt.expiresAt},null);
+  const input={...attempt.config,creationKey:attempt.key,creationExpiresAt:attempt.expiresAt};
+  created=await retryConnectionRequest(()=>request('/sessions','POST',input,null));
   if(!validSessionCredential(created.sessionId,created.adminToken)||created.sessionId===previous.id)throw Error('世界服务返回了无效会话。');
   if(token!==epoch)return false;
   // Prepare the new world before disturbing the live preview or the previous session.
   const recording=SandboxRecordingContext.fromSession(created);
   const scene=config.scene??E.getScene(config.sceneId);
   const session={id:created.sessionId,credential:created.adminToken,scene:config.scene};
-  const history=await readServerHistory(session);
+  const history=await retryConnectionRequest(()=>readServerHistory(session));
   if(token!==epoch)return false;
   token=attachServerSession(session,history,recording,scene);
   if(config.scene&&draftSceneRelease?.world.id===config.scene.id&&worldConfig.scenario==='_custom'){
@@ -563,14 +588,14 @@ async function connectRemote(config=draftRunConfig(),leaveReplay=false){
  }
 }
 function retryWorldCreation(){if(pendingWorldCreation)void connectRemote(pendingWorldCreation.config)}
-let parkedLive=null,healthChecking=false,remoteStale=false;
+let parkedLive=null,healthChecking=false,enteringWorkbench=true,remoteStale=false;
 async function checkWorldHealth(){
  if(healthChecking||remoteId||busy)return;
  healthChecking=true;connectionError='';render();
  const generation=epoch;
  try{
   if(!['http:','https:'].includes(location.protocol))throw Error('仿真需要通过 HTTP/HTTPS 访问世界服务；仍可查看已有回放。');
-  const data=await request('/health');
+  const data=await retryConnectionRequest(()=>request('/health'));
   if(![2,3].includes(data.protocol)||!data.features||!data.runtime)throw Error('世界服务协议不兼容（仅支持 2 / 3）。');
   if(generation!==epoch||remoteId)return;
   serverSettingsAvailable=true;
@@ -595,11 +620,17 @@ function renderEmptyMission(){
  $('journalforkmode').disabled=$('journalfork').disabled=!journalAvailable||!journalImported||journalBusy||busy||catalogBusy;
  // No live frame: do not leave the previous World or replay visible on either canvas.
  $('map3d').hidden=true;$('map').hidden=true;$('camera').hidden=true;
- $('connect').hidden=false;$('connect').disabled=busy||healthChecking;
- $('connect').textContent=healthChecking?'检测世界服务…':!serverSettingsAvailable?'重试世界服务':savedServerSession?'恢复世界会话':'连接世界服务';
- $('play').disabled=true;$('reset').disabled=busy||healthChecking||!serverSettingsAvailable;
+ const checking=healthChecking||enteringWorkbench&&!serverSettingsAvailable;
+ const connecting=busy||enteringWorkbench;
+ const statusLabel=checking?'正在检测世界服务':connecting?(savedServerSession?'正在恢复会话':'正在连接世界服务'):serverSettingsAvailable?'等待连接':'服务不可用';
+ $('connect').hidden=false;$('connect').disabled=connecting||checking;
+ $('connect').textContent=checking?'检测世界服务…':!serverSettingsAvailable?'重试世界服务':savedServerSession?'恢复世界会话':'连接世界服务';
+ $('play').disabled=true;$('reset').disabled=$('connect').disabled||!serverSettingsAvailable;
  const settings=worldSettingsContext();
- window.SandboxMissionUI?.update({sceneId:worldConfig.scenario,sceneName:'尚未连接世界服务',tick:0,running:false,done:false,failed:false,selected:'global',agents:[],tasks:[],events:[],frame:0,frames:0,is3d,available3d:!!park,graphicsFailure,source:'世界服务未连接',playDisabled:true,resetDisabled:$('reset').disabled,sceneDisabled:false,observer:false,remoteSession:false,connectAvailable:true,connectDisabled:$('connect').disabled,connectLabel:$('connect').textContent,connectionError,statusLabel:healthChecking?'正在检测世界服务':busy?(savedServerSession?'正在恢复会话':'正在连接世界服务'):serverSettingsAvailable?'等待连接':'服务不可用',settings,creationPending:!!pendingWorldCreation&&!busy,replay:{...replayNavigator.project(),canImport:!busy,canExport:false},speed:Number($('speed').value)});
+ window.SandboxMissionUI?.update({sceneId:worldConfig.scenario,sceneName:'尚未连接世界服务',tick:0,running:false,done:false,failed:false,selected:'global',agents:[],tasks:[],events:[],frame:0,frames:0,is3d,available3d:!!park,graphicsFailure,source:'世界服务未连接',playDisabled:true,resetDisabled:$('reset').disabled,sceneDisabled:false,observer:false,remoteSession:false,
+  connectAvailable:true,connectDisabled:$('connect').disabled,connectLabel:$('connect').textContent,
+  connectionError:enteringWorkbench?'':connectionError,statusLabel,settings,creationPending:!!pendingWorldCreation&&!$('connect').disabled,
+  replay:{...replayNavigator.project(),canImport:!busy,canExport:false},speed:Number($('speed').value)});
 }
 function enforceServiceControls(){
  for(const id of ['relayCompare','relayBatch','relayReplayDirect','relayReplayRelay','batchrun','riskcompare','routecompare','resiliencerun','linkbatchrun','energyrun','terrainbatchrun']){
@@ -1352,14 +1383,37 @@ async function enterWorkbench(){
    worldSettingsNotice='上次选择的本机任务场景已不可用，请重新选择。';
   }
  }
- if(generation!==epoch||remoteId||importedArchive||entryHash!==location.hash)return;
+ const stillHere=()=>generation===epoch&&!remoteId&&!importedArchive&&entryHash===location.hash;
+ if(!stillHere())return;
  if(loginSettings?.release&&(!savedServerSession||!serverSettingsAvailable||viewDisconnected)){
   restoreAgentSettings(loginSettings);render();
  }
  if(!serverSettingsAvailable||viewDisconnected)return;
  if(/^#(?:run=|catalog-replay=|runner-replay=)/.test(entryHash))return;
- if(savedServerSession)await resumeServerSession(loginSettings);
- else if(!entryHash&&!pendingWorldCreation)await connectFromWorkbench();
+ const session=savedServerSession;
+ if(session){
+  const result=await resumeServerSession(loginSettings);
+  if(result!=='ended'||!stillHere()||viewDisconnected)return;
+ }
+ // A fresh tool link needs no world. A reload may have interrupted a creation
+ // before the server returned its credentials. Reuse that exact request first.
+ const config=pendingWorldCreation?.config??session;
+ if(entryHash&&!config)return;
+ if(config){
+  const taskSceneId=(pendingWorldCreation??session).taskSceneId;
+  const release=await loadSessionPresentation(config.scene,taskSceneId,loginSettings);
+  if(!stillHere()||viewDisconnected)return;
+  draftSceneRelease=release;
+  restoreRunSettings(config);
+ }
+ const connected=await connectFromWorkbench();
+ if(connected&&config){
+  if(session)worldSettingsNotice='上次会话已结束，已按保存的配置连接新世界。';
+  restoreAgentSettings(loginSettings);render();
+ }
 }
-void enterWorkbench();
+void enterWorkbench().finally(()=>{
+ enteringWorkbench=false;
+ if(!remoteId&&!importedArchive)render();
+});
 </script></body></html>

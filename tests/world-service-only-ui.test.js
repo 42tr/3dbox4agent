@@ -31,12 +31,59 @@ const close=s=>new Promise(r=>{s.closeAllConnections();s.close(r)});
    if(message.text().includes('Multiple instances of Three.js'))errors.push(message.text());
    if(message.type()==='error')console.error('console:',message.text());
   });
+  await page.addInitScript(()=>{
+   window.promptedToConnect=false;
+   new MutationObserver((_,observer)=>{
+    if(document.querySelector('.mc-stage-empty .mc-pill'))window.promptedToConnect=true;
+    if(document.querySelector('.mc-source')?.textContent==='世界服务')observer.disconnect();
+   }).observe(document,{childList:true,subtree:true});
+  });
+  // Reload while the first creation response is in flight. World must return
+  // the same session when Console resends the request from this tab.
+  const lost=Promise.withResolvers();
+  await page.route('**/control/sessions',route=>lost.resolve(route.fetch()),{times:1});
   await page.goto(base);
-  await page.waitForFunction(()=>remoteId!==null&&frames.length>0&&!busy);
-  const firstId=await page.evaluate(()=>remoteId);
+  await page.waitForFunction(()=>!!pendingWorldCreation);
+  const {sessionId:firstId}=await (await lost.promise).json();
+  assert.ok(firstId);
+  await page.reload();
+  await page.waitForFunction(id=>remoteId===id&&frames.length>0&&!busy,firstId);
+  assert.equal(await page.evaluate(()=>window.promptedToConnect||!!pendingWorldCreation),false);
+  assert.equal(await page.evaluate(()=>state.sceneId),'garden-maze-v1');
+  const afterRecovery=requests.length;
+  // A temporary outage during reload must not replace a recoverable world.
+  const retryRoute=route=>route.fulfill({status:503,json:{error:'temporary_unavailable'}});
+  await page.route('**/control/world/health',retryRoute,{times:1});
+  await page.route('**/control/sessions/*/recording-context',retryRoute,{times:1});
   await page.reload();
   await page.waitForFunction(id=>remoteId===id&&!busy,firstId);
-  assert.equal(requests.filter(r=>r.method==='POST'&&r.path==='/sessions').length,1,'refresh reuses the first world');
+  assert.equal(await page.evaluate(()=>window.promptedToConnect),false);
+  // Persistent failures stop at the manual recovery control and keep the session.
+  let attempts=0;
+  await page.route('**/control/sessions/*/recording-context',route=>{attempts++;return retryRoute(route)});
+  await page.reload();
+  await page.getByRole('alert').filter({hasText:'恢复世界会话失败'}).waitFor();
+  assert.equal(attempts,3);
+  await page.unroute('**/control/sessions/*/recording-context');
+  await page.locator('.mc-stage-empty').getByRole('button',{name:'恢复世界会话'}).click();
+  await page.waitForFunction(id=>remoteId===id&&!busy,firstId);
+  assert.deepEqual(requests.slice(afterRecovery).filter(r=>r.method!=='GET'),[],'refresh reuses the first world');
+  // Once World confirms that the old session is gone, reconnect paused at T+0.
+  await page.getByRole('button',{name:'运行设置',exact:true}).click();
+  const settings=page.getByRole('dialog',{name:'场景与世界设置'});
+  await settings.locator('select[name=scenario]').selectOption('industrial-park-v2');
+  await settings.getByLabel('随机种子').fill('123');
+  await settings.getByRole('button',{name:'应用并重新开始',exact:true}).click();
+  await page.waitForFunction(()=>state.seed===123&&remoteId&&!busy&&!closingSessions.size);
+  const previous=await page.evaluate(()=>({id:remoteId,token:remoteToken}));
+  assert.equal((await fetch(worldUrl+'/sessions/'+previous.id,{method:'DELETE',headers:{authorization:'Bearer '+previous.token}})).status,200);
+  const beforeExpiry=requests.length;
+  await page.reload();
+  await page.waitForFunction(id=>remoteId&&remoteId!==id&&!busy,previous.id);
+  assert.deepEqual(await page.evaluate(()=>[state.sceneId,state.seed,state.tick,running]),['industrial-park-v2',123,0,false]);
+  assert.deepEqual(requests.slice(beforeExpiry).filter(r=>r.method!=='GET'),[{method:'POST',path:'/sessions'}]);
+  assert.equal(await page.evaluate(()=>window.promptedToConnect),false);
+  await settings.getByRole('button',{name:'关闭实验工具',exact:true}).click();
   assert.deepEqual(await page.evaluate(()=>['create','step','submitAction','assign','sendMessage'].filter(k=>typeof SandboxEngine[k]==='function')),[]);
   async function checkEmptyAccess(){
    assert.deepEqual(await page.evaluate(()=>({observer:$('observerjoin').disabled,journal:$('journalimport').disabled})),{observer:false,journal:false});
@@ -45,8 +92,6 @@ const close=s=>new Promise(r=>{s.closeAllConnections();s.close(r)});
     await page.evaluate(id=>$(id).click(),id);await chooser;
    }
   }
-  assert.equal(await page.evaluate(()=>state.sceneId),'garden-maze-v1');
-  await require('./fixtures/task-scenes').openIndustrialPark(page);
   const session=await page.evaluate(()=>({id:remoteId,token:remoteToken}));
   assert.equal(await page.evaluate(()=>running),false,'creation must stay paused');
   await page.getByRole('button',{name:'展开全部 15 台设备'}).click();
@@ -121,7 +166,9 @@ const close=s=>new Promise(r=>{s.closeAllConnections();s.close(r)});
   await page.unroute('**/control/sessions/**');
   assert.equal(await page.evaluate(()=>!!importedArchive),false);
   const beforeDisconnect=requests.length;
-  await page.evaluate(()=>disconnectWorld());
+  await page.locator('summary[aria-label="运行选项"]').click();
+  await button('断开连接').click();
+  await page.locator('.mc-stage-empty').waitFor();
   await page.reload();
   await page.waitForFunction(()=>serverSettingsAvailable&&!healthChecking);
   assert.equal(await page.evaluate(()=>remoteId),null,'explicit disconnect survives refresh');
@@ -160,7 +207,7 @@ const close=s=>new Promise(r=>{s.closeAllConnections();s.close(r)});
   assert.equal(await page.evaluate(()=>currentScene.id),'replay-scene-b');
   const beforeReplayDisconnect=requests.length;
   await page.evaluate(()=>disconnectWorld());
-  assert.deepEqual(await page.evaluate(()=>savedServerSession),{id:session.id,credential:session.token,sceneId:liveA.scene.id,...(liveA.custom?{scene:liveA.scene}:{})});
+  assert.deepEqual(await page.evaluate(()=>savedServerSession),{id:session.id,credential:session.token,...liveA.config});
   assert.equal(requests.slice(beforeReplayDisconnect).filter(r=>r.method!=='GET').length,0,'disconnect during replay must not create, pause or delete');
   await page.evaluate(()=>resumeServerSession());
   await page.waitForFunction(()=>!!remoteId&&!busy&&!remoteStale);
@@ -214,6 +261,6 @@ const close=s=>new Promise(r=>{s.closeAllConnections();s.close(r)});
   await page.getByRole('button',{name:'重试世界服务',exact:true}).first().click();
   await page.waitForFunction(()=>remoteId!==null&&!busy&&!running);
   assert.deepEqual(errors,[]);
-  console.log('world-service-only browser: startup, engine boundary, paused create, replay isolation, disconnect, resume, confirmed end, health errors passed');
+  console.log('world-service-only browser: interrupted creation, bounded recovery, expired session, engine boundary, paused create, replay isolation, disconnect, resume, confirmed end and health errors passed');
  }finally{await browser?.close();await close(server);await close(world);fs.rmSync(journalDir,{recursive:true,force:true})}
 })().catch(error=>{console.error(error);process.exitCode=1});

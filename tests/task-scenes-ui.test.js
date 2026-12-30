@@ -240,6 +240,13 @@ async function exercise(page,base){
  await page.reload();
  await page.waitForFunction(id=>remoteId===id&&!busy,north);
  await page.waitForFunction(()=>liveSceneRelease?.document.name==='北区定时巡检'&&document.querySelector('#map3d')?.dataset.sceneAssets==='ready');
+ // Losing the server session must not also lose the exact local model revision.
+ const revision=await page.evaluate(()=>liveSceneRelease.taskSceneId);
+ await page.evaluate(()=>request('/sessions/'+remoteId,'DELETE'));
+ await page.reload();
+ await page.waitForFunction(id=>remoteId&&remoteId!==id&&!busy,north);
+ await page.waitForFunction(()=>document.querySelector('#map3d')?.dataset.sceneAssets==='ready');
+ assert.deepEqual(await page.evaluate(()=>[liveSceneRelease?.taskSceneId,currentScene.id,state.tick,running]),[revision,revision,0,false]);
  await click(page,'运行设置');
  await settings.getByText(/本机保存/).waitFor();
  assert.equal(await scene.locator('option:checked').textContent(),'北区定时巡检');
