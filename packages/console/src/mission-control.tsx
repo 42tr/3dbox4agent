@@ -65,7 +65,7 @@ type CameraFrame={version?:number;agentId:string;tick:number;width:number;height
 type Agent={rescue?:{workTicks:number};camera?:CameraConfig;mobility?:string;sensorRange?:number;communicationRange?:number;speed?:number;deployableRelay?:true;relayState?:{deployed:boolean;deployedTick?:number;taskId?:string;position?:[number,number]};thermal?:{limitC:number;resumeC:number};thermalState?:ThermalState;id:string;name:string;role:string;battery:number;status:string;disabled:boolean;x:number;y:number;taskId?:string;capabilities?:string[]};
 type InspectorDevice={context:DeviceContext;telemetry:Parameters<typeof projectDeviceObservations>[0]&{availableActions:DeviceAvailability[]}};
 type Mission={playback?:ReplayControls;inspectDevice?:(id:string)=>InspectorDevice|undefined;fixedSensors?:FixedSensor[];cardTaskTypes?:Pick<DeviceTask,'capability'|'behavior'>[];cameraFrames?:Record<string,CameraFrame>;renderReplayCamera?:(agentId:string)=>CameraFrame|undefined;constructionConfigured?:boolean;construction?:ConstructionView|null;materials?:MaterialView|null;heightfield?:{rows:number;cols:number;heights:number[];maxSlopeDegrees:number};replay?:ReplayView;chain?:TaskChainView;messages?:MessageContext;flow?:FlowView;sceneId:string;worldSize?:number;sceneName:string;tick:number;running:boolean;manualExecuting?:boolean;speed?:number;speedDisabled?:boolean;faultDisabled?:boolean;physicsMode?:string;executionMode?:string;playLabel?:string;statusLabel?:string;dispatchMode?:string;done:boolean;failed:boolean;selected:string;agents:Agent[];tasks:ExecutionTask[];events:ExecutionEvent[];frame:number;frames:number;is3d:boolean;available3d:boolean;lunarStatus?:'loading'|'failed'|'ready';graphicsFailure?:{code:string;title:string;body:string;help:string}|null;obstacles?:any[];source:string;connectAvailable?:boolean;connectDisabled?:boolean;connectLabel?:string;playDisabled:boolean;resetDisabled:boolean;connectionError?:string;creationPending?:boolean;sessionCleanup?:{busy:boolean;mayBeRunning:boolean};lidarAvailable?:boolean;sceneDisabled:boolean;observer:boolean;observerRunId?:string;remoteSession?:boolean;manual?:AssignmentContext;device?:DeviceContext;disturbances?:DisturbanceContext;geometry?:GeometryContext;settings?:SettingsContext;coordination?:CoordinatorContext;commandNodes?:NodeView;planReview?:PlanView};
-let snapshot:Mission={sceneId:DEFAULT_SCENE_ID,sceneName:DEFAULT_SCENE_NAME,tick:0,running:false,done:false,failed:false,selected:'global',agents:[],tasks:[],events:[],frame:0,frames:0,is3d:false,available3d:false,source:'世界服务未连接',playDisabled:true,resetDisabled:true,sceneDisabled:true,observer:false};
+let snapshot:Mission={sceneId:DEFAULT_SCENE_ID,sceneName:DEFAULT_SCENE_NAME,tick:0,running:false,done:false,failed:false,selected:'global',agents:[],tasks:[],events:[],frame:0,frames:0,is3d:false,available3d:false,source:'世界服务未连接',connectDisabled:true,statusLabel:'正在检测世界服务',playDisabled:true,resetDisabled:true,sceneDisabled:true,observer:false};
 type ObserverOptions={signal?:AbortSignal;runId?:string;sceneRuntime?:unknown};
 type ObserverAction=(access:unknown,options?:ObserverOptions)=>Promise<void>;
 let actions:{[key:string]:any;openRunnerObserver?:ObserverAction}={};const subscribers=new Set<()=>void>();
@@ -215,7 +215,10 @@ function WorkspaceMenu({label, icon, children}:{label:string;icon?:boolean;child
   onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))close()}}
   onKeyDown={e=>{if(e.key==='Escape'&&e.currentTarget.open){e.stopPropagation();close();trigger.current?.focus()}}}>
   <summary ref={trigger} aria-label={label} title={icon?label:undefined}>{icon?<DotsThree size={21} weight="bold"/>:label}</summary>
-  <div className="mc-menu-items" onClick={e=>{
+  <div className="mc-menu-items" onMouseDown={e=>{
+   // WebKit blurs the summary without focusing the button, closing the menu before click.
+   if(e.button===0&&e.target instanceof Element&&e.target.closest('button'))e.preventDefault();
+  }} onClick={e=>{
    if(e.target instanceof Element&&e.target.closest('button:not(:disabled)')){close();trigger.current?.focus()}
   }}>{children}</div>
  </details>;
