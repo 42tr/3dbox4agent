@@ -1,6 +1,7 @@
 import {randomUUID} from '../../scene-core/src/browser-crypto.js';
 import React, {useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {TransportDemo} from './transport-demo';
+import {ResumeInvitation} from './agent-resume';
 import {sceneReport,surveyRuntime} from './evaluation/scene-replay';
 import {consoleFetch,runRequest as request,useConsoleSession} from './console-session';
 
@@ -10,10 +11,10 @@ type RunRow = {run_id:string; owner_label:string; status:string; phase:string; t
 type TransportRow = {run_id:string; archive_status:string; config?:{experiment?:{id:string;controller:'nearest'|'external'}}; experiment_score?:ExperimentScore};
 type Run = RunRow & TransportRow & {control_epoch:number; world_revision:number; event_cursor?:number; conditions?:{task_id:string;done:boolean}[]; can_observe:boolean; result?:{success:boolean;reason:string}; reason?:string; baseline?:TransportRow};
 type RunPage = {runs:RunRow[];next_before?:string|null};
-type RunEvent = {seq:number;run_id:string;kind:string;tick:number;world_revision:number;occurred_at_ms:number;payload:Record<string,any>};
+type RunEvent = {seq:number;run_id:string;kind:string;actor_id?:string;tick:number;world_revision:number;occurred_at_ms:number;payload:Record<string,any>};
 type Access = {format:string;sessionId:string;observerToken:string};
 type Advance = {callId:string;startTick:number;maxTicks:number};
-type EventStream = {runId:string;events:RunEvent[];cursor:number;tick:number;connection:string;operationAgentId:string;advance?:Advance};
+type EventStream = {runId:string;events:RunEvent[];cursor:number;tick:number;connection:string;operationAgentId:string;advance?:Advance;invitationId?:string;stopReason?:string};
 const emptyStream:EventStream={runId:'',events:[],cursor:0,tick:0,connection:'',operationAgentId:''};
 type View = {run:Run|null;baseline?:TransportRow;stream:EventStream;caughtUp:boolean};
 let view:View={run:null,stream:emptyStream,caughtUp:false};
@@ -160,6 +161,8 @@ function RunTimeline({run,baseline,stream,focusAgent,showEmpty=true}:{run:Run|nu
     <div className="mc-agent-run-heading"><b>{run.objective.instruction}</b><span>{status} · T+{tick}</span></div>
     <p className="mc-agent-meta">{run.owner_label} · {run.conditions?.filter(c=>c.done).length||0}/{run.conditions?.length||0} 个目标完成 · {connection}</p>
     {run.result&&<p className={run.result.success?'mc-agent-success':''}>验收：{run.result.success?'World 已确认目标完成':run.result.reason==='spare_part_exhausted'?'备件已耗尽，目标工单未全部完成':run.result.reason}</p>}
+    {run.status==='timeout'&&!run.result&&stream.stopReason==='idle_timeout'&&
+      <p>Agent 超过 5 分钟没有操作，运行已超时（idle_timeout），未生成验收结果。</p>}
     <TransportResults run={run} baseline={baseline}/>
     {advancing&&<label className="mc-agent-advance">
       <span>本次推进 {steps} / {advance.maxTicks} 步</span>
@@ -221,7 +224,7 @@ function useRunEvents(runId:string,finalCursor?:number){
           if(done||signal.aborted)break;
           buffer+=decoder.decode(value,{stream:true});
           const events:RunEvent[]=[];
-          let {advance,cursor,tick,operationAgentId}=current;
+          let {advance,cursor,tick,operationAgentId,invitationId,stopReason}=current;
           let boundary;
           while((boundary=buffer.search(/\r?\n\r?\n/))>=0){
             const frame=buffer.slice(0,boundary);
@@ -232,6 +235,10 @@ function useRunEvents(runId:string,finalCursor?:number){
             if(event.run_id!==runId||event.seq<=cursor)continue;
             cursor=event.seq;
             tick=event.tick;
+            // Keep the public invitation receipt even after the creation
+            // event rolls off the visible timeline. The server checks ownership.
+            if(event.kind==='run.created')invitationId=event.actor_id?.match(/^invite-([0-9a-f-]{36})$/)?.[1];
+            if(event.kind==='run.stopping')stopReason=event.payload.reason;
             const {tool,call_id,command_id,agent_id,max_ticks,start_tick}=event.payload;
             // The advance result already has a timeline entry with the executed steps and stop reason.
             const repeatsAdvanceResult=event.kind==='tool.completed'&&tool==='box_advance'&&event.payload.outcome==='accepted';
@@ -253,7 +260,7 @@ function useRunEvents(runId:string,finalCursor?:number){
             }
           }
           if(cursor!==current.cursor)update({events:events.length?[...current.events,...events].slice(-150):current.events,
-            cursor,tick,advance,operationAgentId});
+            cursor,tick,advance,operationAgentId,invitationId,stopReason});
         }
       }catch(e){
         if(!signal.aborted)update({connection:'连接中断，正在补拉记录…'});
@@ -403,6 +410,9 @@ export function AgentRunPanel({active,canObserve,observerRunId,openObserver,open
       <button className="mc-pill" disabled={busy||current.archive_status!=='ready'} onClick={()=>void perform(()=>openReplay(()=>runReplay(current)))}>打开回放</button>
       <button className="mc-pill" disabled={busy||terminal(current)||current.status==='stopping'} onClick={()=>void perform(()=>command(current.phase==='paused'?'resume_run':'pause_run'))}>{current.phase==='paused'?'恢复':'暂停'}</button>
       <button className="mc-pill" disabled={busy||terminal(current)||current.status==='stopping'} onClick={()=>void perform(()=>command('cancel_run'))}>停止运行</button>
-    </div><RunTimeline run={current} baseline={current.baseline} stream={selectedRun.stream}/></div>}
+    </div>
+    {authenticated&&active&&current.status==='running'&&current.phase==='waiting_for_agent'&&selectedRun.stream.invitationId&&
+      <ResumeInvitation key={current.run_id} invitationId={selectedRun.stream.invitationId} runId={current.run_id}/>}
+    <RunTimeline run={current} baseline={current.baseline} stream={selectedRun.stream}/></div>}
   </section>;
 }

@@ -58,11 +58,15 @@ test('Console sessions protect records and replay, persist and revoke without ex
     assert.equal(received.at(-1).cookie,undefined);
   }
   const invitationId='87982a70-fcd7-45ea-bcf9-756e9a237352';
+  const resume='/console-api/runs/v1/invitations/'+invitationId+'/resume';
+  assert.equal((await request(resume,{method:'POST',body:{}})).status,401);
+  assert.equal((await request(resume,{cookie,method:'POST',body:{run_id:invitationId}})).status,200);
+  assert.equal(received.at(-1).authorization,'Bearer private-operator');
   for(const route of ['/runs/v1/invitations/'+invitationId,'/runs/v1/prompt-runs/'+invitationId,'/evaluations/v1/assignments/'+'a'.repeat(64)]){
     assert.equal((await request('/console-api'+route,{cookie})).status,200);
     assert.equal(received.at(-1).authorization,'Bearer private-operator');
   }
-  for(const route of ['/claim','/tools/box_observe']){
+  for(const route of ['/claim','/tools/box_observe','/resume','/'+invitationId+'/resume/extra']){
     assert.equal((await request('/console-api/runs/v1/invitations'+route,{cookie,method:'POST',body:{}})).status,404);
     await request('/control/runs/v1/invitations'+route,{cookie,method:'POST',body:{},headers:{authorization:'Bearer test-agent'}});
     assert.equal(received.at(-1).authorization,'Bearer test-agent');

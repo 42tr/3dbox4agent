@@ -7,6 +7,7 @@ import {message, readReceipt, useInvitation, usePromptRun, writeReceipt, type Pr
 import type {SceneRelease, SettingsContext} from './world-settings';
 import {local, secure, PromptPreview, usePromptCopy} from './agent-prompt-copy';
 import {AssignedTests} from './evaluation/assigned-tests';
+import {ResumeInvitation} from './agent-resume';
 
 type Session=ReturnType<typeof useConsoleSession>;
 export type QuickContext={
@@ -17,7 +18,7 @@ const formatTime=(s:number)=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
 const reasons:Record<string,string>={
   objective_satisfied:'测试目标已达成。',spare_part_exhausted:'备件已经耗尽，主设备未能通过独立复核。',
   maintenance_evidence_incomplete:'维修或独立复核证据不完整。',world_failed:'仿真未能完成目标。',
-  idle_timeout:'Agent 超过 5 分钟没有操作。',wall_budget_exhausted:'已达到本轮运行时限。',
+  idle_timeout:'Agent 连续 5 分钟没有操作，本轮已结束，未生成验收结果。',wall_budget_exhausted:'已达到本轮运行时限。',
   tick_budget_exhausted:'已达到本轮仿真步数上限。',budget_exhausted:'已达到测试步数或时间上限。',world_session_lost:'世界服务会话已丢失。',
   session_limit:'世界服务没有空闲名额，请结束其他运行后重试。',cancelled:'这次测试已取消。',
 };
@@ -72,6 +73,8 @@ function InviteTest({scene,session,disabled}:{scene:QuickScene;session:Session;d
   useLayoutEffect(()=>{if(!canCopy)clipboard.clear()},[canCopy]);
   return <>
     {state&&<Status {...invite} state={state} revoke={()=>{clipboard.clear();void invite.act()}}/>}
+    {state?.resume_until&&state.run_id&&invite.remaining>0&&
+      <ResumeInvitation key={state.run_id} invitationId={state.id} runId={state.run_id} remaining={formatTime(invite.remaining)}/>}
     {invite.restoring&&!invite.error&&<p role="status">正在核对邀请状态…</p>}
     {invite.error&&<p role="alert">{invite.error} {invite.restoring&&<button className="mc-connect-link" onClick={invite.refresh}>重试</button>}</p>}
     {canCopy&&<>

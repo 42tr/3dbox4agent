@@ -339,7 +339,7 @@ html:has(.mc-connect-panel:modal), body:has(.mc-connect-panel:modal) { overflow:
 .mc-test-consent p { margin-top: 0; color: #e2c599; font-size: 12px; }
 .mc-test-consent label { margin: 0; display: flex; align-items: center; gap: 7px; min-height: 30px; color: #edf0fd; cursor: pointer; }
 .mc-test-consent input { width: 15px; height: 15px; accent-color: #9faeff; margin: 0; }
-.mc-test select, .mc-test textarea {
+.mc-test select, .mc-test textarea, .mc-agent-resume textarea {
   width: 100%;
   min-width: 0;
   padding: 8px;
@@ -350,7 +350,14 @@ html:has(.mc-connect-panel:modal), body:has(.mc-connect-panel:modal) { overflow:
   margin-top: 6px;
   font: inherit;
 }
-.mc-test textarea { resize: vertical; min-height: 112px; font: 12px/1.6 ui-monospace,monospace; }
+.mc-test textarea, .mc-agent-resume textarea { resize: vertical; min-height: 112px; font: 12px/1.6 ui-monospace,monospace; }
+.mc-agent-resume { margin-top: 10px; }
+.mc-agent-resume .mc-connect-link { display: inline-flex; align-items: center; gap: 6px; color: #bdc8ff; background: transparent; border: none; min-height: 32px; padding: 0; font-size: 13px; cursor: pointer; }
+.mc-agent-resume .mc-connect-link:hover { color: #edf1ff; }
+.mc-agent-resume p { margin: 2px 0 0; line-height: 1.6; color: #b4c0d5; font-size: 12px; }
+.mc-agent-resume time { color: #f8cd8f; font-variant-numeric: tabular-nums; }
+.mc-agent-resume p[role=alert] { color: #ffb3a6; }
+.mc-agent-resume .mc-connect-success { display: flex; align-items: center; gap: 6px; color: #92e3cb; }
 .mc-test-status {
   --tone: #90e4cc;
   margin-top: 12px;
@@ -370,7 +377,7 @@ html:has(.mc-connect-panel:modal), body:has(.mc-connect-panel:modal) { overflow:
   .mc-test-body .mc-connect-transport button { min-height: 36px; }
   .mc-test-body .mc-connect-action { min-height: 44px; }
   .mc-test-preview summary, .mc-test-consent label { min-height: 37px; }
-  .mc-test select, .mc-test textarea { font-size: 16px; }
+  .mc-test select, .mc-test textarea, .mc-agent-resume textarea { font-size: 16px; }
 }
 @media (max-height: 740px) {
   .mc-test { padding: 9px 0; }

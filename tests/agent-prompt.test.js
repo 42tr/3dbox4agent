@@ -13,7 +13,7 @@ const bundle = buildSync({
 });
 const scope = {module:{exports:{}},window:{SandboxEngine:engine},location:{origin:'https://example.test'},TextEncoder,Uint8Array};
 vm.runInNewContext(bundle.outputFiles[0].text,scope);
-const {defaultWorldSettings,settingsOptions,testScene,parameters,prompt,sceneKey,submission} = scope.module.exports;
+const {defaultWorldSettings,settingsOptions,testScene,parameters,prompt,resumePrompt,sceneKey,submission} = scope.module.exports;
 const defaults = {latest:true,observer:false,imported:false};
 const request = randomUUID();
 const mcpInput = scene => JSON.parse(prompt(scene,'mcp',request).join('\n').split('\n').find(s=>s.startsWith('{"request_id"')));
@@ -34,6 +34,17 @@ for(const [id,name] of settingsOptions.scenario){
 }
 
 const preset = 'garden-maze-v1';
+const id=randomUUID();
+const resume=resumePrompt(id,'box_resume_example');
+assert(resume.includes(id)&&resume.includes('observation.active')&&resume.includes('不要另建运行'));
+assert(!resume.includes('box_create_run'));
+const start=prompt(testScene(preset,{...defaults,values:defaultWorldSettings,current:{seed:42,physicsMode:'kinematic'}},false),'invite','').join('\n');
+for(const text of [start,resume]){
+  assert.match(text,/^POST https:\/\/example\.test\/control\/runs\/v1\/invitations\/claim$/m);
+  for(const term of ['原 request_id','decision.status','action.status','world_revision','box_get_run','box_observe','未生成验收结果']){
+    assert(text.includes(term),term);
+  }
+}
 const imported = engine.normalizeScene(engine.getScene(preset));
 imported.navigation = 'time';
 // An imported scene may have the same ID and differ only by an override.

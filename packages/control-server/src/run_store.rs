@@ -60,6 +60,9 @@ impl Store {
             created_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,revoked INTEGER NOT NULL DEFAULT 0,
             origin TEXT NOT NULL,scene_hash TEXT NOT NULL,input TEXT NOT NULL);
           CREATE INDEX IF NOT EXISTS task_invitations_created ON task_invitations(created_at);
+          CREATE TABLE IF NOT EXISTS task_invitation_resumes(
+            run TEXT PRIMARY KEY,code_hash TEXT NOT NULL UNIQUE,expires_at INTEGER NOT NULL,
+            claimed INTEGER NOT NULL DEFAULT 0);
           CREATE TABLE IF NOT EXISTS task_scene_prompts(
             request TEXT PRIMARY KEY,created_at INTEGER NOT NULL,input TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS evaluation_suites(id TEXT PRIMARY KEY,body TEXT NOT NULL);

@@ -31,11 +31,11 @@ async function finish(call,run,aux=false){
   assert.equal(result.result.reason,aux?'spare_part_exhausted':'objective_satisfied');
   return result;
 }
-function invitation(value,server){
+function invitation(value,server,resume=false){
   const url=value.match(/^POST (\S+)$/m)?.[1];
   const code=value.match(/^Authorization: Bearer (\S+)$/m)?.[1];
   assert.equal(url,server.consoleBase+'/control/runs/v1/invitations/claim');
-  assert(code?.startsWith('box_invite_')&&!value.includes(server.operator));
+  assert(code?.startsWith(resume?'box_resume_':'box_invite_')&&!value.includes(server.operator));
   return {url,code};
 }
 const inputOf=text=>JSON.parse(text.split('\n').find(line=>line.startsWith('{"request_id"')));
@@ -272,8 +272,54 @@ async function check(page,server,password){
   assert.equal(start.run.scene_id,maze.scene_id);
   assert.equal(start.run.objective.instruction,maze.objective.instruction);
   assert.equal(start.run.objective.task_ids.length,6);
-  const reached=await finish((name,body)=>post(start.tools_url+'box_'+name,start.access_token,body),start.run);
+  // Lose the controller after the very first successful assignment. Exercise
+  // both operator entry points, including a tab with no invitation receipt.
+  const {run_id,control_epoch,world_revision}=start.run;
+  const roseReceipt=await post(start.tools_url+'box_assign_task',start.access_token,{
+    run_id,control_epoch,request_id:randomUUID(),expected_revision:world_revision,task_id:'rose',agent_id:'rover-1',
+  });
+  assert.equal(roseReceipt.decision.status,'accepted');
+  assert.equal(roseReceipt.run.tick,0);
+  const invitationsBefore=issued;
+  await button(guide,'复制续接提示词').waitFor();
+  assert.match(await guide.getByLabel('距离运行超时').innerText(),/^[0-5]:\d{2}$/);
+  await capture(page,'maze-resume');
+  await page.evaluate(()=>window.denyCopy=true);
+  await click(guide,'复制续接提示词');
+  await manual.waitFor();
+  const superseded=invitation(await manual.inputValue(),server,true);
+  await click(guide,'已复制，收起');
+  await page.evaluate(()=>window.denyCopy=false);
+  await manual.waitFor({state:'hidden'});
+  const manager=await page.context().newPage();
+  await manager.goto(base);
+  await manager.locator('summary[aria-label="实验"]').click();
+  await click(manager,'Agent 任务');
+  const panel=manager.getByRole('region',{name:'Agent 任务',exact:true});
+  await click(panel.getByRole('listitem').filter({hasText:run_id.slice(0,8)}),'选择运行');
+  await button(panel,'复制续接提示词').waitFor();
+  await button(panel,'复制续接提示词').scrollIntoViewIfNeeded();
+  await capture(manager,'maze-resume-run');
+  const handoff=await copy(manager,'复制续接提示词');
+  const resume=invitation(handoff,server,true);
+  assert(handoff.includes(run_id)&&handoff.includes('observation.active'));
+  assert(!handoff.includes(start.access_token)&&!handoff.includes(garden.code));
+  assert(!await manager.evaluate(code=>JSON.stringify([location.href,sessionStorage,localStorage,document.body.textContent]).includes(code),resume.code));
+  await manager.close();
+  await post(superseded.url,superseded.code,{request_id:randomUUID()},401);
+  const continued=await post(resume.url,resume.code,{request_id:randomUUID()});
+  assert.equal(continued.run.run_id,run_id);
+  assert.equal(continued.run.world_revision,roseReceipt.world_revision);
+  await post(start.tools_url+'box_get_run',start.access_token,{run_id},401);
+  const reached=await finish((name,body)=>{
+    assert(!(name==='assign_task'&&body.task_id==='rose'),'must not reassign rose');
+    return post(continued.tools_url+'box_'+name,continued.access_token,body);
+  },continued.run);
+  assert.equal(reached.run_id,run_id);
+  assert.equal(reached.tick,477);
+  assert.equal(issued,invitationsBefore);
   await guide.getByText('验收通过 · 第 '+reached.tick+' 步',{exact:true}).waitFor();
+  assert.equal(await button(guide,'复制续接提示词').count(),0);
   await guide.getByRole('link',{name:'查看回放'}).waitFor();
   assert.deepEqual(await live(),originalMaze);
   await capture(page,'maze-result');
@@ -421,7 +467,7 @@ async function check(page,server,password){
     try{await check(page,server,password)}
     catch(e){
       const panel=page.locator('#mc-connect-panel');
-      if(await panel.count())console.error((await panel.innerText()).replace(/box_invite_[a-f0-9]+/g,'[redacted]').slice(0,650));
+      if(await panel.count())console.error((await panel.innerText()).replace(/box_(invite|resume|test)_[a-f0-9]+/g,'[redacted]').slice(0,650));
       console.error(errors);
       throw e;
     }
