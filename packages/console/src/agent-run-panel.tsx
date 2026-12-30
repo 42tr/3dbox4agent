@@ -2,14 +2,15 @@ import {randomUUID} from '../../scene-core/src/browser-crypto.js';
 import React, {useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {TransportDemo} from './transport-demo';
 import {ResumeInvitation} from './agent-resume';
+import {mazeLevel} from './maze-levels';
 import {MazeResults, type MazeScore} from './maze-results';
 import {sceneReport,surveyRuntime} from './evaluation/scene-replay';
 import {consoleFetch,runRequest as request,useConsoleSession} from './console-session';
 
 type ExperimentMark = {seq:number; tick:number; agent_id:string};
 type ExperimentScore = {completed:boolean; total_ticks:number; interrupted:boolean; fault:ExperimentMark|null; reassignment:ExperimentMark|null; reassignment_delay:number|null};
-type RunRow = {run_id:string; owner_label:string; status:string; phase:string; tick:number; objective:{instruction:string;type?:string}};
-type TransportRow = {run_id:string; archive_status:string; config?:{experiment?:{id:string;controller:'nearest'|'external'};maze_mode?:'explore';seed?:number}; experiment_score?:ExperimentScore;maze_score?:MazeScore};
+type RunRow = {run_id:string; config?:TransportRow['config']; owner_label:string; status:string; phase:string; tick:number; objective:{instruction:string;type?:string}};
+type TransportRow = {run_id:string; archive_status:string; config?:{experiment?:{id:string;controller:'nearest'|'external'};maze_mode?:'explore';maze_difficulty?:string;seed?:number}; experiment_score?:ExperimentScore;maze_score?:MazeScore};
 type Run = RunRow & TransportRow & {control_epoch:number; world_revision:number; event_cursor?:number; conditions?:{task_id:string;done:boolean}[]; can_observe:boolean; result?:{success:boolean;reason:string}; reason?:string; baseline?:TransportRow};
 type RunPage = {runs:RunRow[];next_before?:string|null};
 type RunEvent = {seq:number;run_id:string;kind:string;actor_id?:string;tick:number;world_revision:number;occurred_at_ms:number;payload:Record<string,any>};
@@ -175,7 +176,7 @@ function RunTimeline({run,baseline,stream,focusAgent,showEmpty=true}:{run:Run|nu
     {run.status==='timeout'&&!run.result&&stream.stopReason==='idle_timeout'&&
       <p>Agent 超过 5 分钟没有操作，运行已超时（idle_timeout），未生成验收结果。</p>}
     <TransportResults run={run} baseline={baseline}/>
-    {run.config?.maze_mode==='explore'&&<p className="mc-agent-meta">自主探索 · 种子 {run.config.seed} · 观察者可看全图，Agent 只能看附近通道</p>}
+    {run.config?.maze_mode==='explore'&&<p className="mc-agent-meta">自主探索 · {mazeLevel(run.config.maze_difficulty)?.name} · 种子 {run.config.seed} · 观察者可看全图，Agent 只能看附近通道</p>}
     {run.maze_score&&<MazeResults score={run.maze_score}/>}
     {advancing&&<label className="mc-agent-advance">
       <span>本次推进 {steps} / {advance.maxTicks} 步</span>
@@ -406,6 +407,7 @@ export function AgentRunPanel({active,canObserve,observerRunId,openObserver,open
       return <li key={run.run_id} className={selected===run.run_id?'mc-agent-selected':''}>
         <div>
           <b>{run.objective.instruction}</b>
+          {run.config?.maze_mode==='explore'&&<small>自主探索 · {mazeLevel(run.config.maze_difficulty)?.name} · 种子 {run.config.seed}</small>}
           <small>{run.owner_label} · {run.run_id.slice(0,8)}</small>
           <small>{terminal(run)?labels[run.status]:labels[run.phase]||run.phase} · T+{run.tick}</small>
         </div>

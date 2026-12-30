@@ -342,7 +342,14 @@ async function check(page,server,password){
   await capture(page,'maze-result');
   // Switching modes must not copy or resume the six-stop invitation.
   await click(guide,'自主探索');
-  await guide.getByText(/最多 1,000 步或 15 分钟/).waitFor();
+  const levels=guide.getByRole('group',{name:'探索难度'});
+  const levelButton=name=>levels.getByRole('button',{name});
+  assert.equal(await levelButton(/标准.*13×13/).getAttribute('aria-pressed'),'true');
+  await guide.getByText(/最多 1,500 步或 15 分钟/).waitFor();
+  await levelButton(/困难.*21×21/).click();
+  await guide.getByText(/440 个可达格/).waitFor();
+  await guide.getByText(/最多 3,600 步或 15 分钟/).waitFor();
+  await capture(page,'maze-levels');
   await click(guide,'换个种子');
   const altSeed=Number((await guide.locator('.mc-maze-seed span').innerText()).match(/\d+/)[0]);
   assert.notEqual(altSeed,originalMaze[2]);
@@ -350,15 +357,26 @@ async function check(page,server,password){
   const explorationInput=inputOf(await copy(page,'复制测试提示词'));
   assert.equal(explorationInput.config.seed,altSeed);
   assert.equal(explorationInput.config.maze_mode,'explore');
+  assert.equal(explorationInput.config.maze_difficulty,'hard');
   assert.equal(explorationInput.config.execution_mode,'primitive');
+  await levelButton(/标准/).click();
+  const regularInput=inputOf(await copy(page,'复制测试提示词'));
+  assert.equal(regularInput.config.maze_difficulty,'normal');
+  assert.equal(regularInput.config.seed,altSeed);
+  assert.notEqual(regularInput.request_id,explorationInput.request_id);
+  await levelButton(/困难/).click();
+  assert.deepEqual(inputOf(await copy(page,'复制测试提示词')),explorationInput);
   await click(guide,'再测一次');
+  await levelButton(/入门.*9×9/).click();
   await click(guide,'恢复原值');
   await click(guide,'一次性邀请');
+  await guide.getByText(/最多 1,000 步或 15 分钟/).waitFor();
   const trialPrompt=await copy(page,'复制接入提示词');
   assert(!trialPrompt.includes('execute_task')&&trialPrompt.includes('explore'));
   const trialCode=invitation(trialPrompt,server);
   const explorationGrant=await post(trialCode.url,trialCode.code,{request_id:randomUUID()});
   assert.equal(explorationGrant.run.config.seed,originalMaze[2]);
+  assert.equal(explorationGrant.run.config.maze_difficulty,'easy');
   const viewer=await page.context().newPage();
   try{
     await viewer.goto(base+'/#run='+explorationGrant.run.run_id);
@@ -374,6 +392,8 @@ async function check(page,server,password){
     const bar=viewer.getByRole('slider',{name:'回放时间'});
     await bar.press('End');
     await viewer.waitForFunction(()=>frames[viewIndex].tick===99);
+    await trace.getByText('已走出北门').waitFor();
+    assert.match(await trace.innerText(),/已行驶 720 m/);
     await bar.press('Home');
     for(let i=0;i<5;i++)await bar.press('ArrowRight');
     await trace.getByText('死胡同，需原路返回').waitFor();

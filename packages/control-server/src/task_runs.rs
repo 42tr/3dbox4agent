@@ -433,9 +433,10 @@ impl RunService {
         let mut run = self.summarize(self.authorized(p, id)?);
         run.as_object_mut().unwrap().remove("baseline");
         let experiment = run["config"]["experiment"].clone();
-        let exploration = maze::enabled(&run).then(|| json!({
-            "maze_mode":"explore","seed":run["config"]["seed"]
-        }));
+        let exploration = if maze::enabled(&run) { Some(json!({
+            "maze_mode":"explore","seed":run["config"]["seed"],
+            "maze_difficulty":maze::run_level(&run)?.id
+        })) } else { None };
         if terminal(&run) && experiment["controller"] == "external" {
             if let (Some(key), Some(digest)) = (experiment["id"].as_str(), run["runtime_digest"].as_str()) {
                 let baseline = self.store.latest_baseline(key, |candidate| {
@@ -663,15 +664,18 @@ impl RunService {
                 result["execution_modes"] = json!(["primitive"]);
                 result["workflow"] = json!(invitations::tour_instructions().collect::<Vec<_>>().join("\n"));
             }
+            ensure!(input.get("maze_difficulty").is_none() || input["maze_mode"] == "explore", "invalid_maze_config");
             if input["maze_mode"] == "explore" {
                 ensure!(scene_id == Some(maze::GARDEN) && input.get("scene_request_id").is_none()
                     && result["scenes"][0].is_object(), "scene_not_supported");
+                let level = maze::difficulty(input["maze_difficulty"].as_str())?;
+                result["maze_difficulties"] = maze::TEMPLATE["difficulties"].clone();
                 result["scenes"] = json!([{"id":maze::GARDEN,"name":maze::TEMPLATE["name"],
-                    "maze_mode":"explore","objective":maze::TEMPLATE["objective"]}]);
+                    "maze_mode":"explore","maze_difficulty":level.id,"objective":maze::TEMPLATE["objective"]}]);
                 result["execution_modes"] = json!(["primitive"]);
                 result["objectives"] = json!(["scene_completed"]);
                 result["physics_modes"] = json!(["kinematic"]);
-                result["workflow"] = json!(maze::instructions().collect::<Vec<_>>().join("\n"));
+                result["workflow"] = json!(format!("{}\n{}", level.description(), maze::instructions().collect::<Vec<_>>().join("\n")));
             }
             if let Some(request) = input["scene_request_id"].as_str() {
                 result["scenes"] = json!([invitations::describe_scene(
@@ -928,7 +932,8 @@ impl RunService {
                     .is_some_and(|a| a.contains(&input["scene_id"])),
             "scene_not_supported"
         );
-        let mut config = json!({"seed":42,"physics_mode":"kinematic","execution_mode":"agent","dispatch_mode":"external","max_ticks":3000,"max_wall_seconds":1800,"idle_timeout_seconds":300,"speed":5});
+        const DEFAULT_TICKS:u64 = 3000;
+        let mut config = json!({"seed":42,"physics_mode":"kinematic","execution_mode":"agent","dispatch_mode":"external","max_ticks":DEFAULT_TICKS,"max_wall_seconds":1800,"idle_timeout_seconds":300,"speed":5});
         if let Some(c) = input["config"].as_object() {
             for (k, v) in c {
                 config[k] = v.clone()
@@ -976,7 +981,7 @@ impl RunService {
         );
         let mut objective = input["objective"].clone();
         let mut maze_state = None;
-        let sc = if config.get("maze_mode").is_some() {
+        let sc = if config.get("maze_mode").is_some() || config.get("maze_difficulty").is_some() {
             ensure!(config["maze_mode"] == "explore" && input["scene_id"] == maze::GARDEN
                 && assessment.is_none() && evaluation.is_none() && snapshot.is_none()
                 && config.get("experiment").is_none() && objective["type"] == "scene_completed"
@@ -986,7 +991,12 @@ impl RunService {
             ensure!(p.scopes["coordinator"] == true && p.scopes["roles"].as_array()
                 .is_some_and(|roles| roles.iter().any(|role| role == "rover")), "forbidden");
             config["execution_mode"] = json!("primitive");
-            let (world, state) = maze::generate(config["seed"].as_u64().context("invalid_maze_config")?)?;
+            let level = maze::difficulty(config["maze_difficulty"].as_str())?;
+            config["maze_difficulty"] = json!(level.id);
+            if input["config"].get("max_ticks").is_none() && level.invitation_ticks > DEFAULT_TICKS {
+                config["max_ticks"] = json!(level.invitation_ticks);
+            }
+            let (world, state) = level.generate(config["seed"].as_u64().context("invalid_maze_config")?)?;
             maze_state = Some(state);
             world
         } else if let Some((release, _)) = assessment {
@@ -1019,6 +1029,12 @@ impl RunService {
         let request = field(&input, "request_id")?;
         let signature = if evaluation.is_some() {
             hash(&json!({"input":input,"evaluation":evaluation}).to_string())
+        } else if input["config"]["maze_difficulty"] == "easy" {
+            // Older Console prompts omitted the implicit easy difficulty.
+            // Re-copying that prompt must resume its original request.
+            let mut legacy = input.clone();
+            legacy["config"].as_object_mut().unwrap().remove("maze_difficulty");
+            hash(&legacy.to_string())
         } else { hash(&input.to_string()) };
         let created_at = now();
         let deadline = created_at + config["max_wall_seconds"].as_u64().unwrap();
@@ -1776,6 +1792,7 @@ impl RunService {
         }
         if maze::enabled(run) {
             report["config"]["maze_mode"] = json!("explore");
+            report["config"]["maze_difficulty"] = json!(maze::run_level(run)?.id);
             report["maze_score"] = run["maze_score"].clone();
         }
         if let Some(experiment) = run["config"].get("experiment") {

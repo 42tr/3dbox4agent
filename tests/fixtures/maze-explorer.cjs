@@ -23,7 +23,7 @@ async function exploreGarden(call,{run_id,control_epoch}){
   // coordinates are used in the choice of direction.
   const seen=new Set(), stack=[], visited=[];
   let run=await call('get_run',{run_id});
-  for(let i=0;i<180&&run.status==='running';i++){
+  for(let i=0;i<1000&&run.status==='running';i++){
     const {observation:o,world_revision}=await read();
     privateMap(o);
     assert.equal(o.tick,run.tick);
@@ -43,12 +43,13 @@ async function exploreGarden(call,{run_id,control_epoch}){
       }
       command={type:'work_task',taskId:'exit'};
     }else{
-      const choices=o.moves.filter(m=>m.distanceM===30);
+      const distance=Math.max(...o.moves.map(m=>m.distanceM));
+      const choices=o.moves.filter(m=>m.distanceM===distance);
       visited.push({x,y,moves:choices,tick:o.tick});
       seen.add([x,y].join(','));
       let step=choices.find(m=>{
         const [dx,dy]=deltas[m.bearingDeg/90];
-        return !seen.has([x+dx*30,y+dy*30].join(','));
+        return !seen.has([x+dx*distance,y+dy*distance].join(','));
       });
       if(step)stack.push((step.bearingDeg+180)%360);
       else{
@@ -64,7 +65,8 @@ async function exploreGarden(call,{run_id,control_epoch}){
     run=advanced.run;
     if(run.status==='running')privateMap(advanced);
   }
-  for(let i=0;i<150&&run.status==='stopping';i++){
+  // The World verifies the full journal before returning a large replay.
+  for(let i=0;i<1900&&run.status==='stopping';i++){
     await delay(100);
     run=await call('get_run',{run_id});
   }

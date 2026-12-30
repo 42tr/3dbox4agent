@@ -27,11 +27,15 @@ static CUSTOM: LazyLock<Value> = LazyLock::new(|| {
 enum Workflow {
     Dispatch,
     Tour,
-    Explore,
+    Explore(i32),
 }
 static TOOLS: LazyLock<Vec<Value>> = LazyLock::new(|| quick_tools(Workflow::Dispatch));
 static TOUR_TOOLS: LazyLock<Vec<Value>> = LazyLock::new(|| quick_tools(Workflow::Tour));
-static MAZE_TOOLS: LazyLock<Vec<Value>> = LazyLock::new(|| quick_tools(Workflow::Explore));
+static MAZE_TOOLS: LazyLock<BTreeMap<&str, Vec<Value>>> = LazyLock::new(|| {
+    maze::LEVELS.iter().map(|level| {
+        (level.id.as_str(), quick_tools(Workflow::Explore(level.half())))
+    }).collect()
+});
 
 pub(super) fn tour_instructions() -> impl Iterator<Item = &'static str> {
     TESTS[maze::GARDEN]["instructions"]
@@ -41,18 +45,19 @@ pub(super) fn tour_instructions() -> impl Iterator<Item = &'static str> {
         .map(|step| step.as_str().expect("garden instruction"))
 }
 
-fn tools_for(run: &Value) -> &'static Vec<Value> {
+fn tools_for(run: &Value) -> Result<&'static Vec<Value>> {
     if maze::enabled(run) {
-        &MAZE_TOOLS
+        let level = maze::run_level(run)?;
+        MAZE_TOOLS.get(level.id.as_str()).context("invalid_maze_config")
     } else if run["scene_id"] == maze::GARDEN {
-        &TOUR_TOOLS
+        Ok(&TOUR_TOOLS)
     } else {
-        &TOOLS
+        Ok(&TOOLS)
     }
 }
 
 fn quick_tools(workflow: Workflow) -> Vec<Value> {
-    let exploration = workflow == Workflow::Explore;
+    let exploration = matches!(workflow, Workflow::Explore(_));
     let tour = workflow == Workflow::Tour;
     let mut tools = tool_definitions();
     tools.retain(|tool| {
@@ -120,8 +125,10 @@ fn quick_tools(workflow: Workflow) -> Vec<Value> {
                             direction["properties"]["distanceM"]["minimum"] = json!(0.5);
                             return true;
                         }
-                        direction["properties"]["bearingDeg"]["enum"] = json!([0, 90, 180, 270]);
-                        direction["properties"]["distanceM"]["enum"] = json!([15, 30]);
+                        if let Workflow::Explore(half) = workflow {
+                            direction["properties"]["bearingDeg"]["enum"] = json!([0, 90, 180, 270]);
+                            direction["properties"]["distanceM"]["enum"] = json!([half, 2*half]);
+                        }
                         return true;
                     }
                     false
@@ -184,9 +191,11 @@ struct Settings {
     physics_mode: String,
     scene_json: Option<String>,
     maze_mode: Option<String>,
+    maze_difficulty: Option<String>,
 }
 
 fn input(settings: Settings, id: &str) -> Result<Value> {
+    ensure!(settings.maze_difficulty.is_none() || settings.maze_mode.is_some(), "invalid_maze_config");
     let template = if let Some(mode) = &settings.maze_mode {
         ensure!(
             mode == "explore"
@@ -220,7 +229,10 @@ fn input(settings: Settings, id: &str) -> Result<Value> {
         task["config"]["execution_mode"] = json!("primitive");
     }
     if settings.maze_mode.is_some() {
+        let level = maze::difficulty(settings.maze_difficulty.as_deref())?;
         task["config"]["maze_mode"] = json!("explore");
+        task["config"]["maze_difficulty"] = json!(level.id);
+        task["config"]["max_ticks"] = json!(level.invitation_ticks);
     } else if settings.scene_id == maze::GARDEN {
         // Visiting every corridor in both directions can take over 1,000 ticks.
         task["config"]["max_ticks"] = json!(2000);
@@ -501,7 +513,10 @@ async fn prompt_runs(
         );
         let mut view = json!({"scene_id":scene,"scene_sha256":r["scene_sha256"],"objective":objective,
             "config":{"seed":r["config"]["seed"],"physics_mode":r["config"]["physics_mode"]}});
-        if maze::enabled(&r) { view["config"]["maze_mode"] = json!("explore"); }
+        if maze::enabled(&r) {
+            view["config"]["maze_mode"] = json!("explore");
+            view["config"]["maze_difficulty"] = json!(maze::run_level(&r)?.id);
+        }
         progress(&mut view, &r);
         Ok(json!({"run":view}))
     })?;
@@ -850,10 +865,13 @@ fn grant(mut run: Value, origin: &str, token: &str) -> Result<Value> {
         "先发回 run.console_url。只操作 run.run_id。POST 到同源的 tools_url 加工具名，JSON 正文直接传工具参数，用 Authorization: Bearer <access_token>，不跟随重定向，不回显凭据。",
         "工具直接返回 JSON。成功时从顶层读 run_id、tick、control_epoch 和 world_revision。box_get_run 直接返回完整运行，box_advance 的完整运行在 run 中。不要用派工或动作回执替换完整运行。",
     ];
+    let scale;
     if exploration {
-        instructions.extend(maze::instructions());
+        scale = maze::run_level(&run)?.description();
+        instructions.push(&scale);
+        for step in maze::instructions() { instructions.push(step); }
     } else if run["scene_id"] == maze::GARDEN {
-        instructions.extend(tour_instructions());
+        for step in tour_instructions() { instructions.push(step); }
     } else {
         instructions.extend([
             "先用 box_observe 查看 coordinator。对 observation.active 中每项，以 view=agent、agent_id=assignee 观察设备。仅当 observation.self.status 为 assigned 且 observation.actions 中没有同 taskId 的 pending 或 accepted 动作时，补交 execute_task，无需重新派工。",
@@ -864,7 +882,7 @@ fn grant(mut run: Value, origin: &str, token: &str) -> Result<Value> {
     instructions.push("响应不明时保留凭据，以相同参数和 ID 重试。解析异常时用 box_get_run 和 box_observe 核对状态后继续。暂停时告知用户。stopping 时只查 box_get_run。终态后 60 秒内查询并报告 status、tick 和可用的 result.success、result.reason。超时或取消时可能没有 result，此时报告顶层 reason 和未生成验收结果。");
     Ok(json!({
         "access_token":token, "token_type":"Bearer", "run":run,
-        "tools_url":format!("{origin}{TOOLS_PATH}"), "tools":tools_for(&run),
+        "tools_url":format!("{origin}{TOOLS_PATH}"), "tools":tools_for(&run)?,
         "instructions":instructions
     }))
 }
@@ -911,7 +929,7 @@ async fn execute(s: &RunService, h: &HeaderMap, name: &str, v: Value) -> Result<
     })?;
     let r: Value = serde_json::from_str(&raw).context("invalid_run")?;
     ensure!(r["run_id"] == run_id, "forbidden");
-    let tools = tools_for(&r);
+    let tools = tools_for(&r)?;
     let schema = tools
         .iter()
         .find(|t| t["name"] == name)
@@ -1003,6 +1021,7 @@ mod tests {
                 physics_mode: "kinematic".into(),
                 scene_json: None,
                 maze_mode: None,
+                maze_difficulty: None,
             };
             let task = input(settings, &Uuid::new_v4().to_string())?;
             validate(&task, &schema["inputSchema"])?;

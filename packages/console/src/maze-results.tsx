@@ -1,19 +1,22 @@
 import type {MazeView} from './maze-view';
 
 export function MazeTrace({view}:{view:MazeView}){
-  const {distance,repeated,x,y,options,status,segments}=view;
+  const {distance,repeated,x,y,options,status,segments,pitch,level}=view;
+  const {side}=level;
+  const radius=Math.min(8,pitch/3);
   return <section className="mc-maze-trace" aria-label="探索轨迹">
-    <div className="mc-connect-row"><b>探索轨迹</b><span>已行驶 {distance} m</span></div>
+    <div className="mc-connect-row"><b>探索轨迹 · {level.name}</b><span>已行驶 {distance} m</span></div>
     <svg viewBox="-8 -8 272 272" role="img" aria-label={'已走 '+distance+' 米，其中重复 '+repeated+' 米'}>
-      {Array.from({length:81},(_,i)=><circle key={i} cx={8+i%9*30} cy={8+Math.floor(i/9)*30} r="1.8" fill="#3d4c5a"/>)}
-      {segments.map(s=><rect key={s.x+','+s.y} x={s.x-s.w/2} y={s.y-s.h/2} width={s.w} height={s.h}
+      {Array.from({length:side*side},(_,i)=>i===Math.floor(side*side/2)?null:
+        <circle key={i} cx={8+i%side*pitch} cy={8+Math.floor(i/side)*pitch} r={Math.min(1.8,pitch/10)} fill="#3d4c5a"/>)}
+      {segments.map(s=><rect key={(s.w>s.h?'x':'y')+s.x+','+s.y} x={s.x-s.w/2} y={s.y-s.h/2} width={s.w} height={s.h}
         strokeWidth="2.5" strokeLinejoin="round" fill={s.repeated?'#ffa66b':'#58c9b9'} stroke={s.repeated?'#ffa66b':'#58c9b9'}/>)}
       {options.map(o=><g key={o.name}>
         <line x1={x} y1={y} x2={o.x} y2={o.y} strokeWidth="2" strokeDasharray="2 2" stroke="#fff"/>
-        <circle cx={o.x} cy={o.y} r="3" fill="#fff"/>
+        <circle cx={o.x} cy={o.y} r={Math.min(3,pitch/6)} fill="#fff"/>
       </g>)}
-      <circle cx={x} cy={y} r="8" fill="#ffffff" stroke="#a7b4ff" strokeWidth="3"/>
-      <circle cx={x} cy={y} r="3" fill="#2e3871"/>
+      <circle cx={x} cy={y} r={radius} fill="#ffffff" stroke="#a7b4ff" strokeWidth="2"/>
+      <circle cx={x} cy={y} r={radius*.4} fill="#2e3871"/>
     </svg>
     <div className="mc-maze-legend"><span>首次经过</span><span>重复 {repeated} m</span><span>当前位置</span></div>
     <div className="mc-connect-row"><b>Agent 可选方向</b><strong>{options.map(o=>o.name).join(' · ')||'—'}</strong></div>

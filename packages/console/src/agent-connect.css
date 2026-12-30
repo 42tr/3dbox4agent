@@ -314,6 +314,17 @@ html:has(.mc-connect-panel:modal), body:has(.mc-connect-panel:modal) { overflow:
 }
 .mc-maze-modes button:hover { background: #283545; }
 .mc-maze-modes button[aria-pressed=true] { background: #164138; border-color: #56bc9d; color: #b4f6df; }
+.mc-maze-levels { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; margin: 14px 0 9px; }
+.mc-maze-levels > div { grid-column: 1 / -1; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px; color: #d2deeb; font-size: 13px; }
+.mc-maze-levels > div span + span { color: #aab9cb; font-size: 12px; }
+.mc-maze-levels button {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 5px; min-height: 40px; padding: 4px;
+  border-radius: 6px; border: 1px solid #3c495b; background: #18202b; color: #c0cad6; font-size: 13px;
+}
+.mc-maze-levels button span { font-size: 12px; font-variant-numeric: tabular-nums; opacity: .85; }
+.mc-maze-levels button:hover { background: #283545; }
+.mc-maze-levels button:focus-visible { outline: 2px solid #a8d9ff; outline-offset: 2px; }
+.mc-maze-levels button[aria-pressed=true] { background: #164138; border-color: #56bc9d; color: #b4f6df; }
 .mc-maze-seed { display: flex; align-items: center; flex-wrap: wrap; min-height: 32px; gap: 0 10px; margin-top: 4px; font-size: 13px; }
 .mc-maze-seed span { margin-right: auto; color: #d2deeb; font-variant-numeric: tabular-nums; }
 .mc-connect-guide .mc-maze-seed .mc-connect-link { min-height: 30px; font-size: 13px; }

@@ -194,6 +194,14 @@ impl RunService {
             } else {
                 ""
             };
+            // World verifies every recorded revision before sending any bytes.
+            // Dense exploration runs can take more than 30 s to prepare, even
+            // when the compact archive is well below the frame and byte limits.
+            let timeout = if super::maze::enabled(run) && through > 1500 {
+                Duration::from_secs(180)
+            } else {
+                Duration::from_secs(30)
+            };
             let response = self
                 .client
                 .get(format!(
@@ -201,7 +209,7 @@ impl RunService {
                     self.world
                 ))
                 .bearer_auth(token)
-                .timeout(Duration::from_secs(30))
+                .timeout(timeout)
                 .send()
                 .await?;
             if response.status().as_u16() == 413 {

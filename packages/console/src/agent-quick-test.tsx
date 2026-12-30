@@ -3,6 +3,7 @@ import {ArrowClockwise, ArrowRight, ArrowSquareOut, CheckCircle, Clock, Compass,
 import {randomUUID} from '../../scene-core/src/browser-crypto.js';
 import {loginUrl, runRequest, type useConsoleSession} from './console-session';
 import {prompt, parameters, submission, sceneKey, testScene, explorationScene, type QuickScene, type TestScene} from './agent-prompt';
+import {mazeLevel,mazeLevels,mazePitch,mazeSize} from './maze-levels';
 import {MazeResults} from './maze-results';
 import {message, readReceipt, useInvitation, usePromptRun, writeReceipt, type Progress} from './use-invitation';
 import type {SceneRelease, SettingsContext} from './world-settings';
@@ -72,6 +73,7 @@ type TestProps={scene:QuickScene;session:Session;disabled:boolean;seedPicker:(lo
 function InviteTest({scene,session,disabled,seedPicker}:TestProps){
   const invite=useInvitation(scene,session.authenticated?session.username||'admin':undefined);
   const {state,canCopy,busy}=invite;
+  const maxTicks=scene.mazeLevel?.invitation_ticks??(scene.id==='garden-maze-v1'&&!scene.custom?2000:1000);
   const clipboard=usePromptCopy();
   const waiting=state?.status==='waiting';
   useLayoutEffect(()=>{if(!canCopy)clipboard.clear()},[canCopy]);
@@ -92,7 +94,7 @@ function InviteTest({scene,session,disabled,seedPicker}:TestProps){
           <CopySimple size={17}/>{busy?'正在准备…':waiting?'再次复制同一邀请':'复制接入提示词'}
         </button>}
       {clipboard.feedback}
-      <p className="mc-test-hint">限 5 分钟内领取一次，只发给可信的 Agent。最多 {scene.id==='garden-maze-v1'&&!scene.custom&&!scene.mazeMode?'2,000':'1,000'} 步或 15 分钟。{local&&'远程 Agent 无法通过本机地址接入。'}</p>
+      <p className="mc-test-hint">限 5 分钟内领取一次，只发给可信的 Agent。最多 {maxTicks.toLocaleString('en-US')} 步或 15 分钟。{local&&'远程 Agent 无法通过本机地址接入。'}</p>
     </>}
   </>;
 }
@@ -166,7 +168,21 @@ function SceneTest({scene,ctx,session,chooseNext}:{scene:TestScene;ctx:QuickCont
   const [explore,setExplore]=useState(()=>{
     try{return garden&&sessionStorage.getItem(modeKey)==='explore'}catch{return false}
   });
+  const [difficulty,setDifficulty]=useState(()=>{
+    if(garden)try{
+      const saved=sessionStorage.getItem(modeKey+':difficulty');
+      // A previously selected exploration without a level is a legacy 9×9 run.
+      if(saved)return mazeLevel(saved)?.id??'normal';
+      if(explore)return 'easy';
+    }catch{}
+    return 'normal';
+  });
+  function chooseDifficulty(id:string){
+    setDifficulty(id);
+    try{sessionStorage.setItem(modeKey+':difficulty',id)}catch{}
+  }
   function chooseMode(value:boolean){
+    if(value)chooseDifficulty(difficulty);
     setExplore(value);
     try{if(value)sessionStorage.setItem(modeKey,'explore');else sessionStorage.removeItem(modeKey)}catch{}
   }
@@ -190,7 +206,7 @@ function SceneTest({scene,ctx,session,chooseNext}:{scene:TestScene;ctx:QuickCont
   const needsConsent=scene.next&&!ctx.settings?.current||differences.length>0;
   const disabled=!!ctx.settings?.busy||needsConsent&&!agreed;
   const preset=template?{...scene,template}:undefined;
-  const quick=garden&&explore&&preset?explorationScene({...preset,seed:mazeSeed}):preset;
+  const quick=garden&&explore&&preset?explorationScene({...preset,seed:mazeSeed},difficulty):preset;
   return <div className="mc-test">
     <div className="mc-test-scene">
       <div className="mc-connect-row"><span><Cube size={15}/>{scene.next?'下次运行':'当前场景'}</span>
@@ -201,8 +217,15 @@ function SceneTest({scene,ctx,session,chooseNext}:{scene:TestScene;ctx:QuickCont
         <button type="button" aria-pressed={!explore} onClick={()=>chooseMode(false)}><Path size={17}/>六站巡游</button>
         <button type="button" aria-pressed={explore} onClick={()=>chooseMode(true)}><Compass size={17}/>自主探索</button>
       </div>}
-      {quick&&!blocked&&<p>{quick.mazeMode?'独立运行':'种子 '+scene.seed} · {quick.physics==='rapier'?'Rapier 碰撞':'运动学'} · 从第 0 步开始<br/>
-        {garden?explore?'按种子生成新迷宫。Agent 只看附近通道，自选方向和距离，从南门找到北门。':'按顺序探访五处地标和北门。小车禁止自动寻路，Agent 逐段控制方向和距离，到站后作业。':'外部指挥 · 设备执行 · 不影响工作台'}
+      {quick?.mazeLevel&&<div className="mc-maze-levels" role="group" aria-label="探索难度">
+        <div><span>探索难度</span><span>{quick.mazeLevel.side**2-1} 个可达格 · 每格 {mazePitch(quick.mazeLevel)} 米</span></div>
+        {mazeLevels.map(level=><button key={level.id} type="button" aria-pressed={level.id===difficulty}
+          onClick={()=>chooseDifficulty(level.id)}>
+          {level.name}<span>{mazeSize(level)}</span>
+        </button>)}
+      </div>}
+      {quick&&!blocked&&<p>{!quick.mazeMode&&<>种子 {scene.seed} · {quick.physics==='rapier'?'Rapier 碰撞':'运动学'} · 从第 0 步开始<br/></>}
+        {garden?explore?'Agent 只看附近通道，自行从南门探索到北门。相同难度和种子可复现同一张地图。':'按顺序探访五处地标和北门。小车禁止自动寻路，Agent 逐段控制方向和距离，到站后作业。':'外部指挥 · 设备执行 · 不影响工作台'}
       </p>}
       {garden&&explore&&scene.physics==='rapier'&&<p className="mc-test-hint">本次探索使用运动学，工作台保留 Rapier 设置。</p>}
     </div>
@@ -213,7 +236,7 @@ function SceneTest({scene,ctx,session,chooseNext}:{scene:TestScene;ctx:QuickCont
         <label><input type="checkbox" checked={agreed} onChange={e=>agree(e.target.checked)}/>
           {differences.length?custom?'按初始配置测试':'按标准模板测试':'按下次设置测试'}</label>
       </div>}
-      <div className="mc-test-body" key={quick.mazeMode?'explore-'+mazeSeed:'dispatch'}>
+      <div className="mc-test-body" key={quick.mazeMode?'explore-'+difficulty+'-'+mazeSeed:'dispatch'}>
         <div className="mc-connect-transport" role="group" aria-label="Agent 接入方式">
           <button type="button" aria-pressed={!mcp} onClick={()=>switchMode(false)}>一次性邀请</button>
           <button type="button" aria-pressed={mcp} onClick={()=>switchMode(true)}>已配置 MCP</button>
