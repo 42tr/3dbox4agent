@@ -108,6 +108,29 @@ async function flightAgent(page,settings,route,base){
  const client=new DroneClient({baseUrl:base,token,sessionId:url.pathname.split('/').pop()});
  const report=await client.report();
  assert(prompt.includes(report.courseHash));
+ await click(panel,'新增接入');
+ await click(panel,'复制训练接入提示词');
+ await panel.getByText('接入列表 · 2',{exact:true}).waitFor();
+ const other=await page.evaluate(()=>window.flightCopy);
+ const secondId=other.match(/sessions\/([a-f0-9-]{36})/)[1];
+ const secondToken=other.match(/Authorization: Bearer (\S+)/)[1];
+ assert(token!==secondToken&&!url.pathname.endsWith(secondId));
+ const second=new DroneClient({baseUrl:base,token:secondToken,sessionId:secondId});
+ const card=panel.getByRole('group',{name:'练习 '+secondId.slice(0,8)});
+ assert.equal((await second.report()).courseHash,report.courseHash);
+ await page.evaluate(()=>{window.flightCopy=null});
+ await click(card,'再次复制训练提示词');
+ await page.waitForFunction(()=>!!window.flightCopy);
+ assert(await page.evaluate(value=>window.flightCopy===value,other));
+ assert(!await page.evaluate(value=>[document.body.innerText,JSON.stringify(localStorage),JSON.stringify(sessionStorage)].some(t=>t.includes(value)),secondToken));
+ await panel.getByText('接入列表 · 2',{exact:true}).evaluate(el=>el.scrollIntoView({block:'start'}));
+ await capture(page,'agent-parallel');
+ await click(card,'结束接入');
+ assert(await button(card,'保留运行').evaluate(el=>el===document.activeElement));
+ await click(card,'确认结束');
+ await card.waitFor({state:'hidden'});
+ await assert.rejects(second.report(),e=>e.status===404||e.status===410);
+ assert.equal((await client.report()).courseHash,report.courseHash);
  assert.equal(report.course.sequence.length,3);
  assert.equal(report.course.sceneDocument?.trainingRoutes,undefined);
  assert.match(report.course.name,/室内飞行训练.*室内三环入门/);
@@ -143,6 +166,35 @@ async function flightAgent(page,settings,route,base){
  await click(panel,'结束接入');
  await button(panel,'复制训练接入提示词').waitFor();
  await assert.rejects(client.report(),e=>e.status===404||e.status===410);
+ // The production World has an authenticated run index, unlike the
+ // in-process reference fixture. No training token survives this reload.
+ if(process.env.BOX_BACKEND_BIN){
+  await click(panel,'复制训练接入提示词');
+  await panel.getByText(/等待起飞/).waitFor();
+  const third=await page.evaluate(()=>window.flightCopy);
+  const sessionId=third.match(/sessions\/([a-f0-9-]{36})/)[1];
+  const restored=new DroneClient({baseUrl:base,token:third.match(/Authorization: Bearer (\S+)/)[1],sessionId});
+  await page.route(base+'/training/v1/sessions/'+sessionId,route=>route.fulfill({status:401,json:{error:'unauthorized'}}),{times:1});
+  await click(panel,'结束接入');
+  await click(panel,'确认结束');
+  await panel.getByText(/尚未确认练习是否结束/).waitFor();
+  assert.equal((await restored.report()).courseHash,report.courseHash);
+  await click(settings,'关闭实验工具');
+  await page.waitForURL(base+'/');
+  await page.reload();
+  await page.waitForFunction(()=>remoteId&&!busy);
+  await click(page,'运行设置');
+  await settings.locator('select[name=scenario]').selectOption({label:'室内飞行训练'});
+  await route.selectOption({label:'室内三环入门'});
+  await panel.locator('summary').click();
+  const practice=panel.getByRole('group',{name:'练习 '+sessionId.slice(0,8)});
+  await practice.getByText(/管理员权限结束/).waitFor();
+  assert.equal(await button(practice,'再次复制训练提示词').count(),0);
+  await click(practice,'结束接入');
+  await click(practice,'确认结束');
+  await practice.waitFor({state:'hidden'});
+  await assert.rejects(restored.report(),e=>e.status===404||e.status===410);
+ }
  await panel.locator('summary').click();
  await page.evaluate(()=>{delete navigator.clipboard;delete window.flightCopy});
 }

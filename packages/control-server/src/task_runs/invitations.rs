@@ -461,6 +461,7 @@ fn progress(view: &mut Value, run: &Value) {
     }
     for key in [
         "run_id",
+        "control_epoch",
         "status",
         "phase",
         "tick",

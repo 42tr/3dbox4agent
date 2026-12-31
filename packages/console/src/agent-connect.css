@@ -398,6 +398,7 @@ html:has(.mc-connect-panel:modal), body:has(.mc-connect-panel:modal) { overflow:
 .mc-agent-resume .mc-connect-link:hover { color: #edf1ff; }
 .mc-agent-resume p { margin: 2px 0 0; line-height: 1.6; color: #b4c0d5; font-size: 12px; }
 .mc-agent-resume time { color: #f8cd8f; font-variant-numeric: tabular-nums; }
+.mc-agent-resume .mc-connect-row span { color: #afbed3; font-size: 12px; }
 .mc-agent-resume p[role=alert] { color: #ffb3a6; }
 .mc-agent-resume .mc-connect-success { display: flex; align-items: center; gap: 6px; color: #92e3cb; }
 .mc-test-status {
@@ -408,10 +409,20 @@ html:has(.mc-connect-panel:modal), body:has(.mc-connect-panel:modal) { overflow:
   padding: 12px 13px 6px;
   background: #242f3b;
 }
-.mc-test-status[data-tone=wait] { --tone: #f8cd8f; }
-.mc-test-status[data-tone=bad] { --tone: #ffb8a5; }
-.mc-test-status strong, .mc-test-status time { color: var(--tone); font-size: 14px; }
-.mc-test-status time { font-variant-numeric: tabular-nums; }
+.mc-test-list-head { margin-top: 10px; font-weight: 550; color: #dce4f2; }
+.mc-test-list-head + .mc-test-status { margin-top: 5px; }
+.mc-test-id { margin-bottom: 7px; color: #afbed3; font-size: 12px; }
+.mc-test-id code { color: #d4dfef; font: 12px ui-monospace,Menlo,monospace; user-select: all; }
+.mc-test-progress[data-tone=wait] { --tone: #f8cd8f; }
+.mc-test-progress[data-tone=bad] { --tone: #ffb8a5; }
+.mc-test-progress strong, .mc-test-progress > .mc-connect-row time { color: var(--tone); font-size: 14px; }
+.mc-test-progress time { font-variant-numeric: tabular-nums; }
+.mc-test-progress > .mc-connect-row + .mc-connect-row { margin-top: 4px; }
+.mc-test-status .mc-agent-resume { border-top: 1px solid #415061; padding: 4px 0; margin-top: 4px; }
+.mc-test-status .mc-test-end { color: #ffb8a5; }
+.mc-test-status .mc-test-end:hover { color: #ffe1d6; background: #5b3738; }
+.mc-test-confirm { padding: 4px 10px; margin: 4px 0; border-radius: 5px; background: #412f35; }
+.mc-test-confirm p { color: #ffd2c7; }
 .mc-test-status p { font-size: 12.5px; margin-top: 5px; }
 .mc-test-status a { font-weight: 600; }
 .mc-test-status a:hover, .mc-connect-guide summary:hover { color: #edf1ff; }

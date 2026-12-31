@@ -1,4 +1,4 @@
-import {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {CaretRight, ChatText, Check} from '@phosphor-icons/react';
 
 export const local=/^(localhost|127(?:\.\d+){3}|\[::1\])$/.test(location.hostname);
@@ -15,27 +15,38 @@ export function PromptPreview({parts}:{parts:string[]}){
   </div>;
 }
 
+// Cards share the clipboard. Reserve it when the user clicks, before an
+// asynchronous issue, lookup or handoff can race a later click.
+let dismissCopy:(()=>void)|undefined;
+
 export function usePromptCopy(){
   const manual=useRef<HTMLTextAreaElement>(null);
   const [fallback,setFallback]=useState('');
   const [copied,setCopied]=useState(false);
   const attempt=useRef(0);
-  useLayoutEffect(()=>()=>{attempt.current++},[]);
+  const clear=useCallback(()=>{attempt.current++;setCopied(false);setFallback('')},[]);
+  useLayoutEffect(()=>()=>{
+    attempt.current++;
+    if(dismissCopy===clear)dismissCopy=undefined;
+  },[clear]);
   useLayoutEffect(()=>{if(fallback){manual.current?.focus();manual.current?.select()}},[fallback]);
   useEffect(()=>{
     if(!copied)return;
     const timer=setTimeout(()=>setCopied(false),2300);
     return()=>clearTimeout(timer);
   },[copied]);
-  function clear(){attempt.current++;setCopied(false);setFallback('')}
-  async function copy(text:string){
-    clear();
-    const ticket=attempt.current;
-    try{
-      await navigator.clipboard.writeText(text);
-      if(ticket===attempt.current)setCopied(true);
-    }catch{
-      if(ticket===attempt.current)setFallback(text);
+  function begin(){
+    dismissCopy?.();
+    dismissCopy=clear;
+    const ticket=++attempt.current;
+    return async(text:string)=>{
+      if(ticket!==attempt.current)return;
+      try{
+        await navigator.clipboard.writeText(text);
+        if(ticket===attempt.current)setCopied(true);
+      }catch{
+        if(ticket===attempt.current)setFallback(text);
+      }
     }
   }
   const feedback=fallback?<div className="mc-test-manual">
@@ -44,5 +55,5 @@ export function usePromptCopy(){
       ref={manual} value={fallback} onFocus={e=>e.target.select()}/>
     <button className="mc-connect-link" type="button" onClick={clear}>已复制，收起</button>
   </div>:copied?<p className="mc-connect-success" role="status"><Check size={16}/>已复制，请发给 Agent。</p>:null;
-  return {copy,clear,feedback};
+  return {begin,clear,feedback};
 }

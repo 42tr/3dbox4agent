@@ -27,18 +27,20 @@ export function AssignedTests({release,open,disabled}:{release:SceneRelease;open
   async function load(copy?:Assignment){
     request.current?.abort();
     const {signal}=request.current=new AbortController();
-    fail('');setBusy(true);clipboard.clear();
+    const write=copy&&clipboard.begin();
+    if(!copy)clipboard.clear();
+    fail('');setBusy(true);
     try{
       const next=await api<Available>('/evaluations/v1/assignments/'+release.id,undefined,signal);
       if(signal.aborted)return;
       if(next.source_release_id!==release.id||next.assignments.some(a=>a.scene_id!==release.world.id))throw Error('试题与场景版本不一致，请重新发布。');
       show(next);
-      if(copy){
+      if(copy&&write){
         const permitted=next.assignments.find(a=>key(a)===key(copy)&&a.release_id===copy.release_id&&a.claim===copy.claim);
         if(!permitted){
           choose('');fail('领取状态已变化，请核对最新分配。');return;
         }
-        await clipboard.copy(trialPrompt(permitted.candidate_id,permitted.batch_id,permitted.claim));
+        await write(trialPrompt(permitted.candidate_id,permitted.batch_id,permitted.claim));
       }
     }catch(e){
       if(!signal.aborted)fail(e instanceof Error?e.message:'无法核对试题分配。');
