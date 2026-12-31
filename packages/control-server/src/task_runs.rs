@@ -615,13 +615,16 @@ impl RunService {
             && run["objective"]["type"] == "scene_completed" && run["maintenance_order"]["status"] != "accepted"));
         let missing_interruption = done && run["config"]["experiment"]["id"] == TRANSPORT_MULTI["id"]
             && (run["experiment_score"]["interrupted"] != true || !run["experiment_score"]["reassignment"].is_object());
-        let failed = world_failed || missing_evidence || missing_interruption;
+        let missing_crossing = done && maze::enabled(&run)
+            && (!all || !maze::crossed_gate(&snapshot["world"]));
+        let failed = world_failed || missing_evidence || missing_interruption || missing_crossing;
         if done || failed {
             let reason = if world_failed && exhausted && snapshot.get("simulationError").is_none() && snapshot.get("sessionError").is_none() {
                 "spare_part_exhausted"
             } else if world_failed { "world_failed" } else if missing_evidence {
                 "maintenance_evidence_incomplete"
-            } else if missing_interruption { "transport_interruption_missing" } else { "objective_satisfied" };
+            } else if missing_interruption { "transport_interruption_missing" }
+            else if missing_crossing { "maze_exit_not_crossed" } else { "objective_satisfied" };
             self.store.edit(id, |r| {
                 if r["status"] == "running" {
                     r["status"] = json!("stopping");

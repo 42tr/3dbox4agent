@@ -132,7 +132,7 @@ export function submission(scene:QuickScene){
 }
 
 function claimSteps(check:string,code?:string,explore=false){
-  const guide=explore?'只使用 rover-1 的局部观察，自行记录走过的路，在到达北门后派工确认出口。':
+  const guide=explore?'只使用 rover-1 的局部观察，自行记录走过的路。到北门内侧后按 moves 向北行驶 6 米穿过门洞。仅当 at_exit 为 true 且没有待执行动作时，才在门外派工确认出口。已派工的任务不要重复派工。':
     '已派工的任务不要重复派工。';
   return 'POST '+location.origin+'/control/runs/v1/invitations/claim\nAuthorization: Bearer '+(code||'〈复制时自动填入〉')+
     '\nContent-Type: application/json\n\n首次发送前，生成随机 UUID v4 作为本次领取的 request_id，安全暂存到脚本重启后仍可取回的位置。POST 仅含该字段的 JSON 对象。'+

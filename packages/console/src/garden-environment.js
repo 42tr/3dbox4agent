@@ -7,12 +7,13 @@ import {pedestal,batchPlantings} from './garden-display.js';
 
 export const isGardenMaze=state=>state.sceneId===maze.id && state.worldSize===maze.worldSize;
 export function gardenLayoutKey(state) {
-  return isExploration(state)?JSON.stringify(state.obstacles):'';
+  return isExploration(state)?JSON.stringify([state.obstacles,state.tasks[0].target]):'';
 }
 
 export function createGardenEnvironment(scene,renderer,state,key) {
-  const layout=key?{...maze,obstacles:state.obstacles,
-    tasks:[{...maze.tasks.find(t=>t.id==='exit'),dependsOn:[]}]}:maze;
+  const site=state.tasks[0]?.target??maze.resource.site;
+  const layout=key?{...maze,obstacles:state.obstacles,resource:{...maze.resource,site},
+    tasks:[{...maze.tasks.find(t=>t.id==='exit'),target:site,dependsOn:[]}]}:maze;
   const original=new Map(layout.obstacles.map(wall=>[wall.id,wall]));
   const {scene:model,entities}=createGardenModel(window.SandboxEngine,layout);
   const root=new THREE.Group();
@@ -118,7 +119,8 @@ export function drawGardenWalls(ctx,state) {
       ctx.fillRect(x+.32,y+.26,w-.64,.36);
     }
   }
-  for (const [y,color] of [[0,'#db611c'],[state.worldSize-1.5,'#008f93']]) {
+  const north=state.obstacles.find(o=>o.id==='border-01');
+  for (const [y,color] of [[north?north.y+north.h/2-.75:0,'#db611c'],[state.worldSize-1.5,'#008f93']]) {
     ctx.fillStyle=color;
     ctx.fillRect(state.worldSize/2-4,y,8,1.5);
   }

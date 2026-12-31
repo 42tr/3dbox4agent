@@ -118,9 +118,16 @@ export function AgentRunLink({runId,eventSeq,open}:{runId:string;eventSeq?:numbe
   return notice?<p className="mc-agent-empty" role={error?'alert':'status'}>{notice}</p>:null;
 }
 
-export function AgentRunTimeline({focusAgent,showEmpty=true}:{focusAgent?:(id:string)=>void;showEmpty?:boolean}){
+type MazePlayback={
+  runId?:string;tick:number;revision?:number;latest:number;atLast:boolean;playing:boolean;
+  confirmed:boolean;legacy:boolean;jump:()=>void;
+};
+export function AgentRunTimeline({focusAgent,showEmpty=true,maze}:{focusAgent?:(id:string)=>void;showEmpty?:boolean;maze?:MazePlayback}){
   const {run,stream,baseline}=useSyncExternalStore(subscribe,()=>view);
-  return <RunTimeline run={run} baseline={baseline} stream={stream} focusAgent={focusAgent} showEmpty={showEmpty}/>;
+  if(run&&(maze||run.config?.maze_mode==='explore')&&maze?.runId!==run.run_id)
+    return <p className="mc-agent-empty">打开本轮观察或回放后，执行记录会随画面更新。</p>;
+  return <RunTimeline run={run} baseline={baseline} stream={stream} focusAgent={focusAgent} showEmpty={showEmpty}
+    maze={run?.config?.maze_mode==='explore'?maze:undefined}/>;
 }
 
 function eventSummary({kind,payload}:RunEvent){
@@ -160,24 +167,40 @@ function TransportResults({run,baseline}:{run:Run;baseline?:TransportRow}){
   </section>;
 }
 
-function RunTimeline({run,baseline,stream,focusAgent,showEmpty=true}:{run:Run|null;baseline?:TransportRow;stream:EventStream;focusAgent?:(id:string)=>void;showEmpty?:boolean}){
+function RunTimeline({run,baseline,stream,focusAgent,showEmpty=true,maze}:{run:Run|null;baseline?:TransportRow;stream:EventStream;focusAgent?:(id:string)=>void;showEmpty?:boolean;maze?:MazePlayback}){
   const {events,connection,advance}=stream;
   if(!run)return showEmpty?<div className="mc-agent-empty">在「实验 → Agent 任务」中选择运行并打开三维观察，即可查看工具调用和任务进展。</div>:null;
-  const tick=Math.max(run.tick,stream.tick);
-  const advancing=advance&&!terminal(run)&&run.status!=='stopping';
+  const tick=Math.max(run.tick,stream.tick,maze?.latest??0);
+  // The control stream can finish while the viewer is still driving the
+  // last corridor. Never mix its future verdict or events into that frame.
+  const behind=maze&&(!maze.atLast||maze.tick<tick||maze.revision!==undefined&&maze.revision<run.world_revision||
+    run.result?.success&&!maze.confirmed);
+  const advancing=advance&&!behind&&!terminal(run)&&run.status!=='stopping';
   const steps=advance?Math.max(0,Math.min(advance.maxTicks,stream.tick-advance.startTick)):0;
-  const latest=events.slice().reverse();
+  const visible=maze?events.filter(e=>e.tick<=maze.tick&&(maze.revision===undefined||e.world_revision<=maze.revision)
+    &&(!behind||e.kind!=='objective.evaluated'&&e.kind!=='run.finished')):events;
+  const latest=visible.slice(-150).reverse();
   const advanceEnded=run.phase==='advancing'&&latest.some(e=>e.kind==='run.advance_finished'&&e.seq>(run.event_cursor??0));
   const status=terminal(run)?labels[run.status]:advancing?labels.advancing:advanceEnded?kinds['run.advance_finished']:labels[run.phase]||run.phase;
   return <section className="mc-agent-timeline" aria-label="Agent 执行过程">
-    <div className="mc-agent-run-heading"><b>{run.objective.instruction}</b><span>Agent 进度 · {status} · T+{tick}</span></div>
-    <p className="mc-agent-meta">{run.owner_label} · {run.conditions?.filter(c=>c.done).length||0}/{run.conditions?.length||0} 个目标完成 · {connection}</p>
-    {run.result&&<p className={run.result.success?'mc-agent-success':''}>验收：{run.result.success?'World 已确认目标完成':run.result.reason==='spare_part_exhausted'?'备件已耗尽，目标工单未全部完成':run.result.reason}</p>}
-    {run.status==='timeout'&&!run.result&&stream.stopReason==='idle_timeout'&&
+    <div className="mc-agent-run-heading"><b>{run.objective.instruction}</b>
+      {behind?<span>{maze.playing?'画面播放中':maze.atLast?'等待快照':'画面已暂停'} · T+{maze.tick} / T+{tick}</span>:
+        <span>Agent 进度 · {maze?.legacy&&run.result?.success?'旧版记录':status} · T+{tick}</span>}
+    </div>
+    {behind?<div className="mc-maze-sync">
+      <span>正在查看第 {maze.tick} 步，{terminal(run)?'本轮共':'最新进度为'} {tick} 步。执行记录随画面更新。</span>
+      {!maze.atLast&&<button className="mc-pill" onClick={maze.jump}>{terminal(run)&&maze.latest===tick?'查看最后一步':'追到最新'}</button>}
+      {maze.latest<tick&&run.archive_status==='ready'&&<a href={'/#run='+run.run_id} target="_blank" rel="noopener">打开完整回放</a>}
+    </div>:<>
+      <p className="mc-agent-meta">{run.owner_label} · {run.conditions?.filter(c=>c.done).length||0}/{run.conditions?.length||0} 个目标完成 · {connection}</p>
+      {run.result&&(maze?.legacy&&run.result.success?<p>旧版验收记录 · 巡游车停在北门内侧，未穿过门洞。</p>:
+        <p className={run.result.success?'mc-agent-success':''}>验收：{run.result.success?'World 已确认目标完成':run.result.reason==='spare_part_exhausted'?'备件已耗尽，目标工单未全部完成':run.result.reason==='maze_exit_not_crossed'?'巡游车未穿过北门':run.result.reason}</p>)}
+    </>}
+    {!behind&&run.status==='timeout'&&!run.result&&stream.stopReason==='idle_timeout'&&
       <p>Agent 超过 5 分钟没有操作，运行已超时（idle_timeout），未生成验收结果。</p>}
     <TransportResults run={run} baseline={baseline}/>
     {run.config?.maze_mode==='explore'&&<p className="mc-agent-meta">自主探索 · {mazeLevel(run.config.maze_difficulty)?.name} · 种子 {run.config.seed} · 观察者可看全图，Agent 只能看附近通道</p>}
-    {run.maze_score&&<MazeResults score={run.maze_score}/>}
+    {!behind&&run.maze_score&&<MazeResults score={run.maze_score}/>}
     {advancing&&<label className="mc-agent-advance">
       <span>本次推进 {steps} / {advance.maxTicks} 步</span>
       <progress value={steps} max={advance.maxTicks}/>
@@ -185,7 +208,7 @@ function RunTimeline({run,baseline,stream,focusAgent,showEmpty=true}:{run:Run|nu
     <ol className="mc-agent-events" reversed>{latest.map(e=>{
       const tool=tools[e.payload.tool]||e.payload.tool;
       const kind=kinds[e.kind]||e.kind;
-      const summary=eventSummary(e);
+      const summary=maze?.legacy&&e.kind==='objective.evaluated'&&e.payload.success?'按旧规则完成门内确认':eventSummary(e);
       const timestamp=new Date(e.occurred_at_ms);
       return <li key={e.seq}>
         <time dateTime={timestamp.toISOString()} title={timestamp.toLocaleString()}>T+{e.tick??0}</time>
@@ -201,7 +224,7 @@ function RunTimeline({run,baseline,stream,focusAgent,showEmpty=true}:{run:Run|nu
   </section>;
 }
 
-function useRunEvents(runId:string,finalCursor?:number){
+function useRunEvents(runId:string,finalCursor?:number,explore=false){
   const cancel=useRef<AbortController|null>(null);
   const [stream,setStream]=useState(emptyStream);
   const noEvents=finalCursor===0;
@@ -275,7 +298,9 @@ function useRunEvents(runId:string,finalCursor?:number){
               if(event.kind==='tool.completed'||event.kind==='tool.failed')pendingDeviceCall=undefined;
             }
           }
-          if(cursor!==current.cursor)update({events:events.length?[...current.events,...events].slice(-150):current.events,
+          // Keep earlier calls while a long maze is playing behind the feed.
+          // Only the last 150 records up to the displayed revision are rendered.
+          if(cursor!==current.cursor)update({events:events.length?[...current.events,...events].slice(explore?-16000:-150):current.events,
             cursor,tick,advance,operations,invitationId,stopReason});
         }
       }catch(e){
@@ -286,7 +311,7 @@ function useRunEvents(runId:string,finalCursor?:number){
     }
     void connect();
     return()=>{abort.abort();clearTimeout(timer);cancel.current=null};
-  },[runId,noEvents]);
+  },[runId,noEvents,explore]);
   // Keep consuming a finished run until its durable event cursor is reached.
   // Closing as soon as the detail says "completed" would drop the tail on deep links.
   useEffect(()=>{
@@ -302,7 +327,7 @@ function useRunDetail(runId:string){
   const [error,setError]=useState('');
   const [version,setVersion]=useState(0);
   const run=record?.run_id===runId?record:undefined;
-  const stream=useRunEvents(run?.run_id??'',run&&terminal(run)?run.event_cursor:undefined);
+  const stream=useRunEvents(run?.run_id??'',run&&terminal(run)?run.event_cursor:undefined,run?.config?.maze_mode==='explore');
   const finished=stream.events.some(e=>e.kind==='run.finished');
   useEffect(()=>{
     setError('');
@@ -366,7 +391,7 @@ function useRunPage(enabled:boolean){
   };
 }
 
-export function AgentRunPanel({active,canObserve,observerRunId,openObserver,openReplay}:{active:boolean;canObserve:boolean;observerRunId?:string;openObserver:(access:Access,runId:string,sceneRuntime?:unknown)=>Promise<void>;openReplay:(load:()=>Promise<unknown>)=>Promise<void>}){
+export function AgentRunPanel({active,canObserve,observerRunId,openObserver,openReplay}:{active:boolean;canObserve:boolean;observerRunId?:string;openObserver:(access:Access,runId:string,sceneRuntime?:unknown)=>Promise<void>;openReplay:(load:()=>Promise<unknown>,runId:string)=>Promise<void>}){
   const [selected,setSelected]=useState(readRunLink),[actionError,setActionError]=useState(''),[busy,setBusy]=useState(false);
   const session=useConsoleSession(active||!!selected),authenticated=session.authenticated;
   const page=useRunPage(authenticated&&active);
@@ -424,7 +449,7 @@ export function AgentRunPanel({active,canObserve,observerRunId,openObserver,open
     {selected&&!current&&authenticated&&!selectedRun.error&&<p>正在查找链接中的运行。</p>}
     {current&&<div className="mc-agent-detail"><h2>{current.objective.instruction}</h2><div className="mc-runner-actions">
       <button className="mc-pill violet" disabled={busy||!current.can_observe||!canObserve} onClick={()=>void perform(async()=>openObserver(await request<Access>(`/runs/${selected}/observer`,{method:'POST',body:'{}'}),selected,await surveyRuntime(current)))}>打开三维观察与执行记录</button>
-      <button className="mc-pill" disabled={busy||current.archive_status!=='ready'} onClick={()=>void perform(()=>openReplay(()=>runReplay(current)))}>打开回放</button>
+      <button className="mc-pill" disabled={busy||current.archive_status!=='ready'} onClick={()=>void perform(()=>openReplay(()=>runReplay(current),current.run_id))}>打开回放</button>
       <button className="mc-pill" disabled={busy||terminal(current)||current.status==='stopping'} onClick={()=>void perform(()=>command(current.phase==='paused'?'resume_run':'pause_run'))}>{current.phase==='paused'?'恢复':'暂停'}</button>
       <button className="mc-pill" disabled={busy||terminal(current)||current.status==='stopping'} onClick={()=>void perform(()=>command('cancel_run'))}>停止运行</button>
     </div>

@@ -130,7 +130,7 @@ async function openLinkedRun(kind:'observer'|'report',load:()=>Promise<unknown>,
   if(signal.aborted)return;
   await actions.openRunnerObserver!(access,{signal,runId,sceneRuntime});
  }else{
-  await actions.openRunnerReplay(load,signal);
+  await actions.openRunnerReplay(load,signal,eventSeq,runId);
  }
  if(signal.aborted)return;
  if(snapshot.selected!=='global')select('view','global');
@@ -517,7 +517,10 @@ function App(){
  const reviewing=recording&&s.frames>1;
  const atResult=s.done&&s.frame===s.frames-1;
  const preparing=s.frames===1&&s.tick===0&&!s.done&&!s.running&&!s.observer&&!cameraHistory&&!s.playDisabled&&!s.manualExecuting;
- const steps=taskSteps(s.chain,reviewing?s.replay:undefined);
+ // A historical maze frame must not announce a future exit in Task details.
+ const review=s.mazeView&&s.replay&&!atResult?{...s.replay,lastTick:s.tick,
+  events:s.replay.events.filter(e=>e.frame!==undefined&&e.frame<=s.frame)}:s.replay;
+ const steps=taskSteps(s.chain,reviewing?review:undefined);
  const currentTask=nextTask(steps.map(step=>step.task));
  const activeTask=s.tasks.find(t=>t.status==='active');
  const taskAgent=activeTask?s.agents.find(a=>a.id===(currentTask?.assignee?.id??activeTask.assignee)):undefined;
@@ -940,7 +943,13 @@ function App(){
      <div className="mc-feed" ref={feed}>
       {runnerEvidence&&<RunnerReplayLink hash={runnerEvidence} open={openRunnerEvidence}/>}
       <AgentRunLink runId={linkedRun} eventSeq={linkedEvent} open={openLinkedRun}/>
-      {trace==='agent'?<AgentRunTimeline showEmpty={!linkedRun} focusAgent={id=>select('view',id)}/>
+      {trace==='agent'?<AgentRunTimeline showEmpty={!linkedRun} focusAgent={id=>select('view',id)}
+        maze={s.mazeView&&s.replay?{
+          runId:s.playback?.agentRunId,tick:s.tick,revision:s.playback?.revision,playing:!!s.playback?.playing,
+          confirmed:s.mazeView.confirmed,legacy:s.mazeView.legacy,
+          latest:s.replay.lastTick,atLast:s.frame===s.frames-1,
+          jump:()=>{const {key,base,scope}=s.replay!;seek({key,base,scope,kind:'latest'})}
+        }:undefined}/>
        :trace==='nodes'?<CommandNodesPanel view={s.commandNodes} manage={!s.observer&&!focused&&s.source!=='导入回放'&&s.frame===s.frames-1?()=>openTools('指挥节点'):undefined}/>
        :trace==='tasks'||trace==='replay'?null
        :trace==='attempts'?(recentAttempts.length?recentAttempts.map(item=><ExecutionCard key={item.key} item={item} dispatchLabel={dispatchLabel} assignedLabel={assignedLabel} onSelect={showDevice}/>):<p className="mc-workspace-empty">暂无任务执行记录。</p>)
@@ -1106,7 +1115,7 @@ function App(){
    </div>
    {toolsOpen&&serviceFeedback}
    <div className="mc-runner-tools" hidden={toolTitle!=='Runner 实验'}><RunnerPanel active={toolsOpen&&toolTitle==='Runner 实验'} canObserve={!s.remoteSession} separateTab={!!s.remoteSession&&!s.observer} openReplay={async (load,seq)=>{await actions.openRunnerReplay(load,undefined,seq);closeTools()}} openObserver={async (access,packet)=>{await actions.openRunnerObserver!(access,{sceneRuntime:packet});closeTools()}}/></div>
-   <div className="mc-agent-tools" hidden={toolTitle!=='Agent 任务'}><AgentRunPanel active={toolsOpen&&toolTitle==='Agent 任务'} canObserve={!s.remoteSession} observerRunId={s.observerRunId} openReplay={async load=>{await actions.openRunnerReplay(load);selectTrace('agent');closeTools()}} openObserver={async (access,id,sceneRuntime)=>{await actions.openRunnerObserver!(access,{runId:id,sceneRuntime});selectTrace('agent');closeTools()}}/></div>
+   <div className="mc-agent-tools" hidden={toolTitle!=='Agent 任务'}><AgentRunPanel active={toolsOpen&&toolTitle==='Agent 任务'} canObserve={!s.remoteSession} observerRunId={s.playback?.agentRunId} openReplay={async (load,id)=>{await actions.openRunnerReplay(load,undefined,undefined,id);selectTrace('agent');closeTools()}} openObserver={async (access,id,sceneRuntime)=>{await actions.openRunnerObserver!(access,{runId:id,sceneRuntime});selectTrace('agent');closeTools()}}/></div>
    <div className="mc-leaderboard-tools" hidden={toolTitle!=='排行榜'}><LeaderboardPanel active={toolsOpen&&toolTitle==='排行榜'} onDroneReplay={async id=>{writeTrainingPointer({id,mode:'replay',open:true});setTrainingLaunchDraft(null);closeTools();setTrainingOpen(true);return true}}/></div>
    <div className="mc-standard-tools" hidden={connectOpen||toolTitle==='排行榜'||toolTitle==='Runner 实验'||toolTitle==='Agent 任务'}>
     {!worldSettingsOpen&&<div className="mc-tools-quickbar">

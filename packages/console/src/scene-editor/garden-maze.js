@@ -89,14 +89,17 @@ function arrangeGarden(doc,layout=maze) {
   vehicle.size=[3.08,2.39,2.34];
   attach(vehicle,new THREE.Mesh(Garden.rover(),paint));
 
+  const north=layout.obstacles.find(o=>o.id==='border-01');
+  const northZ=north?north.y+north.h/2:2;
   for (const south of [true,false]) {
     const pad=entities.get(south?'resource-warehouse':'resource-site');
     const color=south?entry:exit;
-    pad.size=[7.66,.14,7.66];
+    const scale=!south&&pad.position[2]<northZ ? .5 : 1;
+    pad.size=[7.66*scale,.14,7.66*scale];
     pad.name=south?'南门 · 入口':'北门 · 出口';
-    attach(pad,new THREE.Mesh(Garden.medallion(color),paint),'landmarks');
+    attach(pad,new THREE.Mesh(Garden.medallion(color).scale(scale,1,scale),paint),'landmarks');
     place(south?'south-gate':'north-gate',south?'南门 · 碧色旗':'北门 · 橙色旗',
-      Garden.gate(color,true),[center,0,south?254:2],'landmarks');
+      Garden.gate(color,true).scale(1,1,south?1:(north?.h??4)/4),[center,0,south?254:northZ],'landmarks');
   }
   for (const task of doc.tasks) {
     const [x,z]=task.target;
@@ -114,11 +117,11 @@ function arrangeGarden(doc,layout=maze) {
   }
 
   const tree=Garden.cypress(),lamp=Garden.lamp(),tower=Garden.turret();
-  for (const x of [2,254]) for (const z of [2,254]) {
+  for (const x of [2,254]) for (const z of [northZ,254]) {
     place('tower-'+x+'-'+z,'角楼',tower,[x,0,z],'garden');
   }
   for (const side of [2,254]) for (const t of [14,38,62,86,110,146,170,194,218,242]) {
-    for (const [x,z] of [[side,t],[t,side]]) {
+    for (const [x,z] of [[side,t],[t,side===2?northZ:side]]) {
       place('cypress-'+x+'-'+z,'塔柏',tree,[x,4,z],'garden');
     }
   }

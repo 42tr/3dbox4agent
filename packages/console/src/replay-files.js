@@ -16,6 +16,33 @@ function pack(h,part){
  if(h.pending.length>=256*1024){h.parts.push(new Blob([h.pending]));h.pending=''}
 }
 
+// A long garden run repeats its entire event and action history every tick.
+// As in the World journal, borrow only append-only events and settled actions
+// from the preceding revision. Keep the changing move (and pose) in each row.
+function gardenPrefix(world){
+ if(world.sceneId!=='garden-maze-v1'||!Array.isArray(world.events)||!Array.isArray(world.actions))return;
+ const active=world.actions.findIndex(a=>!['completed','failed','rejected','cancelled'].includes(a.status));
+ return {events:world.events.length,actions:active<0?world.actions.length:active};
+}
+function queueFrame(h,pinned,world,raw){
+ const counts=gardenPrefix(world);
+ const prev=counts&&(h.unplayed.length?h.unplayed.at(-1).counts:gardenPrefix(pinned));
+ const base=prev&&prev.events<=counts.events&&prev.actions<=counts.actions?prev:null;
+ const data=base?JSON.stringify({...world,events:world.events.slice(base.events),actions:world.actions.slice(base.actions)}):
+  raw??JSON.stringify(world);
+ const bytes=encoder.encode(data).byteLength;
+ if(h.unplayedBytes+bytes>Replay.MAX_BYTES)return;
+ h.unplayed.push({tick:world.tick,data,bytes,base,counts});
+ h.unplayedBytes+=bytes;
+}
+function readQueued(previous,row){
+ const current=JSON.parse(row.data);
+ if(!row.base)return current;
+ current.events=previous.events.concat(current.events);
+ current.actions=previous.actions.slice(0,row.base.actions).concat(current.actions);
+ return current;
+}
+
 function appendLive(frames,world,revision,index,{
  maxFrames=windowLimits.maxFrames,maxBytes=windowLimits.maxBytes,
  playback=false,
@@ -29,7 +56,6 @@ function appendLive(frames,world,revision,index,{
  if(revision!==h.last+1)throw Error('实时快照版本不连续');
  const follow=!frames.length||index===frames.length-1&&(!playback||world.tick===frames[index].tick);
  if(h.pin!==null&&index>0){
-  for(const frame of h.unplayed)pack(h,frame.part);
   h.unplayed=[];h.unplayedBytes=0;
   frames.shift();index--;h.pin=null;
  }
@@ -43,16 +69,13 @@ function appendLive(frames,world,revision,index,{
  }
  // Always keep the latest world, plus at most one separately pinned selection.
  while(h.sizes.length>1&&(h.sizes.length>maxFrames||h.bytes>maxBytes)){
-  const pos=h.pin===null?0:1,oldest=revision-h.sizes.length+1,bytes=h.sizes[0]+1;
-  // Keep the unplayed part of the export prefix individually readable.
-  // Even if the full archive expires, retain a bounded, contiguous queue.
-  const queue=playback&&h.pin!==null&&oldest===h.pin+h.unplayed.length+1&&
-   h.unplayed.length<Replay.MAX_FRAMES&&h.unplayedBytes+bytes<=Replay.MAX_BYTES;
-  if(!h.error||queue){
-   const part=JSON.stringify(frames[pos])+',';
-   if(queue){h.unplayed.push({tick:frames[pos].tick,part,bytes});h.unplayedBytes+=bytes}
-   else pack(h,part);
-  }
+  const pos=h.pin===null?0:1,oldest=revision-h.sizes.length+1;
+  // The download always contains the original snapshots, independently
+  // of the bounded queue used to drain an observer's display clock.
+  const raw=h.error?undefined:JSON.stringify(frames[pos]);
+  if(raw!==undefined)pack(h,raw+',');
+  if(playback&&h.pin!==null&&oldest===h.pin+h.unplayed.length+1&&h.unplayed.length<Replay.MAX_FRAMES)
+   queueFrame(h,frames[0],frames[pos],raw);
   if(!follow&&index===pos)h.pin=oldest;
   else{frames.splice(pos,1);if(index>pos)index--}
   h.bytes-=h.sizes.shift();
@@ -74,14 +97,12 @@ function nextLiveTick(frames,index){
   // At the window boundary prefer the final revision of a tick, even if
   // its first revision has already rolled out.
   if(next&&next.tick<frames[1].tick){
-   let frame;
    while(h.unplayed.length&&h.unplayed[0].tick<=next.tick){
-    frame=h.unplayed.shift();
+    const frame=h.unplayed.shift();
     h.unplayedBytes-=frame.bytes;
-    pack(h,frame.part);
+    frames[0]=readQueued(frames[0],frame);
     h.pin++;
    }
-   frames[0]=JSON.parse(frame.part.slice(0,-1));
    return 0;
   }
  }
@@ -135,7 +156,7 @@ function archiveBlob(input,windowOnly=false){
   const hot=archive.frames.slice(-h.sizes.length);
   const metadata={...archive,coverage:coverage(archive.frames,h.last,archive.coverage?.start==='partial',windowOnly)};
   // Every cold frame has a trailing comma and at least one hot frame follows.
-  parts=[beforeField(metadata,'frames'),'[',...(windowOnly?[]:[...h.parts,h.pending,...h.unplayed.map(f=>f.part)]),JSON.stringify(hot).slice(1),'}'];
+  parts=[beforeField(metadata,'frames'),'[',...(windowOnly?[]:[...h.parts,h.pending]),JSON.stringify(hot).slice(1),'}'];
   if(archive!==report){parts.unshift(beforeField(windowOnly?{...report,historyTruncated:true}:report,'archive'));parts.push('}')}
   if(report!==input){parts.unshift(beforeField(input,'report'));parts.push('}')}
  }else parts=[JSON.stringify(input)];

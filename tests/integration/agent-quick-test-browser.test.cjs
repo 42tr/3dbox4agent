@@ -383,18 +383,38 @@ async function check(page,server,password){
     await viewer.waitForFunction(()=>remoteObserver&&!busy);
     const trace=viewer.getByRole('region',{name:'探索轨迹'});
     await trace.getByText('北 · 东 · 西').waitFor();
-    const {run:result}=await exploreGarden((name,body)=>post(explorationGrant.tools_url+'box_'+name,explorationGrant.access_token,body),explorationGrant.run);
-    await guide.getByLabel('迷宫探索成绩').getByText('66.7%').waitFor();
+    let parked=false;
+    const bar=viewer.getByRole('slider',{name:'回放时间'});
+    const feed=viewer.locator('.mc-feed');
+    const {run:result}=await exploreGarden(async(name,body)=>{
+      const response=await post(explorationGrant.tools_url+'box_'+name,explorationGrant.access_token,body);
+      if(name==='advance'&&!parked){
+        await viewer.waitForFunction(()=>frames[viewIndex].tick>0);
+        await bar.press('Home');
+        await viewer.waitForFunction(()=>frames[viewIndex].tick===0&&replayTimer===null);
+        parked=true;
+      }
+      return response;
+    },explorationGrant.run);
+    await guide.getByLabel('迷宫探索成绩').getByText('66.9%').waitFor();
     assert.equal(result.maze_score.repeated_distance_m,120);
     assert.deepEqual(await live(),originalMaze);
+    await button(feed,'查看最后一步').waitFor();
+    assert.equal(await viewer.evaluate(()=>frames[viewIndex].tick),0);
+    assert.doesNotMatch(await feed.innerText(),/已完成|验收通过|World 已确认|目标完成|路线效率/);
+    await click(feed,'查看最后一步');
+    await feed.locator('.mc-agent-success').waitFor();
+    await trace.getByText('已走出北门').waitFor();
     await viewer.reload();
     await viewer.waitForFunction(()=>importedArchive&&!busy);
-    const bar=viewer.getByRole('slider',{name:'回放时间'});
-    await bar.press('End');
-    await viewer.waitForFunction(()=>frames[viewIndex].tick===99);
+    assert.equal(await viewer.evaluate(()=>frames[viewIndex].tick),100);
     await trace.getByText('已走出北门').waitFor();
-    assert.match(await trace.innerText(),/已行驶 720 m/);
+    assert.match(await trace.innerText(),/已行驶 726 m/);
+    await feed.locator('.mc-agent-success').waitFor();
     await bar.press('Home');
+    await button(feed,'查看最后一步').waitFor();
+    assert.doesNotMatch(await feed.innerText(),/已完成|验收通过|World 已确认|目标完成|路线效率/);
+    assert.equal(await viewer.locator('.mc-task-insight').getByText('任务完成',{exact:true}).count(),0);
     for(let i=0;i<5;i++)await bar.press('ArrowRight');
     await trace.getByText('死胡同，需原路返回').waitFor();
     assert.match(await trace.innerText(),/已行驶 30 m/);

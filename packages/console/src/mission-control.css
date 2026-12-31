@@ -491,6 +491,8 @@
 .mc-agent-run-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .mc-agent-run-heading > b { flex: 1 1 220px; overflow-wrap: anywhere; }
 .mc-agent-run-heading > span, .mc-agent-meta { font-size: 12px; color: #b8c5c0; }
+.mc-maze-sync { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 0; font-size: 12px; color: #d1dceb; }
+.mc-maze-sync a { color: #b0caff; }
 .mc-maintenance-record { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
 .mc-maintenance-record summary { cursor: pointer; color: #d7dfe5; font-weight: 600; }
 .mc-contention { margin: 12px 0; }
