@@ -64,7 +64,34 @@ async function pilot(call,initial,replace) {
     await call('advance',advance(backReceipt.world_revision));
     assert.deepEqual((await read()).observation.position,pose);
   }
-  return exploreGarden(call,initial);
+  let reachedGate=false,checkedLane=false;
+  const result=await exploreGarden(async(name,input)=>{
+    const firstTickInLane=reachedGate&&!checkedLane&&name==='advance';
+    const response=await call(name,firstTickInLane?{...input,max_ticks:1}:input);
+    if(firstTickInLane){
+      checkedLane=true;
+      const {observation:lane,world_revision}=await read();
+      assert.equal(response.run.status,'running');
+      assert.equal(lane.position.y,Math.max(2,8-half/2));
+      if(lane.position.y>2){
+        assert.equal(lane.at_exit,false);
+        assert.deepEqual(lane.moves,[]);
+        await assert.rejects(()=>call('assign_task',{...toExit,request_id:randomUUID(),expected_revision:world_revision}),{code:'maze_action_pending'});
+      }else assert.equal(lane.at_exit,true);
+    }
+    const o=response.observation;
+    if(name==='observe'&&o.position.x===128&&o.position.y===8&&!o.pending_action){
+      reachedGate=true;
+      assert.equal(o.at_exit,false);
+      assert.deepEqual(o.moves,[{bearingDeg:0,distanceM:6}]);
+      await assert.rejects(()=>call('assign_task',{...toExit,request_id:randomUUID(),expected_revision:response.world_revision}),{code:'maze_exit_not_ready'});
+      await assert.rejects(()=>submit(action(o.tick,{type:'work_task',taskId:'exit'})),{code:'maze_exit_not_ready'});
+      await assert.rejects(()=>submit(action(o.tick,direction(0,2*half))),{code:'maze_move_not_available'});
+    }
+    return response;
+  },initial);
+  assert(reachedGate&&checkedLane);
+  return result;
 }
 
 // Independently reconstruct the navigable graph from the recorded physical
@@ -84,6 +111,19 @@ async function verify(server,{run,visited},extra=0) {
   assert(frames.every(f=>f.agents[0].route.length<=1));
   assert(frames.at(-1).actions.every(a=>a.type==='work_task'||(a.type==='move'&&a.direction)));
   const walls=frames[0].obstacles;
+  const gate=walls.find(o=>o.id==='border-01');
+  assert.deepEqual(frames[0].tasks[0].target,[128,2]);
+  const last=frames.at(-1).agents[0];
+  assert(Math.abs(last.x-128)<1e-5&&Math.abs(last.y-2)<1e-5);
+  assert(last.y+1.54<gate.y,'even the back of the rover must clear the north wall');
+  const crossing=frames.at(-1).actions.at(-2);
+  assert.equal(crossing.direction.bearingDeg,0);
+  assert.equal(crossing.direction.distanceM,6);
+  assert(Math.abs(crossing.direction.start.y-8)<1e-5);
+  assert.equal(crossing.status,'completed');
+  assert.equal(run.tick,crossing.updatedTick+3);
+  assert(frames.every(f=>f.tick>=crossing.updatedTick||f.tasks[0].status==='pending'));
+  assert(frames.every(f=>f.done===(f.tick===run.tick)));
   const legal=(x,y)=>deltas.flatMap(([dx,dy],i)=>{
     const inside=(a,b)=>a>=8&&b>=8&&a<=248&&b<=248;
     if(!inside(x+pitch*dx,y+pitch*dy))return [];
@@ -91,12 +131,18 @@ async function verify(server,{run,visited},extra=0) {
     return walls.some(o=>mx>=o.x&&mx<=o.x+o.w&&my>=o.y&&my<=o.y+o.h)?[]:[i*90];
   });
   for(const {x,y,moves,tick} of visited){
-    assert.deepEqual(moves.map(m=>m.bearingDeg),legal(x,y));
+    assert.deepEqual(moves.map(m=>m.bearingDeg),x===128&&y===8?[0]:legal(x,y));
     const view=explorationView(frames.find(f=>f.tick===tick));
     assert.equal(view.options.map(o=>o.name).join(),moves.map(m=>'北东南西'[m.bearingDeg/90]).join());
   }
   const final=explorationView(frames.at(-1));
   assert.equal(final.status,'已走出北门');
+  const noCrossing=explorationView({...frames.at(-1),actions:frames.at(-1).actions.filter(a=>a!==crossing)});
+  assert.equal(noCrossing.confirmed,false);
+  assert.equal(noCrossing.status,'缺少完整的穿门记录');
+  const legacy=explorationView({...frames.at(-1),tasks:[{id:'exit',status:'done',target:[128,8]}],
+    agents:[{...last,y:8}],actions:frames.at(-1).actions.slice(0,-2)});
+  assert.equal(legacy.status,'旧规则 · 已在门内确认出口');
   assert.equal(final.level.id,level.id);
   assert.equal(final.pitch,pitch);
   assert.equal(final.distance,s.distance_m);
@@ -105,6 +151,7 @@ async function verify(server,{run,visited},extra=0) {
   for(const f of frames){
     const view=explorationView(f);
     assert.equal(view.distance,Math.min(f.tick*pitch/4,s.distance_m));
+    assert.equal(view.confirmed,f.done);
     const drawn=view.segments.reduce((sum,s)=>sum+Math.max(s.w,s.h),0);
     assert.equal(drawn+view.repeated,view.distance);
     assert(view.segments.length<=f.actions.length*2);
@@ -123,8 +170,8 @@ async function verify(server,{run,visited},extra=0) {
   assert.equal(distances.size,level.side**2-1);
   assert.equal(edges,(distances.size-1)*2);
   assert(!distances.has('128,128'));
-  assert.equal(s.shortest_distance_m,distances.get('128,8'));
-  assert.equal(s.distance_m,visited.length*pitch+extra);
+  assert.equal(s.shortest_distance_m,distances.get('128,8')+6);
+  assert.equal(s.distance_m,(visited.length-1)*pitch+extra+6);
   assert.equal(s.elapsed_ticks,run.tick);
   assert(s.wrong_turns>0&&s.backtracks>0&&s.dead_ends>0&&s.repeated_distance_m>0);
   assert.equal(s.efficiency,s.shortest_distance_m/s.distance_m);
@@ -145,6 +192,7 @@ async function verify(server,{run,visited},extra=0) {
     assert.equal(grant.run.config.max_ticks,1000);
     const variants=grant.tools.find(t=>t.name==='box_submit_action').inputSchema.properties.action.oneOf;
     assert.equal(variants.length,2);
+    assert.deepEqual(variants.find(v=>v.properties.direction).properties.direction.properties.distanceM.enum,[6,15,30]);
     assert(variants.every(v=>v.properties.direction||v.properties.type.enum[0]==='work_task'));
     assert(!JSON.stringify(grant.instructions).includes('execute_task'));
     const invite=(name,input)=>request(root+'/tools/box_'+name,grant.access_token,input);

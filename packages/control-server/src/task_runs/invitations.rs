@@ -75,7 +75,7 @@ fn quick_tools(workflow: Workflow) -> Vec<Value> {
     for tool in &mut tools {
         let fields = match tool["name"].as_str() {
             Some("box_observe") if exploration => "Use view=agent, agent_id=rover-1. Read observation.position, moves, pending_action, at_exit, exit_assigned.",
-            Some("box_assign_task") if exploration => "Assign exit to rover-1 only when at_exit is true. Check decision.status.",
+            Some("box_assign_task") if exploration => "Assign exit to rover-1 only after driving through the north gate and observing at_exit=true. Check decision.status.",
             Some("box_submit_action") if exploration => "Use move with one of observation.moves as direction. After assigning exit use work_task. Check action.status.",
             Some("box_observe") if tour => "Use coordinator for dispatch. Use agent with agent_id=rover-1 for self, moves, actions and assignedTasks.",
             Some("box_assign_task") if tour => "Assign the next survey to rover-1. Assignment does not move the rover.",
@@ -127,7 +127,9 @@ fn quick_tools(workflow: Workflow) -> Vec<Value> {
                         }
                         if let Workflow::Explore(half) = workflow {
                             direction["properties"]["bearingDeg"]["enum"] = json!([0, 90, 180, 270]);
-                            direction["properties"]["distanceM"]["enum"] = json!([half, 2*half]);
+                            let mut distances = vec![maze::EXIT_DISTANCE, half, 2 * half];
+                            distances.dedup();
+                            direction["properties"]["distanceM"]["enum"] = json!(distances);
                         }
                         return true;
                     }

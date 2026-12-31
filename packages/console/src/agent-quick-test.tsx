@@ -18,6 +18,7 @@ export type QuickContext={
 };
 const formatTime=(s:number)=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
 const reasons:Record<string,string>={
+  maze_exit_not_crossed:'未确认巡游车完整穿过北门。',
   objective_satisfied:'测试目标已达成。',spare_part_exhausted:'备件已经耗尽，主设备未能通过独立复核。',
   maintenance_evidence_incomplete:'维修或独立复核证据不完整。',world_failed:'仿真未能完成目标。',
   idle_timeout:'Agent 连续 5 分钟没有操作，本轮已结束，未生成验收结果。',wall_budget_exhausted:'已达到本轮运行时限。',
@@ -40,6 +41,7 @@ function Status({state,remaining=0,reset,revoke,busy,canCopy}:{
   const detail=waiting?canCopy?'领取后才会创建独立运行。':remaining?'当前页面没有保留邀请码。可以继续等待，或撤销后重新生成。':'正在核对领取状态…':
     inactive?'原提示词已失效，没有启动仿真。':status==='starting'?'正在准备独立世界…':
     paused?'请到「Agent 任务」中恢复运行。':status==='stopping'?'正在保存本次运行与回放。':
+    passed&&state.config.maze_mode==='explore'?'本轮独立测试已结束，打开回放可查看终点。当前工作台保持不变。':
     finished?reason&&(reasons[reason]||reason):'在新标签页观察本轮仿真，当前工作台保持不变。';
   const visibleLink=run_id&&(status==='running'||finished&&archive_status==='ready');
   const warn=inactive||waiting||paused||finished&&!passed;
@@ -225,7 +227,7 @@ function SceneTest({scene,ctx,session,chooseNext}:{scene:TestScene;ctx:QuickCont
         </button>)}
       </div>}
       {quick&&!blocked&&<p>{!quick.mazeMode&&<>种子 {scene.seed} · {quick.physics==='rapier'?'Rapier 碰撞':'运动学'} · 从第 0 步开始<br/></>}
-        {garden?explore?'Agent 只看附近通道，自行从南门探索到北门。相同难度和种子可复现同一张地图。':'按顺序探访五处地标和北门。小车禁止自动寻路，Agent 逐段控制方向和距离，到站后作业。':'外部指挥 · 设备执行 · 不影响工作台'}
+        {garden?explore?'Agent 只看附近通道，从南门出发，穿过北门后在门外确认出口。相同难度和种子可复现同一张地图。':'按顺序探访五处地标和北门。小车禁止自动寻路，Agent 逐段控制方向和距离，到站后作业。':'外部指挥 · 设备执行 · 不影响工作台'}
       </p>}
       {garden&&explore&&scene.physics==='rapier'&&<p className="mc-test-hint">本次探索使用运动学，工作台保留 Rapier 设置。</p>}
     </div>

@@ -62,6 +62,31 @@ test('playback keeps its own contiguous prefix after the export limit and report
  assert.equal(F.playbackGap(frames,1),0);
 });
 
+test('a paused garden observer drains growing logs without losing the middle or borrowing future actions',async()=>{
+ const frames=[],all=[],limits={maxFrames:3,playback:true};
+ let index=0,events=[],actions=[];
+ function append(tick,status){
+  events=[...events,{seq:events.length+1,tick,message:'x'.repeat(4096)}];
+  const action={id:tick,status,result:{completedM:status==='completed'?6:0}};
+  actions=status==='pending'?[...actions,action]:[...actions.slice(0,-1),action];
+  const world={sceneId:'garden-maze-v1',tick,events,actions};
+  index=F.appendLive(frames,world,all.length,index,limits);
+  all.push(world);
+ }
+ for(let tick=0;tick<=90;tick++){
+  append(tick,'pending');
+  append(tick,'completed');
+  if(tick===8)assert.deepEqual((await contents(F.archiveBlob({frames}))).frames,all);
+ }
+ assert.throws(()=>F.archiveBlob({frames}),/50 MiB/);
+ assert.equal(frames[index].tick,0);
+ for(let tick=1;tick<=90;tick++){
+  assert.equal(F.playbackGap(frames,index),0);
+  index=F.nextLiveTick(frames,index);
+  assert.deepEqual(frames[index],all[2*tick+1]);
+ }
+});
+
 test('window rotation preserves one inspected revision and never duplicates it in the download',async()=>{
  const world=E.create(42),frames=[],all=[];
  let index=0;

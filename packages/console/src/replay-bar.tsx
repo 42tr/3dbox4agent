@@ -8,6 +8,8 @@ export type ReplayControls={
   playable:boolean;
   agent?:boolean;
   agentPaused?:boolean;
+  agentRunId?:string;
+  revision?:number;
   resumeTick?:number;
   rate:number;
   unit:'frame'|'tick';
