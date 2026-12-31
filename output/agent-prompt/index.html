@@ -398,7 +398,7 @@ function render(resetView=true){
     text('lead',lead);text('remaining',remaining);
     text('intro',lab?'请发给在这台电脑上运行、能发送 HTTP 请求的 Agent。':draft?'仅领取已分配的轮次，使用该组合绑定的 MCP 凭据。':quick?'发给能访问本站并发送 HTTP 请求的 Agent。':'直接发给已配置 3DBox MCP 的 Agent，无需重复配置。');
     text('hint',draft?'这份示例只含演示批次 ID，不含私有判据。':quick?
-      guest?'签发一次性邀请需要管理员登录。已有 MCP 凭据可直接切换。':lab?'限 5 分钟内领取一次，最多 1,000 步或 15 分钟。只发给可信的本机 Agent。':'邀请码 5 分钟内有效，限领取一次。只发给可信的 Agent。':
+      guest?'签发一次性邀请需要管理员登录。已有 MCP 凭据可直接切换。':lab?'限 10 分钟内领取一次，最多 1,000 步或 15 分钟。只发给可信的本机 Agent。':'邀请码 10 分钟内有效，限领取一次。只发给可信的 Agent。':
       '不包含令牌。重复发送同一提示词时，请使用同一个接入身份。');
     $('copy').innerHTML=guest?icon('SignIn')+'模拟登录后接入':icon('CopySimple')+(draft?'复制领题示例':quick?(waiting?'再次复制同一邀请':'复制接入提示词'):'复制测试提示词');
   }
@@ -483,7 +483,7 @@ $('copy').onclick=async()=>{
       catch{if(st===state())text('notice','无法签发。请检查本机服务，达到 20 次试验上限时可重启。');return}
       finally{st.busy=false;if(st===state())$('copy').disabled=false}
     }else{
-      st.code='DEMO-'+newId().slice(0,10);st.until=Date.now()+300000;
+      st.code='DEMO-'+newId().slice(0,10);st.until=Date.now()+600000;
     }
     st.phase='waiting';
     if(st!==state()||guide.hidden)return;

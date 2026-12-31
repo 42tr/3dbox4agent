@@ -33,7 +33,7 @@ async function gateway(server, now=Date.now) {
   function issue(scene){
     if(!tasks.has(scene))reject(400,'unsupported_scene');
     if(invitations.size>=20)reject(429,'restart_lab');
-    const code=secret(),id=digest(code),until=now()+300000;
+    const code=secret(),id=digest(code),until=now()+600000;
     invitations.set(id,{id,scene,until,phase:'waiting'});
     return {id,code,until,url:base+claimPath};
   }

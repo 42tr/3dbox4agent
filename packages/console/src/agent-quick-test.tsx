@@ -120,7 +120,7 @@ function Connection({scene,session,disabled,mcp,row,save,remove,multiple}:TestPr
         </button>}
       {error&&<p role="alert">{error}</p>}
       <p className="mc-test-hint">{mcp?<>不含令牌。{scene.snapshot&&'请在 1 小时内启动，只发给可信的 Agent。'}同一身份重发会继续同一轮，通过 Agent 返回的链接查看进度。</>:
-        <>限 5 分钟内领取一次，只发给可信的 Agent。最多 {maxTicks.toLocaleString('en-US')} 步或 15 分钟。{local&&'远程 Agent 无法通过本机地址接入。'}</>}</p>
+        <>限 10 分钟内领取一次，只发给可信的 Agent。最多 {maxTicks.toLocaleString('en-US')} 步或 15 分钟。{local&&'远程 Agent 无法通过本机地址接入。'}</>}</p>
     </>;
   }
   const label=row.id.slice(0,8);

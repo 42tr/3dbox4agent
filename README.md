@@ -93,7 +93,7 @@ Use `admin` and the password you entered. Keep the same credentials and data vol
 </details>
 
 1. Start with the default Sundial Garden Maze, or pick any built-in or saved world in **运行设置 → 任务场景**. Select **应用并重新开始** to switch worlds. To keep the current world running, select **改用下次设置** in the agent panel.
-2. Open [Agent 接入](http://127.0.0.1:8787/#agent-connect) (Connect agent). [Sign in as an administrator](docs/docker-standalone.md#配置登录) and select **复制接入提示词** (Copy prompt). Send it to a trusted agent that can make HTTP requests to this Console. The invitation can be claimed once within five minutes. A localhost URL works only on the same machine.
+2. Open [Agent 接入](http://127.0.0.1:8787/#agent-connect) (Connect agent). [Sign in as an administrator](docs/docker-standalone.md#配置登录) and select **复制接入提示词** (Copy prompt). Send it to a trusted agent that can make HTTP requests to this Console. The invitation can be claimed once within ten minutes. A localhost URL works only on the same machine.
 3. The agent starts a separate run. Anyone with the complete link the agent sends back can watch that run live, read its timeline and open its archived replay **without signing in**. Share the link only with intended viewers. The panel shows progress and the [result](output/agent-prompt/garden-maze-result.png). Your original simulation stays untouched.
 4. To test agents in parallel, select **新增接入** (Add connection) and copy a fresh prompt for each agent. Use **撤销邀请** to revoke an unclaimed invitation, or **结束接入 → 确认结束** to stop just the run on that card.
 

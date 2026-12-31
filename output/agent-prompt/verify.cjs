@@ -74,14 +74,16 @@ async function checkStatic(page,server){
   const assignment=await copy(page);
   assert.match(assignment,/box_list_evaluation_trials[\s\S]*box_start_evaluation_trial/);
   assert.match(assignment,/不要调用 box_create_run/);
-  const {token}=await server.request('/runs/v1/integrations',server.operator,{label:'预配置验证'});
-  const mcp=mcpClient(server.consoleBase+'/control/mcp/control',token,AbortSignal.timeout(150000));
+  const demo=await server.request('/runs/v1/integrations',server.operator,{label:'受限演示',transport_demo:true});
+  const limited=mcpClient(server.consoleBase+'/control/mcp/control',demo.token,AbortSignal.timeout(15000));
   for(const [scene,id] of [['lunar','lunar-sampling-v1'],['shore','shore-surface-v1']]){
     await page.selectOption('#scene',scene);
     assert(await page.isHidden('#copy'));
-    await assert.rejects(mcp('get_capabilities',{scene_id:id}),{code:'scene_not_supported'});
+    await assert.rejects(limited('get_capabilities',{scene_id:id}),{code:'scene_not_supported'});
   }
   console.log('Responsive layout, guest, unsupported scenes, private assignment and simulated failures OK');
+  const {token}=await server.request('/runs/v1/integrations',server.operator,{label:'预配置验证'});
+  const mcp=mcpClient(server.consoleBase+'/control/mcp/control',token,AbortSignal.timeout(150000));
   for(const [key,task] of tasks){
     await page.selectOption('#scene',key);
     await page.click('#mcp');
@@ -130,7 +132,9 @@ async function checkLive({page,api,pageUrl,context,server}){
   let t=Date.now();
   const timed=await gateway(server,()=>t);
   try{
-    const expired=timed.issue('orders');t=expired.until;
+    const expired=timed.issue('orders');
+    assert.equal(expired.until-t,600000);
+    t=expired.until;
     await post(expired.url,expired.code,{request_id:randomUUID()},410);
   }finally{await timed.close()}
   assert.equal((await server.request('/runs/v1/runs')).runs.length,0);

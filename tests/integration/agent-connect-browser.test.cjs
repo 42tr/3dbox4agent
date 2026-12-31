@@ -82,7 +82,7 @@ const {mcpClient, driveRun} = require('../../scripts/run-transport-experiment');
     await page.setViewportSize({width:1280,height:800});
     await page.locator('.mc-header-actions .mc-connect-nav').click();
     await guide.waitFor();
-    assert.match(await guide.innerText(),/现代工业园区[\s\S]*5 分钟/);
+    assert.match(await guide.innerText(),/现代工业园区[\s\S]*限 10 分钟内领取一次/);
     await button('已配置 MCP').click();
     const guest = await copy(guide,'复制测试提示词');
     assert.match(guest,/box_get_capabilities.*industrial-park-v2/);
