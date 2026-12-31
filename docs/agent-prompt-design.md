@@ -12,6 +12,7 @@
 
 - [HTTP 接口测试](../tests/integration/agent-invitations.test.cjs)覆盖并发领取、相同请求重试、凭据隔离、撤销、超时、Control 重启与归档。
 - [接入指南测试](../tests/integration/agent-connect-browser.test.cjs)覆盖登录返回、访客 MCP 任务、长期凭据管理和排行榜登记。
+- [并行接入测试](../tests/integration/agent-multiple-browser.test.cjs)覆盖多份邀请和 MCP 请求、刷新恢复、单独撤销与结束、暂停后结束、重试和身份冲突。
 - [场景接入测试](../tests/integration/agent-quick-test-browser.test.cjs)从正式面板复制，用参考策略运行两种接入方式，核对派工结果、独立观察与回放，以及自建试题按版本分配和暂停领取。
 
 执行 `npm run test:agent-scenes`，用参考 Agent 通过一次性邀请和 MCP 分别跑完所有内置场景，校验任务目标、设备权限、验收和回放。日晷花园迷宫使用种子 42，两种接入方式均由[参考 Agent](../packages/control/src/garden-agent.js)逐段控制方向和距离，抵达每一站后再提交作业。[自建场景测试](../tests/integration/agent-scene-snapshot.test.cjs)还检查版本绑定、旧令牌的授权范围、服务重启和过期处理。
@@ -69,14 +70,15 @@ node output/agent-prompt/lab.cjs
 
 ## 正式实现
 
-1. **场景提示词**　[工作台](../packages/console/src/mission-control.tsx)把当前场景 ID、来源、种子、物理模式传给[接入面板](../packages/console/src/agent-quick-test.tsx)，替换固定园区示例。使用[共享任务模板](../packages/control/schemas/quick-tests.v1.json)生成自然语言和结构化参数。MCP 每次新测试产生一个 `request_id`，同一身份重复复制重用，点击「再测一次」才更换。Agent 沿用现有 MCP 工具，管理员面板按请求 ID 查询进度。
+1. **场景提示词**　[工作台](../packages/console/src/mission-control.tsx)把当前场景 ID、来源、种子、物理模式传给[接入面板](../packages/console/src/agent-quick-test.tsx)，替换固定园区示例。使用[共享任务模板](../packages/control/schemas/quick-tests.v1.json)生成自然语言和结构化参数。MCP 每次新测试产生一个 `request_id`，同一身份重复复制重用。点击「新增接入」可保留原运行，另开一轮。Agent 沿用现有 MCP 工具，管理员面板按请求 ID 查询进度。
 2. **首次接入**　 在 [Console 代理](../packages/backend/src/console/mod.rs)限定管理路由，在 [Control](../packages/control-server/src/task_runs/invitations.rs)实现下表的邀请能力。复用现有任务服务、[工具参数](../packages/control/schemas/task-tools.v1.json)、验收和观察页。本机试验用临时进程验证该协议，不应直接用作公网服务。
 3. **私有试题**　 复用[现有领题指令](../packages/console/src/evaluation/trial-prompt.ts)。只有场景版本和唯一可领批次已明确时才能直接复制。多批次先选题，未开放领取时显示原因。新内置场景需补齐授权、任务模板和验收测试。
 
 | 接口 | 服务端职责 |
 | --- | --- |
 | `POST /console-api/runs/v1/invitations` | 校验管理员会话、来源和场景模板。固化场景版本、目标、种子及预算，返回邀请 ID、一次性码和过期时间 |
-| `GET` 或 `DELETE /console-api/runs/v1/invitations/{id}` | 只读状态或撤销待领取邀请。已开始的运行使用已有的运行管理入口 |
+| `GET` 或 `DELETE /console-api/runs/v1/invitations/{id}` | 只读状态或撤销待领取邀请。已领取后返回对应运行的编号和控制版本 |
+| `POST /console-api/runs/v1/runs/{run_id}/commands/cancel_run` | 操作员确认结束后，面板复核对应运行，再提交 `control_epoch` 和本次操作的 `request_id`，仅停止指定运行 |
 | `POST /console-api/runs/v1/invitations/{id}/resume` | 管理员提交匹配的 `run_id`，仅为等待 Agent 的原运行签发一次性续接码。不会创建世界 |
 | `POST /control/runs/v1/invitations/claim` | 以一次性码作为 Bearer，请求体只含 Agent 新生成的随机 UUID v4 `request_id`。返回本次 `run`、临时 `access_token`、`tools_url`、`tools` 和 `instructions` |
 | `POST /control/runs/v1/invitations/tools/{tool}` | 单次访问令牌仅对绑定的运行和允许的五个工具有效 |
@@ -85,6 +87,7 @@ node output/agent-prompt/lab.cjs
 | `GET /console-api/evaluations/v1/assignments/{source_release_id}` | 以源场景的完整发布摘要过滤可领取或可恢复的 MCP 组合，不返回验收规则 |
 
 - 邀请 **5 分钟内限领一次**。在同一 SQLite 事务中占用邀请并写入唯一运行，随后创建 World 会话。同一领取请求可在有效期内重试，拒绝其他领取者。未领取时再次复制沿用原邀请，撤销或过期后需重新生成。切换场景、探索难度或种子时，原邀请和结果仍归属于原配置。
+- 面板按配置和接入方式分别保存非敏感编号列表，兼容旧版单个编号。每条记录单独查询进度，不会延长空闲时限。未领取时撤销邀请，已接入时结束对应运行。控制版本冲突时刷新进度，响应不明时沿用原结束请求编号重试。
 - 脚本中断时，优先用临时令牌查询原运行，或用原码和原领取请求 ID 重试。两者都不可用时可在「Agent 接入」或「Agent 任务」复制续接提示词。同一运行仅保留最新续接码摘要。领取与该运行的临时工具调用串行处理，领取成功后在同一事务中更新令牌摘要、标记续接码已领。签发或领取均不重置空闲或总预算，详见[续接步骤和工具返回值](mcp-agent-guide.md#接入后脚本退出怎样继续原运行)。
 - 测试限时 15 分钟，空闲上限 5 分钟。六站巡游最多 2,000 步。自主探索按入门、标准、困难分别允许 1,000、1,500、3,600 步。其他邀请最多 1,000 步。临时身份只对本次 `run_id` 开放观察、派工、提交动作、推进和查询。迷宫邀请允许定向 `move` 与 `work_task`，其余世界任务邀请允许 `execute_task`。禁止另开任务、跨运行控制、读取管理数据或领取其他批次。终态立即关闭写入，留短时只读窗口取结果。
 - 世界任务的提示词不包含长期令牌、管理员凭据和 World 会话密钥。临时码不进入 URL、持久化浏览器存储、运行目标或日志。正式部署需 HTTPS、可达的对外地址、邀请摘要存储、限流、配额、重启恢复和受保护的幂等回执。临时 HTTP 身份不能借用 Console 的管理员会话。

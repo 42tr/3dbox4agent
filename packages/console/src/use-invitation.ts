@@ -1,6 +1,8 @@
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import {randomUUID} from '../../scene-core/src/browser-crypto.js';
 import {runRequest} from './console-session';
-import {parameters, submission, type QuickScene} from './agent-prompt';
+import {prompt, submission, type QuickScene} from './agent-prompt';
+import type {Receipt} from './use-agent-receipts';
 import type {MazeScore} from './maze-results';
 
 export type Progress={
@@ -8,13 +10,13 @@ export type Progress={
   config:{seed:number;physics_mode:string;maze_mode?:'explore';maze_difficulty?:string}; objective:QuickScene['template']['objective'];
   maze_score?:MazeScore;
   status:'waiting'|'expired'|'revoked'|'starting'|'running'|'stopping'|'completed'|'failed'|'timeout'|'cancelled';
-  run_id?:string;phase?:string;tick?:number;archive_status?:string;reason?:string;
+  run_id?:string;control_epoch?:number;phase?:string;tick?:number;archive_status?:string;reason?:string;
   result?:{success:boolean;reason:string};
 };
-export type Invitation=Progress & {id:string;server_time:number;expires_at:number;resume_until?:number};
+type Invitation=Progress & {id:string;server_time:number;expires_at:number;resume_until?:number};
+type Action='copy'|'revoke'|'stop';
 const root='/invitations';
 const ended=(state:Progress)=>!['waiting','starting','running','stopping'].includes(state.status);
-const validId=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 // Only non-secret receipt IDs survive reloads. The code exists in this page
 // until claim, revocation or expiry, including while the side panel is closed.
@@ -24,18 +26,15 @@ function forget(id:string){
   codes.delete(id);
 }
 window.addEventListener('pagehide',()=>codes.forEach((_,id)=>forget(id)));
-export function readReceipt(key:string){
-  try{const id=sessionStorage.getItem(key);return id&&validId.test(id)?id:''}catch{return ''}
-}
-export function writeReceipt(key:string,id:string){
-  try{if(id)sessionStorage.setItem(key,id);else sessionStorage.removeItem(key)}catch{/* Private browsing may disable storage. */}
-}
 
 const messages:Record<string,string>={
   invitation_limit:'待领取的邀请过多或本小时已达限额。请撤销不用的邀请，或稍后再试。',
   rate_limited:'操作太频繁，请稍后重试。',
   secure_origin_required:'请通过 HTTPS 或本机地址打开 Console。',
-  already_claimed:'Agent 已领取。请在「Agent 任务」中管理这次运行。',
+  already_claimed:'Agent 已领取，请核对进度后再决定是否结束接入。',
+  control_epoch_conflict:'运行状态已变化，请核对最新进度后重试。',
+  invalid_run_view:'无法唯一确定本次运行，请通过 Agent 返回的链接查看。',
+  outcome_unknown:'未能确认操作结果，请核对本轮进度后重试。',
   scene_not_supported:'当前 Control 暂不支持这个场景。',
   invalid_task_scene:'无法校验仿真配置，请检查场景和世界服务后重试。',
   invalid_maze_config:'自主探索适用于日晷花园迷宫的运动学模式，请核对场景设置。',
@@ -59,103 +58,137 @@ function matches(scene:QuickScene,data:Progress){
     &&JSON.stringify('task_ids' in data.objective?data.objective.task_ids:[])===JSON.stringify('task_ids' in objective?objective.task_ids:[]);
 }
 
-// MCP credentials stay in the Agent. Only an authenticated operator may
-// correlate its public request ID to a run, and only for the exact template.
-export function usePromptRun(scene:QuickScene,requestId:string){
-  const [view,show]=useState<{id:string;run?:Progress;notice?:string}>();
-  useEffect(()=>{
-    if(!requestId)return;
-    const controller=new AbortController();
-    let timer:number;
-    async function poll(){
-      try{
-        const data=await runRequest<{run?:Progress;ambiguous?:boolean}>('/prompt-runs/'+requestId,{signal:controller.signal});
-        if(controller.signal.aborted)return;
-        if(data.ambiguous||data.run&&!matches(scene,data.run)){
-          show({id:requestId,notice:'无法唯一确定本次运行，请通过 Agent 返回的链接查看。'});
-          return;
-        }
-        show({id:requestId,run:data.run||undefined});
-        if(data.run&&ended(data.run))return;
-      }catch{
-        if(controller.signal.aborted)return;
-        show({id:requestId,notice:'暂时无法核对进度，可以通过 Agent 返回的链接查看。'});
-      }
-      timer=window.setTimeout(poll,2500);
-    }
-    void poll();
-    return()=>{controller.abort();clearTimeout(timer)};
-  },[requestId]);
-  return view?.id===requestId?view:undefined;
+// MCP request IDs are unique per Agent identity. Never guess which run to
+// display or stop if the same prompt was sent to more than one identity.
+async function lookup(scene:QuickScene,id:string,mcp:boolean,signal?:AbortSignal){
+  if(mcp){
+    const data=await runRequest<{run?:Progress;ambiguous?:boolean}>('/prompt-runs/'+id,{signal});
+    if(data.ambiguous||data.run&&!matches(scene,data.run))throw Error('invalid_run_view');
+    return data.run||undefined;
+  }
+  const data=await runRequest<Invitation>(root+'/'+id,{signal});
+  if(data.id!==id||!matches(scene,data))throw Error('scene_version_changed');
+  return data;
 }
 
-export function useInvitation(scene:QuickScene,user?:string){
-  const key='3dbox:invitation:'+JSON.stringify([user,parameters(scene)]);
-  const [id,setId]=useState(()=>user?readReceipt(key):'');
-  const [state,setState]=useState<Invitation>();
-  const [error,setError]=useState('');
+async function stage(scene:QuickScene,id:string){
+  const response=await runRequest<{scene_id:string;scene_sha256:string;request_id:string}>('/prompt-runs/'+id,{
+    method:'POST',body:submission(scene)
+  });
+  if(response.scene_id!==scene.id||response.scene_sha256!==scene.snapshot?.digest||response.request_id!==id){
+    throw Error('scene_version_changed');
+  }
+}
+
+export function useConnection(scene:QuickScene,row:Receipt,mcp:boolean,authenticated:boolean,save:(id:string)=>void){
+  const {id}=row;
+  const [state,setState]=useState<Progress|Invitation>();
+  const [readError,setReadError]=useState('');
+  const [actionError,setActionError]=useState('');
   const [remaining,setRemaining]=useState(0);
-  const [busy,setBusy]=useState(false);
+  const [pending,setPending]=useState<Action>();
   const [version,refresh]=useState(0);
   const generation=useRef(0);
+  const cancellation=useRef<{control_epoch:number;request_id:string}|null>(null);
   const done=!!state&&ended(state);
+  const invitation=state&&'id' in state?state:undefined;
   useLayoutEffect(()=>()=>{generation.current++},[]);
-  function receive(data:Invitation){
-    if(!matches(scene,data))throw Error('scene_version_changed');
-    if(data.status!=='waiting')forget(data.id);
-    setError('');setState(data);
-    setRemaining(Math.max(0,(data.resume_until??data.expires_at)-data.server_time));
+
+  function receive(data?:Progress|Invitation){
+    if(data&&'id' in data){
+      if(data.status!=='waiting')forget(data.id);
+      setRemaining(Math.max(0,(data.resume_until??data.expires_at)-data.server_time));
+    }
+    setReadError('');
+    if(data&&(ended(data)||data.status==='stopping'))setActionError('');
+    setState(data);
   }
   useEffect(()=>{
-    if(!user||!id||done||busy)return;
+    if(!authenticated||!id||done||pending)return;
     const controller=new AbortController();
     const ticket=generation.current;
     let timer:number;
     async function poll(){
       try{
-        const current=await runRequest<Invitation>(root+'/'+id,{signal:controller.signal});
+        const current=await lookup(scene,id,mcp,controller.signal);
         if(controller.signal.aborted||ticket!==generation.current)return;
         receive(current);
-        if(ended(current))return;
+        if(current&&ended(current))return;
       }catch(e){
         if(controller.signal.aborted||ticket!==generation.current)return;
-        setError(message(e));
-        if(e instanceof Error&&['invitation_not_found','scene_version_changed'].includes(e.message)){
-          forget(id);writeReceipt(key,'');setId('');setState(undefined);return;
+        setReadError(message(e));
+        if(e instanceof Error&&['invitation_not_found','scene_version_changed','invalid_run_view'].includes(e.message)){
+          if(!mcp)forget(id);
+          setState(undefined);
+          return;
         }
       }
-      timer=window.setTimeout(poll,2000);
+      timer=window.setTimeout(poll,mcp?2500:2000);
     }
     void poll();
     return()=>{controller.abort();clearTimeout(timer)};
-  },[user,id,done,busy,version]);
+  },[authenticated,id,done,pending,version]);
   useEffect(()=>{
-    if(!state||state.status!=='waiting'&&!state.resume_until)return;
-    const end=Date.now()+((state.resume_until??state.expires_at)-state.server_time)*1000;
+    if(!invitation||invitation.status!=='waiting'&&!invitation.resume_until)return;
+    const end=Date.now()+((invitation.resume_until??invitation.expires_at)-invitation.server_time)*1000;
     const timer=window.setInterval(()=>{
       const left=Math.max(0,Math.ceil((end-Date.now())/1000));
       setRemaining(left);
-      if(!left){forget(state.id);clearInterval(timer);refresh(n=>n+1)}
+      if(!left){forget(invitation.id);clearInterval(timer);refresh(n=>n+1)}
     },1000);
     return()=>clearInterval(timer);
-  },[state]);
+  },[invitation]);
 
-  async function act(copy?: (code:string)=>Promise<void>){
-    if(!user||busy)return;
+  async function stop(run:Progress,ticket:number){
+    // Recheck the target after confirmation. A second MCP identity might
+    // have used this prompt or an operator may have paused the run.
+    const current=await lookup(scene,id,mcp);
+    if(!current?.run_id||current.run_id!==run.run_id)throw Error('invalid_run_view');
+    if(ticket===generation.current)receive(current);
+    if(current.status!=='starting'&&current.status!=='running')return;
+    const epoch=current.control_epoch;
+    if(!epoch||epoch!==run.control_epoch)throw Error('control_epoch_conflict');
+    // Retrying an uncertain response must reuse the same request ID.
+    if(cancellation.current?.control_epoch!==epoch){
+      cancellation.current={control_epoch:epoch,request_id:randomUUID()};
+    }
+    const result=await runRequest<Progress>('/runs/'+current.run_id+'/commands/cancel_run',{
+      method:'POST',body:JSON.stringify(cancellation.current)
+    });
+    if(result.run_id!==current.run_id)throw Error('outcome_unknown');
+    if(ticket===generation.current&&result.status==='stopping'){
+      receive({...current,status:result.status,phase:result.phase,resume_until:undefined});
+    }
+  }
+
+  async function act(action:Action,copy?:(text:string)=>Promise<void>){
+    const publicPrompt=action==='copy'&&mcp&&!scene.snapshot;
+    if(pending||!authenticated&&!publicPrompt)return;
     const ticket=++generation.current;
-    setBusy(true);setError('');
+    setPending(action);setActionError('');
     try{
-      if(!copy){
+      if(action==='stop'){
+        if(state?.run_id)await stop(state,ticket);
+        return;
+      }
+      if(action==='revoke'){
         const data=await runRequest<Invitation>(root+'/'+id,{method:'DELETE'});
-        if(ticket===generation.current)receive(data);
+        if(ticket===generation.current&&data.id===id)receive(data);
+        return;
+      }
+      if(mcp){
+        if(scene.snapshot)await stage(scene,row.key);
+        if(ticket!==generation.current)return;
+        if(!id)save(row.key);
+        await copy?.(prompt(scene,'mcp',row.key).join('\n\n'));
         return;
       }
       let code='';
       if(id){
-        const data=await runRequest<Invitation>(root+'/'+id);
+        const data=await lookup(scene,id,false);
         if(ticket!==generation.current)return;
         receive(data);
-        if(data.status!=='waiting')return;
+        if(data?.status!=='waiting')return;
         code=codes.get(id)?.code||'';
       }else{
         const {code:fresh,...data}=await runRequest<Invitation&{code:string}>(root,{
@@ -169,16 +202,18 @@ export function useInvitation(scene:QuickScene,user?:string){
         }
         code=fresh;
         codes.set(data.id,{code,timer:window.setTimeout(()=>forget(data.id),(data.expires_at-data.server_time)*1000)});
-        receive(data);setId(data.id);writeReceipt(key,data.id);
+        receive(data);save(data.id);
       }
-      if(code)await copy(code);
-    }catch(e){if(ticket===generation.current)setError(message(e))}
-    finally{if(ticket===generation.current)setBusy(false)}
+      if(code)await copy?.(prompt(scene,'invite','',code).join('\n\n'));
+    }catch(e){if(ticket===generation.current)setActionError(message(e))}
+    finally{
+      if(ticket===generation.current){
+        setPending(undefined);
+        refresh(n=>n+1);
+      }
+    }
   }
-  function reset(){
-    generation.current++;
-    forget(id);writeReceipt(key,'');setId('');setState(undefined);setError('');setBusy(false);
-  }
-  return {state,error,busy,done,remaining,reset,act,restoring:!!id&&!state,
-    canCopy:!id||state?.status==='waiting'&&remaining>0&&codes.has(id),refresh:()=>refresh(n=>n+1)};
+  return {state,invitation,error:readError||actionError,pending,remaining,act,
+    canCopy:!id||(mcp?!state||state.status==='running':state?.status==='waiting'&&remaining>0&&codes.has(id)),
+    refresh:()=>refresh(n=>n+1)};
 }

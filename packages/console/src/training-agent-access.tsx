@@ -1,7 +1,9 @@
 import {useLayoutEffect,useRef,useState} from 'react';
-import {CopySimple} from '@phosphor-icons/react';
+import {CopySimple,Plus} from '@phosphor-icons/react';
 import {randomUUID} from '../../scene-core/src/browser-crypto.js';
 import {local,secure,usePromptCopy} from './agent-prompt-copy';
+import {consoleFetch,useConsoleSession} from './console-session';
+import {useReceipts} from './use-agent-receipts';
 import {trainingRequest,TrainingRequestError} from './drone-training-client';
 import type {FlightDraft} from './drone-course-types';
 import type {TrainingSession} from './drone-training-types';
@@ -27,29 +29,53 @@ function flightPrompt({sessionId,token,courseHash}:Practice){
  ].join('\n');
 }
 
-export function TrainingAgentAccess({draft,routeKey}:{draft:FlightDraft;routeKey:string}){
- const [session,setSession]=useState(()=>sessions.get(routeKey));
+// After reload only the public ID remains. Verify it is a training run for
+// this route before using the administrator's run management endpoint.
+async function endRestored(id:string,name:string,requestId:string){
+ const path='/runtime/v1/runs/'+id;
+ const response=await consoleFetch(path);
+ const run=await response.json();
+ if(run.error==='managed_run_not_found')return;
+ if(!response.ok||run.id!==id||run.kind!=='drone-training'||run.courseName!==name){
+  throw Error('无法核对训练路线，请到「训练运行管理」中检查这次练习。');
+ }
+ const result=await consoleFetch(path+'/commands/cancel',{method:'POST',body:JSON.stringify({requestId})});
+ if(!result.ok&&(await result.json()).error!=='managed_run_not_active')throw Error('无法确认练习是否已结束，请重试。');
+}
+
+function PracticeCard({id,routeKey,draft,authenticated,save,remove}:{
+ id:string;routeKey:string;draft:FlightDraft;authenticated:boolean;save:(id:string)=>void;remove:()=>void;
+}){
+ const key=routeKey+'/'+id;
+ const [session,setSession]=useState(()=>sessions.get(key));
  const [pending,setPending]=useState(false),[error,setError]=useState('');
- const clipboard=usePromptCopy(),alive=useRef(true),creation=useRef('');
+ const [expired,setExpired]=useState(false);
+ const [confirming,confirm]=useState(false);
+ const clipboard=usePromptCopy(),alive=useRef(true),creation=useRef(''),ending=useRef('');
  useLayoutEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
  function forget(){
-  sessions.delete(routeKey);creation.current='';
-  if(alive.current)setSession(undefined);
+  sessions.delete(key);
+  if(alive.current)remove();
  }
  async function act(action:'copy'|'refresh'|'end'){
   if(!secure||pending)return;
-  setPending(true);setError('');clipboard.clear();
+  const write=action==='copy'?clipboard.begin():undefined;
+  if(!write)clipboard.clear();
+  setPending(true);setError('');
   try{
-   if(session&&action==='end'){
-    await call(session,'DELETE');
+   if(action==='end'){
+    if(session)await call(session,'DELETE');
+    else if(id&&authenticated)await endRestored(id,draft.name,ending.current||=randomUUID());
+    else return;
     forget();return;
    }
    let current:Practice;
    if(session){
     const response=await call(session);
-    if(!alive.current||sessions.get(routeKey)!==session)return;
+    if(!alive.current||sessions.get(key)!==session)return;
     current={...session,state:response.state};
    }else{
+    if(id)return;
     creation.current||=randomUUID().replace(/-/g,'');
     const response=await trainingRequest('sessions',{method:'POST',redirect:'error',
      body:JSON.stringify({draft,clock:'manual',record:false,creationKey:creation.current})});
@@ -62,31 +88,63 @@ export function TrainingAgentAccess({draft,routeKey}:{draft:FlightDraft;routeKey
      creation.current='';
      throw Error('训练路线已变化，请重新选择。');
     }
+    save(sessionId);
    }
-   sessions.set(routeKey,current);setSession(current);
-   if(action==='copy')await clipboard.copy(flightPrompt(current));
+   sessions.set(routeKey+'/'+current.sessionId,current);setSession(current);
+   if(write)await write(flightPrompt(current));
   }catch(e){
    if(session&&e instanceof TrainingRequestError&&[401,404,410].includes(e.status)){
-    forget();
-    if(alive.current&&action!=='end')setError('这次练习已失效，请重新复制提示词。');
+    // A rejected token does not prove the flight ended. Keep its receipt
+    // so an administrator can still identify and close the session.
+    sessions.delete(key);
+    if(!alive.current)return;
+    setSession(undefined);confirm(false);
+    if(e.status===401)setError('训练凭据已失效，尚未确认练习是否结束。');
+    else if(action==='end')remove();
+    else setExpired(true);
    }else if(alive.current)setError(e instanceof Error?e.message:'连接训练服务失败，请重试。');
   }finally{if(alive.current)setPending(false)}
  }
+ const label='练习 '+id.slice(0,8);
+ return <div className={id?'mc-flight-access':undefined} role="group" aria-label={id?label:'新练习'}>
+  {id&&<strong>{label}</strong>}
+  {session?<p role="status">{labels[session.state.status]} · 已通过 {session.state.next}/{session.state.progress} 件器材 · 第 {session.state.tick} 步</p>:
+   expired?<p role="status">这次练习已结束，可点「新增接入」重新开始。</p>:
+   id&&<p>当前页面没有保留训练凭据。{authenticated?'可用管理员权限结束本次练习。':'登录管理员账号可结束练习，移除记录不会停止飞行。'}</p>}
+  <div className="mc-saved-scene">
+   {confirming?<><span>结束{label}？本次飞行无法继续。</span>
+    <button key="keep" type="button" className="mc-pill" autoFocus disabled={pending} onClick={()=>confirm(false)}>保留运行</button>
+    <button type="button" className="mc-pill danger" disabled={pending} onClick={()=>void act('end')}>确认结束</button>
+   </>:<>
+    {(!id||session)&&<button type="button" className="mc-pill" disabled={pending} onClick={()=>void act('copy')}><CopySimple size={14}/>{session?'再次复制训练提示词':'复制训练接入提示词'}</button>}
+    {session&&<button type="button" className="mc-pill" disabled={pending} onClick={()=>void act('refresh')}>刷新进度</button>}
+    {id&&!expired&&(session||authenticated)&&<button type="button" className="mc-pill danger" disabled={pending} onClick={()=>{
+     if(session&&['completed','failed'].includes(session.state.status))void act('end');
+     else confirm(true);
+    }}>结束接入</button>}
+    {id&&!session&&<button type="button" className="mc-pill" disabled={pending} onClick={remove}>移除记录</button>}
+   </>}
+  </div>
+  {clipboard.feedback}
+  {error&&<p role="alert">{error}</p>}
+ </div>;
+}
+
+export function TrainingAgentAccess({draft,routeKey}:{draft:FlightDraft;routeKey:string}){
+ const {rows,count,preparing,add,save,remove}=useReceipts('3dbox:training-agent:'+routeKey);
+ const {authenticated}=useConsoleSession();
  return <details className="mc-flight-agent">
   <summary>Agent 接入 · 无人机训练</summary>
   <p>复制时创建独立练习，不写入训练历史。Agent 可读取所选路线和场景配置，控制这次飞行。提示词含临时凭据，只发给{local?'这台电脑上':''}可信的 HTTP Agent。</p>
   {!secure?<p role="alert">请通过 HTTPS 或本机地址打开 Console。</p>:<>
-   {session&&<p role="status">{labels[session.state.status]} · 已通过 {session.state.next}/{session.state.progress} 件器材 · 第 {session.state.tick} 步</p>}
-   <div className="mc-saved-scene">
-    <button type="button" className="mc-pill" disabled={pending} onClick={()=>void act('copy')}><CopySimple size={14}/>{session?'再次复制训练提示词':'复制训练接入提示词'}</button>
-    {session&&<>
-     <button type="button" className="mc-pill" disabled={pending} onClick={()=>void act('refresh')}>刷新进度</button>
-     <button type="button" className="mc-pill danger" disabled={pending} onClick={()=>void act('end')}>结束接入</button>
-    </>}
-   </div>
-   {clipboard.feedback}
-   {error&&<p role="alert">{error}</p>}
-   {session&&<p>刷新页面后将无法从这里结束接入。闲置超时后服务会自动关闭练习。</p>}
+   {count>0&&<div className="mc-connect-row">
+    <strong>接入列表 · {count}</strong>
+    {preparing?<button type="button" className="mc-pill" onClick={()=>remove(rows[0])}>取消新增</button>:
+     <button type="button" className="mc-pill" onClick={add}><Plus size={14}/>新增接入</button>}
+   </div>}
+   {rows.map(row=><PracticeCard key={row.key} id={row.id} routeKey={routeKey} draft={draft}
+    authenticated={authenticated} save={id=>save(row,id)} remove={()=>remove(row)}/>)}
+   {count>0&&<p>刷新页面后仅保留练习编号。管理员可结束练习，闲置超时后服务也会自动关闭练习。</p>}
   </>}
  </details>;
 }

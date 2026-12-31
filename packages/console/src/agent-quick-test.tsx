@@ -1,11 +1,11 @@
-import {useLayoutEffect, useRef, useState} from 'react';
-import {ArrowClockwise, ArrowRight, ArrowSquareOut, CheckCircle, Clock, Compass, CopySimple, Cube, DiceFive, LockSimple, Path, SignIn, WarningCircle} from '@phosphor-icons/react';
-import {randomUUID} from '../../scene-core/src/browser-crypto.js';
-import {loginUrl, runRequest, type useConsoleSession} from './console-session';
-import {prompt, parameters, submission, sceneKey, testScene, explorationScene, type QuickScene, type TestScene} from './agent-prompt';
+import {useLayoutEffect, useState} from 'react';
+import {ArrowClockwise, ArrowRight, ArrowSquareOut, CheckCircle, Clock, Compass, CopySimple, Cube, DiceFive, LockSimple, Path, Plus, SignIn, StopCircle, WarningCircle} from '@phosphor-icons/react';
+import {loginUrl, type useConsoleSession} from './console-session';
+import {parameters, prompt, sceneKey, testScene, explorationScene, type QuickScene, type TestScene} from './agent-prompt';
 import {mazeLevel,mazeLevels,mazePitch,mazeSize} from './maze-levels';
 import {MazeResults} from './maze-results';
-import {message, readReceipt, useInvitation, usePromptRun, writeReceipt, type Progress} from './use-invitation';
+import {useConnection, type Progress} from './use-invitation';
+import {useReceipts, type Receipt} from './use-agent-receipts';
 import type {SceneRelease, SettingsContext} from './world-settings';
 import {local, secure, PromptPreview, usePromptCopy} from './agent-prompt-copy';
 import {AssignedTests} from './evaluation/assigned-tests';
@@ -26,9 +26,11 @@ const reasons:Record<string,string>={
   session_limit:'世界服务没有空闲名额，请结束其他运行后重试。',cancelled:'这次测试已取消。',
 };
 
-function Status({state,remaining=0,reset,revoke,busy,canCopy}:{
-  state:Progress;remaining?:number;reset:()=>void;revoke?:()=>void;busy?:boolean;canCopy?:boolean;
+function Status({state,access,remove,multiple,recopy}:{
+  state:Progress;access:ReturnType<typeof useConnection>;remove:()=>void;multiple:boolean;recopy:React.ReactNode;
 }){
+  const {remaining,canCopy,pending,invitation}=access;
+  const [confirming,confirm]=useState(false);
   const {status,tick,phase,run_id,result,archive_status}=state;
   const waiting=status==='waiting',inactive=status==='expired'||status==='revoked';
   const finished=['completed','failed','timeout','cancelled'].includes(status);
@@ -38,15 +40,16 @@ function Status({state,remaining=0,reset,revoke,busy,canCopy}:{
   const title=waiting?'等待 Agent 领取':status==='expired'?'邀请已过期':status==='revoked'?'邀请已撤销':
     status==='starting'?'Agent 已领取':status==='stopping'?'正在归档':status==='timeout'?'测试超时':
     status==='cancelled'?'测试已取消':paused?'测试已暂停':finished?passed?'验收通过':'验收未通过':'Agent 已接入';
-  const detail=waiting?canCopy?'领取后才会创建独立运行。':remaining?'当前页面没有保留邀请码。可以继续等待，或撤销后重新生成。':'正在核对领取状态…':
+  const detail=waiting?canCopy?'':remaining?'当前页面没有保留邀请码。可以继续等待，或撤销后重新生成。':'正在核对领取状态…':
     inactive?'原提示词已失效，没有启动仿真。':status==='starting'?'正在准备独立世界…':
     paused?'请到「Agent 任务」中恢复运行。':status==='stopping'?'正在保存本次运行与回放。':
     passed&&state.config.maze_mode==='explore'?'本轮独立测试已结束，打开回放可查看终点。当前工作台保持不变。':
-    finished?reason&&(reasons[reason]||reason):'在新标签页观察本轮仿真，当前工作台保持不变。';
+    status==='cancelled'?'本轮已结束，Agent 无法继续操作。':finished?reason&&(reasons[reason]||reason):'';
   const visibleLink=run_id&&(status==='running'||finished&&archive_status==='ready');
+  const canStop=run_id&&(status==='starting'||status==='running');
   const warn=inactive||waiting||paused||finished&&!passed;
   const Icon=waiting||status==='starting'||status==='stopping'?Clock:warn?WarningCircle:CheckCircle;
-  return <div className="mc-test-status" data-tone={warn?(finished?'bad':'wait'):'ok'}>
+  return <div className="mc-test-progress" data-tone={warn?(finished?'bad':'wait'):'ok'}>
     <div className="mc-connect-row">
       <strong role="status"><Icon size={17} weight="fill"/>{title}{(status==='running'||finished)&&' · 第 '+tick+' 步'}</strong>
       {waiting&&<time aria-label="剩余领取时间">{formatTime(remaining)}</time>}
@@ -58,9 +61,26 @@ function Status({state,remaining=0,reset,revoke,busy,canCopy}:{
       {visibleLink&&<a target="_blank" rel="noopener noreferrer" href={'/#run='+run_id}>
         {finished?'查看回放':'查看运行'}<ArrowSquareOut size={15}/>
       </a>}
-      {waiting&&<button type="button" className="mc-connect-link" disabled={busy} onClick={revoke}>撤销邀请</button>}
-      {(finished||inactive)&&<button type="button" className="mc-connect-link" onClick={reset}><ArrowClockwise size={15}/>{finished?'再测一次':'准备新邀请'}</button>}
+      {waiting&&recopy}
+      {waiting&&<button type="button" className="mc-connect-link mc-test-end" disabled={!!pending} onClick={()=>void access.act('revoke')}>撤销邀请</button>}
+      {canStop&&!confirming&&<button type="button" className="mc-connect-link mc-test-end" disabled={!!pending}
+        onClick={()=>confirm(true)}><StopCircle size={16}/>结束接入</button>}
+      {(finished||inactive)&&<button type="button" className="mc-connect-link" onClick={remove}
+        title={multiple?'从本页移除，已归档的运行和回放仍保留':undefined}>
+        {!multiple&&<ArrowClockwise size={15}/>}{multiple?'移除记录':finished?'再测一次':'准备新邀请'}</button>}
     </div>
+    {canStop&&confirming&&<div className="mc-test-confirm">
+      <p>结束运行 {run_id.slice(0,8)}？本轮无法再续接，其他接入不受影响。</p>
+      <div className="mc-connect-row">
+        <button type="button" className="mc-connect-link" autoFocus disabled={!!pending} onClick={()=>confirm(false)}>保留运行</button>
+        <button type="button" className="mc-connect-link mc-test-end" disabled={!!pending}
+          onClick={()=>void access.act('stop')}>{pending==='stop'?'正在结束…':'确认结束'}</button>
+      </div>
+    </div>}
+    {!confirming&&invitation?.resume_until&&run_id&&remaining>0&&
+      <ResumeInvitation invitationId={invitation.id} runId={run_id} remaining={formatTime(remaining)}
+        compact={multiple} explore={state.config.maze_mode==='explore'}/>}
+    {!confirming&&!invitation&&status==='running'&&recopy}
   </div>;
 }
 
@@ -70,87 +90,73 @@ function Login({session,custom}:{session:Session;custom:boolean}){
     <p><LockSimple size={14}/> {session.error||'当前 Console 尚未配置管理员登录。'}{custom?'提交自建场景需要管理员登录。':'已有 MCP 凭据可直接切换。'}</p>;
 }
 
-type TestProps={scene:QuickScene;session:Session;disabled:boolean;seedPicker:(locked:boolean)=>React.ReactNode};
+type TestProps={scene:QuickScene;session:Session;disabled:boolean;mcp:boolean};
 
-function InviteTest({scene,session,disabled,seedPicker}:TestProps){
-  const invite=useInvitation(scene,session.authenticated?session.username||'admin':undefined);
-  const {state,canCopy,busy}=invite;
-  const maxTicks=scene.mazeLevel?.invitation_ticks??(scene.id==='garden-maze-v1'&&!scene.custom?2000:1000);
+function Connection({scene,session,disabled,mcp,row,save,remove,multiple}:TestProps&{
+  row:Receipt;save:(id:string)=>void;remove:()=>void;multiple:boolean;
+}){
+  const access=useConnection(scene,row,mcp,session.authenticated,save);
+  const {state,pending,canCopy,error}=access;
   const clipboard=usePromptCopy();
-  const waiting=state?.status==='waiting';
   useLayoutEffect(()=>{if(!canCopy)clipboard.clear()},[canCopy]);
-  return <>
-    {seedPicker(!canCopy||!!waiting||busy)}
-    {state&&<Status {...invite} state={state} revoke={()=>{clipboard.clear();void invite.act()}}/>}
-    {state?.resume_until&&state.run_id&&invite.remaining>0&&
-      <ResumeInvitation key={state.run_id} invitationId={state.id} runId={state.run_id} remaining={formatTime(invite.remaining)} explore={scene.mazeMode==='explore'}/>}
-    {invite.restoring&&!invite.error&&<p role="status">正在核对邀请状态…</p>}
-    {invite.error&&<p role="alert">{invite.error} {invite.restoring&&<button className="mc-connect-link" onClick={invite.refresh}>重试</button>}</p>}
-    {canCopy&&<>
-      {!waiting&&<p>{local?'请发给这台电脑上能发送 HTTP 请求的 Agent。':'请发给能访问本站并发送 HTTP 请求的 Agent。'}</p>}
-      <PromptPreview parts={prompt(scene,'invite','')}/>
-      {!secure?<p role="alert">签发临时邀请需要 HTTPS 或本机地址。也可使用已配置的 MCP。</p>:
-        !session.authenticated?<Login session={session} custom={scene.custom}/>:
-        <button className="mc-connect-action" type="button" disabled={disabled||busy}
-          onClick={()=>void invite.act(code=>clipboard.copy(prompt(scene,'invite','',code).join('\n\n')))}>
-          <CopySimple size={17}/>{busy?'正在准备…':waiting?'再次复制同一邀请':'复制接入提示词'}
+  const copy=()=>void access.act('copy',clipboard.begin());
+  const copyLabel=pending==='copy'?'正在准备…':mcp?'复制测试提示词':'复制接入提示词';
+  const recopy=canCopy&&<button className="mc-connect-link" type="button" disabled={disabled||!!pending} onClick={copy}>
+    <CopySimple size={15}/>{!mcp?'再次复制同一邀请':multiple?'再次复制测试提示词':copyLabel}
+  </button>;
+
+  if(!row.id){
+    const maxTicks=scene.mazeLevel?.invitation_ticks??(scene.id==='garden-maze-v1'&&!scene.custom?2000:1000);
+    const requiresLogin=!mcp||scene.custom;
+    return <>
+      <p>{multiple?'复制后发给另一位 Agent，每份提示词对应独立运行。':mcp?'直接发给已配置本站 3DBox MCP 的 Agent。':
+        local?'请发给这台电脑上能发送 HTTP 请求的 Agent。':'请发给能访问本站并发送 HTTP 请求的 Agent。'}</p>
+      <PromptPreview parts={prompt(scene,mcp?'mcp':'invite',row.key)}/>
+      {requiresLogin&&!secure?<p role="alert">{mcp?'提交自建场景需要 HTTPS 或本机地址。':'签发临时邀请需要 HTTPS 或本机地址。也可使用已配置的 MCP。'}</p>:
+        requiresLogin&&!session.authenticated?<Login session={session} custom={scene.custom}/>:
+        <button className="mc-connect-action" type="button" disabled={disabled||!!pending} onClick={copy}>
+          <CopySimple size={17}/>{copyLabel}
         </button>}
-      {clipboard.feedback}
-      <p className="mc-test-hint">限 5 分钟内领取一次，只发给可信的 Agent。最多 {maxTicks.toLocaleString('en-US')} 步或 15 分钟。{local&&'远程 Agent 无法通过本机地址接入。'}</p>
-    </>}
-  </>;
+      {error&&<p role="alert">{error}</p>}
+      <p className="mc-test-hint">{mcp?<>不含令牌。{scene.snapshot&&'请在 1 小时内启动，只发给可信的 Agent。'}同一身份重发会继续同一轮，通过 Agent 返回的链接查看进度。</>:
+        <>限 5 分钟内领取一次，只发给可信的 Agent。最多 {maxTicks.toLocaleString('en-US')} 步或 15 分钟。{local&&'远程 Agent 无法通过本机地址接入。'}</>}</p>
+    </>;
+  }
+  const label=row.id.slice(0,8);
+  return <div className="mc-test-status" role="group" aria-label={'接入 '+label}>
+    <div className="mc-connect-row mc-test-id">
+      <span>{mcp?'MCP 请求':'邀请'} <code>{label}</code></span>
+      {state?.run_id&&<span>运行 <code>{state.run_id.slice(0,8)}</code></span>}
+    </div>
+    {state?<Status key={state.run_id} state={state} access={access} remove={remove} multiple={multiple} recopy={recopy}/>:
+      !error&&<p role="status">{!mcp?'正在核对邀请状态…':session.authenticated?'等待 Agent 创建运行。':'通过 Agent 返回的链接查看进度。'}</p>}
+    {mcp&&!state&&<div className="mc-connect-row">
+      {recopy}
+      <button type="button" className="mc-connect-link" disabled={!!pending} onClick={remove}
+        title="已发出的指令仍可使用，不会停止运行">
+        {multiple?'停止跟踪':<><ArrowClockwise size={15}/>再测一次</>}</button>
+    </div>}
+    {error&&<p role="alert">{error} {!state&&<button type="button" className="mc-connect-link" onClick={access.refresh}>重试</button>}
+      {!state&&!mcp&&<button type="button" className="mc-connect-link" onClick={remove}>移除记录</button>}</p>}
+    {clipboard.feedback}
+  </div>;
 }
 
-function McpTest({scene,disabled,session,seedPicker}:TestProps){
-  const track=session.authenticated;
-  const key='3dbox:mcp-test:'+JSON.stringify(parameters(scene));
-  const [requestId,update]=useState(()=>readReceipt(key)||randomUUID());
-  const [sent,mark]=useState(()=>!!readReceipt(key));
-  const clipboard=usePromptCopy();
-  const parts=prompt(scene,'mcp',requestId);
-  const view=usePromptRun(scene,sent&&track?requestId:'');
-  const pending=useRef<AbortController|null>(null);
-  const [busy,setBusy]=useState(false);
-  const [error,fail]=useState('');
-  useLayoutEffect(()=>()=>pending.current?.abort(),[]);
-  function reset(){
-    pending.current?.abort();setBusy(false);fail('');
-    clipboard.clear();writeReceipt(key,'');update(randomUUID());mark(false);
-  }
-  async function copy(){
-    if(disabled||busy)return;
-    if(scene.snapshot){
-      const controller=pending.current=new AbortController();
-      setBusy(true);fail('');clipboard.clear();
-      try{
-        const response=await runRequest<{scene_id:string;scene_sha256:string;request_id:string}>('/prompt-runs/'+requestId,{
-          method:'POST',body:submission(scene),signal:controller.signal
-        });
-        if(controller.signal.aborted)return;
-        if(response.scene_id!==scene.id||response.scene_sha256!==scene.snapshot.digest||response.request_id!==requestId){
-          throw Error('scene_version_changed');
-        }
-      }catch(e){
-        if(!controller.signal.aborted)fail(message(e));
-        return;
-      }finally{if(!controller.signal.aborted)setBusy(false)}
-    }
-    writeReceipt(key,requestId);mark(true);void clipboard.copy(parts.join('\n\n'));
-  }
+function Connections({seedPicker,...props}:TestProps&{seedPicker:(locked:boolean)=>React.ReactNode}){
+  const {scene,session,mcp}=props;
+  const storage=!session.authenticated&&(!mcp||scene.custom)?'':
+    mcp?'3dbox:mcp-test:'+JSON.stringify(parameters(scene)):
+    '3dbox:invitation:'+JSON.stringify([session.username||'admin',parameters(scene)]);
+  const {rows,save,remove,add,preparing,count}=useReceipts(storage);
   return <>
-    {seedPicker(sent||busy)}
-    {view?.run?<Status state={view.run} reset={reset}/>:<p>{view?.notice||
-      (sent&&track?'等待 Agent 创建运行。':'直接发给已配置本站 3DBox MCP 的 Agent。')}</p>}
-    <PromptPreview parts={parts}/>
-    {scene.snapshot&&!secure?<p role="alert">提交自建场景需要 HTTPS 或本机地址。</p>:
-      scene.snapshot&&!track?<Login session={session} custom/>:
-      <button className="mc-connect-action" type="button" disabled={disabled||busy} onClick={()=>void copy()}>
-        <CopySimple size={17}/>{busy?'正在准备…':'复制测试提示词'}</button>}
-    {error&&<p role="alert">{error}</p>}
-    {clipboard.feedback}
-    <p className="mc-test-hint">不含令牌。{scene.snapshot&&'请在 1 小时内启动，只发给可信的 Agent。'}同一身份重发会继续同一轮，通过 Agent 返回的链接查看进度。</p>
-    {sent&&!view?.run&&<button type="button" className="mc-connect-link" onClick={reset}>
-      <ArrowClockwise size={15}/>再测一次</button>}
+    {seedPicker(!preparing)}
+    {count>0&&<div className="mc-connect-row mc-test-list-head">
+      <span>接入列表 · {count}</span>
+      {preparing?<button className="mc-connect-link" type="button" onClick={()=>remove(rows[0])}>取消新增</button>:
+        <button className="mc-connect-link" type="button" onClick={add}><Plus size={16}/>新增接入</button>}
+    </div>}
+    {rows.map(row=><Connection {...props} key={row.key} row={row} save={id=>save(row,id)}
+      remove={()=>remove(row)} multiple={rows.length>1}/>)}
   </>;
 }
 
@@ -244,8 +250,7 @@ function SceneTest({scene,ctx,session,chooseNext}:{scene:TestScene;ctx:QuickCont
           <button type="button" aria-pressed={mcp} onClick={()=>switchMode(true)}>已配置 MCP</button>
         </div>
         {custom&&<p>复制时会将仿真配置提交到本站，工程文件和模型保留在本机。</p>}
-        {mcp?<McpTest scene={quick} disabled={disabled} session={session} seedPicker={seedPicker}/>:
-          <InviteTest scene={quick} session={session} disabled={disabled} seedPicker={seedPicker}/>}
+        <Connections key={mcp?'mcp':'invite'} mcp={mcp} scene={quick} session={session} disabled={disabled} seedPicker={seedPicker}/>
       </div>
       {release&&<AssignedTests release={release} disabled={disabled} open={()=>ctx.openEvaluation(release)}/>}
     </>:<p role="alert">无法读取这个场景的任务配置，请重新选择场景。</p>}

@@ -1906,6 +1906,9 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 .mc-flight-agent summary {color:#c1c7ff;cursor:pointer;font-weight:600;padding:6px 0}
 .mc-flight-agent p {margin:4px 0 8px;overflow-wrap:anywhere}
 .mc-flight-agent .mc-saved-scene {margin:8px 0}
+.mc-flight-access {margin-top:8px;padding:10px 12px 2px;border:1px solid #445365;border-radius:7px;background:#242f3b}
+.mc-flight-access strong {color:#dde6f2;font-weight:550;font-variant-numeric:tabular-nums}
+.mc-flight-access .mc-saved-scene .mc-pill {white-space:normal}
 .mc-flight-agent .mc-connect-success {display:flex;gap:6px;align-items:center;color:#92e3cb}
 .mc-flight-agent [role=alert] {color:#ffc4b0}
 .mc-flight-agent textarea {box-sizing:border-box;width:100%;min-height:7em;font-size:13px}
