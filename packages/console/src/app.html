@@ -276,8 +276,28 @@ function applyRemote(data,id,token){
  if(!frames.length)return true;$('connection').textContent=(remoteFailure?(remoteFailure==='journal_write_failed'?'事件日志写入失败，会话已停止 · ':'世界推进失败，已停止；显示最后一次成功快照 · '):(remoteObserver?'只读观察 · ':'服务端会话 · '))+id.slice(0,8)+' · '+(state.physicsMode==='rapier'?'Rapier':'运动学')+' · '+(state.sensorModel==='rapier-ray-v1'?'射线感知 · ':'')+(taskBackend==='rust'?'Rust 任务内核 · ':'')+(communicationBackend==='rust'?'Rust 通信 · ':'')+(navigationBackend==='rust'?'Rust 导航 · ':'')+(!remoteContext?'运行时未记录 · ':'')+(streamReady?(['protobuf-v1','protobuf-v2'].includes(streamEncoding)?'Protobuf '+streamEncoding.slice(-2)+' 实时差量':streamEncoding==='delta-v1'?'实时差量':'实时全量'):'轮询')+(SandboxReplayFiles.coverage(frames,revision,!!forkOrigin).start==='partial'?' · 早期快照已缺失':'');paintRemote(id,token);return true;
 }
 async function syncRemote(id,token,signal){const data=await readServerHistory({id,credential:remoteToken},revision,signal);if(token!==epoch||id!==remoteId)return;applyRemote(data,id,token)}
-function schedulePoll(token){clearTimeout(pollTimer);if(token!==epoch||!remoteId||streamReady||observerEnded||terminalRemoteFailure())return;pollTimer=setTimeout(async()=>{try{await syncRemote(remoteId,token);schedulePoll(token)}catch(e){if(token===epoch){if(remoteObserver&&[401,403,404].includes(e.status)){endObserver();return}showError(e);schedulePoll(token)}}},200)}
-function stopStream(){cancelLivePaint();clearTimeout(socketRetry);socketRetry=null;streamReady=false;streamEncoding='full-v1';if(socket){socket.onclose=null;socket.onerror=null;socket.close();socket=null}}
+let pollDelay=200,pollInFlight=null;
+function schedulePoll(token){
+ if(token!==epoch||!remoteId||streamReady||observerEnded||terminalRemoteFailure()||pollInFlight===token||pollTimer!=null)return;
+ pollTimer=setTimeout(async()=>{
+  pollTimer=null;
+  if(token!==epoch||streamReady)return;
+  pollInFlight=token;
+  try{
+   await syncRemote(remoteId,token);
+   if(token===epoch)pollDelay=200;
+  }catch(e){
+   if(token!==epoch||streamReady)return;
+   if(remoteObserver&&[401,403,404].includes(e.status)){endObserver();return}
+   pollDelay=Math.min(15000,Math.max(1000,pollDelay*2));
+   showError(e);
+  }finally{
+   if(pollInFlight===token)pollInFlight=null;
+   schedulePoll(token);
+  }
+ },pollDelay);
+}
+function stopStream(){clearTimeout(pollTimer);pollTimer=null;pollDelay=200;streamBackoff=250;cancelLivePaint();clearTimeout(socketRetry);socketRetry=null;streamReady=false;streamEncoding='full-v1';if(socket){socket.onclose=null;socket.onerror=null;socket.close();socket=null}}
 function startStream(id,credential,token){if(token!==epoch||id!==remoteId||observerEnded||terminalRemoteFailure())return;let ws;try{ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/stream')}catch{schedulePoll(token);return}socket=ws;ws.binaryType='arraybuffer';
  let reuseCameras=false,recovering=false,highestSeen=-1;
  ws.onopen=()=>{if(token!==epoch||id!==remoteId){ws.close();return}ws.send(JSON.stringify({type:'subscribe',sessionId:id,token:credential,afterRevision:revision,encoding:'protobuf-v2',reuseCameraFrames:true}))};
@@ -308,7 +328,7 @@ function startStream(id,credential,token){if(token!==epoch||id!==remoteId||obser
    streamReady=true;
    streamEncoding=data.encoding||'full-v1';
    reuseCameras=streamEncoding==='protobuf-v2'&&data.reuseCameraFrames===true;
-   streamBackoff=250;clearTimeout(pollTimer);
+   streamBackoff=250;pollDelay=200;clearTimeout(pollTimer);pollTimer=null;
    if(data.revision>revision)recover();
    applyRemote({...data,frames:[]},id,token);
   }else if(data.type==='frame'){
@@ -338,7 +358,7 @@ function startStream(id,credential,token){if(token!==epoch||id!==remoteId||obser
   }
   schedulePoll(token);
   socketRetry=setTimeout(()=>startStream(id,credential,token),streamBackoff);
-  streamBackoff=Math.min(streamBackoff*2,5000);
+  streamBackoff=Math.min(streamBackoff*2,15000);
  };
 }
 async function remoteAction(action,data={}){if(remoteObserver||busy||!remoteId||importedArchive||remoteFailure||remoteStale||observerEnded||viewIndex!==frames.length-1)return false;busy=true;render();const id=remoteId,token=epoch;try{await request('/sessions/'+id+'/'+action,'POST',data);await syncRemote(id,token);return token===epoch}catch(e){if(token===epoch)showError(e);return false}finally{if(token===epoch){busy=false;render()}}}
@@ -955,7 +975,7 @@ function loadReplayContent(input,eventSeq,leaveObserver=false,runId){
  if(typeof activeSceneRuntime!=='undefined')activeSceneRuntime=null;if(typeof park!=='undefined')park?.setPresentation(null);
  if(eventSeq!==undefined)$('view').value='global';
  replayRunId=runId;
- replayLoadEpoch++;clearInterval(timer);stopReplayPlayback();running=false;importedArchive={...archive,coverage:loaded.coverage};importedReport=loaded.multiprocess||loaded.scheduled?input:null;frames=archive.frames;indexReplayEvents();
+ replayLoadEpoch++;clearInterval(timer);stopReplayPlayback();running=false;importedArchive=SandboxReplayFiles.archiveForExport(input,loaded);importedReport=loaded.multiprocess||loaded.scheduled?input:null;frames=archive.frames;indexReplayEvents();
  if(eventIndex>=0){
   $('replayeventselect').value=String(eventIndex);
   $('replayeventstatus').textContent='已定位事件 #'+eventSeq+' · '+frames.at(-1).events[eventIndex].message;

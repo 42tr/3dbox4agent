@@ -24,9 +24,11 @@ export async function readRun<T>(id:string,watch:string|undefined,resource:'pane
   }
   const response=await watchFetch(id,watch,resource==='panel'?'':'/'+resource,signal);
   if([401,403,404].includes(response.status))throw Error('run_not_found');
-  const data=await response.json();
-  if(!response.ok)throw Error(data.code||data.error||'请求失败');
-  return data;
+  if(!response.ok){
+    const data=await response.json().catch(()=>null);
+    throw Object.assign(Error(data?.code||data?.error||'请求失败'),{status:response.status});
+  }
+  return response.json();
 }
 
 export function runEvents(id:string,watch:string|undefined,cursor:number,signal:AbortSignal){

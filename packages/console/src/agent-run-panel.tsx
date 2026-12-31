@@ -1,3 +1,4 @@
+import {retryDelay} from './retry-delay';
 import {randomUUID} from '../../scene-core/src/browser-crypto.js';
 import React, {useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {TransportDemo} from './transport-demo';
@@ -37,7 +38,7 @@ const labels:Record<string,string>={starting:'创建世界',creating_world:'创�
 const kinds:Record<string,string>={'agent.note':'Agent 摘要','tool.started':'开始调用','tool.completed':'调用返回','tool.failed':'调用失败','tool.observed':'读取观察','world.updated':'World 变化','run.created':'创建运行','run.session_created':'世界已创建','run.recovered':'运行已恢复','run.recovery_unavailable':'等待连接 World','run.reconciling':'确认上次操作','run.idle_paused':'等待超时，已暂停','run.stopping':'准备结束运行','run.advancing':'推进世界','run.started':'运行就绪','objective.evaluated':'目标验收','run.finished':'运行结束','run.interrupted':'控制操作','run.advance_finished':'本段推进结束'};
 const tools:Record<string,string>={
   box_observe:'读取观察',box_assign_task:'分配任务',box_submit_action:'提交设备动作',
-  box_cancel_action:'取消设备动作',box_advance:'推进世界',box_record_note:'提交 Agent 摘要',
+  box_cancel_action:'取消设备动作',box_step:'提交动作并推进',box_advance:'推进世界',box_record_note:'提交 Agent 摘要',
   box_pause_run:'暂停运行',box_resume_run:'恢复运行',box_cancel_run:'停止运行',
 };
 const stopReasons:Record<string,string>={
@@ -48,10 +49,19 @@ const stopReasons:Record<string,string>={
 const toolErrors:Record<string,string>={
   revision_conflict:'世界状态已变化，请重新观察',control_epoch_conflict:'运行控制状态已变化',
   run_not_writable:'当前运行状态不允许此操作',run_reconciling:'正在确认上一次操作的结果',
+  command_confirmation_failed:'未能确认操作，已停止运行',action_limit:'动作次数已用完',
   outcome_unknown:'结果待确认，请使用原请求重试',action_not_found:'找不到设备动作',
   decision_rejected:'World 拒绝了任务分配',request_id_conflict:'请求 ID 已用于不同参数',
   agent_not_found:'找不到设备',forbidden:'接入凭据没有此操作的权限',
 };
+function endReason(reason:string){
+  switch(reason){
+    case 'idle_timeout':return '等待 Agent 操作超时（idle_timeout），未生成验收结果。';
+    case 'tick_budget_exhausted':return '已达到本轮步数上限。';
+    case 'wall_budget_exhausted':return '已达到本轮时间上限。';
+    default:return toolErrors[reason]||stopReasons[reason]||reason;
+  }
+}
 const actionTypes:Record<string,string>={execute_task:'执行任务',work_task:'执行工序',move:'移动',scan:'扫描',charge:'充电'};
 const worldStatuses:Record<string,string>={pending:'等待 World 执行',accepted:'World 已接受',completed:'World 已完成',cancelled:'World 已取消',rejected:'World 已拒绝',failed:'World 执行失败'};
 const terminal=(r:RunRow)=>['completed','failed','cancelled','timeout'].includes(r.status);
@@ -74,6 +84,7 @@ export function AgentRunLink({link,open}:{link?:RunLink;open:OpenRunLink}){
     if(!runId||!canOpen)return;
     const abort=new AbortController(),{signal}=abort;
     let timer:ReturnType<typeof setTimeout>;
+    let failures=0;
     setError(false);
     setNotice('正在打开运行的三维观察…');
     async function connect(){
@@ -103,6 +114,12 @@ export function AgentRunLink({link,open}:{link?:RunLink;open:OpenRunLink}){
         if(!signal.aborted)setNotice('');
       }catch(e){
         if(signal.aborted)return;
+        const status=(e as {status?:number})?.status;
+        if(failures<6&&(e instanceof TypeError||status===429||status!==undefined&&status>=500)){
+          setNotice('暂时无法连接，正在重新打开三维观察…');
+          timer=setTimeout(connect,retryDelay(1000,failures++));
+          return;
+        }
         const message=e instanceof Error?e.message:'请求失败';
         setError(true);
         setNotice(message==='run_not_found'?(watch?invalidLink:'找不到此运行。'):'无法打开三维观察：'+message);
@@ -193,10 +210,10 @@ function RunTimeline({run,watch,baseline,stream,focusAgent,showEmpty=true,maze}:
     </div>:<>
       <p className="mc-agent-meta">{watch?'只读观察':run.owner_label} · {run.conditions?.filter(c=>c.done).length||0}/{run.conditions?.length||0} 个目标完成 · {connection}</p>
       {run.result&&(maze?.legacy&&run.result.success?<p>旧版验收记录 · 巡游车停在北门内侧，未穿过门洞。</p>:
-        <p className={run.result.success?'mc-agent-success':''}>验收：{run.result.success?'World 已确认目标完成':run.result.reason==='spare_part_exhausted'?'备件已耗尽，目标工单未全部完成':run.result.reason==='maze_exit_not_crossed'?'巡游车未穿过北门':run.result.reason}</p>)}
+        <p className={run.result.success?'mc-agent-success':''}>验收：{run.result.success?'World 已确认目标完成':run.result.reason==='spare_part_exhausted'?'备件已耗尽，目标工单未全部完成':run.result.reason==='maze_exit_not_crossed'?'巡游车未穿过北门':run.result.reason==='low_battery'?'巡游车电量不足，无法继续探索':run.result.reason}</p>)}
     </>}
-    {!behind&&run.status==='timeout'&&!run.result&&stream.stopReason==='idle_timeout'&&
-      <p>Agent 超过 5 分钟没有操作，运行已超时（idle_timeout），未生成验收结果。</p>}
+    {!behind&&terminal(run)&&!run.result&&(run.reason||stream.stopReason)&&
+      <p>{endReason(run.reason||stream.stopReason!)}</p>}
     <TransportResults run={run} baseline={baseline}/>
     {run.config?.maze_mode==='explore'&&<p className="mc-agent-meta">自主探索 · {mazeLevel(run.config.maze_difficulty)?.name} · 种子 {run.config.seed} · 观察者可看全图，Agent 只能看附近通道</p>}
     {!behind&&run.maze_score&&<MazeResults score={run.maze_score}/>}
@@ -233,6 +250,7 @@ function useRunEvents(runId:string,finalCursor?:number,explore=false,watch?:stri
     const abort=new AbortController(),{signal}=abort;
     cancel.current=abort;
     let timer:ReturnType<typeof setTimeout>;
+    let failures=0;
     let current:EventStream={...emptyStream,runId,connection:'连接记录流…'};
     // Device commands run under a per-run lock. Keep the most recent successful target between calls.
     let pendingDeviceCall:{id:string;agentId:string}|undefined;
@@ -243,6 +261,7 @@ function useRunEvents(runId:string,finalCursor?:number,explore=false,watch?:stri
     update({});
     async function connect(){
       if(signal.aborted)return;
+      let reader:ReadableStreamDefaultReader<Uint8Array>|undefined;
       try{
         const response=await runEvents(runId,watch,current.cursor,signal);
         if(signal.aborted)return;
@@ -258,7 +277,8 @@ function useRunEvents(runId:string,finalCursor?:number,explore=false,watch?:stri
         }
         if(!response.ok||!response.body)throw Error('执行记录连接失败');
         update({connection:'实时记录'});
-        const reader=response.body.getReader(),decoder=new TextDecoder();
+        reader=response.body.getReader();
+        const decoder=new TextDecoder();
         let buffer='';
         while(!signal.aborted){
           const {value,done}=await reader.read();
@@ -274,6 +294,7 @@ function useRunEvents(runId:string,finalCursor?:number,explore=false,watch?:stri
             if(!data)continue;
             const event=JSON.parse(data) as RunEvent;
             if(event.run_id!==runId||event.seq<=cursor)continue;
+            if(event.seq!==cursor+1)throw Error('记录不连续');
             cursor=event.seq;
             tick=event.tick;
             // Keep the public invitation receipt even after the creation
@@ -293,7 +314,7 @@ function useRunEvents(runId:string,finalCursor?:number,explore=false,watch?:stri
             }
             const callId=call_id||command_id;
             if(event.kind==='tool.started'&&callId&&typeof agent_id==='string'
-                &&['box_assign_task','box_submit_action','box_cancel_action'].includes(tool)){
+                &&['box_assign_task','box_submit_action','box_step','box_cancel_action'].includes(tool)){
               pendingDeviceCall={id:callId,agentId:agent_id};
             }else if(pendingDeviceCall&&pendingDeviceCall.id===callId){
               if(event.kind==='tool.completed'&&operations[operations.length-1]?.agentId!==pendingDeviceCall.agentId){
@@ -304,13 +325,16 @@ function useRunEvents(runId:string,finalCursor?:number,explore=false,watch?:stri
           }
           // Keep earlier calls while a long maze is playing behind the feed.
           // Only the last 150 records up to the displayed revision are rendered.
+          if(cursor!==current.cursor)failures=0;
           if(cursor!==current.cursor)update({events:events.length?[...current.events,...events].slice(explore?-16000:-150):current.events,
             cursor,tick,advance,operations,invitationId,stopReason});
         }
       }catch(e){
         if(!signal.aborted)update({connection:'连接中断，正在补拉记录…'});
       }finally{
-        if(!signal.aborted)timer=setTimeout(connect,1000);
+        // A gap or corrupt frame must close the old stream before resuming.
+        if(reader)void reader.cancel().catch(()=>{});
+        if(!signal.aborted)timer=setTimeout(connect,retryDelay(1000,failures++));
       }
     }
     void connect();
@@ -337,23 +361,25 @@ function useRunDetail(runId:string,watch?:string){
     setError('');
     if(!runId){setRecord(undefined);return}
     const abort=new AbortController(),{signal}=abort;
-    let timer:ReturnType<typeof setTimeout>;
+    let timer:ReturnType<typeof setTimeout>,failures=0;
     async function update(){
       try{
         const item=await readRun<Run>(runId,watch,'panel',signal);
         if(signal.aborted)return;
+        failures=0;
         setRecord({run:item,watch});
         setError('');
         if(terminal(item))return;
       }catch(e){
         if(signal.aborted)return;
+        failures++;
         const code=e instanceof Error?e.message:'';
         setError(code==='run_not_found'?'找不到此运行。':'无法读取运行详情。');
         if(code==='run_not_found'||code==='forbidden'){setRecord(undefined);return}
       }
       // SSE supplies live progress. Refresh only the selected run's command
       // state and conditions, with an immediate final read on run.finished.
-      timer=setTimeout(update,2000);
+      timer=setTimeout(update,retryDelay(2000,failures));
     }
     void update();
     return()=>{abort.abort();clearTimeout(timer)};
@@ -369,20 +395,22 @@ function useRunPage(enabled:boolean){
   useEffect(()=>{
     if(!enabled){setPage(undefined);setError('');return}
     const abort=new AbortController(),{signal}=abort;
-    let timer:ReturnType<typeof setTimeout>;
+    let timer:ReturnType<typeof setTimeout>,failures=0;
     async function update(){
       try{
         const path='/runs?view=summary&limit=50'+(before?'&before='+encodeURIComponent(before):'');
         const next=await request<RunPage>(path,{signal});
         if(signal.aborted)return;
+        failures=0;
         setPage(next);
         setError('');
         if(before&&next.runs.every(terminal))return;
       }catch(e){
         if(signal.aborted)return;
+        failures++;
         setError(e instanceof Error?e.message:'无法读取运行');
       }
-      timer=setTimeout(update,3000);
+      timer=setTimeout(update,retryDelay(3000,failures));
     }
     void update();
     return()=>{abort.abort();clearTimeout(timer)};

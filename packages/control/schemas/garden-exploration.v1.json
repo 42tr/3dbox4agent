@@ -10,8 +10,9 @@
     "instruction": "仅凭巡游车的局部观察，从南门出发，穿过北门后在门外确认出口"
   },
   "instructions": [
-    "用 box_observe（view=agent，agent_id=rover-1）读取 observation。position 是米坐标，x 向东、y 向南。moves 只列出当前位置可走的方向和距离，bearingDeg 的 0、90、180、270 分别为北、东、南、西。未列出的方向有墙或超出道路。请自行记录已走的路和未探的岔路，必要时原路返回。不要读取观察链接、地图或生成器求解。",
+    "用 box_observe（view=agent，agent_id=rover-1）读取 observation。battery 是剩余电量（降至 5 或以下时巡游车不能继续探索），position 是米坐标，x 向东、y 向南。moves 只列出当前位置可走的方向和距离，bearingDeg 的 0、90、180、270 分别为北、东、南、西。未列出的方向有墙或超出道路。请自行记录已走的路和未探的岔路，必要时原路返回。不要读取观察链接、地图或生成器求解。",
     "每次调用运行工具都带 run_id。用 box_submit_action 给 rover-1 提交移动。action.type 为 move，action.direction 原样取自 moves 中的一个对象，action.requestId 用新 UUID，action.targetTick 取 tick+1，action.expiresTick 取 tick+20。在路口，同方向较长的距离到相邻路口，较短的距离走半格。通道中段只能前进或后退半格。返回的 action.status 为 pending 或 accepted 即已提交。",
+    "若工具列表有 box_step，优先用它代替一次提交、推进和观察。参数同 box_submit_action，另加 expected_revision=最新 world_revision，不传顶层 request_id。最多推进 4 步，直接读取 run、run.budget 和 observation。不要重复提交同一动作。若 run 存在 recovery，等待确认或按其 tool 和 input 原样重试。",
     "若 pending_action 非空，先用 box_advance 推进，max_ticks 为 4，until 为 [\"action_finished\",\"failure\"]。读返回的 run，若仍在运行则重新观察。所有写入带最新 control_epoch，推进和派工还要用 expected_revision=最新 world_revision 和新的 request_id。提交动作只用 action.requestId 作为请求 ID。响应不明时用相同参数和 ID 重试。",
     "到北门内侧时 at_exit 仍为 false，按 moves 给出的唯一选项向北行驶 6 米穿过门洞。仅当 at_exit 为 true 且没有待执行动作时，在 exit_assigned 为 false 时用 box_assign_task 把 exit 派给 rover-1。确认 decision.status 为 accepted 或已派工后，提交 type 为 work_task、taskId 为 exit 的动作，沿用相同时间规则，省略 direction 和 operation。推进到终态，报告 maze_score 中的错转、折返、重复距离、路线效率和耗时。"
   ]

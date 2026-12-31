@@ -6,6 +6,7 @@
     "./transport-agent": "./src/transport-agent.js",
     "./contracts": "./src/control-contracts.js",
     "./http-forward": "./src/control-http-forward.js",
+    "./invitation-client": "./src/invitation-client.js",
     "./agent-client": "./src/agent-control-client.js",
     "./request-origin": "./src/request-origin.js",
     "./schemas/*": "./schemas/*"

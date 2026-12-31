@@ -10,6 +10,7 @@ try{
  fs.mkdirSync(scripts,{recursive:true});fs.mkdirSync(bin);fs.mkdirSync(path.join(root,'deploy'));
  const script=path.join(scripts,'build-image.sh');
  fs.copyFileSync('scripts/build-image.sh',script);
+ fs.copyFileSync('scripts/check-agent-service.py',path.join(scripts,'check-agent-service.py'));
  fs.copyFileSync('deploy/compose.runtime.yaml',path.join(root,'deploy/compose.runtime.yaml'));
  fs.copyFileSync('deploy/README.md',path.join(root,'deploy/README.md'));
  fs.copyFileSync('deploy/write-deployment-info.py',path.join(root,'deploy/write-deployment-info.py'));
@@ -72,7 +73,7 @@ exec "$BUILD_TEST_REAL_GZIP" "$@"
   const extracted=fs.mkdtempSync(path.join(scratch,'extracted-'));
   execFileSync('tar',['-xzf',saved[6],'-C',extracted]);
   const bundle=path.join(extracted,saved[3]);
-  assert.deepEqual(fs.readdirSync(bundle).sort(),['.env','README.md','RELEASE.txt','SHA256SUMS','compose.yaml','image.tar.gz'].sort());
+  assert.deepEqual(fs.readdirSync(bundle).sort(),['.env','README.md','RELEASE.txt','SHA256SUMS','check-agent-service.py','compose.yaml','image.tar.gz'].sort());
   for(const line of fs.readFileSync(path.join(bundle,'SHA256SUMS'),'utf8').trim().split('\n')){
    const [,hash,name]=line.match(/^([a-f0-9]{64})\s+(.+)$/);assert.equal(hash,digest(path.join(bundle,name)),name);
   }

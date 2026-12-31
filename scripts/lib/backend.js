@@ -6,11 +6,12 @@ const path = require('node:path');
 const {spawn} = require('node:child_process');
 
 const root = path.resolve(__dirname, '../..');
-function backendPath() {
+function backendPath({releaseOnly=false}={}) {
   if (process.env.BOX_BACKEND_BIN) return path.resolve(process.env.BOX_BACKEND_BIN);
   const target = path.resolve(process.env.CARGO_TARGET_DIR || path.join(root, 'packages/backend/target'));
   const name = process.platform === 'win32' ? 'threebox-backend.exe' : 'threebox-backend';
-  const candidates = ['release','debug'].map(mode => path.join(target,mode,name)).filter(file => fs.existsSync(file));
+  const modes = releaseOnly ? ['release'] : ['release','debug'];
+  const candidates = modes.map(mode => path.join(target,mode,name)).filter(file => fs.existsSync(file));
   if (!candidates.length) throw Error('Build the Rust server with npm run build:backend or set BOX_BACKEND_BIN');
   return candidates.sort((a,b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
 }

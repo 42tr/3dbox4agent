@@ -66,8 +66,8 @@
 {"seed":42,"maze_mode":"explore","maze_difficulty":"normal","physics_mode":"kinematic","dispatch_mode":"external","execution_mode":"primitive"}
 ```
 
-1. 用 `box_observe` 传 `view="agent"`、`agent_id="rover-1"`。读取 `observation.position`、`moves`、`pending_action`、`at_exit` 和 `exit_assigned`。坐标以米为单位，x 向东，y 向南。Agent 需要自己保存已访问的位置和待探索岔路。续接后先检查是否有未完成动作。
-2. 从 `moves` 里选择一个对象，原样放入 `box_submit_action` 的 `action.direction`。例如标准档的起点有北向通道时可提交 `{"type":"move","direction":{"bearingDeg":0,"distanceM":20},"requestId":"move-1","targetTick":1,"expiresTick":21}`。方位角 0、90、180、270 分别指北、东、南、西。路口同方向的较长距离到达相邻位置，较短距离停在中段，中段只能前进或后退半格。服务端拒绝全图观察、坐标导航、跨墙移动和 `execute_task`。
+1. 用 `box_observe` 传 `view="agent"`、`agent_id="rover-1"`。读取 `observation.position`、`battery`、`moves`、`pending_action`、`at_exit` 和 `exit_assigned`。坐标以米为单位，x 向东，y 向南。Agent 需要自己保存已访问的位置和待探索岔路。续接后先检查是否有未完成动作。
+2. 从 `moves` 里选择一个对象，原样放入 `action.direction`。推荐用 `box_step`，传入 `box_submit_action` 的参数和最新 `expected_revision`。服务端提交一次动作，最多推进 4 步，遇到动作完成或失败提前返回。直接用返回的 `observation` 选下一步。旧客户端仍可分别调用提交、推进和观察。例如标准档的起点有北向通道时可提交 `{"type":"move","direction":{"bearingDeg":0,"distanceM":20},"requestId":"move-1","targetTick":1,"expiresTick":21}`。方位角 0、90、180、270 分别指北、东、南、西。路口同方向的较长距离到达相邻位置，较短距离停在中段，中段只能前进或后退半格。服务端拒绝全图观察、坐标导航、跨墙移动和 `execute_task`。
 3. 有待执行动作时，用 `box_advance` 传 `max_ticks=4` 和 `until=["action_finished","failure"]`，随后观察新位置。每次新动作从 `tick+1` 开始。所有写入携带最新 `control_epoch`，推进和派工还需携带最新 `expected_revision`。同一请求重试使用原参数和原 ID。
 4. 到达北门内侧时，`at_exit` 仍为 `false`。三档难度此处的 `moves` 都只提供 `{"bearingDeg":0,"distanceM":6}`。提交这段移动并推进到动作完成，重新观察。门内、门下或移动途中均不可派工。
 5. 当 `at_exit=true` 且没有待执行动作时，如未派工，用 `box_assign_task` 把 `exit` 分配给 `rover-1`。已派工后提交 `work_task`，携带 `taskId="exit"`、动作请求 ID 和起止步数，省略 `operation`。推进到终态，再用 `box_get_run` 核对 `result.success` 和 `result.reason`。
@@ -103,11 +103,13 @@
 
 ### 临时邀请的 HTTP 接口
 
+可使用[单文件 Python 和 Node.js 客户端](agent-invitation-client.md)管理领取、连接复用、同请求重试和恢复。直接调用 HTTP 时也遵守下列约定。
+
 - 管理员在 Console 使用 `POST /console-api/runs/v1/invitations`，内置场景传 `scene_id`、`seed` 和 `physics_mode`。自建世界还需传入 `scene_json` 字符串，最大 60,000 字节。用 `GET` 或 `DELETE /console-api/runs/v1/invitations/{id}` 查询或撤销。管理员登录会话与临时凭据分开校验。
 - 管理员通过 `POST /console-api/runs/v1/invitations/{id}/resume` 为原邀请签发续接码，正文只含 `run_id`。有效期不超过 5 分钟，并受本轮剩余空闲时间和总时限约束。
 - Agent 向提示词中的 `POST /control/runs/v1/invitations/claim` 发送邀请码或续接码作为 Bearer，JSON 正文只含随机 UUID v4 字段 `request_id`。发送前在安全临时存储中保留本次领取 ID，收取令牌后由父进程或临时密钥存储保管，避免解析程序退出时一起丢失。不要公开请求 ID 或凭据，禁止跟随重定向。结束后清除临时凭据。
-- 领取返回 `run`、`access_token`、`tools_url`、`tools` 与 `instructions`。先发回 `run.console_url`，再以临时访问令牌作为 Bearer，向同源的 `tools_url` 加工具名 POST 参数对象。工具限于本轮的 `box_get_run`、`box_observe`、`box_assign_task`、`box_submit_action` 和 `box_advance`。迷宫邀请只允许定向移动和到站作业，其他场景的普通邀请使用 `execute_task`。不要在链接、日志或对话里回显凭据。
-- 六站巡游邀请最多 2,000 步，自主探索按[难度](#迷宫自主探索)确定步数，其他邀请最多 1,000 步。每次运行限时 15 分钟，等待 Agent 操作超过 5 分钟会超时。进入归档阶段后只允许查询，终态后有 60 秒可取回结果。工作区最多同时保留 12 份待领邀请、运行 4 个临时测试，每小时最多签发 60 份。实际并发也受 World 空闲名额限制。
+- 领取返回 `run`、`access_token`、`tools_url`、`tools` 与 `instructions`。先发回 `run.console_url`，再以临时访问令牌作为 Bearer，向同源的 `tools_url` 加工具名 POST 参数对象。工具限于本轮的 `box_get_run`、`box_observe`、`box_assign_task`、`box_submit_action` 和 `box_advance`。自主探索另有 `box_step`。迷宫邀请只允许定向移动和到站作业，其他场景的普通邀请使用 `execute_task`。不要在链接、日志或对话里回显凭据。
+- 六站巡游邀请最多 2,000 步，自主探索按[难度](#迷宫自主探索)确定步数，其他邀请最多 1,000 步。每次运行限时 15 分钟。领取后最多等待 10 分钟完成首次观察或开始操作，之后空闲上限为 5 分钟。两段均计入总时限，仅查询进度不会续期。进入归档阶段后只允许查询，终态后有 60 秒可取回结果。工作区最多同时保留 12 份待领邀请、运行 4 个临时测试，每小时最多签发 60 份。实际并发也受 World 空闲名额限制。
 
 临时工具成功时直接返回 JSON。顶层都有 `run_id`、`tick`、`control_epoch` 和 `world_revision`。同一写入请求重试返回该次写入的原回执。若期间已推进，先用 `box_get_run` 核对最新版本。
 
@@ -118,6 +120,11 @@
 | `box_assign_task` | `decision.status` 为 `accepted` 表示已派工 |
 | `box_submit_action` | `action.status` 为 `pending` 或 `accepted` 表示已提交 |
 | `box_advance` | `run` 是推进后的运行详情，`executed` 是本段实际推进步数 |
+| `box_step` | 自主探索专用。`action` 为提交回执，`run` 和 `observation` 为推进后状态。若 `pending_action` 非空，继续用 `box_advance` |
+
+读取 `box_get_run.budget` 或 `box_observe.budget` 可看到剩余步数、动作次数和总时限。花园迷宫上限为 1,800 次动作，其他场景为 1,000 次。电量和预算分别计算，巡游车电量降至 5 或以下后无法继续探索，返回 `result.reason=low_battery`。
+
+若收到 `outcome_unknown` 或 `run_reconciling`，先查 `box_get_run`。只用 `recovery.tool` 和 `recovery.input` 原样重试，或等待服务端确认。普通运行在身份、控制版本和时限仍有效时，自动核对派工、提交动作、推进和组合请求，重试间隔依次约 3、6、12 秒。连续三次仍无法确认则以 `command_confirmation_failed` 结束。恢复可能只确认了部分步数，先观察再继续。暂停、控制版本变更和评测运行不会自动重放。
 
 观察、派工和提交动作的 `run` 仅包含上述四个进度字段。派工和推进传 `request_id`、最新的 `control_epoch` 与 `expected_revision`。提交动作传 `control_epoch`，请求 ID 放在 `action.requestId`。迷宫运行按[六站巡游](#迷宫六站巡游)或[自主探索](#迷宫自主探索)规则续接。其他场景的普通派工恢复时遍历 `observation.active`，以 `view=agent`、`agent_id=assignee` 查看各设备。仅当设备状态为 `assigned` 且没有对应任务的 `pending` 或 `accepted` 动作时才补交 `execute_task`。参考[控制循环](../packages/control/src/transport-agent.js)。
 
@@ -390,13 +397,20 @@ Console 可以暂停、恢复、停止运行或打开已归档回放。暂停、
 
 ## 验证
 
+[邀请接入性能对照和逐轮数据](benchmarks/agent-invitation.md)包含原调用、组合调用、模拟延迟和长回放的测量结果。
+
 ```sh
 npm run test:agent-connect
 npm run test:agent-scenes
+npm run test:agent-budget
 npm run test:task-runs
 npm run test:control-server
 npm run typecheck:ui
 ```
+
+`test:agent-budget` 在发布构建上验证 1,800 次动作、3,600 步和低电量提前结束两类回放。分别运行 `npm run benchmark:agent -- legacy hard 42` 与 `npm run benchmark:agent -- step hard 42`，按相同路径比较耗时。两条命令会自动构建并使用发布版，即使本机另有更新的调试版。每轮使用独立的临时数据目录，输出执行时间、含归档时间、各工具请求数与延迟分位数。正式对比时固定 `BOX_BACKEND_BIN` 指向待测的发布二进制，交替运行并核对路线与步数。普通派工可用 `npm run benchmark:agent -- invite industrial-park-v2 42`。默认测试不含公网往返和模型思考。
+
+要对比网络延迟的影响，可在两次运行前都设置 `BOX_BENCH_RTT_MS=45`。脚本会在每次外部工具调用（含状态查询）返回时额外等待 45 毫秒，并用 `extraRttMs` 标记模拟值。该等待计入工具耗时和运行时限。它不模拟丢包、带宽或模型耗时。
 
 `test:agent-scenes` 用参考 Agent 分别通过一次性邀请和 MCP 跑完每个内置场景，核对任务目标、验收和回放。其他任务联调覆盖旧/新 HTTP MCP、stdio、范围隔离、暂停恢复、推进中取消、SSE、旧 JSON 迁移、Control 重启、响应丢失恢复和 World 进程退出。总体扩展方向见[设计方案](mcp-agent-execution-design.md)。
 

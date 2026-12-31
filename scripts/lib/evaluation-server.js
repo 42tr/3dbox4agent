@@ -10,9 +10,9 @@ const {tmpdir} = require('node:os');
 const path = require('node:path');
 const {backendPath,root} = require('./backend');
 
-async function startEvaluationServer({password,operator=randomBytes(32).toString('hex'),signal,includeScene=false,worldRelay}={}) {
+async function startEvaluationServer({password,operator=randomBytes(32).toString('hex'),signal,includeScene=false,worldRelay,releaseOnly=false,deploymentGate=false}={}) {
   let binary;
-  try { binary = backendPath(); }
+  try { binary = backendPath({releaseOnly}); }
   catch { throw Error('control_build_required'); }
   signal?.throwIfAborted();
   const dir = mkdtempSync(path.join(tmpdir(),'box-leaderboard-'));
@@ -103,6 +103,7 @@ async function startEvaluationServer({password,operator=randomBytes(32).toString
     if (password) {
       const hash = execFileSync(binary,['hash-password'],{input:password,encoding:'utf8'}).trim();
       consoleServer = await launch('console',{CONSOLE_PORT:'0',BOX_WORLD_URL:world.base,BOX_CONTROL_URL:control.base,
+        ...(deploymentGate?{BOX_DEPLOYMENT_DRAIN_FILE:path.join(dir,'drain')}:{}),
         ...(scene ? {BOX_SCENE_URL:scene.base,BOX_SCENE_TOKEN:operator} : {}),
         BOX_CONSOLE_USERNAME:'admin',BOX_CONSOLE_PASSWORD_HASH:hash,BOX_CONSOLE_DATA_DIR:path.join(dir,'console')});
     }

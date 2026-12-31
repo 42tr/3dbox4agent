@@ -14,6 +14,17 @@ for(const mutate of [v=>v.tick=-1,v=>v.agents=[],v=>v.agents.push('drone-1'),v=>
  const n=native();for(const agent of agents)submit(n,intent('charge','charge',agent));for(const [i]of agents.entries()){update(n,i,{phase:'travel',energyAdded:0},1);update(n,i,{status:'accepted',updatedTick:1},1);update(n,i,{phase:'waiting'},1)}
  update(n,0,{phase:'charging'},1);let saved=n.snapshot();assert.throws(()=>update(n,1,{phase:'charging'},1),/invalid world actions/);assert.equal(n.snapshot(),saved);assert.throws(()=>update(n,0,{energyAdded:3},1),/invalid world actions/);assert.equal(n.snapshot(),saved);update(n,0,{energyAdded:2},2);update(n,0,{status:'completed',updatedTick:2},2);update(n,1,{phase:'charging'},2);update(n,1,{energyAdded:2},3);saved=n.snapshot();assert.throws(()=>update(n,1,{energyAdded:1},3),/invalid world actions/);assert.equal(n.snapshot(),saved);n.free();
  const limit=native();for(let i=0;i<1000;i++)submit(limit,intent('move','id-'+i));saved=limit.snapshot();assert.throws(()=>submit(limit,intent('move','overflow')),/invalid world actions/);assert.equal(limit.snapshot(),saved);assert(submit(limit,intent('move','id-0')).duplicate);limit.free();
+ const garden=native({...initial,sceneId:'garden-maze-v1'});
+ for(let i=0;i<1800;i++)assert.equal(submit(garden,intent('move','id-'+i)).index,i);
+ assert.throws(()=>submit(garden,intent('move','overflow')),/invalid world actions/);
+ const actions=JSON.parse(garden.snapshot());
+ assert.equal(actions.length,1800);
+ assert.equal(JSON.parse(garden.action(1799)).requestId,'id-1799');
+ assert.equal(submit(garden,intent('move','id-1799')).duplicate,true);
+ assert.throws(()=>native({...initial,actions}),/invalid world actions/);
+ const restored=native({...initial,sceneId:'garden-maze-v1',actions});
+ assert.equal(restored.snapshot(),garden.snapshot());
+ restored.free();garden.free();
 }
 function bind(w){const m=Motion.create(w);E.bindWorldMotion(w,m);E.bindWorldExecution(w,m.execution(w));E.bindWorldTasks(w,Tasks.create(w));E.bindWorldLedger(w,Ledger.create(w));E.bindTaskRules(w,Rules,w.tick!==0);const store=Actions.create(w);E.bindWorldActions(w,store);return store}
 function pair(setup=()=>{},options={}){const scene=E.getScene();scene.obstacles=[];const a=E.create(42,'nearest',scene,{dispatchMode:'external',...options});setup(a);const b=E.snapshot(a);bind(b);return [a,b]}

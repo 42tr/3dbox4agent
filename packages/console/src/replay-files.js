@@ -143,6 +143,13 @@ function beforeField(object,field){
  const start=JSON.stringify(metadata).slice(0,-1);
  return start+(start==='{'?'':',')+JSON.stringify(field)+':';
 }
+// Keep the validated compact frames for download. The playback timeline
+// uses expanded rows, which would repeat the entire log thousands of times.
+function archiveForExport(input,loaded){
+ const source=loaded.multiprocess||loaded.scheduled?input.archive:input;
+ const frames=source.frames?.some(f=>f.logPrefix!==undefined)?source.frames:loaded.archive.frames;
+ return {...loaded.archive,frames,coverage:loaded.coverage};
+}
 function archiveBlob(input,windowOnly=false){
  const report=input?.format==='3dbox-scene-run-report-v1'?input.report:input;
  const archive=['3dbox-scheduled-run-v1','3dbox-multiprocess-v1'].includes(report?.format)?report.archive:report;
@@ -150,7 +157,8 @@ function archiveBlob(input,windowOnly=false){
  const h=histories.get(archive.frames);
  if(h?.error&&!windowOnly)throw Error(h.error);
  const count=h?(windowOnly?h.sizes.length:h.last-h.first+1):archive.frames.length;
- if(count>Replay.MAX_FRAMES)throw Error(`快照超过 ${Replay.MAX_FRAMES} 帧`);
+ const limit=Replay.frameLimit(archive.config);
+ if(count>limit)throw Error(`快照超过 ${limit} 帧`);
  let parts;
  if(h&&h.sizes.length<h.last-h.first+1){
   const hot=archive.frames.slice(-h.sizes.length);
@@ -239,7 +247,7 @@ async function readJournal(source,fetchWorld,current=()=>true){
  return {snapshots,info};
 }
 
-const api={archiveBlob,appendLive,nextLiveTick,playbackGap,pinned,frameRevision,info,coverage,readJournal};
+const api={archiveBlob,archiveForExport,appendLive,nextLiveTick,playbackGap,pinned,frameRevision,info,coverage,readJournal};
 if(typeof module!=='undefined')module.exports=api;
 else root.SandboxReplayFiles=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

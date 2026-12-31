@@ -1,3 +1,4 @@
+import {retryDelay} from './retry-delay';
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {randomUUID} from '../../scene-core/src/browser-crypto.js';
 import {runRequest} from './console-session';
@@ -9,6 +10,8 @@ export type Progress={
   scene_id:string;scene_sha256?:string|null;
   config:{seed:number;physics_mode:string;maze_mode?:'explore';maze_difficulty?:string}; objective:QuickScene['template']['objective'];
   maze_score?:MazeScore;
+  agent_stage?:'claimed'|'observed'|'executing'|'reconciling'|'finished';
+  budget?:{remaining_ticks:number;remaining_actions:number;remaining_seconds:number;idle_timeout_seconds:number};
   status:'waiting'|'expired'|'revoked'|'starting'|'running'|'stopping'|'completed'|'failed'|'timeout'|'cancelled';
   run_id?:string;console_path?:string;control_epoch?:number;phase?:string;tick?:number;archive_status?:string;reason?:string;
   result?:{success:boolean;reason:string};
@@ -107,15 +110,17 @@ export function useConnection(scene:QuickScene,row:Receipt,mcp:boolean,authentic
     if(!authenticated||!id||done||pending)return;
     const controller=new AbortController();
     const ticket=generation.current;
-    let timer:number;
+    let timer:number,failures=0;
     async function poll(){
       try{
         const current=await lookup(scene,id,mcp,controller.signal);
         if(controller.signal.aborted||ticket!==generation.current)return;
+        failures=0;
         receive(current);
         if(current&&ended(current))return;
       }catch(e){
         if(controller.signal.aborted||ticket!==generation.current)return;
+        failures++;
         setReadError(message(e));
         if(e instanceof Error&&['invitation_not_found','scene_version_changed','invalid_run_view'].includes(e.message)){
           if(!mcp)forget(id);
@@ -123,7 +128,7 @@ export function useConnection(scene:QuickScene,row:Receipt,mcp:boolean,authentic
           return;
         }
       }
-      timer=window.setTimeout(poll,mcp?2500:2000);
+      timer=window.setTimeout(poll,retryDelay(mcp?2500:2000,failures));
     }
     void poll();
     return()=>{controller.abort();clearTimeout(timer)};

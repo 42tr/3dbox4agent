@@ -140,7 +140,9 @@ function claimSteps(check:string,code?:string,explore=false){
     '不要回显、记录或转发凭据和领取 ID。只请求同源地址，不跟随重定向。'+
     '\n'+check+shareLink('run.console_url')+'用独立于控制脚本的安全临时存储或父进程内存保管 access_token，按 tools_url、instructions 和 tools 操作 run.run_id。不要另建运行。'+
     '\n工具直接返回 JSON。派工读 decision.status，提交动作读 action.status，每次从顶层更新 world_revision。box_advance 读 run，box_get_run 直接返回运行。'+
-    '解析异常时保留凭据，用 box_get_run 和 box_observe 核对进度。'+guide+
+    '解析异常时保留凭据，用 box_get_run 和 box_observe 核对进度。若有 recovery，等待确认或按其 tool 和 input 原样重试。'+guide+
+    (explore?'如有 box_step，优先用它合并提交、推进和观察，参数同 box_submit_action 并加 expected_revision，直接读取 run 和 observation。':'')+
+    '可选用本站 /sdk/invitation.py 或 /sdk/invitation.cjs 单文件客户端，首次领取前选定一种接入方式。'+
     '若丢失令牌，在领取有效期内用原码和原 request_id 原样重试。无法恢复时请我复制续接提示词。结束后清除临时凭据和领取 ID。'+finish;
 }
 

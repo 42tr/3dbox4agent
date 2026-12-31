@@ -204,12 +204,40 @@ async function check(page,server,password){
     const call=(name,body)=>post(claim.tools_url+'box_'+name,claim.access_token,body);
     await guide.getByText('Agent 已接入 · 第 0 步',{exact:true}).waitFor();
     if(!aux){
+      await guide.getByText('已领取，等待首次观察或操作').waitFor();
+      await guide.getByText(/本轮剩余 .* 步 .* 次动作/).waitFor();
+      await guide.getByText(/连续 10 分钟没有观察或操作/).waitFor();
       await capture(page,'quick-running');
+      // A gateway can return HTML during a restart. A subsequent SSE gap
+      // must reconnect at the last complete cursor, without skipping events.
+      const watch=base+'/control/runs/v1/watch/'+claim.run.run_id;
+      const context=page.context(),cursors=[];
+      const {events}=await server.request('/runs/v1/runs/'+claim.run.run_id+'/events?after=0&limit=3');
+      assert.equal(events[0].seq,1);
+      let panelFailures=0;
+      const breakPanel=route=>{
+        panelFailures++;
+        return route.fulfill({status:502,contentType:'text/html',body:'<h1>Bad Gateway</h1>'});
+      };
+      const breakStream=route=>{
+        const after=Number(new URL(route.request().url()).searchParams.get('after'));
+        cursors.push(after);
+        if(cursors.length>2)return route.continue();
+        const event=cursors.length===1?events[0]:{...events[0],seq:after+2};
+        return route.fulfill({status:200,contentType:'text/event-stream',body:'data: '+JSON.stringify(event)+'\n\n'});
+      };
+      await context.route(watch,breakPanel,{times:1});
+      const matchesStream=url=>url.href.startsWith(watch+'/events/stream?');
+      await context.route(matchesStream,breakStream);
       const openTab=page.context().waitForEvent('page');
       await guide.getByRole('link',{name:'查看运行'}).click();
       const observer=await openTab;
       await observer.locator('.mc-source').filter({hasText:/^只读世界服务$/}).waitFor();
       assert.equal(observer.url(),claim.run.console_url);
+      assert.equal(panelFailures,1);
+      for(let i=0;i<150&&cursors.length<3;i++)await new Promise(resolve=>setTimeout(resolve,100));
+      assert.deepEqual(cursors.slice(0,3),[0,1,1]);
+      await context.unroute(matchesStream,breakStream);
       await click(observer,'Agent 接入');
       await observer.getByText(/当前是只读观察或历史画面/).waitFor();
       assert.equal(await button(observer,'复制接入提示词').count(),0);

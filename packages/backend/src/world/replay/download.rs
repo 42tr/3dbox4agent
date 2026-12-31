@@ -85,7 +85,12 @@ impl Download {
     }
 
     pub(super) fn frame(&mut self, revision: u64, world: &Value) -> Api<()> {
-        if revision >= MAX_FRAMES {
+        let limit = if self.garden_through.is_some() && world["sceneId"] == box_physics::GARDEN_MAZE_ID {
+            5402 // initial frame + 3600 ticks + 1800 actions + exit assignment
+        } else {
+            MAX_FRAMES
+        };
+        if revision >= limit {
             return Err(err(413, "archive_frame_limit"));
         }
         // The live renderer samples each camera on its own tick interval.

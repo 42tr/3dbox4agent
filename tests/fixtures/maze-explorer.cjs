@@ -14,7 +14,7 @@ function privateMap(value) {
     'the exploration response revealed the map, score, or a privileged view');
 }
 
-async function exploreGarden(call,{run_id,control_epoch}){
+async function exploreGarden(call,{run_id,control_epoch},combined=false){
   const read=()=>call('observe',{run_id,...localView});
   const base={run_id,control_epoch};
   const submit=a=>call('submit_action',{...base,agent_id,action:a});
@@ -23,8 +23,10 @@ async function exploreGarden(call,{run_id,control_epoch}){
   // coordinates are used in the choice of direction.
   const seen=new Set(), stack=[], visited=[];
   let run=await call('get_run',{run_id});
+  let next;
   for(let i=0;i<1000&&run.status==='running';i++){
-    const {observation:o,world_revision}=await read();
+    const {observation:o,world_revision}=next??await read();
+    next=undefined;
     privateMap(o);
     assert.equal(o.tick,run.tick);
     if(o.pending_action){
@@ -58,6 +60,15 @@ async function exploreGarden(call,{run_id,control_epoch}){
       }
       assert(step,'no path to the gate or back to a known junction');
       command={type:'move',direction:step};
+    }
+    if(combined&&command.type==='move'){
+      next=await call('step',{...base,agent_id,expected_revision:world_revision,action:action(o.tick,command)});
+      run=next.run;
+      if(run.status==='running'){
+        privateMap(next);
+        assert.equal(next.observation.tick,run.tick);
+      }
+      continue;
     }
     const submitted=await submit(action(o.tick,command));
     assert.equal(submitted.action.status,'pending');

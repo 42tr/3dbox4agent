@@ -51,9 +51,11 @@ export async function consoleFetch(route:string,options:RequestInit={}){
 }
 export async function runRequest<T>(route:string,options:RequestInit={}):Promise<T>{
   const response=await consoleFetch('/runs/v1'+route,options);
-  const data=await response.json();
-  if(!response.ok)throw Error(data.code||data.error||'请求失败');
-  return data;
+  if(!response.ok){
+    const data=await response.json().catch(()=>null);
+    throw Object.assign(Error(data?.code||data?.error||'请求失败'),{status:response.status});
+  }
+  return response.json();
 }
 
 export function ConsoleAccount(){

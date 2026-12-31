@@ -596,7 +596,7 @@ impl Simulation {
         if target <= tick as u64 || expires < target || expires > tick as u64 + 100 {
             return Ok(no("invalid_schedule"));
         }
-        if self.actions.len() >= 1000 {
+        if self.actions.full() {
             return Ok(no("action_limit"));
         }
         if input["type"] == "work_task" {

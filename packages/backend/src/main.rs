@@ -24,12 +24,18 @@ fn main() -> anyhow::Result<()> {
     };
     match command.as_str() {
         "hash-password" => return console::password(),
+        "deployment-status" => {
+            let file = args.next().ok_or_else(|| anyhow::anyhow!("Expected path to control.sqlite3"))?;
+            let status = threebox_control_server::run_store::deployment_status(Path::new(&file))?;
+            println!("{status}");
+            return Ok(());
+        }
         "--version" | "-V" => {
             println!("threebox-backend {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
         }
         "--help" | "-h" => {
-            println!("Usage: threebox-backend [standalone | world | control | scene | runner | console | grpc | mcp-stdio | healthcheck [service] | hash-password]");
+            println!("Usage: threebox-backend [standalone | world | control | scene | runner | console | grpc | mcp-stdio | healthcheck [service] | deployment-status <control.sqlite3> | hash-password]");
             return Ok(());
         }
         _ => (),

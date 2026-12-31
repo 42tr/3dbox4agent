@@ -99,7 +99,35 @@ async function pilot(call,initial,replace) {
 async function verify(server,{run,visited},extra=0) {
   const report=await server.request('/runs/v1/runs/'+run.run_id+'/report');
   const {maze_score:s}=report;
-  const {frames}=require('../../packages/world/src/replay').unwrapArchive(report).archive;
+  const {unwrapArchive}=require('../../packages/world/src/replay');
+  const {archiveForExport,archiveBlob}=require('../../packages/console/src/replay-files');
+  const loaded=unwrapArchive(report);
+  const {frames}=loaded.archive;
+  const file=archiveBlob(archiveForExport(report,loaded));
+  const download=JSON.parse(await file.text());
+  const reopened=unwrapArchive(download);
+  assert.deepEqual(reopened.coverage,loaded.coverage);
+  assert.equal(reopened.archive.frames.length,frames.length);
+  assert.deepEqual(reopened.archive.frames.at(-1),frames.at(-1));
+  if(report.config.maze_difficulty==='hard'){
+    const index=download.frames.findIndex(f=>f.logPrefix?.actions>0&&f.actions[0]?.direction&&f.events.length);
+    assert(index>0);
+    const altered=change=>{
+      const copy={...download,frames:download.frames.slice()};
+      const frame=copy.frames[index]=structuredClone(copy.frames[index]);
+      change(frame);
+      assert.throws(()=>unwrapArchive(copy));
+    };
+    altered(f=>f.logPrefix.events--);
+    altered(f=>f.actions[0].direction.distanceM=-1);
+    altered(f=>f.actions[0].resumeTaskId='unknown');
+    altered(f=>f.events[0].tick=f.tick+1);
+    altered(f=>f.events[0].coordinatorId='invalid id');
+    // Shared prefixes may reuse validation, but the last frame is an
+    // independent copy and must still prove its entire event history.
+    download.frames.at(-1).events[0].message+=' changed';
+    assert.throws(()=>unwrapArchive(download));
+  }
   assert.equal(report.config.maze_mode,'explore');
   const level=difficulties.find(d=>d.id===run.config.maze_difficulty);
   assert.equal(report.config.maze_difficulty,level.id);
@@ -224,6 +252,8 @@ async function verify(server,{run,visited},extra=0) {
     for(const spec of [{type:'execute_task',taskId:'rose'},{type:'move',target:{x:68,y:176}}]){
       await assert.rejects(()=>mcp('submit_action',{...legacy,agent_id,action:action(0,spec)}),{code:'maze_direction_required'});
     }
+    await assert.rejects(()=>mcp('step',{...legacy,agent_id,expected_revision:plain.world_revision,
+      action:action(0,direction(0,6))}),{code:'maze_tool_not_allowed'});
     await mcp('cancel_run',{...legacy,request_id:randomUUID()});
     const caps=await mcp('get_capabilities',{scene_id,maze_mode:'explore'});
     assert.equal(caps.scenes[0].maze_mode,'explore');
@@ -277,7 +307,7 @@ async function verify(server,{run,visited},extra=0) {
     assert.equal((await request(summary,token)).runs[0].config,undefined);
     assert.deepEqual((await request('/runs/v1/runs/'+normal.run_id+'?view=panel')).config,row.config);
     assert.equal((await request('/runs/v1/prompt-runs/'+normal.request_id)).run.config.maze_difficulty,'normal');
-    const medium=await pilot(mcp,normal);
+    const medium=await exploreGarden(mcp,normal,true);
     await verify(server,medium);
     assert(medium.run.maze_score.shortest_distance_m>=800);
 

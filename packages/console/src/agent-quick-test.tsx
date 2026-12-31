@@ -18,10 +18,12 @@ export type QuickContext={
 };
 const formatTime=(s:number)=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
 const reasons:Record<string,string>={
+  low_battery:'巡游车电量不足，无法继续探索。',
   maze_exit_not_crossed:'未确认巡游车完整穿过北门。',
   objective_satisfied:'测试目标已达成。',spare_part_exhausted:'备件已经耗尽，主设备未能通过独立复核。',
   maintenance_evidence_incomplete:'维修或独立复核证据不完整。',world_failed:'仿真未能完成目标。',
-  idle_timeout:'Agent 连续 5 分钟没有操作，本轮已结束，未生成验收结果。',wall_budget_exhausted:'已达到本轮运行时限。',
+  action_limit:'动作次数已用完，本轮已结束。',command_confirmation_failed:'未能确认上一条指令的执行结果，已停止本轮以防重复操作。',
+  idle_timeout:'等待 Agent 操作超时，本轮已结束，未生成验收结果。',wall_budget_exhausted:'已达到本轮运行时限。',
   tick_budget_exhausted:'已达到本轮仿真步数上限。',budget_exhausted:'已达到测试步数或时间上限。',world_session_lost:'世界服务会话已丢失。',
   session_limit:'世界服务没有空闲名额，请结束其他运行后重试。',cancelled:'这次测试已取消。',
 };
@@ -55,6 +57,13 @@ function Status({state,access,remove,multiple,recopy}:{
       {waiting&&<time aria-label="剩余领取时间">{formatTime(remaining)}</time>}
     </div>
     {detail&&<p>{detail}</p>}
+    {status==='running'&&!paused&&state.budget&&<>
+      <p>{state.agent_stage==='claimed'?'已领取，等待首次观察或操作':state.agent_stage==='observed'?'已观察，等待首次操作':
+        state.agent_stage==='reconciling'?'正在核对上次操作，无需重复提交':'正在执行'}</p>
+      <p className="mc-test-hint">本轮剩余 {formatTime(state.budget.remaining_seconds)} · {state.budget.remaining_ticks} 步 · {state.budget.remaining_actions} 次动作
+        {invitation&&phase==='waiting_for_agent'&&<>。连续 {state.budget.idle_timeout_seconds/60} 分钟没有观察或操作，本轮将结束。</>}
+      </p>
+    </>}
     {state.maze_score&&<MazeResults score={state.maze_score}/>}
     {finished&&archive_status!=='ready'&&<p>本次回放不可用。</p>}
     <div className="mc-connect-row">
@@ -120,7 +129,7 @@ function Connection({scene,session,disabled,mcp,row,save,remove,multiple}:TestPr
         </button>}
       {error&&<p role="alert">{error}</p>}
       <p className="mc-test-hint">{mcp?<>不含令牌。{scene.snapshot&&'请在 1 小时内启动，只发给可信的 Agent。'}同一身份重发会继续同一轮，通过 Agent 返回的链接查看进度。</>:
-        <>限 10 分钟内领取一次，只发给可信的 Agent。最多 {maxTicks.toLocaleString('en-US')} 步或 15 分钟。{local&&'远程 Agent 无法通过本机地址接入。'}</>}</p>
+        <>限 10 分钟内领取一次，只发给可信的 Agent。最多 {maxTicks.toLocaleString('en-US')} 步或 15 分钟。领取后请在 10 分钟内首次观察或操作，之后空闲 5 分钟会结束。{local&&'远程 Agent 无法通过本机地址接入。'}</>}</p>
     </>;
   }
   const label=row.id.slice(0,8);

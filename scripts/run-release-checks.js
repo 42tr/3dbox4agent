@@ -47,6 +47,8 @@ function releaseGroups({reuseImage=false}={}) {
     'node tests/integration/camera-reuse.test.cjs',
     'node tests/integration/journal-download.test.cjs');
   server.push('npm run typecheck:ui','node tests/integration/runner.test.js','node tests/integration/task-runs.test.js');
+  server.push('python3 tests/local_auto_update_test.py',
+    'node tests/integration/agent-clients.test.cjs','node tests/integration/agent-recovery.test.cjs');
   browser.push(
     'node tests/archive-integrity.test.js',
     'node tests/integration/console-assets.test.cjs',

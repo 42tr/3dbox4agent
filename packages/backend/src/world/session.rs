@@ -384,6 +384,34 @@ impl Session {
         self.record()?;
         Ok(true)
     }
+    // Only Control's admin requests opt in. Full history, journal, reports
+    // and device observations keep their existing representation.
+    fn progress_state(&self, after: u64, extras: Value) -> Response {
+        let events = array(&self.world["events"]);
+        let offset = usize::try_from(after).ok().filter(|n| *n <= events.len()).unwrap_or(0);
+        let actions = array(&self.world["actions"]);
+        let mut out = self.meta();
+        extend(&mut out, extras);
+        out["eventOffset"] = offset.into();
+        out["actionCount"] = actions.len().into();
+        out["world"] = select(&self.world, &["tick", "done", "failed"]);
+        out["world"]["events"] = Value::Array(events[offset..].to_vec());
+        out["world"]["tasks"] = Value::Array(array(&self.world["tasks"]).iter()
+            .map(|task| select(task, &["id", "status"])).collect());
+        if self.world["sceneId"] == box_physics::GARDEN_MAZE_ID {
+            // Local sensors and gate validation need the rover's pose,
+            // any unfinished action, and proof of its most recent move.
+            let last_move = actions.iter().rposition(|a| a["type"] == "move" && a["agentId"] == "rover-1");
+            let keep = actions.iter().enumerate().filter_map(|(i, a)| {
+                (Some(i) == last_move || matches!(s(&a["status"]), "pending" | "accepted")).then_some(a)
+            }).collect::<Vec<_>>();
+            out["world"]["agents"] = self.world["agents"].clone();
+            out["world"]["actions"] = json!(keep);
+        } else {
+            maintenance::project(&self.world, &mut out);
+        }
+        ok(&out)
+    }
     fn advance(&mut self, q: &Value) -> Api<Response> {
         let count = q
             .get("count")
@@ -399,9 +427,11 @@ impl Session {
                 if prior["expectedRevision"] != q["expectedRevision"] {
                     return Err(conflict("step_request_conflict"));
                 }
-                return Ok(self.state_with(
-                    json!({"executed":prior["executed"],"receipt":prior,"duplicate":true}),
-                ));
+                let out = json!({"executed":prior["executed"],"receipt":prior,"duplicate":true});
+                return Ok(match q["progressEventsAfter"].as_u64() {
+                    Some(after) => self.progress_state(after, out),
+                    None => self.state_with(out),
+                });
             }
             if self.steps.len() >= 10000 {
                 return Err(err(429, "step_receipt_limit"));
@@ -429,7 +459,10 @@ impl Session {
             out["receipt"] = receipt;
             out["duplicate"] = false.into();
         }
-        Ok(self.state_with(out))
+        Ok(match q["progressEventsAfter"].as_u64() {
+            Some(after) => self.progress_state(after, out),
+            None => self.state_with(out),
+        })
     }
     fn history(&self, q: &HashMap<String, String>) -> Api<Response> {
         let after = q
@@ -710,6 +743,9 @@ impl Session {
     // Hot polls need neither a blocking task nor a shared simulation permit.
     // The caller holds the same session lock used for a step or a revocation.
     pub(super) fn cached_get(&mut self, uri: &Uri, headers: &HeaderMap) -> Option<Api<Response>> {
+        if uri.query().is_some_and(|q| q.contains("progressEventsAfter")) {
+            return None;
+        }
         if self.cached_state.is_none() && self.views.is_empty() {
             return None;
         }
@@ -875,6 +911,11 @@ impl Session {
         }
         let own = |id: &str| admin || matches!(&role,Role::Agent(a) if a==id);
         if method == Method::GET {
+            if admin && path.is_empty() {
+                if let Some(after) = q.get("progressEventsAfter").and_then(|v| v.parse().ok()) {
+                    return Ok(self.progress_state(after, Value::Null));
+                }
+            }
             if let Some(scope) = Self::read_scope(&role, path) {
                 return if scope.global() {
                     Ok(self.state_response())

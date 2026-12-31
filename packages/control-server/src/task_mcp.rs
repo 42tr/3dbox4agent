@@ -11,7 +11,7 @@ use rmcp::{
     },
     ErrorData, RoleServer, ServerHandler,
 };
-use serde_json::{json, Value};
+use serde_json::Value;
 
 pub fn http_server_config() -> StreamableHttpServerConfig {
     let mut config = StreamableHttpServerConfig::default();
@@ -111,7 +111,7 @@ impl ServerHandler for TaskTools {
         };
         if let Some(token) = progress_token {
             let message = match &result {
-                Ok(v) if req.name == "box_advance" => {
+                Ok(v) if req.name == "box_advance" || req.name == "box_step" => {
                     format!(
                         "本段推进了 {} 步，停止原因 {}",
                         v["executed"],
@@ -135,7 +135,7 @@ impl ServerHandler for TaskTools {
             Err(e) => {
                 let code = e.to_string();
                 CallToolResult::structured_error(
-                    json!({"code":code,"message":code,"retryable":code=="outcome_unknown"}),
+                    crate::task_runs::tool_error(&code),
                 )
             }
         }

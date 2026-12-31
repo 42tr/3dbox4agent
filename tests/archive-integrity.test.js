@@ -18,6 +18,13 @@ const {archiveBlob}=require('../packages/console/src/replay-files');
  sample.name+='a';
  assert.throws(()=>archiveBlob(sample),/50 MiB/);
 }
+{
+ const garden={config:{sceneId:'garden-maze-v1',maze_mode:'explore'},frames:Array(5402).fill(null)};
+ assert(archiveBlob(garden).size>0);
+ assert.throws(()=>archiveBlob({...garden,config:{sceneId:'garden-maze-v1'}}),/5000/);
+ garden.frames.push(null);
+ assert.throws(()=>archiveBlob(garden),/5402/);
+}
 const s=E.create(42),frames=[E.snapshot(s)];
 for(let i=0;i<8;i++){E.step(s);frames.push(E.snapshot(s))}
 const base={format:'3dbox-prototype-v1',config:{seed:42,policy:'nearest'},frames};

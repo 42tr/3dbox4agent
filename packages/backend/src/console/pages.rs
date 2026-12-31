@@ -33,6 +33,16 @@ static CSP: LazyLock<String> = LazyLock::new(|| {
     };
     format!("default-src 'none'; script-src 'sha256-{}'; style-src 'sha256-{}'; connect-src 'self'; img-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",digest("script"),digest("style"))
 });
+pub(super) fn client_download(source: &'static str, attachment: &'static str) -> Response {
+    Response::builder()
+        .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+        .header(header::CONTENT_DISPOSITION, attachment)
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header(header::CACHE_CONTROL, "no-cache")
+        .body(Body::from(source))
+        .unwrap()
+}
+
 fn html(text: impl Into<Body>, len: u64) -> Response {
     Response::builder()
         .header(header::CONTENT_TYPE, "text/html; charset=utf-8")

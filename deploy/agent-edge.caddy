@@ -1,0 +1,42 @@
+# Import inside the 3DBox site with its hostname and two loopback targets.
+reverse_proxy {args[1]} {args[2]} {
+	lb_policy first
+	lb_try_duration 2s
+	lb_try_interval 150ms
+	# Never replay a write after an ambiguous upstream reply.
+	lb_retry_match method GET HEAD
+	fail_duration 5s
+	max_fails 1
+	health_uri /control/world/health
+	health_headers {
+		Host {args[0]}
+	}
+	health_interval 10s
+	health_timeout 3s
+	health_status 200
+	health_fails 2
+	health_passes 1
+	stream_close_delay 5m
+	transport http {
+		dial_timeout 1s
+	}
+}
+
+# Keep application responses intact. This only handles gateway failures.
+handle_errors 502 503 504 {
+	header Retry-After 3
+	header Cache-Control no-store
+	@document {
+		method GET
+		path / /login
+		header Accept *text/html*
+	}
+	handle @document {
+		header Content-Type "text/html; charset=utf-8"
+		respond `<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="5"><title>3DBox 正在恢复连接</title><main><h1>3DBox 暂时无法连接</h1><p>页面将在 5 秒后自动重试。请保留原来的邀请和请求编号。</p></main></html>` 503
+	}
+	handle {
+		header Content-Type "application/json; charset=utf-8"
+		respond `{"code":"temporarily_unavailable","error":"temporarily_unavailable","retryable":true,"retry_after_ms":3000}` 503
+	}
+}

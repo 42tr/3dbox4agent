@@ -1040,6 +1040,161 @@
     }
   },
   {
+    "name": "box_step",
+    "description": "Garden exploration only. Submit one rover action at expected_revision, advance up to four ticks (stop on action completion or failure), and return run and local observation. For an uncertain response replay the identical body, including action.requestId.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        },
+        "control_epoch": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "agent_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "enum": [
+            "rover-1"
+          ]
+        },
+        "action": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "requestId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                },
+                "targetTick": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 10000
+                },
+                "expiresTick": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 10040
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "work_task"
+                  ]
+                },
+                "taskId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "^[A-Za-z0-9_-]{1,64}$",
+                  "enum": [
+                    "exit"
+                  ]
+                }
+              },
+              "required": [
+                "requestId",
+                "targetTick",
+                "expiresTick",
+                "type",
+                "taskId"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "requestId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                },
+                "targetTick": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 10000
+                },
+                "expiresTick": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 10040
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "move"
+                  ]
+                },
+                "direction": {
+                  "type": "object",
+                  "properties": {
+                    "bearingDeg": {
+                      "type": "number",
+                      "minimum": 0,
+                      "exclusiveMaximum": 360,
+                      "enum": [
+                        0,
+                        90,
+                        180,
+                        270
+                      ]
+                    },
+                    "distanceM": {
+                      "type": "number",
+                      "minimum": 0.2,
+                      "maximum": 60
+                    }
+                  },
+                  "required": [
+                    "bearingDeg",
+                    "distanceM"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "requestId",
+                "targetTick",
+                "expiresTick",
+                "type",
+                "direction"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "expected_revision": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "run_id",
+        "control_epoch",
+        "agent_id",
+        "action",
+        "expected_revision"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
     "name": "box_advance",
     "description": "Advance up to max_ticks or 2 wall seconds, stopping on selected events. Repeat with a NEW request_id and returned revision to keep advancing. Never retry with a new ID after an uncertain outcome.",
     "inputSchema": {

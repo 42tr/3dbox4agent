@@ -12,8 +12,34 @@ pub fn write_artifact(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(crate::artifact::atomic_write(path, bytes)?)
 }
 
+/// For a pre-deploy check inside the existing container. Do not initialize
+/// a database, migrate, write state or return task IDs and credentials.
+pub fn deployment_status(path: &Path) -> Result<Value> {
+    let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    db.busy_timeout(std::time::Duration::from_secs(3))?;
+    // Runner moves terminal jobs to runner_history in the same transaction.
+    let (running, waiting, jobs) = db.query_row(
+        "SELECT
+           (SELECT count(*) FROM task_runs INDEXED BY task_runs_active_owner
+             WHERE json_extract(body,'$.status') IN ('starting','running','stopping')),
+           (SELECT count(*) FROM task_invitations
+             WHERE revoked=0 AND access_hash IS NULL AND expires_at>?1),
+           (SELECT count(*) FROM control_meta m, json_each(m.value,'$.runs')
+             WHERE m.key='runner_state')",
+        [crate::task_runs::now()],
+        |r| Ok((r.get::<_, u64>(0)?, r.get::<_, u64>(1)?, r.get::<_, u64>(2)?)),
+    )?;
+    Ok(json!({"active_runs":running,"waiting_invitations":waiting,"runner_jobs":jobs}))
+}
+
 #[derive(Clone)]
 pub struct Store(Arc<Mutex<Connection>>);
+
+pub struct StepCheckpoint<'a> {
+    pub tool: &'a str,
+    pub request: &'a str,
+    pub command: &'a Value,
+}
 
 pub struct ControlCommand<'a> {
     pub tool: &'a str,
@@ -54,6 +80,8 @@ impl Store {
             WHERE json_extract(body,'$.evaluation.trial_id') IS NOT NULL;
           CREATE TABLE IF NOT EXISTS run_events(run TEXT NOT NULL,seq INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(run,seq));
           CREATE TABLE IF NOT EXISTS run_commands(run TEXT NOT NULL,tool TEXT NOT NULL,request TEXT NOT NULL,signature TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(run,tool,request));
+          CREATE INDEX IF NOT EXISTS run_commands_pending ON run_commands(run)
+            WHERE json_extract(body,'$.status')='pending';
           CREATE TABLE IF NOT EXISTS integrations(id TEXT PRIMARY KEY,hash TEXT NOT NULL UNIQUE,body TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS task_invitations(
             id TEXT PRIMARY KEY,code_hash TEXT NOT NULL UNIQUE,access_hash TEXT UNIQUE,
@@ -294,10 +322,41 @@ impl Store {
         kind: &str,
         payload: Value,
     ) -> Result<Value> {
+        self.edit_event(id, kind, None, |run| {
+            change(run)?;
+            Ok(payload)
+        })
+    }
+
+    /// Compute the event delta from exactly the same row as the state update.
+    pub fn edit_event(
+        &self,
+        id: &str,
+        kind: &str,
+        checkpoint: Option<StepCheckpoint<'_>>,
+        change: impl FnOnce(&mut Value) -> Result<Value>,
+    ) -> Result<Value> {
         let mut db = self.0.lock().unwrap();
         let tx = db.transaction()?;
-        let mut run = serde_json::from_str(&run_body(&tx, id)?)?;
-        change(&mut run)?;
+        let mut run: Value = serde_json::from_str(&run_body(&tx, id)?)?;
+        let payload = change(&mut run)?;
+        // A permanent confirmation failure must not remain a live retry
+        // after its run closes. Retain the original request and receipt prefix.
+        if kind == "run.stopping" && run["reason"] == "command_confirmation_failed" {
+            tx.execute("UPDATE run_commands SET body=json_set(body,
+                '$.status','failed','$.error','command_confirmation_failed')
+                WHERE run=? AND json_extract(body,'$.status')='pending'", [id])?;
+            run.as_object_mut().unwrap().remove("pending_command");
+        }
+        // The receipt and observed World progress survive a crash together.
+        if let Some(step) = checkpoint {
+            let changed = tx.prepare_cached("UPDATE run_commands SET body=?1
+                 WHERE run=?2 AND tool=?3 AND request=?4 AND signature=?5
+                   AND json_extract(body,'$.status')='pending'")?
+                .execute(params![step.command.to_string(), id, step.tool, step.request,
+                    step.command["signature"].as_str()])?;
+            anyhow::ensure!(changed == 1, "command_checkpoint_conflict");
+        }
         if !kind.is_empty() {
             append(&tx, &mut run, kind, payload)?;
         }
@@ -310,7 +369,7 @@ impl Store {
     }
     pub fn pending(&self, id: &str) -> Result<Vec<Value>> {
         let db = self.0.lock().unwrap();
-        let mut q = db.prepare("SELECT tool,request,body FROM run_commands WHERE run=? AND json_extract(body,'$.status')='pending'")?;
+        let mut q = db.prepare_cached("SELECT tool,request,body FROM run_commands INDEXED BY run_commands_pending WHERE run=? AND json_extract(body,'$.status')='pending'")?;
         let rows = q.query_map([id], |r| {
             Ok((
                 r.get::<_, String>(0)?,
@@ -346,7 +405,7 @@ impl Store {
                 return Ok(c["result"].clone());
             }
         }
-        let mut run = serde_json::from_str(&run_body(&tx, id)?)?;
+        let mut run: Value = serde_json::from_str(&run_body(&tx, id)?)?;
         change(&mut run)?;
         for kind in ["run.interrupted", "tool.completed"] {
             append(&tx, &mut run, kind, json!({"tool":tool,"request_id":request,"actor_id":actor}))?;
@@ -379,7 +438,16 @@ impl Store {
             }
         }
         tx.execute("INSERT INTO run_commands VALUES(?,?,?,?,?) ON CONFLICT(run,tool,request) DO UPDATE SET body=excluded.body",params![id,tool,request,command["signature"].as_str(),command.to_string()])?;
-        let mut run = serde_json::from_str(&run_body(&tx, id)?)?;
+        // A step checkpoint changes only the durable receipt. Rewriting the
+        // scene, maze trail and all task_runs expression indexes here is costly.
+        if kind.is_empty() {
+            tx.commit()?;
+            return Ok(());
+        }
+        let mut run: Value = serde_json::from_str(&run_body(&tx, id)?)?;
+        if kind == "tool.started" && payload["automatic"] != true {
+            run["last_active"] = json!(crate::task_runs::now());
+        }
         if kind == "tool.completed" {
             if tool == "box_record_note" {
                 append(
@@ -389,18 +457,16 @@ impl Store {
                     json!({"kind":command["input"]["kind"],"text":command["input"]["text"],"request_id":request,"actor_id":command["actor_id"]}),
                 )?;
             }
-            if run["status"] == "running"
-                && run["phase"] == "reconciling"
+        }
+        if command["status"] != "pending" && run["status"] == "running"
+            && (run["phase"] == "advancing" || (run["phase"] == "reconciling"
                 && run["pending_command"]["tool"] == tool
-                && run["pending_command"]["request_id"] == request
-            {
-                run["phase"] = json!("waiting_for_agent");
-                run.as_object_mut().unwrap().remove("pending_command");
-            }
+                && run["pending_command"]["request_id"] == request))
+        {
+            run["phase"] = json!("waiting_for_agent");
+            run.as_object_mut().unwrap().remove("pending_command");
         }
-        if !kind.is_empty() {
-            append(&tx, &mut run, kind, payload)?;
-        }
+        append(&tx, &mut run, kind, payload)?;
         save_run(&tx, id, &run)?;
         tx.commit()?;
         Ok(())
@@ -461,6 +527,19 @@ fn read_command(db: &Connection, id: &str, tool: &str, request: &str) -> Result<
 }
 
 fn append(tx: &Transaction<'_>, run: &mut Value, kind: &str, payload: Value) -> Result<()> {
+    if payload["actor_id"] == run["owner_id"] && payload["automatic"] != true {
+        let milestone = match kind {
+            "tool.observed" => Some("first_observed_at"),
+            "tool.started" if payload["tool"] != "box_observe" => Some("first_command_at"),
+            _ => None,
+        };
+        if let Some(key) = milestone.filter(|key| run[*key].is_null()) {
+            run[key] = json!(crate::task_runs::now());
+            tracing::info!(run_id = run["run_id"].as_str(), milestone = key,
+                elapsed_s = crate::task_runs::now().saturating_sub(run["created_at"].as_u64().unwrap_or(0)),
+                "agent progress");
+        }
+    }
     let seq = run["event_cursor"].as_u64().unwrap_or(0) + 1;
     let event = json!({"schema_version":1,"run_id":run["run_id"],"seq":seq,"kind":kind,
         "source":if kind=="agent.note"{"external_agent"}else if kind=="world.updated"{"world"}else{"control"},

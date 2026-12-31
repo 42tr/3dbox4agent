@@ -54,6 +54,60 @@ Runner 镜像只运行内置 Rust 策略。外部 Python 实验在安装了 SDK 
 python3 sdk/python/multi_agent_demo.py --control-url http://127.0.0.1:8789 --fault none --physics rapier --archive > agent-run.json
 ```
 
+## 检查公网入口和发布时机
+
+部署包根目录带有 `check-agent-service.py`，源码仓库中位于 `scripts/`。在能同时访问本机和公网 Console 的部署机上使用 Python 3 执行。将域名、容器和数据库路径替换为实际值。
+
+```sh
+python3 check-agent-service.py --public https://console.example.org
+```
+
+脚本并行读取两个入口的 `/control/world/health`，比对运行实例并输出耗时。默认本机入口为 `http://127.0.0.1:8787`，可用 `--local` 覆盖。两个入口都应指向同一个 World。健康检查无需令牌，也不创建仿真会话。
+
+升级已有服务前，在发布脚本中增加以下检查。使用本版本的 Control 容器时，可直接读取运行中的 SQLite 数据库，包括已提交的 WAL 记录。命令只返回活动任务、未过期的待领邀请和未完成的 Runner 作业数量。
+
+```sh
+docker compose -p 3dbox4agent exec -T control threebox-backend deployment-status /var/lib/3dbox-control/control.sqlite3 \
+  | python3 check-agent-service.py --public https://console.example.org --require-idle
+```
+
+单容器安装将上面的 `docker compose ...` 一行改为 `docker exec <容器名> threebox-backend deployment-status /var/lib/3dbox/control/control.sqlite3`。首次从不支持该命令的旧镜像升级时，选择已确认空闲的维护窗口。检查只是采样，发布器仍需在切换前暂停新任务接入并再次核对，切换后复查公网连通性。
+
+| 退出码 | 处理方式 |
+| --- | --- |
+| 0 | 两端健康且指向同一实例。指定 `--require-idle` 时也已确认当前空闲 |
+| 2 | 有启动中、运行中或归档中的任务、待领取邀请、Runner 作业、启动中或活跃的仿真、训练或正在完成的写入。推迟切换，待其自然结束 |
+| 1 | 检查失败。核对 `state` 和两端的 HTTP 状态，保留当前版本。无有效数据库输出时返回 `store_unavailable` |
+
+本机健康且公网返回 502 时，先检查反向代理的上游连接。使用 FRP 时，核对代理主机上相应的监听端口以及同一时间段的 frps、frpc 断开和重新注册日志。公网入口恢复后再次执行双端检查。若只有公网不可达，重启 World 可能中断仍在运行的任务。不要在网关盲目重放写请求，交由 Agent 使用原请求 ID 核对。
+
+Control 的 `agent invitation claimed`、`agent progress`、`agent command recovery` 和 `agent run finished` 记录接入阶段。用 `run_id` 关联 `slow agent tool`（服务端耗时至少 250 ms）与运行事件。失败记录仅含工具、入口、耗时和错误码。排查时无需记录 Authorization、领取码、凭据或原始请求体。
+
+### 单机 ARM64 的 FRP 备用通道
+
+以下模板位于源码仓库，仅用于 macOS + Colima 的单容器安装。主 frpc 从 Docker 网络访问应用。宿主机的独立 frpc 访问映射到本机的 `127.0.0.1:8787`，在 frps 上分别注册 8787 和 18787。先确认 frps 的 `proxyBindAddr` 仅绑定回环地址，且备用端口空闲。两个客户端可互相接替，但仍共用后端、主机和上行网络。整台虚拟机停机时需要等待后端恢复。
+
+1. 在用户的 `~/Library/Application Support/3dbox4agent-local` 下准备权限 0700 的 `edge` 和 `state` 目录，将 `deploy/frpc-standby.toml` 放入 `edge`。将同一份 FRP 令牌保存在 `edge/auth-token`，权限 0600。令牌轮换时同步更新两个客户端的文件。密钥内容不进入仓库、命令行或环境变量。
+2. 用上述目录作为工作目录，设置 `BOX_FRP_SERVER` 为 frps 主机名、`BOX_FRP_TOKEN_FILE` 为令牌的绝对路径。执行 `frpc verify -c edge/frpc-standby.toml`。用独立的用户 LaunchAgent 启动 `frpc -c`，传入配置的绝对路径，在 plist 中设置相同的工作目录和两个环境变量、`KeepAlive=true`、`ThrottleInterval=15`。用户登录后生效，检查 `state/frpc-standby.log`。
+3. 在网关上直接访问两个回环端口的 `/control/world/health`，核对相同的 `runtime.instanceId`。将 `deploy/agent-edge.caddy` 放在 Caddyfile 旁，原站点内的单上游代理改为以下配置。保留现有站点的其他设置，执行 `caddy validate --config /etc/caddy/Caddyfile` 后平滑重载。
+
+```caddyfile
+console.example.org {
+    import agent-edge.caddy console.example.org 127.0.0.1:8787 127.0.0.1:18787
+}
+```
+
+在隔离的回环测试站点用未监听的端口模拟主通道失效，应由备用通道响应。两端都不可用时，网关返回 HTTP 503 和 `Retry-After: 3`，首页和登录页的 HTML 请求可自动刷新。不要为演练停止共享的 frpc。仅对已发出的 GET 和 HEAD 开启代理重试，写入收到不确定结果时由 Agent 使用原请求编号恢复。
+
+### 自动发布与回滚
+
+`scripts/local-auto-update.py` 更新已有的单容器安装。私有的 `deploy/compose.local-auto.yaml` 保留在上述用户运行目录中，项目名为 `3dbox4agent-local`，服务名为 `app`。镜像取自 `BOX_LOCAL_IMAGE`，具备 HTTPS 的 `BOX_CONSOLE_URL`、健康检查以及挂载到 `/var/lib/3dbox` 的命名数据卷。用同一用户预先配置好 Colima 和 GHCR 访问。不要把含凭据的 Compose 文件提交到仓库。
+
+- 从源码运行 `python3 scripts/local-auto-update.py status` 检查本机和公网，`install` 安装两个 Python 脚本和每 300 秒检查一次的 LaunchAgent。脚本读取 `state/state.json`，操作日志写入 `state/update.log`。安装及切换共用文件锁。
+- 从没有接入开关的旧版升级时，先核实当前容器和状态中 `current` 的镜像 ID 一致，备份脚本和状态。在持有 `state/update.lock` 的排他锁时，将 `legacy_image` 设为这个完整镜像 ID。仅该镜像可以在间隔两秒的两次空闲检查后切换，仍有并发接入的可能，请选空闲时段。新镜像健康后自动清除此例外。
+- 发布器按镜像 ID 固定候选版和回滚版。用候选镜像的只读命令检查现有数据卷，检查失败或活动未结束时保留当前版本。新版切换前由容器内的临时文件暂停写入，待 `X-3DBox-Admission` 从 `open` 变为 `drained` 后再核对数据库与 World。取消切换时移除文件，中途异常退出时 120 秒后自动失效。外部没有设置此文件的 HTTP 接口。
+- 本地启动失败会恢复上一镜像并隔离失败的镜像 ID。排查后可执行 `retry`，新镜像 ID 无需解除隔离。若本机已健康但公网未确认，保留新容器并在下次检查重试验证。只有两端健康、实例一致且写入已开放才确认发布。用 `disable` 停用自动检查，保留服务与数据。
+
 ## 端口与 HTTPS
 
 部署包的 `.env` 已记录镜像和平台，可调整以下设置：

@@ -39,6 +39,7 @@ impl ArchiveFrames {
 }
 struct Collector {
     through: i64,
+    limit: usize,
     remaining: usize,
     first: Option<i64>,
     start: Value,
@@ -50,6 +51,7 @@ impl Collector {
     fn new(through: i64, byte_limit: usize) -> Self {
         Self {
             through,
+            limit: MAX_ARCHIVE_FRAMES,
             remaining: byte_limit,
             first: None,
             start: Value::Null,
@@ -93,7 +95,7 @@ impl Collector {
             .remaining
             .checked_sub(encoded.get().len() + 1)
             .context("archive_too_large")?;
-        ensure!(self.frames.len() < MAX_ARCHIVE_FRAMES, "archive_too_large");
+        ensure!(self.frames.len() < self.limit, "archive_too_large");
         self.frames.push(encoded);
         Ok(())
     }
@@ -186,6 +188,9 @@ impl RunService {
         let session = field(&run["session"], "id")?;
         let token = field(&run["session"], "admin_token")?;
         let mut collector = Collector::new(through, byte_limit);
+        if super::maze::enabled(run) {
+            collector.limit = super::GARDEN_ARCHIVE_FRAMES;
+        }
         let mut initial = None;
         let root = if persisted {
             let root = format!("/event-journals/{session}/replay");

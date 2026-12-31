@@ -63,6 +63,9 @@ fn diff_at(before: &Value, after: &Value, prefix: Option<usize>) -> Value {
             let mut changes = Map::new();
             for (i, v) in b.iter().enumerate() {
                 let patch = match a.get(i) {
+                    // Settled action rows can dominate the array. Avoid
+                    // allocating nested patch maps for an unchanged row.
+                    Some(old) if old == v => continue,
                     Some(old) => diff(old, v),
                     None => replacement(v),
                 };
