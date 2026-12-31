@@ -35,6 +35,9 @@ const templates = require('../../packages/control/schemas/quick-tests.v1.json');
     const admin=(suffix,options={})=>request(manage+suffix,{origin:base,cookie,...options});
     const issue=(body=park,expected=200)=>admin('',{body,expected});
     const claim=(token,body,expected=200)=>request(agent+'/claim',{body,token,expected});
+    const ageInvitation=(id,seconds)=>db.prepare(
+      'UPDATE task_invitations SET created_at=created_at-?, expires_at=expires_at-? WHERE id=?'
+    ).run(seconds,seconds,id);
     const req={request_id:randomUUID()};
     await request(manage,{body:park,origin:base,expected:401});
     await request(manage,{body:park,cookie,expected:403});
@@ -47,10 +50,12 @@ const templates = require('../../packages/control/schemas/quick-tests.v1.json');
     await issue({...park,objective:{type:'scene_completed'}},400);
     assert.equal((await issue({...park,scene_id:'unknown-scene-v1'},409)).code,'scene_not_supported');
     const unused=await issue();
-    assert.equal(unused.expires_at-unused.server_time,300);
+    assert.equal(unused.expires_at-unused.server_time,600);
     assert.equal((await admin('/'+unused.id,{method:'DELETE'})).status,'revoked');
     await claim(unused.code,req,410);
     const waiting=await issue();
+    // A six-minute-old invitation must still be claimable after a restart.
+    ageInvitation(waiting.id,6*60);
     const before=await admin('/'+waiting.id);
     assert.equal(before.status,'waiting');
     assert(!('code' in before));
@@ -191,7 +196,7 @@ const templates = require('../../packages/control/schemas/quick-tests.v1.json');
     await call('get_run',{run_id},401);
     assert.equal((await read()).archive_status,'ready');
     const expired=await issue();
-    db.prepare('UPDATE task_invitations SET expires_at=0 WHERE id=?').run(expired.id);
+    ageInvitation(expired.id,10*60);
     assert.equal((await admin('/'+expired.id)).status,'expired');
     await claim(expired.code,req,410);
     const next=await issue({...park,seed:0,physics_mode:'rapier',scene_id:'industrial-park-contention-v1'});

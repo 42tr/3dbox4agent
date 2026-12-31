@@ -4,7 +4,8 @@ use super::*;
 use hmac::{Hmac, KeyInit, Mac};
 use rusqlite::{params, OptionalExtension, Transaction};
 
-const VALID_FOR: u64 = 300;
+const CLAIM_SECONDS: u64 = 10 * 60;
+const RESUME_SECONDS: u64 = 5 * 60;
 const WALL_SECONDS: u64 = 900;
 const RESULT_GRACE: u64 = 60;
 const MAX_ACTIVE: u64 = 4;
@@ -432,7 +433,7 @@ async fn issue(State(s): State<RunService>, h: HeaderMap, Json(v): Json<Value>) 
     };
     let code = format!("box_invite_{}", secret());
     let created = now();
-    let expires = created + VALID_FOR;
+    let expires = created + CLAIM_SECONDS;
     s.store.transaction(|tx| {
         tx.execute("DELETE FROM task_invitation_resumes WHERE expires_at<=?", [created])?;
         tx.execute("DELETE FROM task_invitations WHERE created_at < ?", [created.saturating_sub(86400)])?;
@@ -596,7 +597,7 @@ fn resume_until(run: &Value, time: u64) -> Result<u64> {
         );
     let end = idle.min(run["deadline"].as_u64().context("invalid_run")?);
     ensure!(time < end, "invitation_inactive");
-    Ok(end.min(time + VALID_FOR))
+    Ok(end.min(time + RESUME_SECONDS))
 }
 
 #[derive(Deserialize)]
