@@ -5,20 +5,21 @@ import {ResumeInvitation} from './agent-resume';
 import {mazeLevel} from './maze-levels';
 import {MazeResults, type MazeScore} from './maze-results';
 import {sceneReport,surveyRuntime} from './evaluation/scene-replay';
-import {consoleFetch,runRequest as request,useConsoleSession} from './console-session';
+import {runRequest as request,useConsoleSession} from './console-session';
+import {readRun,runEvents,type RunLink} from './run-link';
 
 type ExperimentMark = {seq:number; tick:number; agent_id:string};
 type ExperimentScore = {completed:boolean; total_ticks:number; interrupted:boolean; fault:ExperimentMark|null; reassignment:ExperimentMark|null; reassignment_delay:number|null};
-type RunRow = {run_id:string; config?:TransportRow['config']; owner_label:string; status:string; phase:string; tick:number; objective:{instruction:string;type?:string}};
+type RunRow = {run_id:string; config?:TransportRow['config']; owner_label?:string; status:string; phase:string; tick:number; objective:{instruction:string;type?:string}};
 type TransportRow = {run_id:string; archive_status:string; config?:{experiment?:{id:string;controller:'nearest'|'external'};maze_mode?:'explore';maze_difficulty?:string;seed?:number}; experiment_score?:ExperimentScore;maze_score?:MazeScore};
-type Run = RunRow & TransportRow & {control_epoch:number; world_revision:number; event_cursor?:number; conditions?:{task_id:string;done:boolean}[]; can_observe:boolean; result?:{success:boolean;reason:string}; reason?:string; baseline?:TransportRow};
+type Run = RunRow & TransportRow & {control_epoch?:number; world_revision:number; event_cursor?:number; conditions?:{task_id:string;done:boolean}[]; can_observe:boolean; result?:{success:boolean;reason:string}; reason?:string; baseline?:TransportRow};
 type RunPage = {runs:RunRow[];next_before?:string|null};
 type RunEvent = {seq:number;run_id:string;kind:string;actor_id?:string;tick:number;world_revision:number;occurred_at_ms:number;payload:Record<string,any>};
 type Access = {format:string;sessionId:string;observerToken:string};
 type Advance = {callId:string;startTick:number;maxTicks:number};
 type EventStream = {runId:string;events:RunEvent[];cursor:number;tick:number;connection:string;operations:{tick:number;agentId:string}[];advance?:Advance;invitationId?:string;stopReason?:string};
 const emptyStream:EventStream={runId:'',events:[],cursor:0,tick:0,connection:'',operations:[]};
-type View = {run:Run|null;baseline?:TransportRow;stream:EventStream;caughtUp:boolean};
+type View = {run:Run|null;watch?:string;baseline?:TransportRow;stream:EventStream;caughtUp:boolean};
 let view:View={run:null,stream:emptyStream,caughtUp:false};
 const listeners=new Set<()=>void>();
 function publish(next:View){view=next;listeners.forEach(fn=>fn())}
@@ -54,47 +55,44 @@ const toolErrors:Record<string,string>={
 const actionTypes:Record<string,string>={execute_task:'执行任务',work_task:'执行工序',move:'移动',scan:'扫描',charge:'充电'};
 const worldStatuses:Record<string,string>={pending:'等待 World 执行',accepted:'World 已接受',completed:'World 已完成',cancelled:'World 已取消',rejected:'World 已拒绝',failed:'World 执行失败'};
 const terminal=(r:RunRow)=>['completed','failed','cancelled','timeout'].includes(r.status);
-const runHash=()=>/^#run=([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(?:&event=([1-9][0-9]{0,8}))?$/.exec(location.hash);
-export function readRunLink(){return runHash()?.[1]||''}
-export function readRunEvent(){const seq=runHash()?.[2];return seq?Number(seq):undefined}
-
-
-async function runReplay(run:Run,signal?:AbortSignal){
+const invalidLink='观察链接无效或运行已不可用。请核对 Agent 返回的完整链接。';
+async function runReplay(run:Run,signal?:AbortSignal,watch?:string){
   const [report,packet]=await Promise.all([
-    request('/runs/'+encodeURIComponent(run.run_id)+'/report',{signal}),
-    surveyRuntime(run,signal),
+    readRun(run.run_id,watch,'report',signal),
+    watch?undefined:surveyRuntime(run,signal),
   ]);
   return sceneReport(report,packet);
 }
 type OpenRunLink = (kind:'observer'|'report',load:()=>Promise<unknown>,signal:AbortSignal,runId:string,eventSeq?:number,sceneRuntime?:unknown)=>Promise<void>;
 
-export function AgentRunLink({runId,eventSeq,open}:{runId:string;eventSeq?:number;open:OpenRunLink}){
-  const session=useConsoleSession(!!runId),{authenticated}=session;
+export function AgentRunLink({link,open}:{link?:RunLink;open:OpenRunLink}){
+  const {runId='',watch,eventSeq}=link??{};
+  const session=useConsoleSession(!!runId&&!watch);
+  const canOpen=!!watch||session.authenticated;
   const [notice,setNotice]=useState(''),[error,setError]=useState(false);
   useEffect(()=>{
-    if(!runId||!authenticated)return;
+    if(!runId||!canOpen)return;
     const abort=new AbortController(),{signal}=abort;
-    const route='/runs/'+runId;
     let timer:ReturnType<typeof setTimeout>;
     setError(false);
     setNotice('正在打开运行的三维观察…');
     async function connect(){
       try{
-        const run=await request<Run>(route+'?view=panel',{signal});
+        const run=await readRun<Run>(runId,watch,'panel',signal);
         if(signal.aborted)return;
         if(run.archive_status==='ready'){
-          await open('report',()=>runReplay(run,signal),signal,runId,eventSeq);
+          await open('report',()=>runReplay(run,signal,watch),signal,runId,eventSeq);
         }else if(run.status==='starting'||run.status==='stopping'&&run.archive_status==='pending'){
           timer=setTimeout(connect,1000);
           return;
         }else if(run.can_observe&&run.status!=='stopping'){
           try{
-            const packet=await surveyRuntime(run,signal);
+            const packet=watch?undefined:await surveyRuntime(run,signal);
             if(signal.aborted)return;
-            await open('observer',()=>request(route+'/observer',{method:'POST',body:'{}',signal}),signal,runId,undefined,packet);
+            await open('observer',()=>readRun(runId,watch,'observer',signal),signal,runId,undefined,packet);
           }catch(e){
             if(signal.aborted)return;
-            const latest=await request<Run>(route+'?view=panel',{signal});
+            const latest=await readRun<Run>(runId,watch,'panel',signal);
             if(latest.status!=='stopping'&&!terminal(latest))throw e;
             if(!signal.aborted)timer=setTimeout(connect,1000);
             return;
@@ -107,14 +105,15 @@ export function AgentRunLink({runId,eventSeq,open}:{runId:string;eventSeq?:numbe
         if(signal.aborted)return;
         const message=e instanceof Error?e.message:'请求失败';
         setError(true);
-        setNotice(message==='run_not_found'?'找不到此运行。':'无法打开三维观察：'+message);
+        setNotice(message==='run_not_found'?(watch?invalidLink:'找不到此运行。'):'无法打开三维观察：'+message);
       }
     }
     void connect();
     return()=>{abort.abort();clearTimeout(timer)};
-  },[authenticated,runId,eventSeq,open]);
-  if(!runId||session.loading)return null;
-  if(!authenticated&&!session.configured)return <p className="mc-agent-empty" role="alert">{session.error||'请通过已配置登录的 Console 打开观察链接。'}</p>;
+  },[canOpen,runId,watch,eventSeq,open]);
+  if(!link)return null;
+  if(!runId)return <p className="mc-agent-empty" role="alert">{invalidLink}</p>;
+  if(!canOpen)return session.loading||session.configured?null:<p className="mc-agent-empty" role="alert">{session.error||'请通过已配置登录的 Console 打开此运行。'}</p>;
   return notice?<p className="mc-agent-empty" role={error?'alert':'status'}>{notice}</p>:null;
 }
 
@@ -123,10 +122,10 @@ type MazePlayback={
   confirmed:boolean;legacy:boolean;jump:()=>void;
 };
 export function AgentRunTimeline({focusAgent,showEmpty=true,maze}:{focusAgent?:(id:string)=>void;showEmpty?:boolean;maze?:MazePlayback}){
-  const {run,stream,baseline}=useSyncExternalStore(subscribe,()=>view);
+  const {run,stream,baseline,watch}=useSyncExternalStore(subscribe,()=>view);
   if(run&&(maze||run.config?.maze_mode==='explore')&&maze?.runId!==run.run_id)
     return <p className="mc-agent-empty">打开本轮观察或回放后，执行记录会随画面更新。</p>;
-  return <RunTimeline run={run} baseline={baseline} stream={stream} focusAgent={focusAgent} showEmpty={showEmpty}
+  return <RunTimeline run={run} watch={watch} baseline={baseline} stream={stream} focusAgent={focusAgent} showEmpty={showEmpty}
     maze={run?.config?.maze_mode==='explore'?maze:undefined}/>;
 }
 
@@ -167,7 +166,7 @@ function TransportResults({run,baseline}:{run:Run;baseline?:TransportRow}){
   </section>;
 }
 
-function RunTimeline({run,baseline,stream,focusAgent,showEmpty=true,maze}:{run:Run|null;baseline?:TransportRow;stream:EventStream;focusAgent?:(id:string)=>void;showEmpty?:boolean;maze?:MazePlayback}){
+function RunTimeline({run,watch,baseline,stream,focusAgent,showEmpty=true,maze}:{run:Run|null;watch?:string;baseline?:TransportRow;stream:EventStream;focusAgent?:(id:string)=>void;showEmpty?:boolean;maze?:MazePlayback}){
   const {events,connection,advance}=stream;
   if(!run)return showEmpty?<div className="mc-agent-empty">在「实验 → Agent 任务」中选择运行并打开三维观察，即可查看工具调用和任务进展。</div>:null;
   const tick=Math.max(run.tick,stream.tick,maze?.latest??0);
@@ -190,9 +189,9 @@ function RunTimeline({run,baseline,stream,focusAgent,showEmpty=true,maze}:{run:R
     {behind?<div className="mc-maze-sync">
       <span>正在查看第 {maze.tick} 步，{terminal(run)?'本轮共':'最新进度为'} {tick} 步。执行记录随画面更新。</span>
       {!maze.atLast&&<button className="mc-pill" onClick={maze.jump}>{terminal(run)&&maze.latest===tick?'查看最后一步':'追到最新'}</button>}
-      {maze.latest<tick&&run.archive_status==='ready'&&<a href={'/#run='+run.run_id} target="_blank" rel="noopener">打开完整回放</a>}
+      {maze.latest<tick&&run.archive_status==='ready'&&<a href={'/#run='+run.run_id+(watch?'&watch='+watch:'')} target="_blank" rel="noopener noreferrer">打开完整回放</a>}
     </div>:<>
-      <p className="mc-agent-meta">{run.owner_label} · {run.conditions?.filter(c=>c.done).length||0}/{run.conditions?.length||0} 个目标完成 · {connection}</p>
+      <p className="mc-agent-meta">{watch?'只读观察':run.owner_label} · {run.conditions?.filter(c=>c.done).length||0}/{run.conditions?.length||0} 个目标完成 · {connection}</p>
       {run.result&&(maze?.legacy&&run.result.success?<p>旧版验收记录 · 巡游车停在北门内侧，未穿过门洞。</p>:
         <p className={run.result.success?'mc-agent-success':''}>验收：{run.result.success?'World 已确认目标完成':run.result.reason==='spare_part_exhausted'?'备件已耗尽，目标工单未全部完成':run.result.reason==='maze_exit_not_crossed'?'巡游车未穿过北门':run.result.reason}</p>)}
     </>}
@@ -224,7 +223,7 @@ function RunTimeline({run,baseline,stream,focusAgent,showEmpty=true,maze}:{run:R
   </section>;
 }
 
-function useRunEvents(runId:string,finalCursor?:number,explore=false){
+function useRunEvents(runId:string,finalCursor?:number,explore=false,watch?:string){
   const cancel=useRef<AbortController|null>(null);
   const [stream,setStream]=useState(emptyStream);
   const noEvents=finalCursor===0;
@@ -245,9 +244,14 @@ function useRunEvents(runId:string,finalCursor?:number,explore=false){
     async function connect(){
       if(signal.aborted)return;
       try{
-        const response=await consoleFetch(`/runs/v1/runs/${encodeURIComponent(runId)}/events/stream?after=${current.cursor}`,{signal});
+        const response=await runEvents(runId,watch,current.cursor,signal);
         if(signal.aborted)return;
-        if(response.status===403||response.status===404){
+        if(response.status===204){
+          update({connection:'执行记录已同步'});
+          abort.abort();
+          return;
+        }
+        if(response.status===401||response.status===403||response.status===404){
           update({connection:'无法读取此运行的执行记录。'});
           abort.abort();
           return;
@@ -311,7 +315,7 @@ function useRunEvents(runId:string,finalCursor?:number,explore=false){
     }
     void connect();
     return()=>{abort.abort();clearTimeout(timer);cancel.current=null};
-  },[runId,noEvents,explore]);
+  },[runId,noEvents,explore,watch]);
   // Keep consuming a finished run until its durable event cursor is reached.
   // Closing as soon as the detail says "completed" would drop the tail on deep links.
   useEffect(()=>{
@@ -322,12 +326,12 @@ function useRunEvents(runId:string,finalCursor?:number,explore=false){
   return stream.runId===runId?stream:emptyStream;
 }
 
-function useRunDetail(runId:string){
-  const [record,setRecord]=useState<Run>();
+function useRunDetail(runId:string,watch?:string){
+  const [record,setRecord]=useState<{run:Run;watch?:string}>();
   const [error,setError]=useState('');
   const [version,setVersion]=useState(0);
-  const run=record?.run_id===runId?record:undefined;
-  const stream=useRunEvents(run?.run_id??'',run&&terminal(run)?run.event_cursor:undefined,run?.config?.maze_mode==='explore');
+  const run=record?.run.run_id===runId&&record.watch===watch?record.run:undefined;
+  const stream=useRunEvents(run?.run_id??'',run&&terminal(run)?run.event_cursor:undefined,run?.config?.maze_mode==='explore',watch);
   const finished=stream.events.some(e=>e.kind==='run.finished');
   useEffect(()=>{
     setError('');
@@ -336,9 +340,9 @@ function useRunDetail(runId:string){
     let timer:ReturnType<typeof setTimeout>;
     async function update(){
       try{
-        const item=await request<Run>('/runs/'+encodeURIComponent(runId)+'?view=panel',{signal});
+        const item=await readRun<Run>(runId,watch,'panel',signal);
         if(signal.aborted)return;
-        setRecord(item);
+        setRecord({run:item,watch});
         setError('');
         if(terminal(item))return;
       }catch(e){
@@ -353,7 +357,7 @@ function useRunDetail(runId:string){
     }
     void update();
     return()=>{abort.abort();clearTimeout(timer)};
-  },[runId,finished,version]);
+  },[runId,watch,finished,version]);
   return {run,stream,error,refresh:()=>setVersion(n=>n+1)};
 }
 
@@ -391,24 +395,28 @@ function useRunPage(enabled:boolean){
   };
 }
 
-export function AgentRunPanel({active,canObserve,observerRunId,openObserver,openReplay}:{active:boolean;canObserve:boolean;observerRunId?:string;openObserver:(access:Access,runId:string,sceneRuntime?:unknown)=>Promise<void>;openReplay:(load:()=>Promise<unknown>,runId:string)=>Promise<void>}){
-  const [selected,setSelected]=useState(readRunLink),[actionError,setActionError]=useState(''),[busy,setBusy]=useState(false);
-  const session=useConsoleSession(active||!!selected),authenticated=session.authenticated;
+export function AgentRunPanel({active,link,canObserve,observerRunId,openObserver,openReplay}:{active:boolean;link?:RunLink;canObserve:boolean;observerRunId?:string;openObserver:(access:Access,runId:string,sceneRuntime?:unknown)=>Promise<void>;openReplay:(load:()=>Promise<unknown>,runId:string)=>Promise<void>}){
+  const [selected,setSelected]=useState(link?.runId||''),[actionError,setActionError]=useState(''),[busy,setBusy]=useState(false);
+  const session=useConsoleSession(active),authenticated=session.authenticated;
   const page=useRunPage(authenticated&&active);
   const workspaceRunId=observerRunId||selected;
-  const workspace=useRunDetail(authenticated?workspaceRunId:'');
-  const detail=useRunDetail(authenticated&&active&&selected!==workspaceRunId?selected:'');
+  const watch=link?.runId===workspaceRunId?link.watch:undefined;
+  const workspace=useRunDetail(watch||authenticated?workspaceRunId:'',watch);
+  // Shared data never supplies the operator controls, even for a signed-in viewer.
+  const reuseWorkspace=!watch&&selected===workspaceRunId;
+  const detail=useRunDetail(authenticated&&active&&!reuseWorkspace?selected:'');
   const {run:workspaceRun,stream}=workspace;
-  const selectedRun=selected===workspaceRunId?workspace:detail;
-  const current=selectedRun.run, error=page.error||selectedRun.error;
+  const selectedRun=reuseWorkspace?workspace:detail;
+  const current=selectedRun.run?.control_epoch===undefined?undefined:selectedRun.run;
+  const error=page.error||selectedRun.error;
   useEffect(()=>{
     // Opening an existing run should land on its current target without following earlier calls.
     const caughtUp=!!workspaceRun&&stream.runId===workspaceRun.run_id&&
       (stream.cursor>=(workspaceRun.event_cursor??0)||view.stream.runId===stream.runId&&view.caughtUp);
-    publish({run:workspaceRun||null,stream,caughtUp,baseline:workspaceRun?.baseline});
-  },[workspaceRun,stream]);
+    publish({run:workspaceRun||null,watch,stream,caughtUp,baseline:workspaceRun?.baseline});
+  },[workspaceRun,watch,stream]);
   const requests=useRef(new Map<string,string>());
-  useEffect(()=>{const change=()=>{const id=readRunLink();if(id)setSelected(id)};window.addEventListener('hashchange',change);return()=>window.removeEventListener('hashchange',change)},[]);
+  useEffect(()=>{if(link?.runId)setSelected(link.runId)},[link?.runId]);
   async function perform(fn:()=>Promise<void>){setBusy(true);setActionError('');try{await fn()}catch(e){setActionError(e instanceof Error?e.message:'操作失败')}finally{setBusy(false)}}
   async function command(name:string){
     if(!current)return;
@@ -447,7 +455,7 @@ export function AgentRunPanel({active,canObserve,observerRunId,openObserver,open
     {authenticated&&page.loading&&<p role="status">正在读取运行列表…</p>}
     {authenticated&&!page.loading&&!page.error&&!page.runs.length&&<p>暂无运行。外部 Agent 创建任务后，运行记录会显示在这里。</p>}
     {selected&&!current&&authenticated&&!selectedRun.error&&<p>正在查找链接中的运行。</p>}
-    {current&&<div className="mc-agent-detail"><h2>{current.objective.instruction}</h2><div className="mc-runner-actions">
+    {authenticated&&current&&<div className="mc-agent-detail"><h2>{current.objective.instruction}</h2><div className="mc-runner-actions">
       <button className="mc-pill violet" disabled={busy||!current.can_observe||!canObserve} onClick={()=>void perform(async()=>openObserver(await request<Access>(`/runs/${selected}/observer`,{method:'POST',body:'{}'}),selected,await surveyRuntime(current)))}>打开三维观察与执行记录</button>
       <button className="mc-pill" disabled={busy||current.archive_status!=='ready'} onClick={()=>void perform(()=>openReplay(()=>runReplay(current),current.run_id))}>打开回放</button>
       <button className="mc-pill" disabled={busy||terminal(current)||current.status==='stopping'} onClick={()=>void perform(()=>command(current.phase==='paused'?'resume_run':'pause_run'))}>{current.phase==='paused'?'恢复':'暂停'}</button>

@@ -58,7 +58,7 @@ function Status({state,access,remove,multiple,recopy}:{
     {state.maze_score&&<MazeResults score={state.maze_score}/>}
     {finished&&archive_status!=='ready'&&<p>本次回放不可用。</p>}
     <div className="mc-connect-row">
-      {visibleLink&&<a target="_blank" rel="noopener noreferrer" href={'/#run='+run_id}>
+      {visibleLink&&<a target="_blank" rel="noopener noreferrer" href={state.console_path||'/#run='+run_id}>
         {finished?'查看回放':'查看运行'}<ArrowSquareOut size={15}/>
       </a>}
       {waiting&&recopy}
@@ -69,6 +69,7 @@ function Status({state,access,remove,multiple,recopy}:{
         title={multiple?'从本页移除，已归档的运行和回放仍保留':undefined}>
         {!multiple&&<ArrowClockwise size={15}/>}{multiple?'移除记录':finished?'再测一次':'准备新邀请'}</button>}
     </div>
+    {!confirming&&visibleLink&&state.console_path?.includes('&watch=')&&<p>持有链接的人无需登录即可查看本轮运行和回放。</p>}
     {canStop&&confirming&&<div className="mc-test-confirm">
       <p>结束运行 {run_id.slice(0,8)}？本轮无法再续接，其他接入不受影响。</p>
       <div className="mc-connect-row">

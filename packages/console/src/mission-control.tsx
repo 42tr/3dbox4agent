@@ -8,7 +8,8 @@ import {writeTrainingPointer,trainingWasOpen as restoreTrainingPanel} from './dr
 import {RunnerPanel,RunnerReplayLink} from './runner-panel';
 import {LeaderboardPanel} from './leaderboard-panel';
 import leaderboardStyles from './leaderboard.css';
-import {AgentRunLink,AgentRunPanel,AgentRunTimeline,readRunLink,readRunEvent,useRunOperationAgent} from './agent-run-panel';
+import {AgentRunLink,AgentRunPanel,AgentRunTimeline,useRunOperationAgent} from './agent-run-panel';
+import {readRunLink} from './run-link';
 import {AgentConnectGuide} from './agent-connect';
 import type {SceneRelease} from './world-settings';
 import {EvaluationStudio} from './evaluation/studio';
@@ -368,7 +369,6 @@ function App(){
  const closeSceneEditor=()=>{setSceneEditorOpen(false);setEditTaskScene(undefined)};
  const [runnerEvidence,setRunnerEvidence]=useState(runnerReplayHash);
  const [linkedRun,setLinkedRun]=useState(readRunLink);
- const [linkedEvent,setLinkedEvent]=useState(readRunEvent);
  const s=useSyncExternalStore(subscribe,()=>snapshot);
  const [tab,setTab]=useState<DevicePane>('devices');
  const [trace,setTrace]=useState<TracePane>(linkedRun?'agent':'trace');
@@ -448,7 +448,7 @@ function App(){
    setRunnerEvidence(runnerReplayHash());
    const run=readRunLink();
    if(runnerReplayHash())setMobileDevices(false);
-   if(run){setLinkedRun(run);setLinkedEvent(readRunEvent());setTrace('agent');setMobileDevices(false)}
+   if(run){setLinkedRun(run);setTrace('agent');setMobileDevices(false)}
   };
   window.addEventListener('popstate',navigate);
   window.addEventListener('hashchange',navigate);
@@ -942,7 +942,7 @@ function App(){
      </div>
      <div className="mc-feed" ref={feed}>
       {runnerEvidence&&<RunnerReplayLink hash={runnerEvidence} open={openRunnerEvidence}/>}
-      <AgentRunLink runId={linkedRun} eventSeq={linkedEvent} open={openLinkedRun}/>
+      <AgentRunLink link={linkedRun} open={openLinkedRun}/>
       {trace==='agent'?<AgentRunTimeline showEmpty={!linkedRun} focusAgent={id=>select('view',id)}
         maze={s.mazeView&&s.replay?{
           runId:s.playback?.agentRunId,tick:s.tick,revision:s.playback?.revision,playing:!!s.playback?.playing,
@@ -1115,7 +1115,7 @@ function App(){
    </div>
    {toolsOpen&&serviceFeedback}
    <div className="mc-runner-tools" hidden={toolTitle!=='Runner 实验'}><RunnerPanel active={toolsOpen&&toolTitle==='Runner 实验'} canObserve={!s.remoteSession} separateTab={!!s.remoteSession&&!s.observer} openReplay={async (load,seq)=>{await actions.openRunnerReplay(load,undefined,seq);closeTools()}} openObserver={async (access,packet)=>{await actions.openRunnerObserver!(access,{sceneRuntime:packet});closeTools()}}/></div>
-   <div className="mc-agent-tools" hidden={toolTitle!=='Agent 任务'}><AgentRunPanel active={toolsOpen&&toolTitle==='Agent 任务'} canObserve={!s.remoteSession} observerRunId={s.playback?.agentRunId} openReplay={async (load,id)=>{await actions.openRunnerReplay(load,undefined,undefined,id);selectTrace('agent');closeTools()}} openObserver={async (access,id,sceneRuntime)=>{await actions.openRunnerObserver!(access,{runId:id,sceneRuntime});selectTrace('agent');closeTools()}}/></div>
+   <div className="mc-agent-tools" hidden={toolTitle!=='Agent 任务'}><AgentRunPanel link={linkedRun} active={toolsOpen&&toolTitle==='Agent 任务'} canObserve={!s.remoteSession} observerRunId={s.playback?.agentRunId} openReplay={async (load,id)=>{await actions.openRunnerReplay(load,undefined,undefined,id);selectTrace('agent');closeTools()}} openObserver={async (access,id,sceneRuntime)=>{await actions.openRunnerObserver!(access,{runId:id,sceneRuntime});selectTrace('agent');closeTools()}}/></div>
    <div className="mc-leaderboard-tools" hidden={toolTitle!=='排行榜'}><LeaderboardPanel active={toolsOpen&&toolTitle==='排行榜'} onDroneReplay={async id=>{writeTrainingPointer({id,mode:'replay',open:true});setTrainingLaunchDraft(null);closeTools();setTrainingOpen(true);return true}}/></div>
    <div className="mc-standard-tools" hidden={connectOpen||toolTitle==='排行榜'||toolTitle==='Runner 实验'||toolTitle==='Agent 任务'}>
     {!worldSettingsOpen&&<div className="mc-tools-quickbar">

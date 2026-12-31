@@ -62,6 +62,7 @@ assert.equal(receipts.size,3);
 assert.throws(()=>explorationScene(classic,'unknown'),/invalid_maze_config/);
 assert.throws(()=>explorationScene({...classic,custom:true}),/invalid_maze_config/);
 for(const text of [prompt(explore,'invite',request).join('\n'),prompt(explore,'mcp',request).join('\n'),resumePrompt(id,'box_resume_example',true)]){
+  assert.match(text,/完整的 (?:run\.)?console_url.*保留 # 后的全部参数/);
   assert(text.includes('explore')&&text.includes('rover-1')&&!text.includes('execute_task')&&!text.includes('coordinator'));
   assert(text.includes('向北行驶 6 米穿过门洞')&&text.includes('仅当 at_exit 为 true 且没有待执行动作时'));
 }

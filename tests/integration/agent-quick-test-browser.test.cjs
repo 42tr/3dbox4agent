@@ -178,7 +178,8 @@ async function check(page,server,password){
   const run=await mcp('create_run',input);
   assert.equal((await mcp('create_run',input)).run_id,run.run_id);
   await guide.getByText('Agent 已接入 · 第 0 步',{exact:true}).waitFor();
-  assert.equal(await guide.getByRole('link',{name:'查看运行'}).getAttribute('href'),'/#run='+run.run_id);
+  assert.equal(await guide.getByRole('link',{name:'查看运行'}).getAttribute('href'),'/'+new URL(run.console_url).hash);
+  await guide.getByText(/持有链接的人无需登录/).waitFor();
   const mcpPass=await finish(mcp,run);
   await guide.getByText('验收通过 · 第 '+mcpPass.tick+' 步',{exact:true}).waitFor();
   await click(guide,'再测一次');
@@ -377,10 +378,17 @@ async function check(page,server,password){
   const explorationGrant=await post(trialCode.url,trialCode.code,{request_id:randomUUID()});
   assert.equal(explorationGrant.run.config.seed,originalMaze[2]);
   assert.equal(explorationGrant.run.config.maze_difficulty,'easy');
-  const viewer=await page.context().newPage();
+  // An invitation's link works in a separate browser context without the
+  // operator cookie, from the live maze through the complete archived replay.
+  const viewer=await page.context().browser().newPage({viewport:{width:1280,height:800}});
+  const guestRequests=[],guestErrors=[];
+  viewer.on('pageerror',error=>guestErrors.push(error.message));
+  viewer.on('request',r=>guestRequests.push(r.url()));
   try{
-    await viewer.goto(base+'/#run='+explorationGrant.run.run_id);
+    await viewer.goto(explorationGrant.run.console_url);
     await viewer.waitForFunction(()=>remoteObserver&&!busy);
+    assert.equal(viewer.url(),explorationGrant.run.console_url);
+    assert.deepEqual(await viewer.context().cookies(),[]);
     const trace=viewer.getByRole('region',{name:'探索轨迹'});
     await trace.getByText('北 · 东 · 西').waitFor();
     let parked=false;
@@ -419,6 +427,10 @@ async function check(page,server,password){
     await trace.getByText('死胡同，需原路返回').waitFor();
     assert.match(await trace.innerText(),/已行驶 30 m/);
     assert.match(await trace.innerText(),/重复 0 m/);
+    assert.equal(viewer.url(),explorationGrant.run.console_url);
+    assert(!guestRequests.some(url=>/\/(login|console-api|scene-api)\b/.test(url)));
+    assert(guestRequests.some(url=>url.endsWith('/watch/'+explorationGrant.run.run_id+'/report')));
+    assert.deepEqual(guestErrors,[]);
     await capture(viewer,'maze-dead-end');
   }finally{await viewer.close()}
   await click(guide,'六站巡游');

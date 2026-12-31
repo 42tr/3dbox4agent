@@ -9,10 +9,21 @@ function publish(value:Session){session=value;listeners.forEach(notify=>notify()
 const subscribe = (notify:()=>void)=>{listeners.add(notify);return()=>{listeners.delete(notify)};};
 const snapshot = ()=>session;
 
-export function loginUrl(){return '/login?returnTo='+encodeURIComponent(location.pathname+location.search+location.hash);}
+export function loginUrl(){
+  // A signed-in operator can open the run by ID. Keep the share key out of the login query.
+  const hash=location.hash.replace(/&watch=[^&]*/g,'');
+  return '/login?returnTo='+encodeURIComponent(location.pathname+location.search+hash);
+}
 export function requireLogin(){
   publish({...session,loading:false,authenticated:false});
   if(!redirecting&&location.protocol!=='file:'){redirecting=true;location.replace(loginUrl());}
+}
+function signedOut(){
+  // Logging out of the operator console also clears this tab's account,
+  // but an independent watch link can keep playing.
+  if(location.hash.startsWith('#run=')&&location.hash.includes('&watch=')){
+    publish({loading:false,authenticated:false,configured:session.configured});
+  }else requireLogin();
 }
 async function loadSession(){
   if(location.protocol==='file:'){publish({loading:false,authenticated:false,configured:false});return;}
@@ -54,7 +65,7 @@ export function ConsoleAccount(){
     // on logout without sharing session cookies or any account data.
     const bus=typeof BroadcastChannel==='function'?new BroadcastChannel('3dbox-console-session'):null;
     channel.current=bus;
-    if(bus)bus.onmessage=event=>{if(event.data==='logout')requireLogin()};
+    if(bus)bus.onmessage=event=>{if(event.data==='logout')signedOut()};
     let checking=false;
     const check=()=>{
       if(checking||!session.authenticated||redirecting)return;
@@ -71,7 +82,7 @@ export function ConsoleAccount(){
       .then(response=>{
         if(!response.ok){alert('退出失败，请重试。');return}
         channel.current?.postMessage('logout');
-        requireLogin();
+        signedOut();
       }).catch(()=>alert('无法连接登录服务，请重试。'));
   }}><span>{value.username} · </span>退出登录</button>:<a className="mc-pill" href={loginUrl()}>登录</a>;
 }

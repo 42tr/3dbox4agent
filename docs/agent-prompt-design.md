@@ -77,11 +77,12 @@ node output/agent-prompt/lab.cjs
 | 接口 | 服务端职责 |
 | --- | --- |
 | `POST /console-api/runs/v1/invitations` | 校验管理员会话、来源和场景模板。固化场景版本、目标、种子及预算，返回邀请 ID、一次性码和过期时间 |
-| `GET` 或 `DELETE /console-api/runs/v1/invitations/{id}` | 只读状态或撤销待领取邀请。已领取后返回对应运行的编号和控制版本 |
+| `GET` 或 `DELETE /console-api/runs/v1/invitations/{id}` | 查询状态或撤销待领取邀请。已领取后返回对应运行的编号、控制版本和观察页相对地址 `console_path` |
 | `POST /console-api/runs/v1/runs/{run_id}/commands/cancel_run` | 操作员确认结束后，面板复核对应运行，再提交 `control_epoch` 和本次操作的 `request_id`，仅停止指定运行 |
 | `POST /console-api/runs/v1/invitations/{id}/resume` | 管理员提交匹配的 `run_id`，仅为等待 Agent 的原运行签发一次性续接码。不会创建世界 |
 | `POST /control/runs/v1/invitations/claim` | 以一次性码作为 Bearer，请求体只含 Agent 新生成的随机 UUID v4 `request_id`。返回本次 `run`、临时 `access_token`、`tools_url`、`tools` 和 `instructions` |
 | `POST /control/runs/v1/invitations/tools/{tool}` | 单次访问令牌仅对绑定的运行和允许的五个工具有效 |
+| `GET /control/runs/v1/watch/{run_id}` | 使用完整链接中的只读凭证查看本轮进度。子路径 `/observer`、`/events/stream` 和 `/report` 分别提供实时画面接入、执行记录和回放 |
 | `POST /console-api/runs/v1/prompt-runs/{request_id}` | 管理员准备自建世界的 MCP 测试。校验仿真配置，将场景版本、目标、种子和物理模式与请求 ID 绑定，有效期一小时 |
 | `GET /console-api/runs/v1/prompt-runs/{request_id}` | 按不含凭据的 MCP 创建请求查进度。只对管理员开放，多个身份命中时不自动选择 |
 | `GET /console-api/evaluations/v1/assignments/{source_release_id}` | 以源场景的完整发布摘要过滤可领取或可恢复的 MCP 组合，不返回验收规则 |
@@ -91,7 +92,7 @@ node output/agent-prompt/lab.cjs
 - 脚本中断时，优先用临时令牌查询原运行，或用原码和原领取请求 ID 重试。两者都不可用时可在「Agent 接入」或「Agent 任务」复制续接提示词。同一运行仅保留最新续接码摘要。领取与该运行的临时工具调用串行处理，领取成功后在同一事务中更新令牌摘要、标记续接码已领。签发或领取均不重置空闲或总预算，详见[续接步骤和工具返回值](mcp-agent-guide.md#接入后脚本退出怎样继续原运行)。
 - 测试限时 15 分钟，空闲上限 5 分钟。六站巡游最多 2,000 步。自主探索按入门、标准、困难分别允许 1,000、1,500、3,600 步。其他邀请最多 1,000 步。临时身份只对本次 `run_id` 开放观察、派工、提交动作、推进和查询。迷宫邀请允许定向 `move` 与 `work_task`，其余世界任务邀请允许 `execute_task`。禁止另开任务、跨运行控制、读取管理数据或领取其他批次。终态立即关闭写入，留短时只读窗口取结果。
 - 世界任务的提示词不包含长期令牌、管理员凭据和 World 会话密钥。临时码不进入 URL、持久化浏览器存储、运行目标或日志。正式部署需 HTTPS、可达的对外地址、邀请摘要存储、限流、配额、重启恢复和受保护的幂等回执。临时 HTTP 身份不能借用 Console 的管理员会话。
-- 剪贴板失败时选中同一段内容供手动复制，不重复签发。复制中切换场景要丢弃过期响应。无法连接时说明网络位置，权限不足时停止。Agent 先回传 `console_url`，最终以 `box_get_run.result` 为准。
+- 剪贴板失败时选中同一段内容供手动复制，不重复签发。复制中切换场景要丢弃过期响应。无法连接时说明网络位置，权限不足时停止。Agent 先回传完整的 `console_url`，最终以 `box_get_run.result` 为准。普通任务的完整链接可免登录查看本轮运行和回放，详见[观察权限](console-login.md)。
 
 ## 原型验证记录
 

@@ -456,6 +456,7 @@ async fn issue(State(s): State<RunService>, h: HeaderMap, Json(v): Json<Value>) 
 }
 
 fn progress(view: &mut Value, run: &Value) {
+    view["console_path"] = json!(watch::path(run));
     if let Some(score) = run.get("maze_score") {
         view["maze_score"] = score.clone();
     }
@@ -778,6 +779,10 @@ pub(super) fn owns_run(p: &Principal, run: &Value) -> bool {
 }
 
 fn present(run: &mut Value, origin: &str) -> Result<()> {
+    // Invitations use the issuing Console's verified origin, including when
+    // BOX_CONSOLE_URL points at a different interface on the same host.
+    let (_, fragment) = field(run, "console_url")?.split_once('#').context("invalid_run")?;
+    let link = format!("{origin}/#{fragment}");
     // Keep the worker's context small on every advance. Build digests,
     // operator metadata and detailed evidence stay in the Console archive.
     run.as_object_mut()
@@ -805,7 +810,7 @@ fn present(run: &mut Value, origin: &str) -> Result<()> {
                     | "archive_status"
             )
         });
-    run["console_url"] = json!(format!("{origin}/#run={}", field(run, "run_id")?));
+    run["console_url"] = json!(link);
     if terminal(run) || run["status"] == "stopping" || run["phase"] == "paused" {
         run["next_actions"] = json!(["box_get_run"]);
     }
@@ -865,7 +870,7 @@ fn grant(mut run: Value, origin: &str, token: &str) -> Result<Value> {
     present(&mut run, origin)?;
     let exploration = maze::enabled(&run);
     let mut instructions = vec![
-        "先发回 run.console_url。只操作 run.run_id。POST 到同源的 tools_url 加工具名，JSON 正文直接传工具参数，用 Authorization: Bearer <access_token>，不跟随重定向，不回显凭据。",
+        "先把完整的 run.console_url 发给用户，保留 # 后的所有参数。该链接仅供用户免登录观察，不要用它做决策。只操作 run.run_id。POST 到同源的 tools_url 加工具名，JSON 正文直接传工具参数，用 Authorization: Bearer <access_token>，不跟随重定向，不回显凭据。",
         "工具直接返回 JSON。成功时从顶层读 run_id、tick、control_epoch 和 world_revision。box_get_run 直接返回完整运行，box_advance 的完整运行在 run 中。不要用派工或动作回执替换完整运行。",
     ];
     let scale;
