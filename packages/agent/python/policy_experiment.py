@@ -86,7 +86,10 @@ def main():
         common = {'BOX_URL':args.url,'BOX_SESSION':session['sessionId']}
         def launch(name, script, credentials, arguments):
             log = tempfile.TemporaryFile(mode='w+t', encoding='utf-8')
-            proc = subprocess.Popen([sys.executable,str(directory/script),*arguments], env={**base_env,**common,**credentials}, stdout=log, stderr=subprocess.STDOUT)
+            gate = subprocess.PIPE if 'BOX_COORDINATOR_READY' in credentials else None
+            proc = subprocess.Popen([sys.executable,str(directory/script),*arguments],
+                                    env={**base_env,**common,**credentials},
+                                    stdin=gate, stdout=log, stderr=subprocess.STDOUT)
             children.append((name,proc,log))
             return proc
         if args.scout:
@@ -95,9 +98,9 @@ def main():
             route = [[35,50],[55,50],[75,50]]
             patrol_args = [item for x,y in route for item in ('--waypoint',str(x),str(y))]
             scout = launch('scout','evidence_scout.py',{'BOX_AGENT':agent['id'],'BOX_TOKEN':token},[*patrol_args,'--lead-ticks','10'])
-        request(root+'/run','POST',{'speed':args.speed},admin)
         # Let the scout's first action become active before other tasks are allocated.
         if scout:
+            request(root+'/run','POST',{'speed':args.speed},admin)
             while True:
                 state = request(root,token=admin);world = state['world']
                 if any(a['agentId']==agent['id'] and a['type']=='move' and a['status'] in ('accepted','completed') for a in world['actions']): break
@@ -107,7 +110,35 @@ def main():
                 if scout.poll() is not None: reason=f'scout_exited:{scout.returncode}'; break
                 time.sleep(.03)
         if not reason:
-            worker = launch('policy-coordinator','policy_coordinator.py',{'BOX_COORDINATOR_TOKEN':coordinator},['--policy',str(policy),'--timeout',str(args.policy_timeout),'--poll','.03','--protocol',str(args.policy_protocol),'--max-calls',str(args.max_policy_calls),'--max-errors',str(args.max_policy_errors),*(['--reserve-agent',agent['id']] if args.scout else []),*(['--trace'] if args.trace_decisions else []),*(['--trace-model-output'] if args.trace_model_output else [])])
+            # On a fast clock the interpreter alone could consume several
+            # ticks. Capture the first scoped observation while paused, then
+            # release the decision worker only after World starts its clock.
+            with tempfile.TemporaryDirectory(prefix='3dbox-coordinator-') as startup:
+                ready = Path(startup)/'observed'
+                credentials = {'BOX_COORDINATOR_TOKEN':coordinator}
+                if not scout:
+                    credentials['BOX_COORDINATOR_READY'] = str(ready)
+                worker = launch('policy-coordinator', 'policy_coordinator.py', credentials, [
+                    '--policy',str(policy),'--timeout',str(args.policy_timeout),'--poll','.03',
+                    '--protocol',str(args.policy_protocol),'--max-calls',str(args.max_policy_calls),
+                    '--max-errors',str(args.max_policy_errors),
+                    *(['--reserve-agent',agent['id']] if args.scout else []),
+                    *(['--trace'] if args.trace_decisions else []),
+                    *(['--trace-model-output'] if args.trace_model_output else []),
+                ])
+                if not scout:
+                    with worker.stdin as gate:
+                        while not ready.exists():
+                            if worker.poll() is not None:
+                                reason = f'worker_exited:{worker.returncode}'
+                                break
+                            if time.monotonic()-started >= args.timeout:
+                                reason = 'wall_timeout'
+                                break
+                            time.sleep(.01)
+                        if not reason:
+                            request(root+'/run','POST',{'speed':args.speed},admin)
+                            gate.write(b'run\n')
         while not reason:
             state = request(root,token=admin); world = state['world']
             if world['done']: break

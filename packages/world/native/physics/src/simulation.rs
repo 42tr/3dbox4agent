@@ -288,7 +288,7 @@ impl Simulation {
         }
         motion.bind_execution(json!({"tick":tick,"agents":execution}).to_string())?;
         let actions = WorldActions::new(
-            json!({"tick":tick,"worldSize":size,"agents":ids,"actions":w["actions"]}).to_string(),
+            json!({"tick":tick,"sceneId":w["sceneId"],"worldSize":size,"agents":ids,"actions":w["actions"]}).to_string(),
         )?;
         let com = &w["communication"];
         let c = &com["config"];

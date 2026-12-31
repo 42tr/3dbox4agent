@@ -62,7 +62,7 @@ fn quick_tools(workflow: Workflow) -> Vec<Value> {
     let tour = workflow == Workflow::Tour;
     let mut tools = tool_definitions();
     tools.retain(|tool| {
-        matches!(
+        (exploration && tool["name"] == "box_step") || matches!(
             tool["name"].as_str(),
             Some(
                 "box_get_run"
@@ -75,6 +75,7 @@ fn quick_tools(workflow: Workflow) -> Vec<Value> {
     });
     for tool in &mut tools {
         let fields = match tool["name"].as_str() {
+            Some("box_step") => "Submit the same action as box_submit_action plus expected_revision. Advance up to 4 ticks and read run and observation. Retry with the identical body and action.requestId.",
             Some("box_observe") if exploration => "Use view=agent, agent_id=rover-1. Read observation.position, moves, pending_action, at_exit, exit_assigned.",
             Some("box_assign_task") if exploration => "Assign exit to rover-1 only after driving through the north gate and observing at_exit=true. Check decision.status.",
             Some("box_submit_action") if exploration => "Use move with one of observation.moves as direction. After assigning exit use work_task. Check action.status.",
@@ -104,7 +105,7 @@ fn quick_tools(workflow: Workflow) -> Vec<Value> {
                 schema["required"] = json!(["run_id", "view", "agent_id"]);
             }
         }
-        if tool["name"] == "box_submit_action" {
+        if tool["name"] == "box_submit_action" || tool["name"] == "box_step" {
             tool["inputSchema"]["properties"]["action"]["oneOf"]
                 .as_array_mut()
                 .expect("action variants")
@@ -456,7 +457,42 @@ async fn issue(State(s): State<RunService>, h: HeaderMap, Json(v): Json<Value>) 
     )
 }
 
+pub(super) fn idle_timeout(run: &Value) -> u64 {
+    if run["first_observed_at"].is_null() && run["first_command_at"].is_null() {
+        if let Some(startup) = run["startup_timeout_seconds"].as_u64() {
+            return startup;
+        }
+    }
+    run["config"]["idle_timeout_seconds"].as_u64().unwrap_or(300)
+}
+
+pub(super) fn budget(run: &Value) -> Value {
+    let limit: u64 = if run["scene_id"] == maze::GARDEN { 1800 } else { 1000 };
+    let used = run["actions_used"].as_u64().unwrap_or(0);
+    let now = now();
+    let wall = run["deadline"].as_u64().unwrap_or(0).saturating_sub(now);
+    let ticks = run["config"]["max_ticks"].as_u64().unwrap_or(0);
+    json!({
+        "as_of":now, "max_actions":limit, "remaining_actions":limit.saturating_sub(used),
+        "remaining_ticks":ticks.saturating_sub(run["tick"].as_u64().unwrap_or(0)),
+        "remaining_seconds":wall,
+        "idle_timeout_seconds":idle_timeout(run)
+    })
+}
+
 fn progress(view: &mut Value, run: &Value) {
+    view["budget"] = budget(run);
+    view["agent_stage"] = json!(if terminal(run) || run["status"] == "stopping" {
+        "finished"
+    } else if run["phase"] == "reconciling" {
+        "reconciling"
+    } else if !run["first_command_at"].is_null() || run["tick"].as_u64().unwrap_or(0) > 0 {
+        "executing"
+    } else if !run["first_observed_at"].is_null() {
+        "observed"
+    } else {
+        "claimed"
+    });
     view["console_path"] = json!(watch::path(run));
     if let Some(score) = run.get("maze_score") {
         view["maze_score"] = score.clone();
@@ -590,11 +626,7 @@ fn resume_until(run: &Value, time: u64) -> Result<u64> {
     let idle = run["last_active"]
         .as_u64()
         .context("invalid_run")?
-        .saturating_add(
-            run["config"]["idle_timeout_seconds"]
-                .as_u64()
-                .context("invalid_run")?,
-        );
+        .saturating_add(idle_timeout(run));
     let end = idle.min(run["deadline"].as_u64().context("invalid_run")?);
     ensure!(time < end, "invitation_inactive");
     Ok(end.min(time + RESUME_SECONDS))
@@ -770,6 +802,21 @@ fn identity(id: &str, scene: &Value, run_id: Option<&str>) -> Principal {
             "max_wall_seconds":WALL_SECONDS,"invitation_run_id":run_id}),
     }
 }
+pub(super) fn recovery_identity(s: &RunService, run: &Value) -> Result<Principal> {
+    let id = field(run, "request_id")?;
+    ensure!(run["owner_id"] == format!("invite-{id}"), "forbidden");
+    s.store.transaction(|tx| {
+        tx.query_row("SELECT 1 FROM task_invitations WHERE id=? AND revoked=0 AND access_hash IS NOT NULL",
+            [id], |_| Ok(())).context("invitation_inactive")
+    })?;
+    let scene = if run["scene_sha256"].is_string() {
+        &run["scene"]
+    } else {
+        &builtin(field(run, "scene_id")?)?.scene
+    };
+    Ok(identity(id, scene, Some(field(run, "run_id")?)))
+}
+
 pub(super) fn is_trial(run: &Value) -> bool {
     run["owner_id"]
         .as_str()
@@ -809,17 +856,27 @@ fn present(run: &mut Value, origin: &str) -> Result<()> {
                     | "result"
                     | "reason"
                     | "archive_status"
+                    | "budget"
+                    | "recovery"
             )
         });
     run["console_url"] = json!(link);
-    if terminal(run) || run["status"] == "stopping" || run["phase"] == "paused" {
+    if terminal(run) || run["status"] == "stopping" || run["phase"] == "paused" || run["recovery"].is_object() {
         run["next_actions"] = json!(["box_get_run"]);
     }
     Ok(())
 }
 
 async fn claim(State(s): State<RunService>, h: HeaderMap, Json(v): Json<Value>) -> Reply {
-    reply(redeem(&s, &h, v).await?)
+    let start = std::time::Instant::now();
+    let result = redeem(&s, &h, v).await;
+    match &result {
+        Ok(grant) => tracing::info!(run_id=grant["run"]["run_id"].as_str(),
+            elapsed_ms=start.elapsed().as_millis() as u64, "agent invitation claimed"),
+        Err(error) => tracing::warn!(code=log_code(error), elapsed_ms=start.elapsed().as_millis() as u64,
+            "agent invitation rejected"),
+    }
+    reply(result?)
 }
 
 async fn redeem(s: &RunService, h: &HeaderMap, v: Value) -> Result<Value> {
@@ -888,7 +945,7 @@ fn grant(mut run: Value, origin: &str, token: &str) -> Result<Value> {
             "box_advance 每次至多 100 步，until 为 [\"task_finished\",\"failure\"]。每段后重新观察。写入用最新 control_epoch。仅派工和推进传 expected_revision=最新 world_revision 和 request_id，提交动作仅用 action.requestId。新命令用新 UUID。",
         ]);
     }
-    instructions.push("响应不明时保留凭据，以相同参数和 ID 重试。解析异常时用 box_get_run 和 box_observe 核对状态后继续。暂停时告知用户。stopping 时只查 box_get_run。终态后 60 秒内查询并报告 status、tick 和可用的 result.success、result.reason。超时或取消时可能没有 result，此时报告顶层 reason 和未生成验收结果。");
+    instructions.push("响应不明时保留凭据，以相同参数和 ID 重试。遇到 run_reconciling 时查询 box_get_run，等待确认或按 recovery.tool 和 recovery.input 原样重试。解析异常时用 box_get_run 和 box_observe 核对状态后继续。暂停时告知用户。stopping 时只查 box_get_run。终态后 60 秒内查询并报告 status、tick 和可用的 result.success、result.reason。超时或取消时可能没有 result，此时报告顶层 reason 和未生成验收结果。");
     Ok(json!({
         "access_token":token, "token_type":"Bearer", "run":run,
         "tools_url":format!("{origin}{TOOLS_PATH}"), "tools":tools_for(&run)?,
@@ -902,7 +959,10 @@ async fn tool(
     Path(name): Path<String>,
     Json(v): Json<Value>,
 ) -> Reply {
-    reply(execute(&s, &h, &name, v).await?)
+    let start = std::time::Instant::now();
+    let result = execute(&s, &h, &name, v).await;
+    log_tool("invitation", &name, start, &result);
+    reply(result?)
 }
 
 async fn execute(s: &RunService, h: &HeaderMap, name: &str, v: Value) -> Result<Value> {
@@ -961,7 +1021,18 @@ async fn execute(s: &RunService, h: &HeaderMap, name: &str, v: Value) -> Result<
     };
     let p = identity(&id, scene, Some(&run_id));
     let epoch = v["control_epoch"].clone();
-    let mut result = s.call(&p, name, v).await?;
+    // Once a write is authorized keep the invitation lock and finish saving
+    // its receipt even if the caller disconnects (including during a handoff).
+    let mut result = if matches!(name, "box_get_run" | "box_observe") {
+        s.dispatch(&p, name, v).await?
+    } else {
+        let service = s.clone();
+        let tool = name.to_owned();
+        tokio::spawn(async move {
+            let _guard = _guard;
+            service.dispatch(&p, &tool, v).await
+        }).await.context("outcome_unknown")??
+    };
     if name == "box_get_run" {
         present(&mut result, &origin)?;
     } else if let Some(run) = result.get_mut("run").filter(|v| v.is_object()) {

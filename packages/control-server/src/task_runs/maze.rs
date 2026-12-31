@@ -417,6 +417,7 @@ pub(super) fn record(run: &mut Value, world: &Value) -> Result<()> {
     };
     state["observation"] = json!({
         "tick":world["tick"], "agent_id":rover["id"],
+        "battery":rover["battery"].as_f64().map(|v| (v*1000.0).round()/1000.0),
         "position":{"x":(x*100.0).round()/100.0, "y":(y*100.0).round()/100.0},
         "moves":available,"at_exit":at_exit,"exit_assigned":world["tasks"][0]["status"]=="active",
         "pending_action":active.map(|a|json!({"requestId":a["requestId"],"type":a["type"],"status":a["status"]}))
@@ -428,7 +429,7 @@ pub(super) fn check_command(run: &Value, name: &str, input: &Value) -> Result<()
     let obs = &run["maze_state"]["observation"];
     match name {
         "box_advance" | "box_resume_run" | "box_record_note" => return Ok(()),
-        "box_assign_task" | "box_submit_action" => {}
+        "box_assign_task" | "box_submit_action" | "box_step" => {}
         _ => bail!("maze_tool_not_allowed"),
     }
     ensure!(

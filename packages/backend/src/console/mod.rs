@@ -1,5 +1,6 @@
 mod auth;
 mod demo;
+mod deployment;
 mod pages;
 mod photo_modeling;
 use crate::common::*;
@@ -321,6 +322,10 @@ async fn handle(
         }
         match path {
             "/login" => return Ok(pages::login()),
+            "/sdk/invitation.cjs" => return Ok(pages::client_download(
+                include_str!("../../../control/src/invitation-client.js"), "attachment; filename=invitation.cjs")),
+            "/sdk/invitation.py" => return Ok(pages::client_download(
+                include_str!("../../../../sdk/python/box_agent/invitation.py"), "attachment; filename=invitation.py")),
             "/deployment" | "/deployment.json" => {
                 return Ok(app.pages.deployment(path.ends_with(".json")))
             }
@@ -415,10 +420,11 @@ pub async fn run(
         photo_modeling: photo_modeling::PhotoModeling::new()?,
         streams: Arc::new(Semaphore::new(1024)),
     });
-    let router = Router::new()
-        .fallback(handle)
-        .layer(middleware::from_fn(check_origin))
-        .with_state(state);
+    let mut router = Router::new().fallback(handle).with_state(state);
+    if let Some(gate) = deployment::Gate::configured() {
+        router = router.layer(middleware::from_fn_with_state(gate, deployment::admission));
+    }
+    let router = router.layer(middleware::from_fn(check_origin));
     serve("console", listener, router).await
 }
 

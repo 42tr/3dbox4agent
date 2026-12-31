@@ -153,6 +153,11 @@ def main():
     with worker(parser, args, coordinator=True) as (client, observe):
         while True:
             obs = observe()
+            ready = os.environ.pop('BOX_COORDINATOR_READY', None)
+            if ready:
+                Path(ready).touch(exist_ok=False)
+                if sys.stdin.buffer.readline() != b'run\n':
+                    return 1
             if obs['done']:
                 print('实验已结束。', flush=True)
                 return 1 if obs['failed'] else 0

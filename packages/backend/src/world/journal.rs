@@ -98,11 +98,11 @@ struct EventPrefix {
     digest: Option<String>,
 }
 impl EventPrefix {
-    fn from_world(world: &Value) -> Self {
+    fn from_world(world: &Value, encoder: &mut FrameEncoder) -> Self {
         let count = array(&world["events"]).len();
         Self {
             count,
-            digest: (count > 0).then(|| hash(canonical(&world["events"]))),
+            digest: (count > 0).then(|| encoder.event_digest(array(&world["events"]))),
         }
     }
 }
@@ -136,6 +136,7 @@ impl Checkpoint {
 }
 
 pub struct Journal {
+    encoder: FrameEncoder,
     dir: PathBuf,
     id: String,
     index: usize,
@@ -153,6 +154,7 @@ impl Journal {
     pub fn open(dir: &Path, id: &str, admin: &str, metadata: Value, snapshots: bool) -> Api<Self> {
         private_dir(dir).map_err(io_error)?;
         let mut j = Self {
+            encoder: FrameEncoder::default(),
             dir: dir.into(),
             id: id.into(),
             index: 0,
@@ -252,7 +254,8 @@ impl Journal {
                 };
                 let mut packed = DeflateEncoder::new(Vec::new(), Compression::new(4));
                 packed.write_all(raw).map_err(io_error)?;
-                self.write(json!({"type":"frame","revision":revision,"events":events,"encoding":encoding,"rawBytes":raw.len(),"worldHash":hash(canonical(w)),"data":STANDARD.encode(packed.finish().map_err(io_error)?)}))?;
+                let world_hash = hash(self.encoder.encode(w));
+                self.write(json!({"type":"frame","revision":revision,"events":events,"encoding":encoding,"rawBytes":raw.len(),"worldHash":world_hash,"data":STANDARD.encode(packed.finish().map_err(io_error)?)}))?;
             } else if !events.is_empty() {
                 self.write(json!({"type":"events","revision":revision,"events":events}))?;
             }
@@ -281,7 +284,7 @@ impl Journal {
     }
 }
 
-fn decode_frame(p: &Value, w: &mut Value, prior: &EventPrefix) -> Api<usize> {
+fn decode_frame(p: &Value, w: &mut Value, prior: &EventPrefix, encoder: &mut FrameEncoder) -> Api<usize> {
     let n = p["rawBytes"]
         .as_u64()
         .filter(|n| (1..=MAX_SNAPSHOT as u64).contains(n))
@@ -306,11 +309,11 @@ fn decode_frame(p: &Value, w: &mut Value, prior: &EventPrefix) -> Api<usize> {
         return Err(corrupt());
     }
     if let Some(expected) = &prior.digest {
-        if *expected != hash(canonical(&Value::Array(events[..prior.count].to_vec()))) {
+        if *expected != encoder.event_digest(&events[..prior.count]) {
             return Err(corrupt());
         }
     }
-    let bytes = canonical(w);
+    let bytes = encoder.encode(w);
     if hash(&bytes) != p["worldHash"] {
         return Err(corrupt());
     }
@@ -422,6 +425,7 @@ pub(super) fn page(
     let mut reason = None;
     let mut partial = false;
     let mut world = Value::Null;
+    let mut encoder = FrameEncoder::default();
     let mut page = Vec::new();
     let mut bytes = 0;
     let mut full = false;
@@ -539,9 +543,9 @@ pub(super) fn page(
                         }
                         prefix.clone()
                     }
-                    _ => EventPrefix::from_world(&world),
+                    _ => EventPrefix::from_world(&world, &mut encoder),
                 };
-                let size = decode_frame(p, &mut world, &prior)?;
+                let size = decode_frame(p, &mut world, &prior, &mut encoder)?;
                 if committed.is_some()
                     && revision > 0
                     && revision % FULL_INTERVAL == 0

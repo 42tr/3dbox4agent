@@ -81,7 +81,7 @@ release_control_image="${release_name}:control"
 release_console_image="${release_name}:console"
 release_agent_image="${release_name}:agent"
 release_scene_image="${release_name}:scene"
-for package_source in "$build_root/deploy/compose.runtime.yaml" "$build_root/deploy/README.md"; do
+for package_source in "$build_root/deploy/compose.runtime.yaml" "$build_root/deploy/README.md" "$build_root/scripts/check-agent-service.py"; do
   if [[ ! -f "$package_source" ]]; then
     printf '缺少部署模板：%s\n' "$package_source" >&2
     exit 1
@@ -162,6 +162,7 @@ package_dir="$build_stage/$release_name"
 mkdir "$package_dir"
 cp "$build_root/deploy/compose.runtime.yaml" "$package_dir/compose.yaml"
 cp "$build_root/deploy/README.md" "$package_dir/README.md"
+cp "$build_root/scripts/check-agent-service.py" "$package_dir/check-agent-service.py"
 chmod 700 "$package_dir"
 runner_operator_token="$(od -An -v -N32 -tx1 /dev/urandom | tr -d '[:space:]')"
 cat > "$package_dir/.env" <<ENV
@@ -197,7 +198,7 @@ printf '\n正在导出镜像并生成部署压缩包……\n'
 docker image save "$release_image" "$release_control_image" "$release_console_image" "$release_agent_image" "$release_scene_image" | gzip -1 > "$package_dir/image.tar.gz"
 (
   cd "$package_dir"
-  release_sha image.tar.gz compose.yaml .env README.md RELEASE.txt > SHA256SUMS
+  release_sha image.tar.gz compose.yaml .env README.md RELEASE.txt check-agent-service.py > SHA256SUMS
 )
 tar -cf - -C "$build_stage" "$release_name" | gzip -1 > "$build_stage/$release_name.tar.gz"
 chmod 600 "$build_stage/$release_name.tar.gz"

@@ -45,6 +45,33 @@ async function boot(address,{available=true,opener=false}={}){
   assert.equal(result.context.observerAvailable,true);
   assert.equal(result.context.raySettingsAvailable,true);
  }
+ // Repeated socket failures must not keep pushing the history retry back.
+ {
+  const timers=[];
+  let offline=true, calls=0;
+  const c=vm.createContext({epoch:1,remoteId:'session',streamReady:false,observerEnded:false,
+   remoteObserver:true,pollTimer:null,terminalRemoteFailure:()=>false,showError(){},
+   setTimeout(fn,ms){timers.push({fn,ms});return timers.length},
+   async syncRemote(){calls++; c.schedulePoll(1);if(offline)throw Error('502')},
+  });
+  vm.runInContext(html.slice(html.indexOf('let pollDelay='),html.indexOf('function stopStream(')),c);
+  for(const wait of [200,1000,2000,4000,8000,15000,15000]){
+   c.schedulePoll(1);c.schedulePoll(1);
+   assert.equal(timers.length,1);
+   const next=timers.shift();
+   assert.equal(next.ms,wait);
+   await next.fn();
+  }
+  offline=false;
+  await timers.shift().fn();
+  assert.equal(calls,8);
+  assert.equal(timers.length,1);
+  assert.equal(timers[0].ms,200);
+  c.streamReady=true;
+  await timers.shift().fn();
+  assert.equal(calls,8);
+  assert.equal(timers.length,0);
+ }
  // A slow first render can delay subscribe past the World handshake deadline.
  // Keep the same session and require a new subscription, including for observers.
  for(const observer of [false,true]){

@@ -1,4 +1,4 @@
-use crate::run_store::{ControlCommand, Store};
+use crate::run_store::{ControlCommand, StepCheckpoint, Store};
 use crate::scene_catalog::{self, BUILTINS};
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use axum::{
@@ -30,6 +30,7 @@ use uuid::Uuid;
 
 mod archive;
 mod invitations;
+mod recovery;
 mod maze;
 mod watch;
 #[path = "leaderboard.rs"]
@@ -39,6 +40,7 @@ mod evaluations;
 
 const MAX_ARCHIVE_BYTES: usize = crate::artifact::MAX_BYTES;
 const MAX_ARCHIVE_FRAMES: usize = 5000;
+const GARDEN_ARCHIVE_FRAMES: usize = 5402; // initial + 3600 ticks + 1800 actions + exit assignment
 
 const MAX_RUN_EVENTS: u64 = 50000;
 
@@ -134,6 +136,33 @@ static TOOL_DEFINITIONS: LazyLock<Vec<Value>> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../control/schemas/task-tools.v1.json"))
         .expect("embedded tool schema")
 });
+// Never include user paths, arbitrary errors, request bodies or credentials in logs.
+fn log_code(e: &anyhow::Error) -> String {
+    let code = e.to_string();
+    if code.len() <= 48 && code.bytes().all(|c| c.is_ascii_lowercase() || c == b'_') {
+        code
+    } else {
+        "internal_error".to_owned()
+    }
+}
+
+fn log_tool(channel: &str, name: &str, start: std::time::Instant, result: &Result<Value>) {
+    let elapsed_ms = start.elapsed().as_millis() as u64;
+    let tool = TOOL_DEFINITIONS.iter().find(|t| t["name"] == name)
+        .and_then(|t| t["name"].as_str()).unwrap_or("unknown");
+    match result {
+        Err(error) => tracing::warn!(channel, tool, elapsed_ms, code=log_code(error), "agent tool failed"),
+        Ok(value) => {
+            let run_id = value["run_id"].as_str().or_else(|| value["run"]["run_id"].as_str());
+            if elapsed_ms >= 250 {
+                tracing::warn!(channel, tool, elapsed_ms, run_id, "slow agent tool");
+            } else {
+                tracing::debug!(channel, tool, elapsed_ms, run_id, "agent tool");
+            }
+        }
+    }
+}
+
 pub fn tool_definitions() -> Vec<Value> {
     TOOL_DEFINITIONS.clone()
 }
@@ -346,6 +375,9 @@ impl RunService {
         self.summarize(r.clone())
     }
     fn summarize(&self, mut out: Value) -> Value {
+        if invitations::is_trial(&out) || maze::enabled(&out) {
+            out["budget"] = invitations::budget(&out);
+        }
         let finished = terminal(&out);
         let stopping = out["status"] == "stopping";
         let maze_actions = maze::enabled(&out).then(|| maze::next_actions(&out));
@@ -456,7 +488,7 @@ impl RunService {
         run.as_object_mut().unwrap().retain(|key, _| matches!(key.as_str(),
             "run_id" | "objective" | "owner_label" | "phase" | "status" | "tick" |
             "world_revision" | "control_epoch" | "event_cursor" | "archive_status" |
-            "can_observe" | "conditions" | "result" | "experiment_score" | "baseline" | "maze_score"
+            "can_observe" | "conditions" | "result" | "reason" | "experiment_score" | "baseline" | "maze_score"
         ));
         if experiment.is_object() {
             run["config"] = json!({"experiment":experiment});
@@ -551,6 +583,18 @@ impl RunService {
         self.session_request(r, "GET", "", field(&r["session"], "admin_token")?, None)
             .await
     }
+    // Other integrations and evaluations may inspect complete metrics and evidence.
+    fn use_progress_view(run: &Value) -> bool {
+        maze::enabled(run) || invitations::is_trial(run)
+    }
+    async fn progress_snapshot(&self, r: &Value) -> Result<Value> {
+        if !Self::use_progress_view(r) {
+            return self.snapshot(r).await;
+        }
+        let offset = r["last_world_event"].as_u64().unwrap_or(0);
+        self.session_request(r, "GET", &format!("?progressEventsAfter={offset}"),
+            field(&r["session"], "admin_token")?, None).await
+    }
     fn writable(&self, r: &Value, input: &Value) -> Result<()> {
         ensure!(
             r["status"] == "running" && r["phase"] != "paused",
@@ -567,11 +611,22 @@ impl RunService {
         Ok(())
     }
     fn record_snapshot(&self, id: &str, snapshot: &Value) -> Result<Value> {
+        self.record_progress(id, snapshot, None)
+    }
+    fn record_progress(&self, id: &str, snapshot: &Value, checkpoint: Option<StepCheckpoint<'_>>) -> Result<Value> {
         let world = &snapshot["world"];
-        let old = self.store.run(id)?;
-        let events = world["events"].as_array().cloned().unwrap_or_default();
-        let from = old["last_world_event"].as_u64().unwrap_or(0) as usize;
-        self.store.edit(id,|r|{r["world_revision"]=snapshot["revision"].clone();r["tick"]=world["tick"].clone();r["last_world_event"]=json!(events.len());
+        let events = world["events"].as_array().context("invalid_world_response")?;
+        let offset = snapshot["eventOffset"].as_u64().unwrap_or(0) as usize;
+        self.store.edit_event(id, "world.updated", checkpoint, |r| {
+            let from = r["last_world_event"].as_u64().unwrap_or(0) as usize;
+            ensure!(offset <= from, "invalid_world_response");
+            r["world_revision"] = snapshot["revision"].clone();
+            r["tick"] = world["tick"].clone();
+            r["last_world_event"] = json!(offset + events.len());
+            if let Some(count) = snapshot["actionCount"].as_u64()
+                .or_else(|| world["actions"].as_array().map(|a| a.len() as u64)) {
+                r["actions_used"] = count.into();
+            }
             if maze::enabled(r) { maze::record(r, world)?; }
             if r["require_maintenance_evidence"] == true {
                 ensure!(snapshot["maintenanceOrder"]["version"] == 1, "world_maintenance_evidence_unavailable");
@@ -585,15 +640,19 @@ impl RunService {
             }
             if r["config"]["experiment"].is_object() { r["experiment_score"] = transport_score(snapshot, &r["config"]["experiment"])?; }
             let ids=r["objective"]["task_ids"].as_array().cloned().unwrap_or_default();let tasks=world["tasks"].as_array().context("invalid_world_response")?;
-            r["conditions"]=json!(ids.iter().map(|id|json!({"task_id":id,"done":tasks.iter().any(|t|t["id"]==*id&&t["status"]=="done")})).collect::<Vec<_>>());Ok(())},"world.updated",json!({"events":events.iter().skip(from).collect::<Vec<_>>()}))
+            r["conditions"]=json!(ids.iter().map(|id|json!({"task_id":id,"done":tasks.iter().any(|t|t["id"]==*id&&t["status"]=="done")})).collect::<Vec<_>>());
+            Ok(json!({"events":events.get(from-offset..).unwrap_or_default()}))
+        })
     }
     async fn evaluate(&self, id: &str, snapshot: &Value, custom: bool) -> Result<bool> {
         if custom {
             return evaluations::sync(self, &self.store.run(id)?, snapshot, None).await;
         }
-        let run = self.record_snapshot(id, snapshot)?;
+        self.check_objective(id, snapshot, &self.record_snapshot(id, snapshot)?)
+    }
+    fn check_objective(&self, id: &str, snapshot: &Value, run: &Value) -> Result<bool> {
         if run["status"] != "running" {
-            return Ok(terminal(&run) || run["status"] == "stopping");
+            return Ok(terminal(run) || run["status"] == "stopping");
         }
         let all = run["conditions"]
             .as_array()
@@ -616,12 +675,17 @@ impl RunService {
             && run["objective"]["type"] == "scene_completed" && run["maintenance_order"]["status"] != "accepted"));
         let missing_interruption = done && run["config"]["experiment"]["id"] == TRANSPORT_MULTI["id"]
             && (run["experiment_score"]["interrupted"] != true || !run["experiment_score"]["reassignment"].is_object());
-        let missing_crossing = done && maze::enabled(&run)
+        let missing_crossing = done && maze::enabled(run)
             && (!all || !maze::crossed_gate(&snapshot["world"]));
         let failed = world_failed || missing_evidence || missing_interruption || missing_crossing;
         if done || failed {
             let reason = if world_failed && exhausted && snapshot.get("simulationError").is_none() && snapshot.get("sessionError").is_none() {
                 "spare_part_exhausted"
+            } else if maze::enabled(run) && snapshot["world"]["failed"] == true
+                && snapshot.get("sessionError").is_none() && snapshot.get("simulationError").is_none()
+                && snapshot["world"]["agents"][0]["battery"].as_f64().is_some_and(|v| v <= 5.0)
+            {
+                "low_battery"
             } else if world_failed { "world_failed" } else if missing_evidence {
                 "maintenance_evidence_incomplete"
             } else if missing_interruption { "transport_interruption_missing" }
@@ -655,6 +719,12 @@ impl RunService {
         Ok(())
     }
     pub async fn call(&self, p: &Principal, name: &str, input: Value) -> Result<Value> {
+        let start = std::time::Instant::now();
+        let result = self.dispatch(p, name, input).await;
+        log_tool("control", name, start, &result);
+        result
+    }
+    async fn dispatch(&self, p: &Principal, name: &str, input: Value) -> Result<Value> {
         self.rate_limit(&p.id, 120)?;
         let schema = TOOL_DEFINITIONS
             .iter()
@@ -732,7 +802,9 @@ impl RunService {
                 );
             }
         }
-        if !p.operator && r["status"] == "running" {
+        // A write or observation already updates last_active in its event transaction.
+        if !p.operator && r["status"] == "running" && matches!(name, "box_get_run" | "box_get_events")
+            && !invitations::is_trial(&r) && r["last_active"].as_u64() != Some(now()) {
             self.store.edit(
                 &id,
                 |r| {
@@ -745,11 +817,13 @@ impl RunService {
         }
         let result = async {
             match name {
-                "box_get_run" => Ok(if p.operator {
-                    self.summarize(r.clone())
-                } else {
-                    self.summary(&r)
-                }),
+                "box_get_run" => {
+                    let mut view = if p.operator { self.summarize(r.clone()) } else { self.summary(&r) };
+                    if !p.operator && !evaluations::custom(&r) && r["status"] == "running" {
+                        self.describe_pending(&r, &mut view)?;
+                    }
+                    Ok(view)
+                }
                 "box_get_events" => {
                     let mut events = self.store.events(
                         &id,
@@ -830,13 +904,14 @@ impl RunService {
             let observation = self.session_request(&r, "GET", &path, &token, None).await?;
             Ok(json!({"run_id":id,"world_revision":r["world_revision"],"control_epoch":r["control_epoch"],"observation":observation}))
         }.await;
+        let mut result = result;
         if let Err(error) = &result {
             if record {
                 payload["code"] = json!(error.to_string());
                 self.store.edit(id, |_| Ok(()), "tool.failed", payload)?;
             }
-        } else {
-            self.store.edit(
+        } else if let Ok(value) = &mut result {
+            let updated = self.store.edit(
                 id,
                 |r| {
                     if !p.operator {
@@ -847,6 +922,9 @@ impl RunService {
                 if record { "tool.observed" } else { "" },
                 payload,
             )?;
+            if (invitations::is_trial(&updated) || maze::enabled(&updated)) && !evaluations::custom(&updated) {
+                value["budget"] = invitations::budget(&updated);
+            }
         }
         result
     }
@@ -1045,6 +1123,10 @@ impl RunService {
         let creation_expires_at = deadline.min(created_at + 30 * 60) * 1000;
         let mut run = json!({"run_id":Uuid::new_v4().to_string(),"owner_id":p.id,"owner_label":p.scopes["label"],"request_id":request,"executor_kind":executor,"require_maintenance_evidence":input["scene_id"] == PARK_SCENE,"scene_id":input["scene_id"],"objective_hash":hash(&objective.to_string()),"objective":objective,"config":config,"status":"starting","phase":"creating_world","control_epoch":1,"created_at":created_at,"last_active":created_at,"deadline":deadline,"event_cursor":0,"world_revision":0,"tick":0,"last_world_event":0,"creation_key":secret(),"creation_expires_at":creation_expires_at,"credentials":{},"archive_status":"pending"});
         run["creation_attempted"] = json!(false);
+        if claim.is_some() {
+            // Server policy, never a client-selected extension to the wall budget.
+            run["startup_timeout_seconds"] = json!(600);
+        }
         if let Some(state) = maze_state {
             run["scene"] = sc;
             run["maze_state"] = state;
@@ -1247,14 +1329,19 @@ impl RunService {
         )
     }
     async fn command(&self, p: &Principal, name: &str, input: &Value) -> Result<Value> {
+        self.issue_command(p, name, input, false).await
+    }
+    async fn issue_command(&self, p: &Principal, name: &str, input: &Value, automatic: bool) -> Result<Value> {
         let id = field(input, "run_id")?;
-        let request = if name == "box_submit_action" {
+        let request = if matches!(name, "box_submit_action" | "box_step") {
             field(&input["action"], "requestId")?
         } else {
             field(input, "request_id")?
         };
         let sig = hash(&input.to_string());
-        let mut cmd=self.store.command(id,name,request)?.unwrap_or_else(||json!({"signature":sig,"status":"pending","command_id":Uuid::new_v4().to_string(),"input":input,"started_at":now(),"steps":0}));
+        let saved = self.store.command(id, name, request)?;
+        let replaying = saved.is_some();
+        let mut cmd = saved.unwrap_or_else(||json!({"signature":sig,"status":"pending","command_id":Uuid::new_v4().to_string(),"input":input,"started_at":now(),"steps":0}));
         if cmd.get("submitted_ms").is_none() {
             cmd["submitted_ms"] = json!(evaluations::now_ms());
         }
@@ -1270,6 +1357,11 @@ impl RunService {
             bail!("experiment_controller_locked");
         }
         let mut event = json!({"tool":name,"request_id":request,"command_id":cmd["command_id"],"call_id":cmd["call_id"],"actor_id":p.id});
+        if automatic {
+            event["automatic"] = json!(true);
+            cmd["recovery_attempts"] = json!(cmd["recovery_attempts"].as_u64().unwrap_or(0) + 1);
+            cmd["last_recovery"] = json!(now());
+        }
         if let Some(agent) = input["agent_id"].as_str() {
             event["agent_id"] = json!(agent);
         }
@@ -1325,7 +1417,16 @@ impl RunService {
             if evaluations::custom(&r) {
                 evaluations::check_command(p, &r, name, input, &cmd)?;
             }
-            if maze::enabled(&r) && r["phase"] != "reconciling" {
+            if name == "box_step" {
+                ensure!(maze::enabled(&r), "maze_tool_not_allowed");
+                if !replaying {
+                    ensure!(input["expected_revision"] == r["world_revision"], "revision_conflict");
+                    ensure!(self.store.command(id, "box_submit_action", request)?.is_none(), "request_id_conflict");
+                }
+            } else if name == "box_submit_action" && maze::enabled(&r) && !replaying {
+                ensure!(self.store.command(id, "box_step", request)?.is_none(), "request_id_conflict");
+            }
+            if maze::enabled(&r) && !replaying {
                 maze::check_command(&r, name, input)?;
             } else if r["scene_id"] == maze::GARDEN && name == "box_submit_action" {
                 let action = &input["action"];
@@ -1358,16 +1459,9 @@ impl RunService {
         }
         self.store
             .write_command(id, name, request, &cmd, "tool.started", event.clone())?;
-        self.store.edit(
-            id,
-            |r| {
-                r["last_active"] = json!(now());
-                Ok(())
-            },
-            "",
-            Value::Null,
-        )?;
+        let started = std::time::Instant::now();
         let result = self.execute(p, name, input, &mut cmd).await;
+        event["elapsed_ms"] = json!(started.elapsed().as_millis() as u64);
         match result {
             Ok(v) => {
                 cmd["status"] = json!("completed");
@@ -1415,6 +1509,7 @@ impl RunService {
                     "world_session_lost",
                     "world_step_failed",
                     "journal_write_failed",
+                    "action_limit",
                 ]
                 .contains(&code.as_str())
                 {
@@ -1489,7 +1584,7 @@ impl RunService {
                 self.check_agent(p, &r, a)?;
                 let token = self.credential(id, None).await?;
                 let v=self.session_request(&r,"POST","/coordinator/decisions",&token,Some(json!({"requestId":input["request_id"],"expectedRevision":input["expected_revision"],"taskId":input["task_id"],"agentId":a,"observedTick":r["tick"]}))).await?;
-                let s = self.snapshot(&r).await?;
+                let s = self.progress_snapshot(&r).await?;
                 if evaluations::custom(&r) {
                     let accepted = v["decision"]["status"] == "accepted";
                     let receipt = accepted.then_some(evaluations::Receipt::Assign {
@@ -1515,11 +1610,14 @@ impl RunService {
                 );
                 Ok(json!({"run_id":id,"world_revision":s["revision"],"decision":v["decision"]}))
             }
-            "box_submit_action" | "box_execute_equipment" | "box_cancel_action" => {
+            "box_step" if cmd["submitted_action"].is_object() => {
+                self.step_after_submit(p, input, cmd, None).await
+            }
+            "box_submit_action" | "box_step" | "box_execute_equipment" | "box_cancel_action" => {
                 let a = field(input, "agent_id")?;
                 self.check_agent(p, &r, a)?;
                 let token = self.credential(id, Some(a)).await?;
-                let (path, body) = if name == "box_submit_action" {
+                let (path, body) = if matches!(name, "box_submit_action" | "box_step") {
                     (format!("/agents/{a}/actions"), input["action"].clone())
                 } else if name == "box_execute_equipment" {
                     let mut params = json!({"stage": input["stage"]});
@@ -1540,7 +1638,7 @@ impl RunService {
                 let v = self
                     .session_request(&r, "POST", &path, &token, Some(body))
                     .await?;
-                let s = self.snapshot(&r).await?;
+                let s = self.progress_snapshot(&r).await?;
                 if evaluations::custom(&r) {
                     let accepted =
                         matches!(v["action"]["status"].as_str(), Some("pending" | "accepted"));
@@ -1557,6 +1655,12 @@ impl RunService {
                 } else {
                     self.record_snapshot(id, &s)?;
                 }
+                if name == "box_step" {
+                    ensure!(matches!(v["action"]["status"].as_str(), Some("pending" | "accepted")), "action_rejected");
+                    cmd["submitted_action"] = v["action"].clone();
+                    cmd["submitted_revision"] = s["revision"].clone();
+                    return self.step_after_submit(p, input, cmd, Some(s)).await;
+                }
                 let mut result =
                     json!({"run_id":id,"world_revision":s["revision"],"action":v["action"]});
                 if name == "box_execute_equipment" {
@@ -1564,15 +1668,32 @@ impl RunService {
                 }
                 Ok(result)
             }
-            "box_advance" => self.advance(p, input, cmd).await,
+            "box_advance" => self.advance(p, input, cmd, None).await,
             _ => bail!("unknown_tool"),
         }
     }
-    async fn advance(&self, p: &Principal, input: &Value, cmd: &mut Value) -> Result<Value> {
+    // The combined tool owns one durable command. Its action and every World
+    // step keep their original identities even across a lost response/restart.
+    async fn step_after_submit(&self, p: &Principal, input: &Value, cmd: &mut Value, snapshot: Option<Value>) -> Result<Value> {
+        let advance = json!({
+            "run_id":input["run_id"], "control_epoch":input["control_epoch"],
+            "request_id":input["action"]["requestId"], "expected_revision":cmd["submitted_revision"],
+            "max_ticks":4, "until":["action_finished","failure"]
+        });
+        self.advance(p, &advance, cmd, snapshot).await
+    }
+    async fn advance(&self, p: &Principal, input: &Value, cmd: &mut Value, submitted: Option<Value>) -> Result<Value> {
+        let combined = cmd["submitted_action"].is_object();
+        let tool = if combined { "box_step" } else { "box_advance" };
         let id = field(input, "run_id")?;
         let request = field(input, "request_id")?;
         let r = self.store.run(id)?;
-        let mut snapshot = self.snapshot(&r).await?;
+        // The combined path has just read World after submitting the action.
+        // Retries still read current state and verify the original receipt.
+        let mut snapshot = match submitted {
+            Some(snapshot) => snapshot,
+            None => self.progress_snapshot(&r).await?,
+        };
         if cmd["next_revision"].is_null() {
             ensure!(
                 snapshot["revision"] == input["expected_revision"],
@@ -1581,7 +1702,9 @@ impl RunService {
             cmd["next_revision"] = snapshot["revision"].clone();
             cmd["start_tick"] = snapshot["world"]["tick"].clone();
         }
-        let mut reconciled = false;
+        // A cancelled caller may already have persisted a partial result.
+        // Return that prefix instead of crossing a stop event on retry.
+        let mut reconciled = cmd["steps"].as_u64().unwrap_or(0) > 0;
         if snapshot["revision"] != cmd["next_revision"] {
             let step_id = hash(&format!("{}:{}", cmd["command_id"], cmd["steps"]));
             let receipt = self
@@ -1601,26 +1724,27 @@ impl RunService {
             cmd["steps"] =
                 json!(cmd["steps"].as_u64().unwrap() + receipt["executed"].as_u64().unwrap_or(0));
             cmd["next_revision"] = receipt["revision"].clone();
-            self.store
-                .write_command(id, "box_advance", request, cmd, "", Value::Null)?;
             reconciled = true;
         }
-        self.store.edit(
-            id,
-            |r| {
-                if r["status"] == "running" && r["phase"] != "paused" {
-                    r["phase"] = json!("advancing")
-                }
-                Ok(())
-            },
-            "run.advancing",
-            json!({"tool":"box_advance","call_id":cmd["call_id"],"max_ticks":input["max_ticks"],"start_tick":cmd["start_tick"]}),
-        )?;
+        // The durable intent precedes the first World mutation. Each
+        // confirmed step carries the expected revision for the next one.
+        self.store.edit_event(id, "run.advancing", Some(StepCheckpoint { tool, request, command:cmd }), |r| {
+            if r["status"] == "running" && r["phase"] != "paused" {
+                r["phase"] = json!("advancing")
+            }
+            Ok(json!({"tool":tool,"call_id":cmd["call_id"],"max_ticks":input["max_ticks"],"start_tick":cmd["start_tick"]}))
+        })?;
         let start = std::time::Instant::now();
         let mut stop = "max_ticks";
-        let already_finished = self
-            .evaluate(id, &snapshot, evaluations::custom(&r))
-            .await?;
+        // A garden snapshot at the same revision was just recorded by the
+        // previous tool. A pending retry may have moved World since that write.
+        let already_finished = if maze::enabled(&r) && !reconciled
+            && r["world_revision"] == snapshot["revision"] && snapshot["world"]["done"] != true
+            && snapshot["world"]["failed"] != true && snapshot.get("sessionError").is_none() {
+            false
+        } else {
+            self.evaluate(id, &snapshot, evaluations::custom(&r)).await?
+        };
         if already_finished {
             stop = "terminal";
         } else if evaluations::custom(&r) {
@@ -1675,20 +1799,27 @@ impl RunService {
                 stop = "wall_budget";
                 break;
             }
-            self.store
-                .write_command(id, "box_advance", request, cmd, "", Value::Null)?;
             let step_id = hash(&format!("{}:{}", cmd["command_id"], cmd["steps"]));
-            let before = snapshot["world"]["events"].as_array().map_or(0, Vec::len);
-            snapshot=self.session_request(&r,"POST","/step",field(&r["session"],"admin_token")?,Some(json!({"count":1,"requestId":step_id,"expectedRevision":cmd["next_revision"]}))).await?;
+            let before = snapshot["eventOffset"].as_u64().unwrap_or(0)
+                + snapshot["world"]["events"].as_array().map_or(0, Vec::len) as u64;
+            let mut body = json!({"count":1,"requestId":step_id,"expectedRevision":cmd["next_revision"]});
+            if Self::use_progress_view(&r) {
+                body["progressEventsAfter"] = before.into();
+            }
+            snapshot = self.session_request(&r, "POST", "/step",
+                field(&r["session"], "admin_token")?, Some(body)).await?;
             cmd["steps"] =
                 json!(cmd["steps"].as_u64().unwrap() + snapshot["executed"].as_u64().unwrap_or(0));
             cmd["next_revision"] = snapshot["revision"].clone();
-            self.store
-                .write_command(id, "box_advance", request, cmd, "", Value::Null)?;
-            if self
-                .evaluate(id, &snapshot, evaluations::custom(&r))
-                .await?
-            {
+            let finished = if evaluations::custom(&r) {
+                self.store.write_command(id, tool, request, cmd, "", Value::Null)?;
+                self.evaluate(id, &snapshot, true).await?
+            } else {
+                let updated = self.record_progress(id, &snapshot,
+                    Some(StepCheckpoint { tool, request, command:cmd }))?;
+                self.check_objective(id, &snapshot, &updated)?
+            };
+            if finished {
                 stop = "terminal";
                 break;
             }
@@ -1705,7 +1836,9 @@ impl RunService {
             let events = snapshot["world"]["events"]
                 .as_array()
                 .context("invalid_world_response")?;
-            if events.iter().skip(before).any(|e| {
+            let offset = snapshot["eventOffset"].as_u64().unwrap_or(0);
+            ensure!(offset <= before, "invalid_world_response");
+            if events.iter().skip((before - offset) as usize).any(|e| {
                 let kind = e["kind"].as_str().unwrap_or("");
                 selected.iter().any(|s| match s.as_str() {
                     Some("task_finished") => kind == "task_completed",
@@ -1723,10 +1856,14 @@ impl RunService {
                 stop = "terminal";
                 break;
             }
-            tokio::time::sleep(Duration::from_millis(
-                50 / r["config"]["speed"].as_u64().unwrap_or(5),
-            ))
-            .await;
+            // Invitation tests advance on demand. Playback is paced separately
+            // by the viewer. Regular integrations retain the configured speed.
+            if !combined && !invitations::owns_run(p, &r)
+                && cmd["steps"].as_u64() < input["max_ticks"].as_u64() {
+                tokio::time::sleep(Duration::from_millis(
+                    50 / r["config"]["speed"].as_u64().unwrap_or(5),
+                )).await;
+            }
         }
         let latest = self.store.run(id)?;
         if latest["status"] == "running"
@@ -1736,7 +1873,7 @@ impl RunService {
             self.stop(id, "timeout", "tick_budget_exhausted")?;
             stop = "budget_exhausted";
         }
-        self.store.edit(
+        let latest = self.store.edit(
             id,
             |r| {
                 if r["status"] == "running" && r["phase"] == "advancing" {
@@ -1746,11 +1883,15 @@ impl RunService {
                 Ok(())
             },
             "run.advance_finished",
-            json!({"tool":"box_advance","call_id":cmd["call_id"],"stop_reason":stop,"steps":cmd["steps"],"max_ticks":input["max_ticks"]}),
+            json!({"tool":tool,"call_id":cmd["call_id"],"stop_reason":stop,"steps":cmd["steps"],"max_ticks":input["max_ticks"]}),
         )?;
-        Ok(
-            json!({"run":self.summary(&self.store.run(id)?),"world_revision":snapshot["revision"],"start_tick":cmd["start_tick"],"end_tick":snapshot["world"]["tick"],"executed":cmd["steps"],"stop_reason":stop}),
-        )
+        let mut result = json!({"run":self.summary(&latest),"world_revision":snapshot["revision"],
+            "start_tick":cmd["start_tick"],"end_tick":snapshot["world"]["tick"],"executed":cmd["steps"],"stop_reason":stop});
+        if combined {
+            result["action"] = cmd["submitted_action"].clone();
+            result["observation"] = latest["maze_state"]["observation"].clone();
+        }
+        Ok(result)
     }
     fn stop(&self, id: &str, outcome: &str, reason: &str) -> Result<()> {
         self.store.edit(
@@ -1821,11 +1962,12 @@ impl RunService {
         }
         // Reserve space for the final coverage/source/fallback metadata too.
         let byte_limit = MAX_ARCHIVE_BYTES.saturating_sub(serde_json::to_vec(&report)?.len() + 512);
+        let frame_limit = if maze::enabled(run) { GARDEN_ARCHIVE_FRAMES } else { MAX_ARCHIVE_FRAMES };
         let persisted = snapshot["journal"]["snapshots"] == true
             && snapshot["journal"]["healthy"] == true
-            && through < MAX_ARCHIVE_FRAMES as i64;
+            && through < frame_limit as i64;
         let mut archive_source = if persisted { "journal" } else { "history" };
-        let mut fallback_reason = if through >= MAX_ARCHIVE_FRAMES as i64 {
+        let mut fallback_reason = if through >= frame_limit as i64 {
             Some("frame_limit".to_string())
         } else if !persisted {
             Some("journal_unavailable".to_string())
@@ -1911,7 +2053,7 @@ impl RunService {
                     }
                 })?;
         }
-        self.store.edit(
+        let finished = self.store.edit(
             id,
             |r| {
                 r["status"] = r["outcome"].clone();
@@ -1927,6 +2069,9 @@ impl RunService {
             "run.finished",
             json!({}),
         )?;
+        tracing::info!(run_id=id, status=finished["status"].as_str(), tick=finished["tick"].as_u64(),
+            archive=finished["archive_status"].as_str(),
+            reason=finished["reason"].as_str().or_else(|| finished["result"]["reason"].as_str()), "agent run finished");
         Ok(())
     }
     pub async fn recover(&self) -> Result<()> {
@@ -1985,6 +2130,10 @@ impl RunService {
                     self.store.edit(
                         id,
                         |r| {
+                            // World being unavailable cannot undo an operator's pause.
+                            if r["phase"] == "paused" {
+                                return Ok(());
+                            }
                             if let Some(command) = pending.first() {
                                 r["phase"] = json!("reconciling");
                                 r["pending_command"] = json!({"tool":command["tool"],"request_id":command["request_id"]});
@@ -2025,18 +2174,25 @@ impl RunService {
                     let Some(id) = r["run_id"].as_str() else {
                         continue;
                     };
-                    if terminal(&r) {
+                    let Ok(_guard) = svc.lock(id).try_lock_owned() else {
+                        continue;
+                    };
+                    let Ok(latest) = svc.store.run(id) else {
+                        continue;
+                    };
+                    if terminal(&latest) {
                         continue;
                     }
-                    if !evaluations::custom(&r) && now() >= r["deadline"].as_u64().unwrap_or(0) {
+                    if latest["status"] != "stopping" && !evaluations::custom(&latest) && now() >= latest["deadline"].as_u64().unwrap_or(0) {
                         let _ = svc.stop(id, "timeout", "wall_budget_exhausted");
-                    } else if !evaluations::custom(&r)
-                        && r["status"] == "running"
-                        && r["phase"] == "waiting_for_agent"
-                        && now().saturating_sub(r["last_active"].as_u64().unwrap_or(now()))
-                            >= r["config"]["idle_timeout_seconds"].as_u64().unwrap_or(300)
+                        continue;
+                    } else if !evaluations::custom(&latest)
+                        && latest["status"] == "running"
+                        && latest["phase"] == "waiting_for_agent"
+                        && now().saturating_sub(latest["last_active"].as_u64().unwrap_or(now()))
+                            >= invitations::idle_timeout(&latest)
                     {
-                        if invitations::is_trial(&r) {
+                        if invitations::is_trial(&latest) {
                             let _ = svc.stop(id, "timeout", "idle_timeout");
                             continue;
                         }
@@ -2051,13 +2207,8 @@ impl RunService {
                             "run.idle_paused",
                             json!({}),
                         );
+                        continue;
                     }
-                    let Ok(_guard) = svc.lock(id).try_lock_owned() else {
-                        continue;
-                    };
-                    let Ok(latest) = svc.store.run(id) else {
-                        continue;
-                    };
                     if evaluations::custom(&latest)
                         && !terminal(&latest)
                         && latest["status"] != "stopping"
@@ -2078,30 +2229,57 @@ impl RunService {
                             continue;
                         }
                     }
+                    match svc.pending_retry(&latest) {
+                        Ok(Some(pending)) => {
+                            let recovery = svc.clone();
+                            tokio::spawn(async move {
+                                let _guard = _guard;
+                                if let Err(error) = recovery.recover_command(&latest, &pending).await {
+                                    tracing::warn!(run_id=latest["run_id"].as_str(), %error, "agent recovery deferred");
+                                }
+                            });
+                            continue;
+                        }
+                        Err(error) => {
+                            tracing::warn!(run_id=id, %error, "could not read pending command");
+                            continue;
+                        }
+                        Ok(None) => {}
+                    }
                     if latest["status"] == "running"
                         && now().saturating_sub(*last_probe.get(id).unwrap_or(&0)) >= 5
                     {
                         last_probe.insert(id.into(), now());
-                        // Read-only health checks never renew the external controller's idle budget.
-                        match svc.snapshot(&latest).await {
-                            Ok(snapshot) if snapshot["revision"] != latest["world_revision"] => {
-                                let _ = svc
-                                    .evaluate(id, &snapshot, evaluations::custom(&latest))
-                                    .await;
+                        // A single unhealthy World must not block checks for all other runs.
+                        let probe = svc.clone();
+                        let id = id.to_owned();
+                        tokio::spawn(async move {
+                            let _guard = _guard;
+                            match probe.progress_snapshot(&latest).await {
+                                Ok(snapshot) if snapshot["revision"] != latest["world_revision"] => {
+                                    if let Err(error) = probe.evaluate(&id, &snapshot, evaluations::custom(&latest)).await {
+                                        tracing::warn!(run_id=id, %error, "could not reconcile World progress");
+                                    }
+                                }
+                                Err(e) if e.to_string() == "world_session_lost" => {
+                                    let _ = probe.fail(&id, "world_session_lost");
+                                }
+                                _ => {}
                             }
-                            Err(e) if e.to_string() == "world_session_lost" => {
-                                let _ = svc.fail(id, "world_session_lost");
-                            }
-                            _ => {}
-                        }
-                    }
-                    let Ok(latest) = svc.store.run(id) else {
+                        });
                         continue;
-                    };
+                    }
                     if latest["status"] == "stopping" {
-                        if let Err(e) = svc.finalize(id).await {
-                            tracing::warn!(run_id=id,error=%e,"task run finalization deferred")
-                        }
+                        // A large journal may take seconds to verify. Keep this
+                        // run locked but let other runs continue sweeping.
+                        let finalizer = svc.clone();
+                        let id = id.to_owned();
+                        tokio::spawn(async move {
+                            let _guard = _guard;
+                            if let Err(e) = finalizer.finalize(&id).await {
+                                tracing::warn!(run_id=id,error=%e,"task run finalization deferred")
+                            }
+                        });
                     }
                 }
             }
@@ -2245,6 +2423,16 @@ fn json_string(s: &str) -> Value {
 
 #[derive(Debug)]
 pub struct ApiError(pub anyhow::Error);
+
+pub(crate) fn tool_error(code: &str) -> Value {
+    let mut body = json!({"error":code,"code":code,"message":code,
+        "retryable":matches!(code,"outcome_unknown" | "run_reconciling" | "rate_limited")});
+    if code == "run_reconciling" {
+        body["message"] = json!("Read box_get_run.recovery. Wait for confirmation or retry only the pending tool with its original input. Observe again before issuing new commands.");
+        body["retry_after_ms"] = json!(1000);
+    }
+    body
+}
 impl From<anyhow::Error> for ApiError {
     fn from(e: anyhow::Error) -> Self {
         Self(e)
@@ -2268,7 +2456,7 @@ impl IntoResponse for ApiError {
         (
             status,
             [(header::CACHE_CONTROL, "no-store")],
-            Json(json!({"error":code,"code":code,"retryable":code=="outcome_unknown"})),
+            Json(tool_error(&code)),
         )
             .into_response()
     }

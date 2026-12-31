@@ -268,7 +268,58 @@ pub fn encode<T: Serialize + ?Sized>(v: &T) -> Vec<u8> {
     bytes
 }
 pub fn canonical(v: &Value) -> Vec<u8> {
-    fn sorted(v: &Value, out: &mut Vec<u8>) {
+    canonical_inner(v, None)
+}
+
+// A separate, bounded encoder per journal writer or replay reader. Reuse
+// bytes only for the exact matching prefix; mutable actions can change at
+// any index. This never skips a field or changes the bytes being hashed.
+#[derive(Default)]
+struct EncodedList {
+    rows: Vec<Value>,
+    ends: Vec<usize>,
+    bytes: Vec<u8>,
+}
+impl EncodedList {
+    fn encode(&mut self, values: &[Value]) -> &[u8] {
+        let common = self.rows.iter().zip(values).take_while(|(a,b)| a == b).count();
+        self.rows.truncate(common);
+        self.ends.truncate(common);
+        self.bytes.truncate(self.ends.last().copied().unwrap_or(0));
+        if common == 0 {
+            self.bytes.push(b'[');
+        }
+        for (i, value) in values.iter().enumerate().skip(common) {
+            if i > 0 { self.bytes.push(b','); }
+            self.bytes.extend(canonical(value));
+            self.ends.push(self.bytes.len());
+            self.rows.push(value.clone());
+        }
+        self.bytes.push(b']');
+        &self.bytes
+    }
+}
+
+#[derive(Default)]
+pub struct FrameEncoder {
+    events: EncodedList,
+    actions: EncodedList,
+}
+impl FrameEncoder {
+    pub fn encode(&mut self, world: &Value) -> Vec<u8> {
+        if world["sceneId"] == box_physics::GARDEN_MAZE_ID {
+            canonical_inner(world, Some(self))
+        } else {
+            canonical(world)
+        }
+    }
+    pub fn event_digest(&mut self, events: &[Value]) -> String {
+        hash(self.events.encode(events))
+    }
+}
+
+fn canonical_inner(v: &Value, logs: Option<&mut FrameEncoder>) -> Vec<u8> {
+    fn sorted(v: &Value, out: &mut Vec<u8>, mut logs: Option<&mut FrameEncoder>) {
         match v {
             Value::Object(map) => {
                 out.push(b'{');
@@ -289,7 +340,11 @@ pub fn canonical(v: &Value) -> Vec<u8> {
                     ))
                     .unwrap();
                     out.push(b':');
-                    sorted(value, out);
+                    match (logs.as_deref_mut(), k.as_str(), value.as_array()) {
+                        (Some(cache), "events", Some(rows)) => out.extend_from_slice(cache.events.encode(rows)),
+                        (Some(cache), "actions", Some(rows)) => out.extend_from_slice(cache.actions.encode(rows)),
+                        _ => sorted(value, out, None),
+                    }
                 }
                 out.push(b'}')
             }
@@ -299,7 +354,7 @@ pub fn canonical(v: &Value) -> Vec<u8> {
                     if i != 0 {
                         out.push(b',')
                     }
-                    sorted(v, out)
+                    sorted(v, out, None)
                 }
                 out.push(b']')
             }
@@ -309,7 +364,7 @@ pub fn canonical(v: &Value) -> Vec<u8> {
         }
     }
     let mut out = Vec::new();
-    sorted(v, &mut out);
+    sorted(v, &mut out, logs);
     out
 }
 
@@ -515,6 +570,29 @@ pub fn database_path(file: &Path) -> std::io::Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cached_frames_are_byte_identical_on_append_update_truncation_and_replacement() {
+        let mut enc = FrameEncoder::default();
+        let mut world = json!({"sceneId":box_physics::GARDEN_MAZE_ID,
+            "actions":[], "events":[], "metadata":{"events":[1],"actions":["nested"]}});
+        for i in 0..18 {
+            world["actions"].as_array_mut().unwrap().push(json!({"status":"pending","x":i,"id":"北门"}));
+            world["events"].as_array_mut().unwrap().push(json!({"seq":i,"value":[1.23,true,null]}));
+            assert_eq!(enc.encode(&world),canonical(&world));
+            world["actions"][i / 2]["status"] = json!("completed");
+            assert_eq!(enc.encode(&world),canonical(&world));
+            assert_eq!(enc.event_digest(array(&world["events"])),hash(canonical(&world["events"])));
+        }
+        world["events"][3]["seq"] = json!(99);
+        world["actions"].as_array_mut().unwrap().truncate(4);
+        assert_eq!(enc.encode(&world),canonical(&world));
+        world["events"] = json!([]);
+        world["actions"] = json!([{"z":2,"a":1}]);
+        assert_eq!(enc.encode(&world),canonical(&world));
+        world["actions"] = json!([{"a":1,"z":2}]);
+        assert_eq!(enc.encode(&world),canonical(&world));
+    }
+
     use super::*;
     use std::sync::mpsc;
     use tokio::{sync::oneshot, time::timeout};

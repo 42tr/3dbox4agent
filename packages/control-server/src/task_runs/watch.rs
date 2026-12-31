@@ -71,6 +71,7 @@ async fn panel(State(s): State<RunService>, Path(id): Path<String>, h: HeaderMap
                 | "can_observe"
                 | "conditions"
                 | "result"
+                | "reason"
                 | "config"
                 | "maze_score"
         )

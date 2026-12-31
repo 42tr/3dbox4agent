@@ -41,6 +41,8 @@ COPY packages/backend/src ./packages/backend/src
 COPY packages/control-server/Cargo.toml ./packages/control-server/
 COPY packages/control-server/src ./packages/control-server/src
 COPY packages/control/schemas ./packages/control/schemas
+COPY packages/control/src/invitation-client.js ./packages/control/src/invitation-client.js
+COPY sdk/python/box_agent/invitation.py ./sdk/python/box_agent/invitation.py
 COPY packages/control/proto ./packages/control/proto
 COPY packages/console/static ./packages/console/static
 COPY packages/world/native/physics ./packages/world/native/physics
@@ -123,6 +125,7 @@ CMD ["threebox-backend", "console"]
 FROM console-files AS standalone-rust
 COPY examples/experiments/policy-acceptance-*.json ./examples/experiments/
 ENV BOX_DATA_DIR=/var/lib/3dbox
+ENV BOX_DEPLOYMENT_DRAIN_FILE=/tmp/3dbox-deployment-drain
 VOLUME ["/var/lib/3dbox"]
 HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --retries=3 CMD ["threebox-backend", "healthcheck"]
 CMD ["threebox-backend", "standalone"]

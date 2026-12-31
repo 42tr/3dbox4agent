@@ -1,0 +1,22 @@
+# A separate native client on the Docker host. Read the existing token file
+# at startup, never place the token in a process argument or environment.
+serverAddr = "{{ .Envs.BOX_FRP_SERVER }}"
+serverPort = 7000
+loginFailExit = false
+auth.method = "token"
+auth.tokenSource.type = "file"
+auth.tokenSource.file.path = "{{ .Envs.BOX_FRP_TOKEN_FILE }}"
+transport.tls.enable = true
+transport.dialServerTimeout = 8
+transport.tcpMuxKeepaliveInterval = 10
+log.level = "warn"
+log.to = "./state/frpc-standby.log"
+log.maxDays = 5
+log.disablePrintColor = true
+
+[[proxies]]
+name = "3dbox-host-standby-18787"
+type = "tcp"
+localIP = "127.0.0.1"
+localPort = 8787
+remotePort = 18787

@@ -21,10 +21,12 @@ pub(crate) mod primitive;
 #[path="primitive_flight.rs"]
 mod flight;
 
+// A hard garden run allows 3,600 ticks, including two-tick half moves.
+const GARDEN_ACTIONS:usize=1800;
 const MAX_TICK: u32=10_000_000;
 fn invalid() -> Error {Error::from_reason("invalid world actions input")}
 fn tick(value:f64)->Result<u32>{if !value.is_finite()||value<0.0||value>MAX_TICK as f64||value.fract()!=0.0{return Err(invalid());}Ok(value as u32)}
-fn index(value:f64)->Result<usize>{if !(0.0..1000.0).contains(&value)||value.fract()!=0.0{return Err(invalid());}Ok(value as usize)}
+fn index(value:f64)->Result<usize>{if !(0.0..GARDEN_ACTIONS as f64).contains(&value)||value.fract()!=0.0{return Err(invalid());}Ok(value as usize)}
 
 #[derive(Clone,Copy,PartialEq,Deserialize,Serialize)]
 #[serde(rename_all="snake_case")]
@@ -167,7 +169,7 @@ impl Action {
 struct Patch {status:Option<Status>,updated_tick:Option<u32>,reason:Option<String>,resume_task_id:Option<String>,progress:Option<u32>,phase:Option<Phase>,energy_added:Option<f64>,result:Option<ScanResult>}
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Initial {#[serde(default="crate::default_world_size",rename="worldSize")]world_size:f64,tick:u32,agents:Vec<String>,actions:Vec<Action>}
+struct Initial {#[serde(default,rename="sceneId")]scene_id:Option<String>,#[serde(default="crate::default_world_size",rename="worldSize")]world_size:f64,tick:u32,agents:Vec<String>,actions:Vec<Action>}
 #[derive(Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 struct StationaryContext {tick:u32,resume_agent:bool}
@@ -201,6 +203,7 @@ impl WorldActivationTicket {
 #[napi]
 #[derive(Clone)]
 pub struct WorldActions {
+    limit:usize,
     world_size:f64,
     checkpoint_id: u64,actions:Vec<Action>,agents:HashSet<String>,indices:HashMap<(String,String),usize>,last_tick:u32,
     stationary_binding:Option<[u64;5]>,stationary_ticks:HashMap<usize,u32>,activation_binding:Option<[u64;6]>,activation_ticket:Option<u64>,lifecycle_binding:Option<[u64;6]>,closed:bool}
@@ -519,7 +522,8 @@ impl WorldActions {
     pub fn new(input:String)->Result<Self>{
         if input.len()>4*1024*1024{return Err(invalid());}
         let initial:Initial=serde_json::from_str(&input).map_err(|_|invalid())?;
-        if !crate::valid_world_size(initial.world_size)||initial.tick>MAX_TICK||initial.agents.is_empty()||initial.agents.len()>50||initial.actions.len()>1000{return Err(invalid());}
+        let limit=if initial.scene_id.as_deref()==Some(crate::GARDEN_MAZE_ID){GARDEN_ACTIONS}else{1000};
+        if !crate::valid_world_size(initial.world_size)||initial.tick>MAX_TICK||initial.agents.is_empty()||initial.agents.len()>50||initial.actions.len()>limit{return Err(invalid());}
         let mut agents=HashSet::new();for a in initial.agents{if !token(&a)||!agents.insert(a){return Err(invalid());}}
         let mut indices=HashMap::new();for(i,a)in initial.actions.iter().enumerate(){
             if !agents.contains(&a.agent_id)||a.target_agent_id.as_ref().is_some_and(|id|!agents.contains(id))||!a.valid(initial.tick,initial.world_size)||indices.insert((a.agent_id.clone(),a.request_id.clone()),i).is_some(){return Err(invalid());}
@@ -532,7 +536,7 @@ impl WorldActions {
         // has already participated in this snapshot's tick. Forks must not
         // reopen that tick when rebuilding runtime-only native ownership.
         let stationary_ticks=initial.actions.iter().enumerate().filter(|(_,a)|a.status==Status::Accepted&&(matches!(a.kind,Kind::Scan|Kind::Rescue)&&a.progress.is_some_and(|n|n>0)||a.kind==Kind::Charge&&matches!(a.phase,Some(Phase::Waiting|Phase::Charging)))).map(|(i,_)|(i,initial.tick)).collect();
-        Ok(Self{ world_size:initial.world_size, checkpoint_id: crate::world_checkpoint::identity(),actions:initial.actions,agents,indices,last_tick:initial.tick,stationary_binding:None,stationary_ticks,activation_binding:None,activation_ticket:None,lifecycle_binding:None,closed:false})
+        Ok(Self{ limit,world_size:initial.world_size, checkpoint_id: crate::world_checkpoint::identity(),actions:initial.actions,agents,indices,last_tick:initial.tick,stationary_binding:None,stationary_ticks,activation_binding:None,activation_ticket:None,lifecycle_binding:None,closed:false})
     }
     #[napi]
     pub fn submit(&mut self,input:String,now:f64)->Result<String>{
@@ -544,7 +548,7 @@ impl WorldActions {
             if !self.actions[*i].same_intent(&a){return Err(invalid());}
             return Ok(serde_json::json!({"index":i,"duplicate":true}).to_string());
         }
-        if self.actions.len()>=1000||!a.valid(now,self.world_size){return Err(invalid());}
+        if self.actions.len()>=self.limit||!a.valid(now,self.world_size){return Err(invalid());}
         let i=self.actions.len();self.indices.insert((a.agent_id.clone(),a.request_id.clone()),i);self.actions.push(a);self.last_tick=now;
         Ok(serde_json::json!({"index":i,"duplicate":false}).to_string())
     }
@@ -799,7 +803,7 @@ impl WorldActions {
     pub(crate) fn lookup(&self, agent: &str, request: &str) -> Option<usize> {
         self.indices.get(&(agent.to_owned(), request.to_owned())).copied()
     }
-    pub(crate) fn len(&self) -> usize { self.actions.len() }
+    pub(crate) fn full(&self) -> bool { self.actions.len() >= self.limit }
     pub(crate) fn interruption_event(&self, index: usize, name: &str) -> Result<serde_json::Value> {
         let action = self.actions.get(index).ok_or_else(invalid)?;
         Self::lifecycle_action_fact(action, name, action.status)
