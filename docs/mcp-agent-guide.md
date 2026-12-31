@@ -124,6 +124,8 @@
 
 读取 `box_get_run.budget` 或 `box_observe.budget` 可看到剩余步数、动作次数和总时限。花园迷宫上限为 1,800 次动作，其他场景为 1,000 次。电量和预算分别计算，巡游车电量降至 5 或以下后无法继续探索，返回 `result.reason=low_battery`。
 
+收到 `rate_limited` 时，按 `retry_after_ms` 等待 1 秒，用完全相同的请求编号和参数重试。HTTP 返回 429 或 503 且有 `Retry-After` 时，按该秒数等待。内置 MCP 客户端最多重试两次，每次最多等待 5 秒。签发邀请遇到 `invitation_limit` 时，先清理未使用的邀请或等待小时额度恢复。
+
 若收到 `outcome_unknown` 或 `run_reconciling`，先查 `box_get_run`。只用 `recovery.tool` 和 `recovery.input` 原样重试，或等待服务端确认。普通运行在身份、控制版本和时限仍有效时，自动核对派工、提交动作、推进和组合请求，重试间隔依次约 3、6、12 秒。连续三次仍无法确认则以 `command_confirmation_failed` 结束。恢复可能只确认了部分步数，先观察再继续。暂停、控制版本变更和评测运行不会自动重放。
 
 观察、派工和提交动作的 `run` 仅包含上述四个进度字段。派工和推进传 `request_id`、最新的 `control_epoch` 与 `expected_revision`。提交动作传 `control_epoch`，请求 ID 放在 `action.requestId`。迷宫运行按[六站巡游](#迷宫六站巡游)或[自主探索](#迷宫自主探索)规则续接。其他场景的普通派工恢复时遍历 `observation.active`，以 `view=agent`、`agent_id=assignee` 查看各设备。仅当设备状态为 `assigned` 且没有对应任务的 `pending` 或 `accepted` 动作时才补交 `execute_task`。参考[控制循环](../packages/control/src/transport-agent.js)。

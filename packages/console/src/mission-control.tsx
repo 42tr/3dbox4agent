@@ -423,12 +423,14 @@ function App(){
   const current=readToolRoute();
   if(!hash||current?.title===title)return;
   if(current)history.replaceState(history.state,'','#'+hash);
-  else history.pushState({...history.state,missionTools:true},'','#'+hash);
+  else history.pushState({...history.state,missionTools:performance.timeOrigin},'','#'+hash);
   navigateTools();
  };
  const closeTools=()=>{
   if(!readToolRoute())return;
-  if(history.state?.missionTools){
+  // A reload preserves history.state, but back() can now leave the document
+  // and abort outstanding requests, including unsent invitation cleanup.
+  if(history.state?.missionTools===performance.timeOrigin){
    setToolRoute(null);
    history.back();
   }else{

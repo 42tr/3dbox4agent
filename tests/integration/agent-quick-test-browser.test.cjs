@@ -18,11 +18,20 @@ const copy=async(page,name)=>{
   return page.evaluate(()=>window.copied);
 };
 async function post(url,token,body,expected=200){
-  const res=await fetch(url,{method:'POST',redirect:'error',signal:AbortSignal.timeout(35000),
-    headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(body)});
-  const data=await res.json();
-  assert.equal(res.status,expected,data.code||'unexpected response');
-  return data;
+  const payload=JSON.stringify(body);
+  for(let attempt=0;;attempt++){
+    const res=await fetch(url,{method:'POST',redirect:'error',signal:AbortSignal.timeout(35000),
+      headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:payload});
+    const data=await res.json();
+    if(expected===200&&res.status===429&&data.code==='rate_limited'&&attempt<3){
+      assert.equal(res.headers.get('Retry-After'),'1');
+      assert.equal(data.retry_after_ms,1000);
+      await new Promise(resolve=>setTimeout(resolve,data.retry_after_ms));
+      continue;
+    }
+    assert.equal(res.status,expected,data.code||'unexpected response');
+    return data;
+  }
 }
 async function finish(call,run,aux=false){
   const result=await driveRun(call,run,tasks=>run.scene_id===orders?
@@ -143,10 +152,31 @@ async function check(page,server,password){
   await page.evaluate(()=>window.copied=null);
   await click(guide,'复制接入提示词');
   const late=await delayed.promise;
+  assert.equal(late.status,'waiting');
+  assert(late.id&&late.code);
+  const path='/runs/v1/invitations/'+late.id;
+  let interrupted=false;
+  await page.route(base+'/console-api'+path,route=>{
+    assert.equal(route.request().method(),'DELETE');
+    interrupted=true;
+    return route.fulfill({status:503,headers:{'Retry-After':'1'},contentType:'text/html',body:'Unavailable'});
+  },{times:1});
+  const documentStart=await page.evaluate(()=>performance.timeOrigin);
   await close();
-  const cleanup=page.waitForResponse(r=>r.url().endsWith('/invitations/'+late.id)&&r.request().method()==='DELETE');
+  assert.equal(await page.evaluate(()=>performance.timeOrigin),documentStart,'closing a reloaded panel must preserve in-flight requests');
   release.resolve();
-  assert.equal((await (await cleanup).json()).status,'revoked');
+  // Assert the durable result. A keepalive fetch can outlive its initiating
+  // component and a single DELETE response need not be the successful one.
+  let status='waiting';
+  const cleanupStarted=performance.now();
+  for(let i=0;i<60&&status==='waiting';i++){
+    await new Promise(resolve=>setTimeout(resolve,100));
+    status=(await server.request(path)).status;
+  }
+  assert(interrupted,'simulate an unavailable gateway during cleanup');
+  assert.equal(status,'revoked');
+  assert(performance.now()-cleanupStarted>=950,'respect Retry-After on cleanup');
+  await post(base+'/control/runs/v1/invitations/claim',late.code,{request_id:randomUUID()},410);
   assert.equal(await page.evaluate(()=>window.copied),null);
   console.log('Preview, fallback, pending copy reuse, revocation and stale response passed');
 

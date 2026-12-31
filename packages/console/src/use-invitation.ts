@@ -74,6 +74,23 @@ async function lookup(scene:QuickScene,id:string,mcp:boolean,signal?:AbortSignal
   return data;
 }
 
+// Only revoke the unused receipt returned by this issuance. DELETE is
+// idempotent and the server refuses to revoke an already claimed invitation.
+async function discardUnused(id:string){
+  for(let attempt=0;attempt<4;attempt++){
+    try{
+      await runRequest(root+'/'+id,{method:'DELETE',keepalive:true,signal:AbortSignal.timeout(8000)});
+      return;
+    }catch(error){
+      const {status,retryAfter}=error as {status?:number;retryAfter?:number};
+      const transient=error instanceof TypeError||error instanceof DOMException&&error.name==='TimeoutError'
+        ||status!==undefined&&[408,429,500,502,503,504].includes(status);
+      if(!transient||attempt===3)return;
+      await new Promise(resolve=>window.setTimeout(resolve,Math.max(retryAfter||0,retryDelay(500,attempt))));
+    }
+  }
+}
+
 async function stage(scene:QuickScene,id:string){
   const response=await runRequest<{scene_id:string;scene_sha256:string;request_id:string}>('/prompt-runs/'+id,{
     method:'POST',body:submission(scene)
@@ -200,8 +217,8 @@ export function useConnection(scene:QuickScene,row:Receipt,mcp:boolean,authentic
           method:'POST',body:submission(scene)
         });
         if(ticket!==generation.current||!matches(scene,data)){
-          // A different scene was selected while the request was in flight.
-          void runRequest(root+'/'+data.id,{method:'DELETE',keepalive:true}).catch(()=>{});
+          // The panel closed or the selected scene changed during issuance.
+          if(data.id)void discardUnused(data.id);
           if(ticket===generation.current)throw Error('scene_version_changed');
           return;
         }
