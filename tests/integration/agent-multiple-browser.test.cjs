@@ -110,8 +110,13 @@ async function check(page,server){
   assert.equal(progress.tick,4);
   await running(first.id,4);
   await running(second.id,0);
+  const watchPath=run=>{
+    const {hash}=new URL(run.console_url);
+    assert.match(hash,new RegExp('^#run='+run.run_id+'&watch=[a-f0-9]{64}$'));
+    return '/'+hash;
+  };
   for(const [id,grant] of [[first.id,a],[second.id,b]]){
-    assert.equal(await card(id).getByRole('link',{name:'查看运行'}).getAttribute('href'),'/#run='+grant.run.run_id);
+    assert.equal(await card(id).getByRole('link',{name:'查看运行'}).getAttribute('href'),watchPath(grant.run));
     await button(card(id),'复制续接提示词').waitFor();
   }
   const capture=async name=>{
@@ -136,7 +141,7 @@ async function check(page,server){
   assert.equal((await run(b.run.run_id)).status,'running');
   assert.equal((await advance(b)).tick,4);
   await server.request('/runs/v1/invitations/tools/box_advance',a.access_token,{run_id:a.run.run_id},403);
-  assert.equal(await card(first.id).getByRole('link',{name:'查看回放'}).getAttribute('href'),'/#run='+a.run.run_id);
+  assert.equal(await card(first.id).getByRole('link',{name:'查看回放'}).getAttribute('href'),watchPath(a.run));
   assert((await copy(card(second.id),'复制续接提示词')).includes(b.run.run_id));
   // The second run can still be controlled, including after another tab pauses it.
   await server.request('/runs/v1/runs/'+b.run.run_id+'/commands/pause_run',server.operator,
@@ -157,6 +162,9 @@ async function check(page,server){
   const mcp=mcpClient(server.consoleBase+'/control/mcp/control',token,AbortSignal.timeout(60000));
   const one=await mcp('create_run',alpha),two=await mcp('create_run',beta);
   await Promise.all([alpha,beta].map(({request_id})=>running(request_id)));
+  for(const [id,run] of [[alpha.request_id,one],[beta.request_id,two]]){
+    assert.equal(await card(id).getByRole('link',{name:'查看运行'}).getAttribute('href'),watchPath(run));
+  }
   // An inconclusive response must leave the other card usable and a retry
   // must have exactly the same identity and target.
   const attempts=[];
@@ -193,6 +201,7 @@ async function check(page,server){
   await click(dialog,'已配置 MCP');
   await card(alpha.request_id).getByText(/无法唯一确定本次运行/).waitFor();
   assert.equal(await button(card(alpha.request_id),'结束接入').count(),0);
+  assert.equal(await card(alpha.request_id).getByRole('link',{name:/查看运行|查看回放/}).count(),0);
   assert.equal((await run(active.run_id)).status,'running');
   await cancelled(beta.request_id);
   console.log('An ambiguous MCP request never selects a target for cancellation');

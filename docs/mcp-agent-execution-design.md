@@ -138,7 +138,7 @@ flowchart LR
   "phase": "waiting_for_agent",
   "control_epoch": 1,
   "world_revision": 0,
-  "console_url": "https://console.example.com/#run=run-uuid",
+  "console_url": "https://console.example.com/#run=run-uuid&watch=read-only-key",
   "event_cursor": 2,
   "next_actions": ["box_observe"]
 }
@@ -249,7 +249,7 @@ ObjectiveEvaluator 读取权威 World 状态，而不是 Agent 自述：
 - 顶部显示目标、接入身份、执行来源、阶段、已完成条件、tick 和时间预算。
 - 三维场景继续展示设备、路线、动作和任务状态；点击时间线事件跳到对应设备、任务或回放帧。
 - 时间线分辨“Agent 提交摘要”“Control 调用记录”“World 执行事实”；工具被接受不等于动作已完成。
-- 支持 `#run=<runId>` 深链接。打开链接后校验 Console 身份，再获取观察凭据；链接本身不授予访问权。
+- 普通 Agent 运行返回 `#run=<runId>&watch=<只读凭证>`，完整链接可免登录查看本轮画面、执行记录和回放。只有 `#run=<runId>` 的链接仍校验 Console 管理员身份。详见[账号与观察权限](console-login.md)。
 - 管理暂停、恢复、取消经过 RunService；不允许 Console 和外部 Agent 同时独立推进同一会话。
 
 MCP 只能自动记录经过 Control 的工具输入输出和世界变化。外部 Agent 的聊天内容、隐藏推理或其他工具调用不会自动可见；需要展示的计划和解释通过 `box_record_note` 或命令的可选摘要字段提交。摘要不是验收依据。

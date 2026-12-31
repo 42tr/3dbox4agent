@@ -31,6 +31,7 @@ use uuid::Uuid;
 mod archive;
 mod invitations;
 mod maze;
+mod watch;
 #[path = "leaderboard.rs"]
 mod leaderboard;
 #[path = "evaluations/mod.rs"]
@@ -349,6 +350,7 @@ impl RunService {
         let stopping = out["status"] == "stopping";
         let maze_actions = maze::enabled(&out).then(|| maze::next_actions(&out));
         let can_observe = out["session"]["observer_token"].is_string() && !finished;
+        let link = watch::path(&out);
         let o = out.as_object_mut().unwrap();
         for key in [
             "session",
@@ -373,11 +375,7 @@ impl RunService {
         if out["config"]["experiment"].is_object() && finished {
             out["runtime_digest"] = json!(leaderboard::runtime_digest(&out));
         }
-        out["console_url"] = json!(format!(
-            "{}/#run={}",
-            self.console_url.trim_end_matches('/'),
-            out["run_id"].as_str().unwrap()
-        ));
+        out["console_url"] = json!(format!("{}{link}", self.console_url.trim_end_matches('/')));
         out["can_observe"] = json!(can_observe);
         out["next_actions"] = if finished {
             json!(["box_get_events"])
@@ -430,7 +428,10 @@ impl RunService {
     // independently of the current page and never expose it to an integration.
     fn panel(&self, p: &Principal, id: &str) -> Result<Value> {
         ensure!(p.operator, "forbidden");
-        let mut run = self.summarize(self.authorized(p, id)?);
+        self.panel_data(self.authorized(p, id)?)
+    }
+    fn panel_data(&self, run: Value) -> Result<Value> {
+        let mut run = self.summarize(run);
         run.as_object_mut().unwrap().remove("baseline");
         let experiment = run["config"]["experiment"].clone();
         let exploration = if maze::enabled(&run) { Some(json!({
@@ -2108,15 +2109,19 @@ impl RunService {
     }
     pub async fn observer(&self, p: &Principal, id: &str) -> Result<Value> {
         ensure!(p.operator, "forbidden");
-        let r = self.authorized(p, id)?;
-        ensure!(!terminal(&r), "run_not_writable");
+        Self::observer_access(&self.authorized(p, id)?)
+    }
+    fn observer_access(r: &Value) -> Result<Value> {
+        ensure!(!terminal(r), "run_not_writable");
         Ok(
             json!({"format":"3dbox-observer-access-v1","sessionId":r["session"]["id"],"observerToken":r["session"]["observer_token"]}),
         )
     }
     fn report_file(&self, p: &Principal, id: &str) -> Result<(PathBuf, Option<String>)> {
         ensure!(p.operator, "forbidden");
-        let run = self.authorized(p, id)?;
+        self.archive_file(id, &self.authorized(p, id)?)
+    }
+    fn archive_file(&self, id: &str, run: &Value) -> Result<(PathBuf, Option<String>)> {
         ensure!(run["archive_status"] == "ready", "replay_unavailable");
         let path = self.data_dir.join(format!("task-{id}.json"));
         Ok((path, run["artifact_sha256"].as_str().map(str::to_owned)))
@@ -2343,6 +2348,7 @@ pub fn router<S: Clone + Send + Sync + 'static>(svc: RunService) -> Router<S> {
         .route("/runs/v1/tools/{tool}", post(tool_call))
         .layer(middleware::from_fn_with_state(svc.clone(), auth))
         .merge(invitations::agent().layer(middleware::from_fn(check_source)))
+        .merge(watch::router().layer(middleware::from_fn(check_source)))
         .layer(DefaultBodyLimit::max(16384))
         .with_state(svc)
 }
@@ -2484,12 +2490,54 @@ async fn stream(
         return Err(anyhow!("forbidden").into());
     }
     let token = bearer(&h).unwrap().to_string();
+    event_stream(s, id, q.after, StreamAccess::Authenticated { token, operator: p.operator })
+}
+
+enum StreamAccess {
+    Authenticated { token: String, operator: bool },
+    Watch,
+}
+
+fn event_stream(
+    s: RunService,
+    id: String,
+    after: u64,
+    access: StreamAccess,
+) -> std::result::Result<Response, ApiError> {
     let permit = s
         .streams
         .clone()
         .try_acquire_owned()
         .map_err(|_| ApiError(anyhow!("rate_limited")))?;
-    let events = async_stream::stream! {let _permit=permit;let mut cursor=q.after;loop{if s.authenticate(&token).is_err(){break}let batch=match s.store.events(&id,cursor,100){Ok(v)=>v,Err(_)=>break};for mut e in batch{cursor=e["seq"].as_u64().unwrap();if !p.operator&&e["kind"]=="world.updated"{e["payload"]=json!({"scope":"console_only"})}yield Ok::<_,std::convert::Infallible>(Event::default().id(cursor.to_string()).event("run").data(e.to_string()));}tokio::time::sleep(Duration::from_millis(200)).await;}};
+    let events = async_stream::stream! {
+        let _permit = permit;
+        let mut cursor = after;
+        loop {
+            if let StreamAccess::Authenticated { token, .. } = &access {
+                if s.authenticate(token).is_err() { break; }
+            }
+            let Ok(batch) = s.store.events(&id, cursor, 100) else { break };
+            let catching_up = batch.len() == 100;
+            for mut e in batch {
+                cursor = e["seq"].as_u64().unwrap();
+                match access {
+                    StreamAccess::Watch => watch::project_event(&mut e),
+                    StreamAccess::Authenticated { operator: false, .. } if e["kind"] == "world.updated" => {
+                        e["payload"] = json!({"scope":"console_only"});
+                    }
+                    _ => {}
+                }
+                yield Ok::<_,std::convert::Infallible>(Event::default()
+                    .id(cursor.to_string()).event("run").data(e.to_string()));
+                if matches!(access, StreamAccess::Watch) && e["kind"] == "run.finished" { return; }
+            }
+            if catching_up {
+                tokio::task::yield_now().await;
+            } else {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+        }
+    };
     let mut response = Sse::new(events)
         .keep_alive(KeepAlive::default().interval(Duration::from_secs(10)))
         .into_response();

@@ -10,7 +10,7 @@ export type Progress={
   config:{seed:number;physics_mode:string;maze_mode?:'explore';maze_difficulty?:string}; objective:QuickScene['template']['objective'];
   maze_score?:MazeScore;
   status:'waiting'|'expired'|'revoked'|'starting'|'running'|'stopping'|'completed'|'failed'|'timeout'|'cancelled';
-  run_id?:string;control_epoch?:number;phase?:string;tick?:number;archive_status?:string;reason?:string;
+  run_id?:string;console_path?:string;control_epoch?:number;phase?:string;tick?:number;archive_status?:string;reason?:string;
   result?:{success:boolean;reason:string};
 };
 type Invitation=Progress & {id:string;server_time:number;expires_at:number;resume_until?:number};

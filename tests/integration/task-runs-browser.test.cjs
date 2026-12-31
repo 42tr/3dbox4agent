@@ -464,7 +464,10 @@ async function verifyContentionResults(page,url,base,token) {
     });
     const observationLink = new URL(run.console_url);
     const observationPath = '/#run=' + run.run_id;
-    assert.equal(observationLink.pathname + observationLink.search + observationLink.hash, observationPath);
+    const watch = new URLSearchParams(observationLink.hash.slice(1)).get('watch');
+    assert.match(watch,/^[a-f0-9]{64}$/);
+    assert.equal(observationLink.pathname + observationLink.search + observationLink.hash, observationPath+'&watch='+watch);
+    const guestUrl = new URL(observationLink.hash,url).href;
     const observationUrl = new URL(observationPath, url).href;
     const args = {run_id: run.run_id, control_epoch: run.control_epoch};
     const note = '先由无人机巡检北侧设备区，再安排备件运输和维修，最后复核设备状态。';
@@ -480,6 +483,27 @@ async function verifyContentionResults(page,url,base,token) {
     const browserRequests = [];
     page.on('request',request=>{if(request.url().includes('/console-api/'))browserRequests.push(request);});
     page.on('pageerror', error => errors.push(error.message));
+    // The complete Agent link opens the read-only viewer. An ID on its own
+    // still takes the operator through the normal login and return flow.
+    await page.goto(guestUrl);
+    const guestSource=page.locator('.mc-source').filter({hasText:/^只读世界服务$/});
+    await guestSource.waitFor();
+    await page.locator('.mc-feed').getByText(note,{exact:true}).waitFor();
+    assert.equal(page.url(),guestUrl);
+    assert.equal(await page.evaluate(()=>observerRunId),run.run_id);
+    assert.equal(await page.getByRole('button',{name:'停止运行',exact:true}).count(),0);
+    assert.equal(await page.evaluate(key=>JSON.stringify([sessionStorage,localStorage]).includes(key),watch),false);
+    assert(!(await page.getByRole('link',{name:'登录',exact:true}).first().getAttribute('href')).includes(watch));
+    await page.reload();
+    await guestSource.waitFor();
+    assert.equal(page.url(),guestUrl);
+    assert.deepEqual(await context.cookies(),[]);
+    assert.equal(browserRequests.length,0);
+    const badUrl=guestUrl.slice(0,-1)+(guestUrl.endsWith('0')?'1':'0');
+    await page.goto(badUrl);
+    await page.locator('.mc-feed').getByRole('alert').filter({hasText:'观察链接无效'}).waitFor();
+    assert.equal(page.url(),badUrl);
+    assert.equal(browserRequests.length,0);
     await page.goto(observationUrl);
     await page.waitForURL('**/login?**');
     assert.equal(new URL(page.url()).searchParams.get('returnTo'),observationPath);
@@ -771,10 +795,26 @@ async function verifyContentionResults(page,url,base,token) {
     assert(sessionCookie.httpOnly&&sessionCookie.sameSite==='Lax');
     assert(browserRequests.length>0);
     for(const request of browserRequests)assert.equal(request.headers().authorization,undefined);
+    const sharedReplay=await context.newPage();
+    sharedReplay.on('pageerror',error=>errors.push(error.message));
+    const reportRequest=sharedReplay.waitForRequest(r=>r.url()===url+'/control/runs/v1/watch/'+run.run_id+'/report');
+    await sharedReplay.goto(guestUrl);
+    await sharedReplay.locator('.mc-source').filter({hasText:/^导入回放$/}).waitFor();
+    const headers=await (await reportRequest).allHeaders();
+    assert.equal(headers.authorization,'Bearer '+watch);
+    assert.equal(headers.cookie,undefined);
+    await sharedReplay.getByRole('button',{name:'admin · 退出登录',exact:true}).waitFor();
     await replayPage.getByRole('button',{name:'admin · 退出登录',exact:true}).click();
     await replayPage.waitForURL('**/login?**');
     // The original tab must detect logout even if its run has stopped polling.
     await page.waitForURL('**/login?**');
+    // The shared tab loses the administrator session but keeps its own replay access.
+    await sharedReplay.getByRole('link',{name:'登录',exact:true}).first().waitFor();
+    assert.equal(sharedReplay.url(),guestUrl);
+    await sharedReplay.reload();
+    await sharedReplay.locator('.mc-source').filter({hasText:/^导入回放$/}).waitFor();
+    await sharedReplay.locator('.mc-feed').getByText(note,{exact:true}).waitFor();
+    await sharedReplay.close();
     await page.close();
     const denied=await fetch(url+'/console-api/runs/v1/runs/'+run.run_id+'/report',{
       headers:{cookie:'threebox_console_session='+sessionCookie.value},

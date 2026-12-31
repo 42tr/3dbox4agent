@@ -66,7 +66,40 @@ const templates = require('../../packages/control/schemas/quick-tests.v1.json');
     assert(first.access_token===retry.access_token);
     assert.equal(first.tools_url,agent+'/tools/');
     const {run_id}=first.run;
-    assert.equal(first.run.console_url,base+'/#run='+run_id);
+    const link=new URL(first.run.console_url);
+    const watch=new URLSearchParams(link.hash.slice(1)).get('watch');
+    assert.match(watch,/^[a-f0-9]{64}$/);
+    assert.equal(first.run.console_url,base+'/#run='+run_id+'&watch='+watch);
+    assert.equal(first.run.console_url,retry.run.console_url);
+    const shared=base+'/control/runs/v1/watch/'+run_id;
+    const read=(suffix='',options={})=>request(shared+suffix,{token:watch,...options});
+    for(const secret of [first.access_token,waiting.code,req.request_id,server.operator,integration.token]){
+      assert(!link.href.includes(secret));
+    }
+    // No operator cookie or Agent bearer is needed. Neither one substitutes
+    // for the run-specific link, and the link cannot be used for management.
+    await request(shared,{cookie,expected:401});
+    await read('',{token:first.access_token,expected:401});
+    await read('',{token:integration.token,expected:404});
+    await read('',{origin:'https://example.org',expected:403});
+    await read('/report',{expected:409});
+    const panel=await read();
+    assert.equal(panel.run_id,run_id);
+    assert.equal(panel.can_observe,true);
+    assert.doesNotMatch(JSON.stringify(panel),/owner_id|owner_label|control_epoch|session|token|creation_key|credentials|console_url/);
+    const access=await read('/observer');
+    assert.deepEqual(Object.keys(access).sort(),['format','observerToken','sessionId']);
+    assert.notEqual(access.observerToken,watch);
+    const forbiddenStep=await fetch(base+'/control/sessions/'+access.sessionId+'/step',{
+      method:'POST',headers:{authorization:'Bearer '+access.observerToken,'content-type':'application/json'},
+      body:JSON.stringify({count:1}),
+    });
+    assert.equal(forbiddenStep.status,403);
+    await request(base+'/console-api/runs/v1/runs/'+run_id,{token:watch,expected:401});
+    await server.request('/runs/v1/runs',watch,undefined,401);
+    await server.request('/runs/v1/runs/'+run_id+'/commands/cancel_run',watch,{},401);
+    await request(agent+'/tools/box_get_run',{body:{run_id},token:watch,expected:401});
+    assert.equal((await fetch(shared+'/observer',{method:'POST',headers:{authorization:'Bearer '+watch}})).status,405);
     assert.equal(first.run.config.max_ticks,1000);
     assert.equal(first.run.config.max_wall_seconds,900);
     assert.equal(first.run.config.idle_timeout_seconds,300);
@@ -81,6 +114,7 @@ const templates = require('../../packages/control/schemas/quick-tests.v1.json');
     assert.equal(active.status,'running');
     assert.equal(active.run_id,run_id);
     assert.equal(active.control_epoch,first.run.control_epoch);
+    assert.equal(active.console_path,'/'+link.hash);
     assert.equal(active.tick,0);
     assert.deepEqual(first.tools.map(t=>t.name).sort(),['box_advance','box_assign_task','box_get_run','box_observe','box_submit_action']);
     const variants=first.tools.find(t=>t.name==='box_submit_action').inputSchema.properties.action.oneOf;
@@ -111,6 +145,8 @@ const templates = require('../../packages/control/schemas/quick-tests.v1.json');
     const replay=await claim(waiting.code,req);
     assert(replay.access_token===first.access_token);
     assert.equal(replay.run.run_id,run_id);
+    assert.equal(replay.run.console_url,first.run.console_url);
+    assert.equal((await read('/observer')).sessionId,access.sessionId);
     // Claim expiration must not invalidate the already bound run.
     db.prepare('UPDATE task_invitations SET expires_at=0 WHERE id=?').run(waiting.id);
     await claim(waiting.code,req,410);
@@ -123,10 +159,37 @@ const templates = require('../../packages/control/schemas/quick-tests.v1.json');
     assert.equal(done.archive_status,'ready');
     assert.equal((await call('get_run',{run_id})).console_url,first.run.console_url);
     assert.deepEqual((await admin('/'+waiting.id)).result,done.result);
+    const archived=await read();
+    assert.equal(archived.can_observe,false);
+    assert.equal(archived.archive_status,'ready');
+    await read('/observer',{expected:409});
+    const report=await read('/report');
+    assert.equal(report.frames.at(-1).tick,done.tick);
+    const stream=await fetch(shared+'/events/stream?after=1',{
+      headers:{authorization:'Bearer '+watch},signal:AbortSignal.timeout(15000),
+    });
+    assert.equal(stream.status,200);
+    assert.match(stream.headers.get('cache-control'),/no-store/);
+    const raw=await stream.text();
+    const events=raw.split(/\r?\n/).filter(l=>l.startsWith('data:')).map(l=>JSON.parse(l.slice(5)));
+    assert.equal(events[0].seq,2);
+    assert.equal(events.at(-1).seq,archived.event_cursor);
+    assert.equal(events.at(-1).kind,'run.finished');
+    const caughtUp=await fetch(shared+'/events/stream?after='+archived.event_cursor,{
+      headers:{authorization:'Bearer '+watch},signal:AbortSignal.timeout(5000),
+    });
+    assert.equal(caughtUp.status,204);
+    assert.equal((await read('/events/stream?after='+(archived.event_cursor+1),{expected:400})).code,'invalid_run_cursor');
+    assert(events.some(e=>e.kind==='tool.started'&&e.payload.agent_id));
+    assert.doesNotMatch(raw,/actor_id|world_session_id|request_id|command_id|credentials|observerToken/);
+    for(const key of [watch,access.observerToken,first.access_token,waiting.id]){
+      assert(!raw.includes(key)&&!JSON.stringify(report).includes(key));
+    }
     await call('observe',{run_id,view:'coordinator'},403);
     await call('advance',{run_id},403);
     db.prepare("UPDATE task_runs SET body=json_set(body,'$.finished_at',0) WHERE id=?").run(run_id);
     await call('get_run',{run_id},401);
+    assert.equal((await read()).archive_status,'ready');
     const expired=await issue();
     db.prepare('UPDATE task_invitations SET expires_at=0 WHERE id=?').run(expired.id);
     assert.equal((await admin('/'+expired.id)).status,'expired');
@@ -177,6 +240,16 @@ const templates = require('../../packages/control/schemas/quick-tests.v1.json');
     const single=await server.request(byRequest);
     assert.equal(single.run.run_id,one.run_id);
     assert.equal(single.run.control_epoch,one.control_epoch);
+    assert.equal(single.run.console_path,'/'+new URL(one.console_url).hash);
+    const mcpWatch=new URLSearchParams(new URL(one.console_url).hash.slice(1)).get('watch');
+    assert.match(mcpWatch,/^[a-f0-9]{64}$/);
+    assert.notEqual(mcpWatch,watch);
+    const mcpLink=base+'/control/runs/v1/watch/'+one.run_id;
+    assert.equal((await request(mcpLink,{token:mcpWatch})).run_id,one.run_id);
+    for(const part of ['','/observer','/report','/events/stream']){
+      await request(mcpLink+part,{token:watch,expected:404});
+      await read(part,{token:mcpWatch,expected:404});
+    }
     assert(!('owner_id' in single.run || 'credentials' in single.run));
     const other=await server.request('/runs/v1/integrations',server.operator,{label:'other'});
     const two=await create(other.token);
@@ -213,6 +286,10 @@ const templates = require('../../packages/control/schemas/quick-tests.v1.json');
     await claim(expiredResume.code,{request_id:randomUUID()},410);
     db.prepare("UPDATE task_runs SET body=json_set(body,'$.last_active',json_extract(body,'$.last_active')-90) WHERE id=?").run(mazeId);
     const activeAt=lastActivity();
+    // A spectator must not extend an idle Agent's deadline.
+    const mazeWatch=new URLSearchParams(new URL(original.run.console_url).hash.slice(1)).get('watch');
+    for(const part of ['','/observer'])await request(base+'/control/runs/v1/watch/'+mazeId+part,{token:mazeWatch});
+    assert.equal(lastActivity(),activeAt);
     const replacement=await replace();
     assert.equal(replacement.run_id,mazeId);
     assert.equal(replacement.expires_at,activeAt+300);
