@@ -1,6 +1,13 @@
 'use strict';
 
-const delay = ms => new Promise(resolve=>setTimeout(resolve,ms));
+function delay(ms, signal) {
+  signal?.throwIfAborted();
+  return new Promise((resolve,reject)=>{
+    const abort=()=>{clearTimeout(timer);reject(signal.reason)};
+    const timer=setTimeout(()=>{signal?.removeEventListener('abort',abort);resolve()},ms);
+    signal?.addEventListener('abort',abort,{once:true});
+  });
+}
 
 // Use the same wire protocol and retry identifiers in Node and the Console.
 // Never send operator cookies with the integration's bearer token.
@@ -23,7 +30,14 @@ function mcpClient(url, token, signal, randomUUID = () => String(globalThis.cryp
         raw = await response.text();
       } catch (error) {
         if (attempt >= 3 || signal?.aborted) throw error;
-        await delay(300 * attempt);
+        await delay(300 * attempt, signal);
+        continue;
+      }
+      // The edge can reject an MCP call before the server accepts it.
+      // Retain both the JSON-RPC ID and the original tool arguments.
+      const seconds=response.headers.get('retry-after');
+      if (attempt < 3 && [429,503].includes(response.status) && /^[0-9]{1,3}$/.test(seconds)) {
+        await delay(Math.max(300 * attempt, 1000 * Math.min(5, Number(seconds))), signal);
         continue;
       }
       if (!response.ok) throw Object.assign(Error(name+' HTTP '+response.status), {status:response.status});
@@ -33,8 +47,12 @@ function mcpClient(url, token, signal, randomUUID = () => String(globalThis.cryp
       if (!message?.result) throw Error(name+' received an invalid MCP response');
       const result = message.result.structuredContent;
       if (!message.result.isError) return result;
-      if (result?.code !== 'outcome_unknown' || attempt >= 3) throw Object.assign(Error(name+': '+result?.code), {code:result?.code});
-      await delay(300 * attempt);
+      const limited = result?.code === 'rate_limited' && result.retryable === true;
+      if (attempt >= 3 || (!limited && result?.code !== 'outcome_unknown')) {
+        throw Object.assign(Error(name+': '+result?.code), {code:result?.code});
+      }
+      const wait = limited && Number.isSafeInteger(result.retry_after_ms) ? Math.min(5000, result.retry_after_ms) : 0;
+      await delay(Math.max(300 * attempt, wait), signal);
     }
   };
 }

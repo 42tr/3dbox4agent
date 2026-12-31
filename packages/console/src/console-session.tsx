@@ -53,7 +53,10 @@ export async function runRequest<T>(route:string,options:RequestInit={}):Promise
   const response=await consoleFetch('/runs/v1'+route,options);
   if(!response.ok){
     const data=await response.json().catch(()=>null);
-    throw Object.assign(Error(data?.code||data?.error||'请求失败'),{status:response.status});
+    const seconds=response.headers.get('Retry-After')||'';
+    throw Object.assign(Error(data?.code||data?.error||'请求失败'),{
+      status:response.status,retryAfter:/^[0-9]{1,3}$/.test(seconds)?Math.min(5,Number(seconds))*1000:0
+    });
   }
   return response.json();
 }

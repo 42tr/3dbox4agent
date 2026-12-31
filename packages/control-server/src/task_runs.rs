@@ -2427,6 +2427,9 @@ pub struct ApiError(pub anyhow::Error);
 pub(crate) fn tool_error(code: &str) -> Value {
     let mut body = json!({"error":code,"code":code,"message":code,
         "retryable":matches!(code,"outcome_unknown" | "run_reconciling" | "rate_limited")});
+    if code == "rate_limited" {
+        body["retry_after_ms"] = json!(1000);
+    }
     if code == "run_reconciling" {
         body["message"] = json!("Read box_get_run.recovery. Wait for confirmation or retry only the pending tool with its original input. Observe again before issuing new commands.");
         body["retry_after_ms"] = json!(1000);
@@ -2453,14 +2456,35 @@ impl IntoResponse for ApiError {
             "outcome_unknown" | "world_session_lost" => StatusCode::BAD_GATEWAY,
             _ => StatusCode::CONFLICT,
         };
-        (
+        let mut response = (
             status,
             [(header::CACHE_CONTROL, "no-store")],
             Json(tool_error(&code)),
         )
-            .into_response()
+            .into_response();
+        // Only the request-rate window resets every second. A pending
+        // invitation or hourly quota will not be fixed by an immediate retry.
+        if code == "rate_limited" {
+            response
+                .headers_mut()
+                .insert(header::RETRY_AFTER, header::HeaderValue::from_static("1"));
+        }
+        response
     }
 }
+
+#[test]
+fn only_transient_rate_limits_advertise_a_one_second_retry() {
+    let limited = ApiError(anyhow!("rate_limited")).into_response();
+    assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(limited.headers()[header::RETRY_AFTER], "1");
+    assert_eq!(tool_error("rate_limited")["retry_after_ms"], 1000);
+    let quota = ApiError(anyhow!("invitation_limit")).into_response();
+    assert_eq!(quota.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(!quota.headers().contains_key(header::RETRY_AFTER));
+    assert_eq!(tool_error("invitation_limit")["retryable"], false);
+}
+
 type ApiResult = std::result::Result<Json<Value>, ApiError>;
 fn principal(s: &RunService, h: &HeaderMap) -> Result<Principal> {
     s.authenticate(bearer(h).context("unauthorized")?)

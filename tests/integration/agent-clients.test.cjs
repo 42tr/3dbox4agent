@@ -12,7 +12,43 @@ const {createServer} = require('node:http');
 const {startEvaluationServer} = require('../../scripts/lib/evaluation-server');
 const {worldRelay} = require('../fixtures/survey-relay');
 
+async function mcpRetries(){
+  const {mcpClient}=require('../../packages/control/src/mcp-client');
+  const bodies=[],times=[];
+  const gateway=createServer(async(req,res)=>{
+    const chunks=[];
+    for await(const chunk of req) chunks.push(chunk);
+    const text=Buffer.concat(chunks).toString();
+    times.push(performance.now());
+    bodies.push(text);
+    if(bodies.length===1){
+      res.writeHead(503,{'retry-after':'1'}).end('maintenance');
+      return;
+    }
+    if(bodies.length>3){
+      res.writeHead(403).end();
+      return;
+    }
+    const limited=bodies.length===2;
+    const structuredContent=limited?{code:'rate_limited',retryable:true,retry_after_ms:1000}:{tick:4};
+    res.writeHead(200,{'content-type':'application/json'});
+    res.end(JSON.stringify({id:JSON.parse(text).id,jsonrpc:'2.0',result:{isError:limited,structuredContent}}));
+  });
+  gateway.listen(0,'127.0.0.1');
+  await once(gateway,'listening');
+  try{
+    const call=mcpClient('http://127.0.0.1:'+gateway.address().port,'test',AbortSignal.timeout(10000));
+    assert.equal((await call('advance',{request_id:randomUUID()})).tick,4);
+    assert.equal(bodies.length,3);
+    assert.equal(new Set(bodies).size,1,'keep the RPC ID, command ID and arguments');
+    assert(times[1]-times[0]>=950&&times[2]-times[1]>=950);
+    await assert.rejects(call('get_run',{}),{status:403});
+    assert.equal(bodies.length,4,'never retry a permission error');
+  }finally{gateway.close();gateway.closeAllConnections()}
+}
+
 (async()=>{
+  await mcpRetries();
   const password=randomUUID();
   const server=await startEvaluationServer({password,worldRelay,deploymentGate:true});
   const origin=server.consoleBase;
